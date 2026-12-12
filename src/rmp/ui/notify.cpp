@@ -84,6 +84,7 @@ Notice &nth(int i) {
 }
 
 void enqueue(Notice &&n) {
+    detail::join_loop(); // draw_notices() draws it from now on
     if (notices.drawing) {
         // However many: they go through the ring afterwards, which keeps the
         // newest, and a report is said once, so they are few.
@@ -298,6 +299,10 @@ void notify_of(std::string_view text, const NotifyOptions &o) {
 namespace detail {
 
 void draw_notices() {
+    if (notices.count != 0) frame_hooks().draw_notices();
+}
+
+void draw_notices_now() {
     if (notices.count == 0) return;
     // The game's UI up, if it was not: its measuring is the one Clay calls,
     // in any context, and its scale is the one the notices are drawn at.

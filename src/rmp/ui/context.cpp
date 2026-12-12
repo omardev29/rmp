@@ -10,10 +10,12 @@
 #include "internal.h"
 #include "../internal.h"
 #include "../scene/scene_internal.h" // running(): whose frame this is, RMP_GAME's or the runner's
+#include "../text/text_internal.h" // the language's font, when the UI starts
 
 #include <rmp/app.h> // stretch(), for the insets
 #include <rmp/assets.h>
 #include <rmp/config.h>
+#include <rmp/text.h>
 
 #include <rlgl.h> // rlDrawRenderBatchActive(): the batch drawn before an atlas goes
 
@@ -336,14 +338,21 @@ rmp::Font load_ui_font(const std::string &name, int pixel_size,
     return rmp::assets::detail::load_font_glyphs(name, pixel_size, glyphs);
 }
 
+// The font and the measure are null for raylib's: a default here would keep
+// the fonts and Clay's measuring in every binary that reads the pointer, the
+// keys or the typed text -- every game -- whether or not it draws a menu.
 struct {
-    MeasureFn measure = measure_with_raylib;
+    MeasureFn measure = nullptr; // nullptr = measure_with_raylib
     PointerFn pointer = pointer_from_raylib;
     NavFn nav = nav_from_raylib;
     TextFn text = typed_from_raylib;
-    FontFn font = load_ui_font;
+    FontFn font = nullptr; // nullptr = load_ui_font
     const char *font_name = nullptr; // nullptr = [ui] font
 } providers;
+
+MeasureFn measure_fn() {
+    return providers.measure != nullptr ? providers.measure : measure_with_raylib;
+}
 
 const char *configured_font() {
     if (providers.font_name != nullptr) return providers.font_name;
@@ -452,6 +461,24 @@ uint32_t fnv1a(std::string_view s) {
 
 bool started() { return context.started; }
 
+FrameHooks &frame_hooks() {
+    static FrameHooks hooks;
+    return hooks;
+}
+
+void join_loop() {
+    FrameHooks &hooks = frame_hooks();
+    if (hooks.joined) return;
+    hooks.joined = true;
+    hooks.prepare_frame = [] { prepare_frame(); };
+    hooks.close_frame = [](bool draw) { close_frame(draw); };
+    hooks.draw_notices = [] { draw_notices_now(); };
+    hooks.begin_backdrop = [] { begin_backdrop_now(); };
+    hooks.forget_measures = [] { Clay_ResetMeasureTextCache(); };
+    hooks.release_backdrop = [] { release_backdrop(); };
+    hooks.stop_context = [] { stop_context(); };
+}
+
 bool ensure_started() {
     if (context.started) return true;
 
@@ -469,9 +496,14 @@ bool ensure_started() {
     const Clay_Arena arena =
         Clay_CreateArenaWithCapacityAndMemory(size, context.arena.data());
     Clay_Initialize(arena, viewport(), Clay_ErrorHandler{ on_clay_error, nullptr });
-    Clay_SetMeasureTextFunction(providers.measure, nullptr);
+    Clay_SetMeasureTextFunction(measure_fn(), nullptr);
 
     context.started = true;
+    join_loop();
+    // The language's font, which the app hands the UI at the top of every
+    // frame once rmp::lang is in the loop -- and this frame's top has passed.
+    rmp::lang::detail::join_loop();
+    use_language_font(rmp::lang::detail::font_for(rmp::lang::current()));
     TraceLog(LOG_INFO, "UI: ready (%u bytes, up to %d elements)", size,
              RMP_UI_MAX_ELEMENTS);
     return true;
@@ -479,8 +511,9 @@ bool ensure_started() {
 
 void shutdown_context() {
     // First, and whether or not the UI started: the backdrop's texture is on
-    // the GPU, and the window closes after this.
-    release_backdrop();
+    // the GPU, and the window closes after this. There is one only once a blur
+    // was asked for, which joined the loop.
+    frame_hooks().release_backdrop();
     // And whether or not it started, everything a frame leaves behind goes:
     // the next begin() starts the UI again -- there is no init() -- and it has
     // to be the UI the first begin() started, not one inside a frame the app
@@ -497,7 +530,12 @@ void shutdown_context() {
     forget_looks();
     begin_pass_containers();
     forget_focus();
-    if (!context.started) return;
+    if (context.started) frame_hooks().stop_context();
+}
+
+// What only a UI that started gives back: through frame_hooks(), so that the app's
+// shutdown does not keep the fonts and Clay in a game with no menu.
+void stop_context() {
     release_fonts();
     context.arena = std::vector<unsigned char>{};
     // Clay's current context lived in that arena. Left pointing at it, the next
@@ -735,7 +773,8 @@ void set_font_failed(uint16_t id) {
     if (room == nullptr)
         return nearest != nullptr ? nearest->handle.raw() : GetFontDefault();
 
-    const rmp::Font baked = providers.font(file, wanted, font.glyph_list);
+    const rmp::Font baked = (providers.font != nullptr ? providers.font : load_ui_font)(
+        file, wanted, font.glyph_list);
     if (baked.raw().glyphCount <= 0) {
         RMP_REPORT_ONCE_KEYED(
             file.c_str(), "UI: font '%s' could not be loaded; using the built-in font",
@@ -781,7 +820,7 @@ void set_global_font(std::string_view name) {
         }
     }
     font.failed = false;
-    if (context.started) Clay_ResetMeasureTextCache();
+    if (context.started) frame_hooks().forget_measures();
 }
 
 std::string_view global_font_name() { return configured_font(); }
@@ -958,7 +997,7 @@ void mark_frame() {
 // exist yet — see prepare_frame().
 void begin_frame() {
     mark_frame();
-    prepare_frame();
+    frame_hooks().prepare_frame();
 }
 
 // The half that needs Clay to be up. started(), not ensure_started(): the app
@@ -1138,7 +1177,7 @@ void runner_end_frame() {
         RMP_REPORT_ONCE("UI: rmp::ui::begin() without rmp::ui::end() in the frame hook. "
                         "The frame was closed for it after EndDrawing(), too late to be "
                         "drawn: every begin() needs its end(), before EndDrawing().");
-        close_frame(false);
+        frame_hooks().close_frame(false);
     }
     end_frame();
 }
@@ -1160,7 +1199,7 @@ void after_scene_draw(const int index, const int top) {
         "scene %d of %d on the stack, counting from the bottom%s. The frame "
         "was closed for it: every begin() needs its end().",
         index + 1, top + 1, index == top ? " (the one on top)" : "");
-    close_frame(true);
+    frame_hooks().close_frame(true);
 }
 
 // ---------------------------------------------------------------------------
@@ -1334,7 +1373,7 @@ Clay_Dimensions measure_with_raylib(Clay_StringSlice text, Clay_TextElementConfi
 }
 
 Clay_Dimensions measure_piece(Clay_StringSlice text, std::uint16_t font_id, float size) {
-    if (providers.measure != measure_with_raylib) {
+    if (providers.measure != nullptr && providers.measure != measure_with_raylib) {
         Clay_TextElementConfig config{};
         config.fontId = font_id;
         config.fontSize = static_cast<std::uint16_t>(std::lround(size));
@@ -1398,7 +1437,7 @@ void set_nav_provider(NavFn fn) {
 // long as the text is on screen, and one taken with another font, or another
 // measurement, would lay the next frame out at the old width.
 void set_font_provider(FontFn fn, const char *name) {
-    providers.font = (fn != nullptr) ? fn : load_ui_font;
+    providers.font = fn;
     providers.font_name = name;
     release_fonts();
     font.failed = false;
@@ -1406,9 +1445,9 @@ void set_font_provider(FontFn fn, const char *name) {
 }
 
 void set_measure_provider(MeasureFn fn) {
-    providers.measure = (fn != nullptr) ? fn : measure_with_raylib;
+    providers.measure = fn;
     if (!context.started) return;
-    Clay_SetMeasureTextFunction(providers.measure, nullptr);
+    Clay_SetMeasureTextFunction(measure_fn(), nullptr);
     Clay_ResetMeasureTextCache();
 }
 

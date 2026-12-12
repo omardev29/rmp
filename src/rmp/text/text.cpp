@@ -11,10 +11,12 @@
 
 #include "../internal.h"
 #include "../save/number_internal.h"
+#include "../ui/ui_internal.h" // use_language_font()
 #include "text_internal.h"
 
 #include <rmp/assets.h>
 #include <rmp/config.h>
+#include <rmp/object.h> // rmp::Callback, for set_text_hooks()
 #include <rmp/save.h>
 #include <rmp/text.h>
 
@@ -76,6 +78,7 @@ struct Watched {
 
 struct {
     bool loaded = false;
+    bool joined = false; // in the app's frame: join_loop()
     std::vector<std::string> codes; // the languages the tables have
     std::unordered_map<std::string, std::vector<std::string>> rows; // by code index
     std::string current;
@@ -182,6 +185,7 @@ std::optional<std::string> read_resource(const std::string &name,
 bool is_debug() { return RMP_PRODUCTION_BUILD == 0; }
 
 void ensure_loaded() {
+    join_loop();
     if (!lang.loaded) load_from_resources();
 }
 
@@ -770,6 +774,7 @@ std::string translate_with(std::string_view key, std::string_view context,
 }
 
 void set_current(const std::string &code) {
+    join_loop();
     lang.current = code;
     lang.chosen = true;
     if (!lang.persist) return;
@@ -778,7 +783,19 @@ void set_current(const std::string &code) {
     (void)rmp::save::write(SAVE_SLOT, v);
 }
 
+void join_loop() {
+    if (lang.joined) return;
+    lang.joined = true;
+    rmp::detail::set_text_hooks(
+        [] {
+            begin_frame();
+            rmp::ui::detail::use_language_font(font_for(rmp::lang::current()));
+        },
+        [] { write_seen(); });
+}
+
 std::string current_code() {
+    join_loop();
     if (!lang.chosen) {
         lang.current = starting_language();
         lang.chosen = true;

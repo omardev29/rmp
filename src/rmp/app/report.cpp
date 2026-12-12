@@ -119,6 +119,25 @@ void set_report_sink(rmp::Callback<std::string_view> on_report) {
     sink() = std::move(on_report);
 }
 
+// What the app's frame does for rmp::lang (internal.h), once the text module
+// has said what. Here, in the library, because app.cpp is compiled into each
+// executable; behind a function, like the sink.
+struct TextHooks {
+    rmp::Callback<> begin_frame;
+    rmp::Callback<> end;
+};
+TextHooks &text_hooks() {
+    static TextHooks hooks;
+    return hooks;
+}
+
+void set_text_hooks(rmp::Callback<> begin_frame, rmp::Callback<> end) {
+    text_hooks().begin_frame = std::move(begin_frame);
+    text_hooks().end = std::move(end);
+}
+void text_begin_frame() { text_hooks().begin_frame(); }
+void text_end() { text_hooks().end(); }
+
 int report_count() { return static_cast<int>(reports.seen.size()); }
 void reset_reports_for_tests() { reports.seen.clear(); }
 

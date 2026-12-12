@@ -352,6 +352,17 @@ struct EarlyLoads {
 
 namespace rmp::detail {
 
+// --- app.cpp: what rmp::lang does at the frame's edges ----------------------
+// Reached only through these, so that a game that never shows an rmp::Text
+// links none of the tables, the plural rules or the language it saved. The
+// text module fills them the first time it is used (rmp::lang::detail::
+// join_loop(), which calls set_text_hooks()), and the UI joins it when it
+// starts, so the language's font is
+// the UI's from its first frame, as it always was.
+void set_text_hooks(rmp::Callback<> begin_frame, rmp::Callback<> end);
+void text_begin_frame(); // the tables again when one changed; the UI's font
+void text_end(); // a debug build's texts the tables lack
+
 // --- resource.cpp: hot reload of a slot ------------------------------------
 // The slot remembers the file it was loaded from (an index of watch.cpp, -1
 // for none), and the generation of that file its payload is. replace_payload()
