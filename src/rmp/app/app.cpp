@@ -13,7 +13,6 @@
 #include "../dialogue/dialogue_internal.h"
 #include "../internal.h"
 #include "../scene/scene_internal.h"
-#include "../text/text_internal.h"
 #include "../ui/ui_internal.h"
 
 #include <raylib.h>
@@ -390,8 +389,8 @@ void begin_frame() {
     // does, and a pause has to hold the clock before the step is taken.
     begin_pace();
     // The language's tables again, when a watched one changed.
-    rmp::lang::detail::begin_frame();
-    rmp::ui::detail::use_language_font(rmp::lang::detail::font_for(rmp::lang::current()));
+    // And its font, once the game has used a text or the UI.
+    rmp::detail::text_begin_frame();
     rmp::input::detail::begin_frame();
     // And the UI's frame, for a game with its own frame hook: one UI frame
     // around however many begin()/end() pairs it draws. See ui_internal.h.
@@ -475,7 +474,7 @@ void begin_stop() {
 // the window being gone does not matter to it.
 void end_stop() {
     // A debug build's texts the tables lack, for `rmp text scan`.
-    rmp::lang::detail::write_seen();
+    rmp::detail::text_end();
     rmp::audio::detail::close_device();
     rmp::assets::shutdown();
     // The UI is gone: a warning from here on is said in the log only.

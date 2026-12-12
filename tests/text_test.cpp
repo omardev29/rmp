@@ -5,6 +5,7 @@
 
 #include "doctest.h"
 
+#include "../src/rmp/internal.h" // text_begin_frame()
 #include "../src/rmp/text/text_internal.h"
 
 #include <rmp/text.h>
@@ -160,6 +161,16 @@ TEST_SUITE("text: rmp::Text") {
 }
 
 TEST_SUITE("text: rmp::lang") {
+    TEST_CASE_FIXTURE(Tables, "a language used puts rmp::lang in the app's frame") {
+        // The app calls the tables' reload and hands the UI the language's
+        // font through these, and only once the game has used a text: a game
+        // that never does links none of rmp::lang.
+        rmp::lang::set("es");
+        rmp::detail::text_begin_frame();
+        CHECK(rmp::lang::current() == "es");
+        CHECK(rmp::lang::translate("Play") == "Jugar");
+    }
+
     TEST_CASE_FIXTURE(Tables, "available and name come from the tables") {
         const std::vector<std::string> codes = rmp::lang::available();
         CHECK(codes == std::vector<std::string>{ "en", "es", "ja", "ru" });

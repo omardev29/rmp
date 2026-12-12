@@ -302,6 +302,20 @@ here so that nobody "fixes" one back.
     and must come out byte for byte the size of the same game without them.
 
   Until they exist, every pull request that touches 3D says how it kept this.
+- **A game that draws no menu pays nothing for the UI or the texts** (Omar,
+  2026-12-12). The app's frame and the scene stack reach Clay, the UI's
+  fonts, the blur and `rmp::lang` only through `rmp::ui::detail::frame_hooks`
+  and `rmp::detail::text_hooks`, which the UI fills when it first starts, a
+  notice is queued or a blur is asked for, and `rmp::lang` when a text is
+  first read, a language asked for or set -- never by naming them from the
+  core. Each hook runs only where its work could not have happened before it
+  was filled (a frame open, a notice queued), so a game that uses the UI sees
+  what it always saw; the UI starting hands it the language's font at once.
+  The `providers` table keeps no default font or measure (null is raylib's),
+  so reading the pointer does not keep the fonts. A one-scene game with no
+  menu went from 1 180 744 bytes to 902 120 in release (linux-x64-glibc, the
+  image); Pong, `ui/01_menu` and the demo game grew about 8 KB, the hooks'
+  `rmp::Callback`s.
 - **Every target runs 2D and 3D** (Omar, 2026-10-12). rmp3d, the framework's
   own 3D renderer, and the arcade 3D physics run on all of them: desktop, web,
   Android, iOS, DRM, the BSDs, and the universal `.run` down to its software

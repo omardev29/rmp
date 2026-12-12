@@ -486,6 +486,12 @@ void begin_backdrop() {
     backdrop.asked = false;
     if (!wanted || backdrop.off || !screen_ready()) return;
     // RMP_COVERAGE_OFF(on the GPU: the unit tests have no window; tests/ui_render_test.cpp draws every line)
+    // A blur was asked for, so join_loop() has run; through frame_hooks(), so
+    // that a game with no overlay does not carry the shaders.
+    frame_hooks().begin_backdrop();
+}
+
+void begin_backdrop_now() {
     if (!ready()) return;
     BeginTextureMode(gpu.scene);
     backdrop.redirected = true;
@@ -510,6 +516,7 @@ void blur_backdrop(const float blur) {
         return;
     }
     backdrop.asked = true;
+    join_loop();
     if (!backdrop.redirected) return;
     // RMP_COVERAGE_OFF(on the GPU: the unit tests have no window; tests/ui_render_test.cpp draws every line)
     backdrop.redirected = false;

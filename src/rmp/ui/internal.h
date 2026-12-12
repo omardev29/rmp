@@ -9,6 +9,7 @@
 
 #include <raylib.h>
 #include <rmp/assets.h>
+#include <rmp/object.h> // rmp::Callback, for frame_hooks()
 #include <rmp/ui.h>
 
 #include "clay.h"
@@ -34,6 +35,33 @@ namespace rmp::ui::detail {
 // it has to happen after InitWindow(), and the first begin() is the earliest
 // moment we can be sure of that.
 bool ensure_started();
+
+// What only a UI the game has used does in the app's frame. The app and the
+// scene stack call begin_frame(), after_scene_draw(), runner_end_frame(),
+// draw_notices() and begin_backdrop() every frame, and each of those reaches
+// Clay, the fonts or the blur only through these: so a game that never uses
+// the UI links none of it -- about 300 KB of a release binary that has no
+// menu. join_loop() fills them, from every place the UI can first be used:
+// ensure_started(), a notice queued, a blur asked for. Each is called only
+// where what it does could not happen before that -- a frame open, a notice
+// queued, a blur asked -- so a game that uses the UI sees what it always saw.
+struct FrameHooks {
+    rmp::Callback<> prepare_frame;
+    rmp::Callback<bool> close_frame; // draw
+    rmp::Callback<> draw_notices;
+    rmp::Callback<> begin_backdrop;
+    rmp::Callback<> forget_measures; // Clay_ResetMeasureTextCache()
+    rmp::Callback<> release_backdrop;
+    rmp::Callback<> stop_context;
+    bool joined = false;
+};
+// Behind a function, like the report sink: rmp::Callback is not a literal type.
+FrameHooks &frame_hooks();
+void join_loop();
+// The halves the app reaches only through `joined`.
+void draw_notices_now();
+void begin_backdrop_now();
+void stop_context();
 
 // Has it started already? Unlike ensure_started(), asking does not make it
 // happen — which is the whole point at the frame boundary: an app whose scenes

@@ -38,6 +38,11 @@ void load_from_resources();
 // desktop), and hands the UI the font of the language.
 void begin_frame();
 
+// From now on the app calls begin_frame() and write_seen() through
+// rmp::detail::set_text_hooks(). Every way in -- a table read, the language asked
+// for or set -- calls it, and so does the UI when it starts.
+void join_loop();
+
 // The cell for `key` (with `context`) in the language `code`, exactly: no
 // fallback. Nothing when the table has no such row or the cell is empty.
 std::optional<std::string> cell(std::string_view key, std::string_view context,
