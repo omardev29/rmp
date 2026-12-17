@@ -148,7 +148,7 @@ int touching_pairs_for_tests(const Scene &scene, bool use_grid, Object **out, in
 // The order candidate_pairs() hands its pairs over in (collision.cpp's
 // order_pairs()), on a list a test makes: it must be std::ranges::sort's.
 std::vector<std::pair<int, int>>
-order_pairs_for_tests(std::vector<std::pair<int, int>> pairs, int objects);
+order_pairs_for_tests(const std::vector<std::pair<int, int>> &pairs, int objects);
 std::size_t candidates_for_tests(const Scene &scene);
 
 // The hits a ray finds, nearest first, walking the grid -- which is what

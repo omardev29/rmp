@@ -1121,6 +1121,7 @@ TEST_CASE_FIXTURE(Fixture,
     // objects in creation order gives.
     World world;
     std::vector<rmp::Object *> made;
+    made.reserve(40);
     for (int i = 0; i < 40; ++i) made.push_back(&world.spawn({ .layer = i % 3 }));
     std::uint32_t state = 12345;
     const auto next = [&state] {
@@ -1134,8 +1135,7 @@ TEST_CASE_FIXTURE(Fixture,
             made[next() % made.size()]->layer = static_cast<int>(next() % 5) - 2;
         }
         if (frame % 7 == 0) {
-            for (std::size_t i = 0; i < made.size(); ++i)
-                made[i]->layer = 1; // all on one layer
+            for (auto &o : made) o->layer = 1; // all on one layer
         }
         std::vector<rmp::Object *> expected = made;
         std::ranges::stable_sort(expected, {}, [](const auto &o) { return o->layer; });

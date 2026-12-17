@@ -1173,7 +1173,7 @@ void collide(Scene &scene) {
 }
 
 std::vector<std::pair<int, int>>
-order_pairs_for_tests(std::vector<std::pair<int, int>> pairs, int objects) {
+order_pairs_for_tests(const std::vector<std::pair<int, int>> &pairs, int objects) {
     std::vector<Pair> in;
     in.reserve(pairs.size());
     for (const auto &[a, b] : pairs) in.push_back(Pair{ a, b });

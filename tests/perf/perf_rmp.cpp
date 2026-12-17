@@ -44,8 +44,8 @@
 #include <vector>
 
 // The behaviors below are interface implementations: their signatures belong
-// to the contract.
-// NOLINTBEGIN(readability-convert-member-functions-to-static)
+// to the contract, as tests/property/behavior_prop.cpp's do.
+// NOLINTBEGIN(readability-convert-member-functions-to-static,readability-make-member-function-const,readability-named-parameter)
 namespace {
 
 constexpr float WORLD_WIDTH = 800;
@@ -273,6 +273,6 @@ private:
 };
 
 } // namespace
-// NOLINTEND(readability-convert-member-functions-to-static)
+// NOLINTEND(readability-convert-member-functions-to-static,readability-make-member-function-const,readability-named-parameter)
 
 RMP_GAME(Perf);

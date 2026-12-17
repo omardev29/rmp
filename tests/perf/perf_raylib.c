@@ -30,6 +30,10 @@ static const float WORLD_WIDTH = 800.0f;
 static const float WORLD_HEIGHT = 450.0f;
 static const float STEP = 1.0f / 60.0f;
 
+/* The most objects and frames a case may ask for: the storage is fixed, so no
+ * size read from the environment ever reaches an allocation. */
+enum { MAX_OBJECTS = 20000, MAX_THINGS = MAX_OBJECTS * 2 + 64, MAX_FRAMES = 4096 };
+
 typedef struct {
     Vector2 position;
     Vector2 velocity;
@@ -97,7 +101,7 @@ int main(void) {
 
     /* Bounded before anything is opened or allocated: the counts come from
      * the environment. */
-    if (n < 0 || n > 1000000 || frames < 1 || frames > 1000000) return 1;
+    if (n < 0 || n > MAX_OBJECTS || frames < 1 || frames >= MAX_FRAMES) return 1;
 
     SetTraceLogLevel(LOG_WARNING);
     InitWindow(width, height, "perf_raylib");
@@ -105,10 +109,8 @@ int main(void) {
     Camera2D camera = { 0 };
     camera.zoom = (float)width / WORLD_WIDTH;
 
+    static Thing things[MAX_THINGS];
     const int capacity = n * 2 + 64;
-    if (capacity < 64 || capacity > 2000064) return 1;
-    Thing *things = calloc((size_t)capacity, sizeof(Thing));
-    if (things == NULL) return 1;
     int count = 0;
     const int is_static = strcmp(which, "static") == 0;
     const int is_moving = strcmp(which, "moving") == 0;
@@ -146,12 +148,7 @@ int main(void) {
         }
     }
 
-    if (frames < 1 || frames > 1000000) return 1;
-    double *times = calloc((size_t)frames + 1, sizeof(double));
-    if (times == NULL) {
-        free(things);
-        return 1;
-    }
+    static double times[MAX_FRAMES];
     int timed = 0;
     float owed = 0;
     int made = 0;
@@ -228,8 +225,6 @@ int main(void) {
     printf("PERF_DONE case=%s n=%d frames=%d median_ms=%.5f mean_ms=%.5f\n", which, n,
            timed, timed > 0 ? times[timed / 2] : 0.0, timed > 0 ? sum / timed : 0.0);
     fflush(stdout);
-    free(times);
-    free(things);
     UnloadTexture(bunny);
     CloseWindow();
     return 0;

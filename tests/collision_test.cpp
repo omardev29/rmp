@@ -807,6 +807,7 @@ touches_in_order(const rmp::Scene &scene, bool use_grid) {
     const int n = rmp::objects::detail::touching_pairs_for_tests(
         scene, use_grid, raw.data(), static_cast<int>(CAPACITY));
     std::vector<std::pair<rmp::Object *, rmp::Object *>> out;
+    out.reserve(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i) {
         out.emplace_back(raw[static_cast<std::size_t>(i) * 2],
                          raw[(static_cast<std::size_t>(i) * 2) + 1]);
