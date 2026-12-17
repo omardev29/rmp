@@ -16,25 +16,25 @@
 # A line grows only with its reason in the pull request.
 #
 # case                      rmp_ir    raylib_ir   ratio
-static_1                     313634       303285   1.044  # measured at cb4b8d4
-static_100                   864047       709329   1.203  # measured at cb4b8d4
-static_1000                 5642958      4394021   1.244  # measured at cb4b8d4
-static_10000               52842991     41208420   1.474  # measured at cb4b8d4
-moving_100                   909464       710860   1.306  # measured at cb4b8d4
-moving_1000                 5634752      4416051   1.325  # measured at cb4b8d4
-moving_10000               52829560     41474693   1.379  # measured at cb4b8d4
-orbit_100                   1076272       852869   1.286  # measured at cb4b8d4
-orbit_1000                  7317606      5741131   1.293  # measured at cb4b8d4
-orbit_10000                69647290     54767342   1.363  # measured at cb4b8d4
-orbit_collide_100           1081301       852869   1.286  # measured at cb4b8d4
-orbit_collide_1000          7674315      5741131   1.402  # measured at cb4b8d4
-orbit_collide_5000         42935544     27519744   1.984  # measured at cb4b8d4
-behaviors3_1000             7704513      5741131   1.405  # measured at cb4b8d4
-behaviors3_10000           73517599     54767342   1.469  # measured at cb4b8d4
-bunnymark_100               1417887      1194025   1.183  # measured at cb4b8d4
-bunnymark_1000             10877377      9261200   1.168  # measured at cb4b8d4
-bunnymark_10000           105353467     89910616   1.198  # measured at cb4b8d4
-scenes_2                    5729562      4416051   1.329  # measured at cb4b8d4
-scenes_8                    6248822      4416051   1.467  # measured at cb4b8d4
-churn_1000                  2322861      1709490   1.380  # measured at cb4b8d4
-churn_10000                19921540     14415050   1.426  # measured at cb4b8d4
+static_1                     313635       303276   1.042  # measured at e0fde7b
+static_100                   864047       709122   1.188  # measured at e0fde7b
+static_1000                 5642958      4392014   1.249  # measured at e0fde7b
+static_10000               52842991     41188413   1.390  # measured at e0fde7b
+moving_100                   909464       711165   1.295  # measured at e0fde7b
+moving_1000                 5634752      4419057   1.318  # measured at e0fde7b
+moving_10000               52829560     41504709   1.318  # measured at e0fde7b
+orbit_100                   1076272       853177   1.277  # measured at e0fde7b
+orbit_1000                  7317606      5744139   1.301  # measured at e0fde7b
+orbit_10000                69647290     54797350   1.324  # measured at e0fde7b
+orbit_collide_100           1081301       853177   1.279  # measured at e0fde7b
+orbit_collide_1000          7674315      5744139   1.409  # measured at e0fde7b
+orbit_collide_5000         42935544     27534752   1.992  # measured at e0fde7b
+behaviors3_1000             7704513      5744139   1.392  # measured at e0fde7b
+behaviors3_10000           73517599     54797350   1.429  # measured at e0fde7b
+bunnymark_100               1417887      1193821   1.182  # measured at e0fde7b
+bunnymark_1000             10877377      9259195   1.162  # measured at e0fde7b
+bunnymark_10000           105353467     89890600   1.204  # measured at e0fde7b
+scenes_2                    5729562      4419057   1.350  # measured at e0fde7b
+scenes_8                    6248822      4419057   1.457  # measured at e0fde7b
+churn_1000                  2322861      1710625   1.350  # measured at e0fde7b
+churn_10000                19921540     14426162   1.412  # measured at e0fde7b
