@@ -1628,6 +1628,10 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/game_tests.cmake")
 # nothing there.
 include("${CMAKE_CURRENT_SOURCE_DIR}/tests/deep.cmake" OPTIONAL)
 
+# The performance suite's programs (tools/perf_check.py), the framework's alone
+# like the deep tests, and built only with -DRMP_PERF=ON.
+include("${CMAKE_CURRENT_SOURCE_DIR}/tests/perf.cmake" OPTIONAL)
+
 # --- Headless UI layout test ------------------------------------------------
 # Off by default: it is a developer tool, not part of a game build. The layout
 # runs with the text measurement, the pointer and the viewport all injected, so

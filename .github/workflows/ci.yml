@@ -420,6 +420,38 @@ jobs:
             build/coverage/untested_api.txt
           if-no-files-found: warn
 
+  # The performance suite (Omar, 2026-12-17): what the framework costs over
+  # plain raylib, case by case -- callgrind's instructions a frame and the wall
+  # time against raylib's on the same runner -- held to tools/perf_budget.txt.
+  # Eight runners, a group of tools/perf_check.py each, side by side from the
+  # start; `rmp test perf` plays the same groups on one machine.
+  perf:
+    needs: config
+    if: needs.config.outputs.framework == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0, 1, 2, 3, 4, 5, 6, 7]
+    container:
+      image: ${{ needs.config.outputs.build_image }}
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # Every stage is tools/ci/perf.sh's (tools/dev_shell.sh ./rmp ci perf 3):
+      # the group's table reaches the run's page, and a PERF_LINE a case the
+      # log, for `gh run view RUN --log | python3 tools/perf_check.py --update -`.
+      - name: rmp ci perf ${{ matrix.group }}
+        run: ./rmp ci perf ${{ matrix.group }}
+
   # The deep test campaign, the short runs, on every push -- what is
   # deterministic: the same seed, the same examples, the same inputs on every
   # run, so a red is the commit's and never the dice's.
@@ -695,7 +727,7 @@ jobs:
   # not run, and a release it did not check.
   # ---------------------------------------------------------------------------
   release:
-    needs: [config, lint, tidy, examples, e2e, rmp_new, coverage, deep, docs, linux, web,
+    needs: [config, lint, tidy, examples, e2e, rmp_new, coverage, deep, docs, perf, linux, web,
             windows, android, apple, bsd]
     if: >
       always() &&
@@ -715,6 +747,8 @@ jobs:
        (needs.config.outputs.framework == 'false' && needs.deep.result == 'skipped')) &&
       (needs.docs.result == 'success' ||
        (needs.config.outputs.framework == 'false' && needs.docs.result == 'skipped')) &&
+      (needs.perf.result == 'success' ||
+       (needs.config.outputs.framework == 'false' && needs.perf.result == 'skipped')) &&
       needs.linux.result != 'failure'   && needs.linux.result != 'cancelled' &&
       needs.web.result != 'failure'     && needs.web.result != 'cancelled' &&
       needs.windows.result != 'failure' && needs.windows.result != 'cancelled' &&

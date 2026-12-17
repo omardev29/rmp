@@ -270,6 +270,9 @@ void detach(Object &self, int type) {
 
 namespace objects::detail {
 
+// WARNING -- part of the magnets' reuse (src/rmp/CLAUDE.md, "Collectible's
+// magnets"): it reads the list's SIZE, so a dead entry left uncompacted (see
+// Owner::dirty) makes every pickup take the full scan.
 bool only_magnet(const Object &object) {
     const int slot = Storage::behavior_slot(object);
     if (slot < 0) return false;

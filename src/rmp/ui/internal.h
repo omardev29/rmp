@@ -45,6 +45,9 @@ bool ensure_started();
 // ensure_started(), a notice queued, a blur asked for. Each is called only
 // where what it does could not happen before that -- a frame open, a notice
 // queued, a blur asked -- so a game that uses the UI sees what it always saw.
+// CRITICAL -- see src/rmp/CLAUDE.md ("The UI and the texts join the frame only
+// when used"): the core never names what these reach, and each is called only
+// where its work could not have happened before join_loop().
 struct FrameHooks {
     rmp::Callback<> prepare_frame;
     rmp::Callback<bool> close_frame; // draw

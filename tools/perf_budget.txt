@@ -1,0 +1,40 @@
+# The performance budget: what the framework costs over plain raylib, a line
+# per case of tools/perf_check.py (Omar, 2026-12-17). `rmp test perf` and CI's
+# perf job -- eight runners, a group each -- hold every case to its line.
+#
+#   rmp_ir     instructions a frame of tests/perf/perf_rmp.cpp, counted by
+#              callgrind in the pinned image: within 1.5 % in silence, to 10 %
+#              with a warning, past 10 % either way a failure
+#   raylib_ir  the same of tests/perf/perf_raylib.c, the case it is measured
+#              against: a warning when it moves, since the comparison moved
+#   ratio      perf_rmp's frame time over perf_raylib's, on the same runner,
+#              the median of five played in turn: a warning from 10 % over,
+#              a failure from 25 % over, a warning when it falls 10 % (stale)
+#
+# `?` is a number nobody measured, and fails. After a run:
+#   gh run view RUN --log | python3 tools/perf_check.py --update -
+# A line grows only with its reason in the pull request.
+#
+# case                      rmp_ir    raylib_ir   ratio
+static_1                          ?            ?       ?
+static_100                        ?            ?       ?
+static_1000                       ?            ?       ?
+static_10000                      ?            ?       ?
+moving_100                        ?            ?       ?
+moving_1000                       ?            ?       ?
+moving_10000                      ?            ?       ?
+orbit_100                         ?            ?       ?
+orbit_1000                        ?            ?       ?
+orbit_10000                       ?            ?       ?
+orbit_collide_100                 ?            ?       ?
+orbit_collide_1000                ?            ?       ?
+orbit_collide_5000                ?            ?       ?
+behaviors3_1000                   ?            ?       ?
+behaviors3_10000                  ?            ?       ?
+bunnymark_100                     ?            ?       ?
+bunnymark_1000                    ?            ?       ?
+bunnymark_10000                   ?            ?       ?
+scenes_2                          ?            ?       ?
+scenes_8                          ?            ?       ?
+churn_1000                        ?            ?       ?
+churn_10000                       ?            ?       ?

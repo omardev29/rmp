@@ -122,6 +122,8 @@ void set_report_sink(rmp::Callback<std::string_view> on_report) {
 // What the app's frame does for rmp::lang (internal.h), once the text module
 // has said what. Here, in the library, because app.cpp is compiled into each
 // executable; behind a function, like the sink.
+// WARNING: see src/rmp/CLAUDE.md, "The UI and the texts join the frame only when
+// used".
 struct TextHooks {
     rmp::Callback<> begin_frame;
     rmp::Callback<> end;

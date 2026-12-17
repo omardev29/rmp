@@ -3299,9 +3299,14 @@ class FutureCanaryTest(unittest.TestCase):
         script = (REPO / "tools" / "ci" / "future.sh").read_text()
         listed = re.search(r'^PYTHON_STAGES="([^"]+)"$', script, re.M)
         self.assertIsNotNone(listed)
+        # A stage whose Python tool builds C++ and starts it is not a Python
+        # suite, whatever its steps start with; each with why.
+        builds = {"perf": "perf_check.py builds a release and measures it under "
+                          "valgrind: the framework's speed, not Python's"}
         pythonic = {s.name for s in rmp.STAGES
-                    if s.steps and all(step[0] == "run" and step[1][0] == "{python}"
-                                       for step in s.steps)}
+                    if s.steps and s.name not in builds
+                    and all(step[0] == "run" and step[1][0] == "{python}"
+                            for step in s.steps)}
         self.assertEqual(set(listed.group(1).split()), pythonic | {"config"})
         for words in ('"$venv/bin/python" tools/rmp.py test "$stage"',
                       "-p campaign_test.py", "-p '*_property_test.py'",
@@ -3526,6 +3531,8 @@ class StagesAgreeWithLintTest(unittest.TestCase):
         "fuzz": "deep",
         # Hours of Mull and mutmut: every Sunday, one job a module.
         "mutation": "deep.yml/mutation",
+        # The performance suite: eight runners, a group each, beside lint.
+        "perf": "perf",
     }
     # The steps of a stage that run in a job other than the stage's own, each
     # with why. A step is named by its token: the script and the words after it.
@@ -3537,7 +3544,9 @@ class StagesAgreeWithLintTest(unittest.TestCase):
     # A step CI runs in shards: once for everything here, once a shard there.
     # `mutation.sh all` is every module `mutation.sh run` takes, one job each
     # (deep.yml lists them with `mutation.sh modules`).
-    SHARDED = {"tools/mutation.sh all": "tools/mutation.sh run"}
+    SHARDED = {"tools/mutation.sh all": "tools/mutation.sh run",
+               # every group perf_check.py has, `rmp ci perf GROUP` one a runner
+               "tools/perf_check.py run {args}": "tools/perf_check.py run"}
     # The stages no CI job runs, each with why.
     NOT_A_CHECK = {"render-update": "a recording of the golden hash, not a check",
                    "e2e-update": "a recording of the e2e goldens, not a check"}
@@ -3897,7 +3906,7 @@ class CiModeTest(unittest.TestCase):
         # Every job of the framework's own, read off the file: a new one that
         # the release does not wait for is a check a tag can skip.
         own = sorted(name for name, job in jobs.items() if gated(job.get("if")))
-        self.assertEqual(own, ["coverage", "deep", "docs", "e2e", "examples", "rmp_new",
+        self.assertEqual(own, ["coverage", "deep", "docs", "e2e", "examples", "perf", "rmp_new",
                                "tidy"])
         for name in own:
             with self.subTest(job=name):

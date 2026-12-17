@@ -783,6 +783,8 @@ void set_current(const std::string &code) {
     (void)rmp::save::write(SAVE_SLOT, v);
 }
 
+// WARNING (src/rmp/CLAUDE.md, "The UI and the texts join the frame only when
+// used"): every way into the tables or the language calls this first.
 void join_loop() {
     if (lang.joined) return;
     lang.joined = true;

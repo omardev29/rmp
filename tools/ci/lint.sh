@@ -41,6 +41,7 @@ STAGES=(
   "framework gates_red"
   "all size_budget"
   "framework size_check_tests"
+  "framework perf_budget"
   "framework seam"
   "framework headers"
   "framework header_cost"
@@ -228,6 +229,16 @@ lint_size_budget() {
 lint_size_check_tests() {
   ci_stage "The size budget's reader"
   unit 'size_check_test.py'
+}
+
+# tools/perf_budget.txt, on every push: a line for every case of the
+# performance suite, none for a case that is gone, every group played; and
+# the reader behind the perf job, against budgets and logs made here. The
+# cases themselves are the perf job's, eight runners beside this one.
+lint_perf_budget() {
+  ci_stage "The performance budget and its reader"
+  python3 tools/perf_check.py --check-file
+  unit 'perf_check_test.py'
 }
 
 # Time, input and randomness enter through a seam so that headless tests
