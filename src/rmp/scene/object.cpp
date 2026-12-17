@@ -1136,9 +1136,17 @@ const std::vector<Object *> &draw_order(const Scene &scene) {
     // Stable, so that objects on the same layer keep creation order. That is
     // the documented tie-break and it is the one that makes a scene look the
     // same twice.
-    std::ranges::stable_sort(pool.draw_order, [](const Object *a, const Object *b) {
-        return a->layer < b->layer;
-    });
+    //
+    // WARNING -- OPTIMISED, see src/rmp/CLAUDE.md ("The draw order"): the list
+    // is built in creation order, so when no layer is out of order it already
+    // IS what the stable sort would give, and the sort is skipped. That holds
+    // only while `by_layer` is the sort's one comparison and the list is built
+    // in creation order: a second key, or another order of building, has to
+    // take the check out too. "the draw order is the stable sort by layer"
+    // (scene_test.cpp) holds it.
+    const auto by_layer = [](const Object *a, const Object *b) { return a->layer < b->layer; };
+    if (!std::ranges::is_sorted(pool.draw_order, by_layer))
+        std::ranges::stable_sort(pool.draw_order, by_layer);
     return pool.draw_order;
 }
 

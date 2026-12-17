@@ -789,6 +789,107 @@ TEST_CASE_FIXTURE(Fixture, "they agree when everything is piled in one place") {
     CHECK(pairs_of(world, true) == pairs_of(world, false));
 }
 
+// ---------------------------------------------------------------------------
+// The optimised broad phase (src/rmp/CLAUDE.md, "The collision pass"). These
+// hold what the optimisation must never change: which pairs reach the narrow
+// phase, and the ORDER they reach it in -- the order the callbacks run in.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// The touching pairs in the order detect() found them, not sorted: the order
+// is behaviour, and pairs_of() sorts it away.
+std::vector<std::pair<rmp::Object *, rmp::Object *>> touches_in_order(const rmp::Scene &scene,
+                                                                      bool use_grid) {
+    constexpr std::size_t CAPACITY = 8192;
+    // NOLINTNEXTLINE(custom-rmp-raw-pointer): touching_pairs_for_tests' out array
+    std::vector<rmp::Object *> raw(CAPACITY * 2, nullptr);
+    const int n = rmp::objects::detail::touching_pairs_for_tests(
+        scene, use_grid, raw.data(), static_cast<int>(CAPACITY));
+    std::vector<std::pair<rmp::Object *, rmp::Object *>> out;
+    for (int i = 0; i < n; ++i) {
+        out.emplace_back(raw[static_cast<std::size_t>(i) * 2],
+                         raw[(static_cast<std::size_t>(i) * 2) + 1]);
+    }
+    return out;
+}
+
+// A world with a little of everything the broad phase filters on: layers and
+// masks that meet, that meet one way, that never meet, and masks of 0.
+void spawn_layered(World &world, Rng &rng, int count) {
+    constexpr std::array<unsigned, 6> BITS{ 0U, 1U, 2U, 4U, 1U | 4U, 0xFFFFFFFFU };
+    for (int i = 0; i < count; ++i) {
+        auto &o = world.spawn({ .position = { rng.range(-300, 300), rng.range(-300, 300) },
+                                .shape = rmp::rect({ rng.range(4, 60), rng.range(4, 60) }) });
+        o.collision_layer = BITS[rng.next() % BITS.size()];
+        o.collision_mask = BITS[rng.next() % BITS.size()];
+    }
+}
+
+} // namespace
+
+TEST_CASE("the pairs come out in (a, b) order, exactly as a sort puts them") {
+    // order_pairs() is a counting sort by the first object and a sort of each
+    // run by the second: it must give std::ranges::sort's order, pair for pair,
+    // on any list the corner-cell rule can hand it (each pair once).
+    Rng rng;
+    for (int round = 0; round < 200; ++round) {
+        const int objects = 1 + static_cast<int>(rng.next() % 60);
+        std::vector<std::pair<int, int>> all;
+        for (int a = 0; a < objects; ++a) {
+            for (int b = a + 1; b < objects; ++b) {
+                if (rng.next() % 3 == 0) all.emplace_back(a, b);
+            }
+        }
+        // Shuffled: the grid hands them over cell by cell, in no useful order.
+        for (std::size_t i = all.size(); i > 1; --i) {
+            std::swap(all[i - 1], all[rng.next() % i]);
+        }
+        std::vector<std::pair<int, int>> sorted = all;
+        std::ranges::sort(sorted);
+        CHECK(rmp::objects::detail::order_pairs_for_tests(all, objects) == sorted);
+    }
+    CHECK(rmp::objects::detail::order_pairs_for_tests({}, 5).empty());
+    CHECK(rmp::objects::detail::order_pairs_for_tests({ { 2, 3 } }, 4) ==
+          std::vector<std::pair<int, int>>{ { 2, 3 } });
+}
+
+TEST_CASE_FIXTURE(Fixture, "the grid hands the pairs over in the loop's order") {
+    // Not the same set: the same SEQUENCE, which is the order every
+    // _collision runs in. With layers and masks that filter some pairs out
+    // before the sort and leave others in.
+    Rng rng;
+    for (int round = 0; round < 8; ++round) {
+        World world;
+        spawn_layered(world, rng, 400);
+        const auto grid = touches_in_order(world, true);
+        const auto loop = touches_in_order(world, false);
+        CHECK(grid == loop);
+        CHECK(loop.size() > 20); // dense enough to mean something
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "objects nobody can meet hand over no pair and change nothing") {
+    World world;
+    Rng rng;
+    // Two hundred piled up with masks of 0 on a layer no mask has, and a few
+    // that do collide among them.
+    for (int i = 0; i < 200; ++i) {
+        auto &o = world.spawn({ .position = { rng.range(-5, 5), rng.range(-5, 5) },
+                                .shape = rmp::rect({ 10, 10 }) });
+        o.collision_layer = 8;
+        o.collision_mask = 0;
+    }
+    for (int i = 0; i < 5; ++i) {
+        world.spawn({ .position = { rng.range(-5, 5), rng.range(-5, 5) },
+                      .shape = rmp::rect({ 10, 10 }) });
+    }
+    CHECK(touches_in_order(world, true) == touches_in_order(world, false));
+    // Only the five meet: ten pairs, and the two hundred hand over none.
+    CHECK(rmp::objects::detail::candidates_for_tests(world) == 10);
+    CHECK(touches_in_order(world, true).size() == 10);
+}
+
 TEST_CASE_FIXTURE(Fixture, "they agree when everything is far apart") {
     // The other degenerate case: a huge, nearly empty world, which is where a
     // grid is tempted to allocate millions of buckets and where the fallback

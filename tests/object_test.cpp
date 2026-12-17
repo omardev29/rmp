@@ -19,7 +19,10 @@
 #include <rmp/object.h>
 #include <rmp/scene.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <string>
 #include <vector>
@@ -1108,6 +1111,34 @@ TEST_CASE_FIXTURE(Fixture, "the draw order is layer first, then creation order")
     // a before c: same layer, and a was made first.
     CHECK(order[2] == &a);
     CHECK(order[3] == &c);
+}
+
+TEST_CASE_FIXTURE(Fixture, "the draw order is the stable sort by layer, frame after frame") {
+    // draw_order() skips its sort when the list is already in layer order
+    // (src/rmp/CLAUDE.md, "The draw order"): whatever the layers do between
+    // frames, what it returns must be what a stable sort by layer of the
+    // objects in creation order gives.
+    World world;
+    std::vector<rmp::Object *> made;
+    for (int i = 0; i < 40; ++i) made.push_back(&world.spawn({ .layer = i % 3 }));
+    std::uint32_t state = 12345;
+    const auto next = [&state] {
+        state = state * 1664525U + 1013904223U;
+        return state >> 8;
+    };
+    for (int frame = 0; frame < 50; ++frame) {
+        // Some frames change nothing (the skip), some a layer or two, some all.
+        const unsigned changes = next() % 4 == 0 ? 0 : next() % 8;
+        for (unsigned c = 0; c < changes; ++c) {
+            made[next() % made.size()]->layer = static_cast<int>(next() % 5) - 2;
+        }
+        if (frame % 7 == 0) {
+            for (std::size_t i = 0; i < made.size(); ++i) made[i]->layer = 1; // all on one layer
+        }
+        std::vector<rmp::Object *> expected = made;
+        std::ranges::stable_sort(expected, {}, [](const auto &o) { return o->layer; });
+        CHECK(rmp::objects::detail::draw_order(world) == expected);
+    }
 }
 
 TEST_CASE_FIXTURE(Fixture, "invisible and destroyed objects are not drawn") {

@@ -14,6 +14,7 @@
 
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <raylib.h> // Vector2
@@ -144,6 +145,10 @@ int touching_pairs_for_tests(const Scene &scene, bool use_grid, Object **out, in
 
 // How many pairs the broad phase gathered -- and sorted -- in one pass over the
 // scene: never more than every pair there is, however the objects share cells.
+// The order candidate_pairs() hands its pairs over in (collision.cpp's
+// order_pairs()), on a list a test makes: it must be std::ranges::sort's.
+std::vector<std::pair<int, int>> order_pairs_for_tests(std::vector<std::pair<int, int>> pairs,
+                                                       int objects);
 std::size_t candidates_for_tests(const Scene &scene);
 
 // The hits a ray finds, nearest first, walking the grid -- which is what
@@ -198,6 +203,10 @@ void release_behaviors(Object &object);
 // a plain stack variable -- which is how a behavior is meant to be tested,
 // since it needs no scene and no window.
 int behavior_count(const Object &object);
+// The hook bits an object's record holds, and the bits its live behaviors
+// really have: the first must always contain the second (behavior.cpp, Owner).
+unsigned hook_mask_for_tests(const Object &object);
+unsigned live_hooks_for_tests(const Object &object);
 void reset_behaviors_for_tests();
 
 // A number that changes whenever the framework knows the world may have moved:
