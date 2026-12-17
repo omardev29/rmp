@@ -57,6 +57,11 @@ WINDOW = (320, 180)
 # same every run, so a few frames say it; the wall clock wants more.
 CALLGRIND_WARM, CALLGRIND_FRAMES = 10, 20
 WALL_WARM, WALL_FRAMES, WALL_REPEATS = 30, 240, 5
+# A case of fewer objects than this plays more frames for the wall clock: a frame
+# of a hundred squares is 0.06 ms, and 240 of them were too short a run for the
+# machine's noise to even out -- moving_100 read 0.91x on one runner and 1.30x on
+# another, both at the same instructions.
+SMALL_CASE, SMALL_FRAMES = 1000, 1200
 
 # The margins (Omar, 2026-12-17).
 IR_QUIET, IR_FAIL = 1.5, 10.0
@@ -302,12 +307,13 @@ def measure(case: Case, build: Path, with_ir: bool) -> Line:
         rmp_ir = _instructions(rmp, case.play, case.n, work / f"{case.name}.rmp.out")
         raylib_ir = _instructions(raylib, case.raylib[0], case.raylib[1],
                                   work / f"{case.name}.raylib.out")
+    frames = SMALL_FRAMES if case.n < SMALL_CASE and case.play != "scenes" else WALL_FRAMES
     rmp_times, raylib_times = [], []
     for _ in range(WALL_REPEATS):
         # In turn, so a busy moment of the machine falls on both.
-        rmp_times.append(_median_ms(_play(rmp, _env(case.play, case.n, WALL_WARM, WALL_FRAMES))))
+        rmp_times.append(_median_ms(_play(rmp, _env(case.play, case.n, WALL_WARM, frames))))
         raylib_times.append(_median_ms(_play(raylib, _env(case.raylib[0], case.raylib[1],
-                                                          WALL_WARM, WALL_FRAMES))))
+                                                          WALL_WARM, frames))))
     base = statistics.median(raylib_times)
     ratio = statistics.median(rmp_times) / base if base > 0 else None
     return Line(rmp_ir, raylib_ir, round(ratio, 3) if ratio is not None else None,
