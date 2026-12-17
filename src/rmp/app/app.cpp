@@ -390,6 +390,8 @@ void begin_frame() {
     begin_pace();
     // The language's tables again, when a watched one changed.
     // And its font, once the game has used a text or the UI.
+    // WARNING (src/rmp/CLAUDE.md, "The UI and the texts join the frame only
+    // when used"): never a direct call into rmp::lang from here.
     rmp::detail::text_begin_frame();
     rmp::input::detail::begin_frame();
     // And the UI's frame, for a game with its own frame hook: one UI frame

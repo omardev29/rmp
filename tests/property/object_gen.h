@@ -256,6 +256,24 @@ inline std::vector<std::pair<int, int>> pairs_of(const rmp::Scene &scene, bool u
     return out;
 }
 
+// The touching pairs as ids, in the order detect() found them -- the order the
+// callbacks run in, which pairs_of() sorts away.
+inline std::vector<std::pair<int, int>> touches_in_order(const rmp::Scene &scene,
+                                                         bool use_grid) {
+    constexpr std::size_t CAPACITY = 4096;
+    // NOLINTNEXTLINE(custom-rmp-raw-pointer): touching_pairs_for_tests' out array
+    std::vector<rmp::Object *> raw(CAPACITY * 2, nullptr);
+    const int n = rmp::objects::detail::touching_pairs_for_tests(
+        scene, use_grid, raw.data(), static_cast<int>(CAPACITY));
+    std::vector<std::pair<int, int>> out;
+    out.reserve(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        out.emplace_back(id_of(*raw[static_cast<std::size_t>(i) * 2]),
+                         id_of(*raw[(static_cast<std::size_t>(i) * 2) + 1]));
+    }
+    return out;
+}
+
 } // namespace rmp::test::world
 
 namespace rmp {

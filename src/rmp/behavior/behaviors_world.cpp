@@ -486,6 +486,8 @@ void Animator::_late_update(Object &self, float delta) {
         return;
     }
     if (self.sprite.playing() != chosen) self.sprite.play(chosen, !once);
+    // WARNING -- OPTIMISED (src/rmp/CLAUDE.md, "Animator's tag"): no string
+    // built a frame; `chosen` must stay the tag play() was handed.
     if (ours.chosen != chosen) ours.chosen.assign(chosen);
 }
 

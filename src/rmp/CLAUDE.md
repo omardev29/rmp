@@ -1,0 +1,187 @@
+# src/rmp/CLAUDE.md -- the code that is fast because it is fragile
+
+Read this before changing anything under `src/rmp/` (Omar, 2026-12-17). The
+repository's `CLAUDE.md` is the map and the rules; this file is the list of
+places where the framework is faster than the plain way of writing it, what
+each one assumes, what breaks it, and the test that says so. Every place listed
+here carries a `CRITICAL` or `WARNING` comment in the code that points back to
+its section.
+
+**The rule for all of them.** An optimisation here may change how much work is
+done, never what a game sees: the same hooks called in the same order, the
+same pairs, the same pixels. Each has a test that compares it against the plain
+way (or holds the invariant it needs), and each test was seen red on a broken
+copy before it was trusted. If a change makes one of those tests fail, the
+change is wrong, not the test. If a change makes an invariant below false,
+take the optimisation out in the same commit -- a slower framework is a bug
+report; a framework that skips a hook is a game that breaks in silence.
+
+**How it is measured.** `tools/perf_check.py` (`rmp test perf`, CI's `perf`
+job, eight runners) plays 22 cases against plain raylib and holds them to
+`tools/perf_budget.txt`. A change here that moves a line moves it in the same
+pull request, with the before and after in its description.
+
+---
+
+## The collision pass (`scene/collision.cpp`)
+
+**`candidate_pairs()` filters before it orders.** A pair is pushed only when
+`would_meet()` says detect() would act on it: `layers_interact()` and
+`boxes_overlap()` of the swept boxes -- exactly the two checks `detect()`'s
+loop starts with, in that order. Objects whose mask touches no layer in the
+scene and whose layer no mask touches (`active`) are skipped before their
+neighbours are read. With ten thousand objects at mask 0 the grid made and
+sorted every pair that shared a cell, and `detect()` threw away every one:
+4 200 instructions an object a frame.
+
+- **Breaks it:** `detect()` doing anything with a pair before those two checks
+  (counting it, reporting it, a callback); `would_meet()` reading anything but
+  the two entries; the `active` test made stricter than "can meet anyone".
+- **Holds it:** "the grid hands the pairs over in the loop's order" and
+  "objects nobody can meet hand over no pair and change nothing"
+  (`tests/collision_test.cpp`); the property "the grid hands the pairs over in
+  the loop's order, layers and all" (`tests/property/collision_prop.cpp`); the
+  existing "the grid and the O(n^2) loop agree". `use_grid = false` in
+  `detect()` is the plain loop, unfiltered on purpose: it is the reference.
+
+**`order_pairs()` is a counting sort, not a comparison sort.** By the first
+object, then each run by the second. The order is behaviour -- the
+`_collision` callbacks run in it -- and it must be exactly
+`std::ranges::sort` by `(a, b)`, which is unique only because no pair is
+handed over twice (the corner-cell rule in `candidate_pairs()`).
+
+- **Breaks it:** a pair handed over twice; a sort of the runs that is not by
+  `b`; reusing `broad.firsts` or `broad.ordered` from inside a callback (they
+  are the pass's scratch, like `broad.pairs`).
+- **Holds it:** "the pairs come out in (a, b) order, exactly as a sort puts
+  them" (`order_pairs_for_tests()`).
+
+## Behavior walks (`behavior/behavior.cpp`)
+
+**A walk whose hook no behavior has does not happen.** `Owner::hooks` holds
+the hooks of the object's behaviors; `update_behaviors()`,
+`late_update_behaviors()`, `draw_behaviors()` and `collide_behaviors()` return
+at once when theirs is not in it. An Orbit has no `_collision`, so a dense scene's
+110 000 touching pairs a frame walked both objects' lists for nothing.
+
+- **THE INVARIANT:** `hooks` holds AT LEAST every hook of every attached,
+  non-dead behavior. More is only slower; less is a hook silently never
+  called. So it is ORed in by `attach()` (before `ready()`, which may start a
+  walk), recomputed by `rehook()` after the list itself changed (an erase in
+  `detach()`, `compact()`), zeroed only with the record (`owner_for()`,
+  `release_behaviors()`, `reset_behaviors_for_tests()`), and never cleared bit
+  by bit. Pausing (`enable<B>(false)`) leaves it alone.
+- **Breaks it:** a new hook in `BehaviorOps` (`include/rmp/object.h`) without
+  a bit in `hooks_of()` and an early return in its walk; a new way to add an
+  entry to `Owner::list` that does not OR `hooks`; clearing a bit when one
+  behavior goes while another with the same hook stays.
+- **Holds it:** "a behavior's hooks are always in its object's mask", "a
+  behavior added inside a walk is drawn the same frame", "a walk with no hook
+  to call calls nothing and leaves nothing" (`tests/behavior_test.cpp`); the
+  property "a skipped walk never skips a hook, whatever is attached, removed or
+  paused" (`tests/property/behavior_prop.cpp`), which plays random attaches,
+  removes, pauses and walks against a model and checks every call.
+
+**`compact()` runs only when a walk left a dead entry (`dirty`).** Dead entries
+exist only between a `detach()` inside a walk and that walk's end.
+
+- **Breaks it:** anything else that marks an entry `dead` without setting
+  `dirty`: the entry stays forever, `behavior_count()` is still right (it skips
+  dead ones), and Collectible's magnets, which read the list's size
+  (`only_magnet()`), quietly stop reusing their candidates.
+
+**A walk keeps the record it started with while the object names the same
+slot.** Each iteration used to look the record up again, because the user's
+code may release the object's behaviors and the record may be recycled by
+another object. Now it compares the slot and looks up only when it changed.
+`owners()` is a `std::deque`, which never moves an element: the slot IS the
+record.
+
+- **Breaks it:** making `owners()` a container that moves its elements (a
+  `std::vector`), which also breaks the pointer every walk keeps across the
+  user's code.
+- **Holds it:** "a record recycled inside its old object's walk ends that walk"
+  (`tests/behavior_test.cpp`).
+
+## The draw order (`scene/object.cpp`, `draw_order()`)
+
+The list is built in creation order and stable-sorted by `layer`; when no
+layer is out of order it already is the sorted list, so the sort is skipped.
+
+- **Breaks it:** a second sort key, or building the list in another order --
+  either way take the `is_sorted` check out with it.
+- **Holds it:** "the draw order is the stable sort by layer, frame after frame"
+  (`tests/object_test.cpp`).
+
+## Collectible's magnets (`scene/object.cpp`, `behavior/behavior.cpp`)
+
+Astra's (pull requests #102 and #104). Consecutive "plain" pickups -- an
+`Object` of no subclass (`typeid`), `Edge::NONE`, not `solid`, whose only
+behavior is a live, unpaused, uncollected `Collectible` with a magnet
+(`plain_magnet()`, `only_magnet()`) -- reuse the list of collectors the first
+of them found (`MagnetRun`, `nearest_offset()`), up to four masks and 32
+collectors a mask; past that, the full scan.
+
+- **The invariant:** between two plain pickups of one run, NO game code runs.
+  `collision_layer` is a public field anyone may write, so a hook, a callback
+  or a report sink between two pickups could change who collects, and the
+  reused list would be wrong. The run ends (`run.clear()`) at every object
+  that is not plain, at `bump_world_version()`, at the end of `update()`
+  (`MagnetScope`), and when the count of reports changed (`can_reuse()`: a
+  report sink is game code and may re-enter).
+- **Breaks it:** a callback, a hook or a report added anywhere on the path from
+  one pickup's `update_behaviors()` to the next's, unless it ends the run
+  BEFORE it is entered; a new kind of object counted as plain; a new field
+  `nearest_offset()` should read and does not.
+- **Holds it:** the magnet tests of `tests/behaviors_more_test.cpp`, and the
+  scene-walk counter (`RMP_TEST_SCENE_WALKS`, in the test build alone) that
+  says how many full scans a frame made.
+
+## Animator's tag (`behavior/behaviors_world.cpp`)
+
+`Animator::_late_update()` assigns the chosen tag only when it changed
+(`ours.chosen.assign()`): no string built a frame for every animated object.
+Harmless unless `chosen` stops being the tag `play()` was given.
+
+## Named resources and animation tags (`assets/resource.cpp`, `assets/animation.cpp`)
+
+Astra's (#100). The table finds a resource by its name through an
+`unordered_multimap` keyed by `std::string_view`s that BORROW the slots'
+names; an Aseprite sheet is decoded once and its tags are indexed the same way.
+
+- **The invariant:** a slot never moves (the borrowed views point into it), and
+  `empty()` takes the name's entry out of the index BEFORE the name is
+  released. A sheet's tag index lives exactly as long as the tags it borrows.
+- **Breaks it:** storing the slots in a container that moves them; releasing or
+  renaming a slot's name anywhere but through `empty()`; keeping a tag index
+  past its sheet.
+
+## The UI and the texts join the frame only when used (#105)
+
+Not a speed but a size: the app's frame and the scene stack reach Clay, the
+UI's fonts, the blur and `rmp::lang` only through `ui::detail::frame_hooks()`
+and `rmp::detail::text_begin_frame()`/`text_end()`, which the UI fills when it
+first starts, a notice is queued or a blur is asked for, and `rmp::lang` when
+it is first used. A game with no menu is about 280 KB smaller.
+
+- **The invariant:** each hook is called only where its work could not have
+  happened before it was filled (a frame open, a notice queued, a blur asked),
+  and the core never names a UI or text function directly.
+- **Breaks it:** a direct call from `app/`, `scene/` or `input/` into the
+  UI's heavy half; a default in `providers` that names the fonts or the measure.
+  Nothing gates the size yet but the size budget's lines; the release of a
+  one-scene game with no menu must not grow back to 1.18 MB.
+
+---
+
+## Before you push a change under src/rmp/
+
+1. Read the section above for every file you touched.
+2. `rmp test` (the unit tests and the properties above run there) and, in the
+   pinned image, `./rmp ci tidy` and `rmp test coverage`.
+3. `rmp test perf` for a change in a hot path -- the collision pass, the
+   walks, `update()`, `draw()`, the assets -- and the new lines of
+   `tools/perf_budget.txt` in the same pull request when they move.
+4. A new optimisation gets a section here, a `CRITICAL`/`WARNING` comment that
+   names it, and a test that compares it with the plain way -- seen red on a
+   copy that breaks it.

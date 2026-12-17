@@ -54,10 +54,30 @@ struct Attached {
     bool paused = false;
 };
 
+// =============================================================================
+// CRITICAL -- OPTIMISED CODE, READ src/rmp/CLAUDE.md ("Behavior walks") BEFORE
+// CHANGING Owner, attach(), detach(), compact(), end_walk() OR ANY *_behaviors()
+// WALK BELOW.
+//
+// `hooks` lets a walk that would call nothing not happen at all: an Orbit has no
+// _collision, so the 110 000 touching pairs a frame of a dense scene walked
+// both objects' lists for no call. THE INVARIANT: `hooks` holds AT LEAST every
+// hook of every attached behavior that is not dead. More is only slower; LESS IS
+// A HOOK SILENTLY NEVER CALLED. So it is only ever ORed into (attach()) or
+// recomputed from the list (rehook()), never cleared bit by bit, and pausing a
+// behavior leaves it alone. "a behavior's hooks are always in its object's
+// mask" (behavior_test.cpp) and the property of the same name hold it after any
+// sequence of attach, detach, pause and walk, from inside the hooks too.
+//
+// `dirty` says a walk left a dead entry behind. compact() runs only then; dead
+// entries exist only between a detach() inside a walk and that walk's end.
+// =============================================================================
 struct Owner {
     Object *object = nullptr; // null when the record is free
     std::vector<Attached> list;
     int walking = 0; // how many passes are inside this list right now
+    unsigned hooks = 0; // a superset of the hooks of the list's live behaviors
+    bool dirty = false; // a dead entry waits for compact()
 };
 
 // One record per object that has ever had a behavior, found by the index the
@@ -112,8 +132,33 @@ Owner &owner_for(Object *object) {
     owner.object = object;
     owner.list.clear();
     owner.walking = 0;
+    owner.hooks = 0;
+    owner.dirty = false;
     Storage::set_behavior_slot(*object, slot);
     return owner;
+}
+
+// The hook bits of Owner::hooks.
+constexpr unsigned HOOK_UPDATE = 1U << 0;
+constexpr unsigned HOOK_LATE_UPDATE = 1U << 1;
+constexpr unsigned HOOK_DRAW = 1U << 2;
+constexpr unsigned HOOK_COLLISION = 1U << 3;
+
+unsigned hooks_of(const detail::BehaviorOps &ops) {
+    return (ops.update != nullptr ? HOOK_UPDATE : 0U) |
+        (ops.late_update != nullptr ? HOOK_LATE_UPDATE : 0U) |
+        (ops.draw != nullptr ? HOOK_DRAW : 0U) |
+        (ops.collision != nullptr ? HOOK_COLLISION : 0U);
+}
+
+// CRITICAL: the one place `hooks` may lose a bit -- recomputed from every entry
+// that is not dead, after the list itself changed.
+void rehook(Owner &owner) {
+    unsigned hooks = 0;
+    for (const Attached &a : owner.list) {
+        if (!a.dead) hooks |= hooks_of(*a.ops);
+    }
+    owner.hooks = hooks;
 }
 
 // Take out what detach() marked. Only ever called with no pass inside the list.
@@ -121,6 +166,8 @@ void compact(Owner &owner) {
     const auto gone =
         std::ranges::remove_if(owner.list, [](const Attached &a) { return a.dead; });
     owner.list.erase(gone.begin(), gone.end());
+    owner.dirty = false;
+    rehook(owner);
 }
 
 // The end of one pass over an object's behaviors. The owner is looked up again
@@ -131,7 +178,11 @@ void end_walk(const Object &object) {
     Owner *owner = owner_of(&object);
     if (owner == nullptr) return;
     if (owner->walking > 0) --owner->walking;
-    if (owner->walking == 0) compact(*owner);
+    // WARNING: only when a walk left a dead entry behind (`dirty`). Anything
+    // else that marks an entry dead must set `dirty` too, or it stays forever --
+    // and Collectible's magnets, which read the list's size (only_magnet()),
+    // quietly stop reusing their candidates.
+    if (owner->walking == 0 && owner->dirty) compact(*owner);
 }
 
 } // namespace
@@ -147,6 +198,8 @@ void *attach(Object &self, int type, const BehaviorOps &ops, std::shared_ptr<voi
     void *raw = data.get();
     Owner &owner = owner_for(&self);
     owner.list.push_back(Attached{ type, std::move(data), &ops, false, false });
+    // CRITICAL: before ready() -- its code may start a walk of this object.
+    owner.hooks |= hooks_of(ops);
     if (ops.ready != nullptr) ops.ready(raw, self);
     return raw;
 }
@@ -196,12 +249,18 @@ void detach(Object &self, int type) {
         // then steps over one of them -- so a behavior that removes itself from
         // its own _update, which is what a one-shot intro or a state-machine
         // step IS, silently cost its neighbour a frame.
+        //
+        // CRITICAL: a dead entry sets `dirty`, so the walk's end compacts it; an
+        // erased one recomputes `hooks`. `hooks` is not cleared while marked: a
+        // superset is right, and the walk in progress may still be on its way.
         if (owner->walking > 0) {
             owner->list[i].dead = true;
             owner->list[i].type = 0;
             owner->list[i].data.reset();
+            owner->dirty = true;
         } else {
             owner->list.erase(owner->list.begin() + static_cast<std::ptrdiff_t>(i));
+            rehook(*owner);
         }
         if (a.ops->end != nullptr) a.ops->end(a.data.get(), self);
         return; // `a` goes out of scope here, and the behavior with it
@@ -212,6 +271,9 @@ void detach(Object &self, int type) {
 
 namespace objects::detail {
 
+// WARNING -- part of the magnets' reuse (src/rmp/CLAUDE.md, "Collectible's
+// magnets"): it reads the list's SIZE, so a dead entry left uncompacted (see
+// Owner::dirty) makes every pickup take the full scan.
 bool only_magnet(const Object &object) {
     const int slot = Storage::behavior_slot(object);
     if (slot < 0) return false;
@@ -229,6 +291,10 @@ bool only_magnet(const Object &object) {
 void update_behaviors(Object &object, float delta) {
     Owner *owner = owner_of(&object);
     if (owner == nullptr) return;
+    // WARNING: no behavior here has this hook, so the walk would call nothing.
+    // Right only while Owner::hooks keeps its invariant (see Owner).
+    if ((owner->hooks & HOOK_UPDATE) == 0) return;
+    const int slot = Storage::behavior_slot(object);
 
     // A snapshot of the count, so a behavior added from inside an _update gets
     // its _ready now and its first _update next frame. Adding to the list being
@@ -240,7 +306,12 @@ void update_behaviors(Object &object, float delta) {
         // Looked up again every iteration: _update is the user's code, it can
         // add or remove behaviors and it can spawn objects, and any of those
         // moves the vectors underneath.
-        Owner *live = owner_of(&object);
+        // WARNING -- OPTIMISED (src/rmp/CLAUDE.md, "Behavior walks"): the record
+        // this walk started with while the object still names the same slot --
+        // owners() is a deque, which never moves a record -- and a lookup only
+        // when the slot changed (the object released, its record recycled).
+        // Making owners() a container that moves its elements breaks this.
+        Owner *live = Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
         if (live == nullptr || i >= live->list.size()) break;
         const Attached a = live->list[i];
         if (a.dead || a.paused) continue;
@@ -253,10 +324,19 @@ void update_behaviors(Object &object, float delta) {
 void late_update_behaviors(Object &object, float delta) {
     Owner *owner = owner_of(&object);
     if (owner == nullptr) return;
+    // WARNING: no behavior here has this hook, so the walk would call nothing.
+    // Right only while Owner::hooks keeps its invariant (see Owner).
+    if ((owner->hooks & HOOK_LATE_UPDATE) == 0) return;
+    const int slot = Storage::behavior_slot(object);
     const std::size_t count = owner->list.size();
     ++owner->walking;
     for (std::size_t i = 0; i < count; ++i) {
-        Owner *live = owner_of(&object);
+        // WARNING -- OPTIMISED (src/rmp/CLAUDE.md, "Behavior walks"): the record
+        // this walk started with while the object still names the same slot --
+        // owners() is a deque, which never moves a record -- and a lookup only
+        // when the slot changed (the object released, its record recycled).
+        // Making owners() a container that moves its elements breaks this.
+        Owner *live = Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
         if (live == nullptr || i >= live->list.size()) break;
         const Attached a = live->list[i];
         if (a.dead || a.paused) continue;
@@ -270,10 +350,19 @@ void late_update_behaviors(Object &object, float delta) {
 void draw_behaviors(Object &object) {
     Owner *owner = owner_of(&object);
     if (owner == nullptr) return;
+    // WARNING: no behavior here has this hook, so the walk would call nothing.
+    // Right only while Owner::hooks keeps its invariant (see Owner).
+    if ((owner->hooks & HOOK_DRAW) == 0) return;
+    const int slot = Storage::behavior_slot(object);
     const std::size_t count = owner->list.size();
     ++owner->walking;
     for (std::size_t i = 0; i < count; ++i) {
-        Owner *live = owner_of(&object);
+        // WARNING -- OPTIMISED (src/rmp/CLAUDE.md, "Behavior walks"): the record
+        // this walk started with while the object still names the same slot --
+        // owners() is a deque, which never moves a record -- and a lookup only
+        // when the slot changed (the object released, its record recycled).
+        // Making owners() a container that moves its elements breaks this.
+        Owner *live = Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
         if (live == nullptr || i >= live->list.size()) break;
         const Attached a = live->list[i];
         if (a.dead || a.paused) continue;
@@ -285,10 +374,19 @@ void draw_behaviors(Object &object) {
 void collide_behaviors(Object &object, Object &other) {
     Owner *owner = owner_of(&object);
     if (owner == nullptr) return;
+    // WARNING: no behavior here has this hook, so the walk would call nothing.
+    // Right only while Owner::hooks keeps its invariant (see Owner).
+    if ((owner->hooks & HOOK_COLLISION) == 0) return;
+    const int slot = Storage::behavior_slot(object);
     const std::size_t count = owner->list.size();
     ++owner->walking;
     for (std::size_t i = 0; i < count; ++i) {
-        Owner *live = owner_of(&object);
+        // WARNING -- OPTIMISED (src/rmp/CLAUDE.md, "Behavior walks"): the record
+        // this walk started with while the object still names the same slot --
+        // owners() is a deque, which never moves a record -- and a lookup only
+        // when the slot changed (the object released, its record recycled).
+        // Making owners() a container that moves its elements breaks this.
+        Owner *live = Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
         if (live == nullptr || i >= live->list.size()) break;
         const Attached a = live->list[i];
         if (a.dead || a.paused) continue;
@@ -311,6 +409,8 @@ void release_behaviors(Object &object) {
     owner.list.clear();
     owner.object = nullptr;
     owner.walking = 0;
+    owner.hooks = 0;
+    owner.dirty = false;
     owner_pool.free_slots.push_back(slot);
 
     for (const Attached &a : taken) {
@@ -318,6 +418,21 @@ void release_behaviors(Object &object) {
         if (a.ops->end != nullptr) a.ops->end(a.data.get(), object);
     }
     // `taken` goes out of scope here, and every behavior with it.
+}
+
+unsigned hook_mask_for_tests(const Object &object) {
+    const int slot = Storage::behavior_slot(object);
+    return slot < 0 ? 0U : owners()[static_cast<std::size_t>(slot)].hooks;
+}
+
+unsigned live_hooks_for_tests(const Object &object) {
+    const int slot = Storage::behavior_slot(object);
+    if (slot < 0) return 0U;
+    unsigned hooks = 0;
+    for (const Attached &a : owners()[static_cast<std::size_t>(slot)].list) {
+        if (!a.dead) hooks |= hooks_of(*a.ops);
+    }
+    return hooks;
 }
 
 int behavior_count(const Object &object) {
@@ -341,6 +456,8 @@ void reset_behaviors_for_tests() {
         owner.list.clear(); // and the behaviors with it
         owner.object = nullptr;
         owner.walking = 0;
+        owner.hooks = 0;
+        owner.dirty = false;
     }
     owners().clear();
     owner_pool.free_slots.clear();

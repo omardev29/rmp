@@ -100,6 +100,20 @@ TEST_SUITE("property: collision") {
                 rmp::objects::detail::update(scene, *delta());
                 RC_ASSERT(world::pairs_of(scene, true) == world::pairs_of(scene, false));
             });
+        rmp::test::check("collision: the grid hands the pairs over in the loop's order, "
+                         "layers and all",
+                         [] {
+                             // The optimised broad phase filters pairs by layer and box
+                             // before it orders them (src/rmp/CLAUDE.md): the sequence, not
+                             // only the set, must stay the loop's -- it is the order every
+                             // _collision runs in.
+                             const world::Fresh fresh;
+                             world::World scene;
+                             world::spawn_all(scene, *world::things(40));
+                             rmp::objects::detail::update(scene, *delta());
+                             RC_ASSERT(world::touches_in_order(scene, true) ==
+                                       world::touches_in_order(scene, false));
+                         });
         rmp::test::check(
             "collision: a pair is two live objects whose layers meet, each pair once",
             [] {

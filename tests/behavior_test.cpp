@@ -25,6 +25,8 @@
 #include <cstddef>
 #include <ctime>
 #include <limits>
+#include <optional>
+#include <functional>
 #include <new>
 #include <string>
 #include <vector>
@@ -174,6 +176,124 @@ TEST_CASE_FIXTURE(Fixture,
     rmp::objects::detail::update_behaviors(object, 0.1f);
     CHECK(fat.updates == 2);
     CHECK(&*object.get<Fat>() == &fat);
+}
+
+// ---------------------------------------------------------------------------
+// The optimised walks (src/rmp/CLAUDE.md, "Behavior walks"): a walk whose hook
+// no behavior has does not happen, so the object's hook mask must always hold
+// every hook of every live behavior. These hold that, from outside the walks
+// and from inside them.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+bool mask_holds_every_hook(const rmp::Object &o) {
+    const unsigned mask = rmp::objects::detail::hook_mask_for_tests(o);
+    const unsigned live = rmp::objects::detail::live_hooks_for_tests(o);
+    return (mask & live) == live;
+}
+
+struct Drawer {
+    int draws = 0;
+    void _update(rmp::Object &, float) {} // a behavior has one of the two updates
+    void _draw(rmp::Object &) { ++draws; }
+};
+
+// Takes itself off in its own _update and puts a Drawer on in its place: the
+// Drawer's _draw must run in the same frame's draw walk.
+struct Swapper {
+    void _update(rmp::Object &self, float) {
+        self.remove<Swapper>();
+        self.add<Drawer>();
+    }
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(Fixture, "a behavior's hooks are always in its object's mask") {
+    Loose o;
+    CHECK(mask_holds_every_hook(o)); // nothing attached, nothing owed
+    o.add<Minimal>();
+    CHECK(mask_holds_every_hook(o));
+    o.add<Chatty>({ .name = "c" });
+    CHECK(mask_holds_every_hook(o));
+    // Paused, its hooks stay in the mask: pausing is not removing.
+    o.enable<Chatty>(false);
+    CHECK(mask_holds_every_hook(o));
+    o.enable<Chatty>(true);
+    trace.log.clear();
+    rmp::objects::detail::draw_behaviors(o);
+    CHECK(trace.log == "c.draw");
+    // Removed outside a walk, the mask is the list's again: no draw left.
+    o.remove<Chatty>();
+    CHECK(mask_holds_every_hook(o));
+    CHECK(rmp::objects::detail::hook_mask_for_tests(o) ==
+          rmp::objects::detail::live_hooks_for_tests(o));
+    trace.log.clear();
+    rmp::objects::detail::draw_behaviors(o);
+    CHECK(trace.log.empty());
+}
+
+TEST_CASE_FIXTURE(Fixture, "a behavior added inside a walk is drawn the same frame") {
+    Loose o;
+    o.add<Swapper>();
+    rmp::objects::detail::update_behaviors(o, 0.016f);
+    CHECK(mask_holds_every_hook(o));
+    // The Swapper's dead entry is gone once the walk is over: one behavior.
+    CHECK(rmp::objects::detail::behavior_count(o) == 1);
+    rmp::objects::detail::draw_behaviors(o);
+    REQUIRE(o.get<Drawer>());
+    CHECK(o.get<Drawer>()->draws == 1);
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "a walk with no hook to call calls nothing and leaves nothing") {
+    Loose o;
+    Loose other;
+    o.add<Minimal>(); // _update only
+    rmp::objects::detail::collide_behaviors(o, other);
+    rmp::objects::detail::draw_behaviors(o);
+    rmp::objects::detail::late_update_behaviors(o, 0.016f);
+    CHECK(o.get<Minimal>()->updates == 0);
+    CHECK(rmp::objects::detail::behavior_count(o) == 1);
+    rmp::objects::detail::update_behaviors(o, 0.016f);
+    CHECK(o.get<Minimal>()->updates == 1);
+}
+
+namespace {
+
+// Lets its object's record go from inside the object's own walk, and hands the
+// freed record to another object at once.
+struct Releaser {
+    std::optional<std::reference_wrapper<rmp::Object>> next_owner;
+    void _update(rmp::Object &self, float) {
+        rmp::objects::detail::release_behaviors(self);
+        // Two, so the recycled record has an entry where this walk goes next:
+        // a walk that kept the record would run the new owner's Minimal.
+        if (next_owner) {
+            next_owner->get().add<Spin>();
+            next_owner->get().add<Minimal>();
+        }
+    }
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(Fixture,
+                  "a record recycled inside its old object's walk ends that walk") {
+    // The walk keeps the record it started with while the object still names
+    // its slot. Released and given to another object mid-walk, the slot is
+    // not the object's any more, and the walk must stop -- never run the new
+    // owner's behaviors as if they were this object's.
+    Loose o;
+    Loose other;
+    o.add<Releaser>({ .next_owner = std::ref<rmp::Object>(other) });
+    o.add<Minimal>();
+    rmp::objects::detail::update_behaviors(o, 0.016f);
+    REQUIRE(other.get<Minimal>());
+    CHECK(other.get<Minimal>()->updates == 0);
+    CHECK(rmp::objects::detail::behavior_count(o) == 0);
+    CHECK(mask_holds_every_hook(other));
 }
 
 TEST_CASE_FIXTURE(Fixture, "they run in the order they were added") {

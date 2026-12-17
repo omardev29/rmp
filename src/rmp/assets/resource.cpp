@@ -5,6 +5,12 @@
 // which is what makes two handles to the same name share one GPU object rather
 // than load it twice.
 //
+// =============================================================================
+// CRITICAL -- OPTIMISED CODE, READ src/rmp/CLAUDE.md ("Named resources and
+// animation tags") BEFORE CHANGING THE TABLE: its name index holds
+// std::string_views INTO the slots. A slot that moves, or a name released
+// before empty() takes its entry out, leaves the index pointing at freed memory.
+// =============================================================================
 // Slots have stable addresses. The name index borrows their strings until
 // empty() removes the corresponding entry, before releasing the name.
 //
@@ -50,6 +56,7 @@ namespace rmp::detail {
 
 namespace {
 
+// WARNING: borrows the sheet's tag names; it lives exactly as long as they do.
 using TagIndex = std::unordered_map<std::string_view, int>;
 
 struct SlotData {

@@ -991,6 +991,37 @@ here so that nobody "fixes" one back.
   Two disagreeing checks on
   `[dev] compiler` would have made `mingw` unusable, and the configure tests
   found it the day they existed. A context window ends; a gate does not.
+- **The framework's cost over raylib has a budget too, and both its measures
+  decide** (Omar, 2026-12-17). `tools/perf_check.py` plays 22 cases --
+  static, moving and orbiting squares, three behaviors an object, a bunnymark,
+  stacked scenes, objects made and destroyed every frame, and collisions on,
+  from 1 to 10 000 objects -- as `tests/perf/perf_rmp.cpp` writes them with
+  scenes and behaviors and as `tests/perf/perf_raylib.c` writes them in plain
+  raylib, in a release built for the software renderer (`build/perf`:
+  PRODUCTION_BUILD, PLATFORM=Memory, the smoke test's fixed step and a
+  320x180 window), and holds each to its line of `tools/perf_budget.txt`.
+  Callgrind's instructions a frame (deterministic to an instruction) have the
+  size budget's margins: 1.5 % in silence, 10 % with a warning, past that a
+  failure, either way; the wall time is the framework's over raylib's on the
+  same runner, the median of five played in turn, a warning from 10 % over
+  its line and a failure from 25 %, and a warning under it. The instructions
+  gate only in the pinned image; the perf job refuses to run without valgrind.
+  `rmp test perf [GROUP...]` plays the eight groups on one machine, CI's
+  `perf` job one a runner, eight side by side on every push and pull request,
+  and a release waits for it; `perf-budget`, in `rmp test` and the lint job,
+  holds the file to the cases. After a run, `gh run view RUN --log | python3
+  tools/perf_check.py --update -` is the one commit, with the reason.
+- **What is fast because it is fragile is written down where it lives**
+  (Omar, 2026-12-17). `src/rmp/CLAUDE.md` names every optimisation of the
+  framework that a plausible edit breaks -- the collision pass's pair filter
+  and its counting sort, the behavior walks' hook mask, dirty compaction and
+  kept record, the draw order's skipped sort, Collectible's magnets, the
+  named-resource index, the UI and texts joining the frame -- with what each
+  assumes, what breaks it and the test that holds it; each site carries a
+  `CRITICAL` or `WARNING` comment that names its section, and
+  `include/rmp/CLAUDE.md` sends a header's editor there first. An
+  optimisation changes how much work is done, never what a game sees, and
+  comes with a test against the plain way, seen red on a copy that breaks it.
 - **Every release binary has a size budget, and growing it is a decision.**
   `tools/size_budget.txt` holds the size of each binary a release ships -- per
   target, one per ABI for Android, unpacked and after UPX -- with the commit it
@@ -1146,7 +1177,7 @@ here so that nobody "fixes" one back.
   fixed list, `REPORT_ENV`: the environment can hold a token), glxinfo, the GL
   packages, the frames a second, the log and any sanitizer's report whole --
   for a run on a machine nobody here can reach.
-- **Ownership is RAII, everywhere, public headers included.**- **Ownership is RAII, everywhere, public headers included.** No owning raw
+- **Ownership is RAII, everywhere, public headers included.** No owning raw
   pointer, no bare `new`/`delete`/`malloc`/`free` under `include/rmp/` or
   `src/rmp/`; `tools/ownership_check.sh` is the ratchet and its exception list
   only shrinks. **No raw pointer and no C string in a declaration a game can

@@ -46,6 +46,7 @@
 #include <cstdlib>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace rmp {
@@ -563,6 +564,11 @@ struct {
     std::vector<Pair> pairs;
     std::vector<int> candidates;
     std::size_t handed_over = 0; // the pairs candidate_pairs() last gave, for a test
+    // candidate_pairs()' scratch: who can meet anybody at all, and the pairs
+    // put in order by their first object. See order_pairs().
+    std::vector<unsigned char> active;
+    std::vector<int> firsts;
+    std::vector<Pair> ordered;
 } broad;
 
 std::optional<CellSpan> span_of(float left, float top, float right, float bottom,
@@ -679,11 +685,94 @@ bool layers_interact(const Object &a, const Object &b) {
         (b.collision_mask & a.collision_layer) != 0;
 }
 
+// =============================================================================
+// CRITICAL -- OPTIMISED CODE, READ src/rmp/CLAUDE.md ("The collision pass")
+// BEFORE CHANGING ANYTHING FROM HERE TO THE END OF candidate_pairs().
+//
+// A pair is handed to detect() only when detect() would do something with it:
+// would_meet() is EXACTLY the two checks detect()'s loop starts with, in the
+// same order, so filtering here changes nothing but how many pairs get sorted.
+// With ten thousand objects whose masks are 0 the grid made and sorted every
+// pair that shared a cell and detect() threw every one away -- 4 200
+// instructions an object a frame, most of rmp's overhead over raylib.
+//
+// WARNING: if detect() ever acts on a pair before those two checks (counts it,
+// reports it, calls anything), would_meet() must stop filtering on what comes
+// after that. And it must stay a pure function of the two entries: the grid's
+// result has to be the O(n^2) loop's, pair for pair and IN ORDER, which
+// "the grid hands the pairs over in the loop's order" (collision_test.cpp) and
+// the property "the grid is the O(n^2) loop" hold.
+// =============================================================================
+bool would_meet(const Entry &a, const Entry &b) {
+    return layers_interact(*a.object, *b.object) && boxes_overlap(a.swept, b.swept);
+}
+
+// CRITICAL: the order the loop hands the pairs over -- by the first object, then
+// by the second -- in O(pairs + objects) instead of a comparison sort's
+// O(pairs log pairs): a counting sort on `a`, then each run of one `a` put in
+// order by `b` (a few pairs, an object's neighbours). The callbacks run in this
+// order, so it is behaviour, not a detail: the result must be EXACTLY what
+// std::ranges::sort by (a, b) gives, which is unique because no pair is handed
+// over twice (the corner-cell rule above). "the pairs come out in (a, b) order"
+// (collision_test.cpp) compares the two on random pair lists.
+void order_pairs(std::vector<Pair> &pairs, int objects) {
+    if (pairs.size() < 2) return;
+    std::vector<int> &firsts = broad.firsts;
+    firsts.assign(static_cast<std::size_t>(objects) + 1, 0);
+    for (const Pair &p : pairs) ++firsts[static_cast<std::size_t>(p.a) + 1];
+    for (std::size_t i = 1; i < firsts.size(); ++i) firsts[i] += firsts[i - 1];
+    std::vector<Pair> &ordered = broad.ordered;
+    ordered.resize(pairs.size());
+    // firsts[a] is the write head of a's run while placing, and the start of
+    // a+1's run afterwards: placing walks it forward exactly once per pair.
+    for (const Pair &p : pairs) {
+        ordered[static_cast<std::size_t>(firsts[static_cast<std::size_t>(p.a)]++)] = p;
+    }
+    std::size_t from = 0;
+    for (int a = 0; a < objects; ++a) {
+        const auto to = static_cast<std::size_t>(firsts[static_cast<std::size_t>(a)]);
+        if (to - from > 1) {
+            std::sort(ordered.begin() + static_cast<std::ptrdiff_t>(from),
+                      ordered.begin() + static_cast<std::ptrdiff_t>(to),
+                      [](const Pair &x, const Pair &y) { return x.b < y.b; });
+        }
+        from = to;
+    }
+    pairs.swap(ordered);
+}
+
 void candidate_pairs(const std::vector<Entry> &entries, const Grid &grid,
                      std::vector<Pair> *out) {
     out->clear();
     const int n = static_cast<int>(entries.size());
     const int cells = grid.cell_count();
+
+    // Who can meet anybody at all: an object whose mask touches no layer in the
+    // scene, and whose layer no mask in it touches, takes part in no pair, and
+    // is skipped without looking at its neighbours. The unions count the
+    // object's own layer and mask too, so this only ever keeps one too many --
+    // would_meet() still decides every pair.
+    unsigned any_layer = 0;
+    unsigned any_mask = 0;
+    for (const Entry &e : entries) {
+        any_layer |= e.object->collision_layer;
+        any_mask |= e.object->collision_mask;
+    }
+    std::vector<unsigned char> &active = broad.active;
+    active.assign(entries.size(), 0);
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const Object &o = *entries[i].object;
+        active[i] =
+            (o.collision_mask & any_layer) != 0 || (o.collision_layer & any_mask) != 0
+            ? 1
+            : 0;
+    }
+    const auto meets = [&](int a, int b) {
+        return active[static_cast<std::size_t>(a)] != 0 &&
+            active[static_cast<std::size_t>(b)] != 0 &&
+            would_meet(entries[static_cast<std::size_t>(a)],
+                       entries[static_cast<std::size_t>(b)]);
+    };
 
     // What the cells would hand over, each cell's every pair. Many objects
     // sharing many cells -- a volley of bullets whose sweeps cross the whole
@@ -707,7 +796,10 @@ void candidate_pairs(const std::vector<Entry> &entries, const Grid &grid,
         // pair, which is correct and is what the grid is an optimisation of,
         // and already in the order the grid's are sorted into below.
         for (int i = 0; i < n; ++i) {
-            for (int j = i + 1; j < n; ++j) out->push_back(Pair{ i, j });
+            if (active[static_cast<std::size_t>(i)] == 0) continue;
+            for (int j = i + 1; j < n; ++j) {
+                if (meets(i, j)) out->push_back(Pair{ i, j });
+            }
         }
         broad.handed_over = out->size();
         return;
@@ -720,6 +812,7 @@ void candidate_pairs(const std::vector<Entry> &entries, const Grid &grid,
         const auto to =
             static_cast<std::size_t>(grid.starts[static_cast<std::size_t>(c) + 1]);
         for (std::size_t i = from; i < to; ++i) {
+            if (active[static_cast<std::size_t>(grid.items[i])] == 0) continue;
             for (std::size_t j = i + 1; j < to; ++j) {
                 const int a = std::min(grid.items[i], grid.items[j]);
                 const int b = std::max(grid.items[i], grid.items[j]);
@@ -730,16 +823,15 @@ void candidate_pairs(const std::vector<Entry> &entries, const Grid &grid,
                 const CellSpan &sb = grid.spans[static_cast<std::size_t>(b)];
                 if (cx != std::max(sa.x0, sb.x0) || cy != std::max(sa.y0, sb.y0))
                     continue;
+                if (!meets(a, b)) continue;
                 out->push_back(Pair{ a, b });
             }
         }
     }
-    // Sorted, so the order is the loop's whatever the cells: the differential
+    // In order, so the order is the loop's whatever the cells: the differential
     // test compares this against the O(n^2) loop, the callbacks run in this
     // order, and an order made by the cells would move with the cell size.
-    std::ranges::sort(*out, [](const Pair &x, const Pair &y) {
-        return x.a != y.a ? x.a < y.a : x.b < y.b;
-    });
+    order_pairs(*out, n);
     broad.handed_over = out->size();
 }
 
@@ -1078,6 +1170,18 @@ void collide(Scene &scene) {
     if (pass_end.hook != nullptr) {
         for (const auto &each : live_objects(scene)) pass_end.hook(*each);
     }
+}
+
+std::vector<std::pair<int, int>>
+order_pairs_for_tests(const std::vector<std::pair<int, int>> &pairs, int objects) {
+    std::vector<Pair> in;
+    in.reserve(pairs.size());
+    for (const auto &[a, b] : pairs) in.push_back(Pair{ a, b });
+    order_pairs(in, objects);
+    std::vector<std::pair<int, int>> out;
+    out.reserve(in.size());
+    for (const Pair &p : in) out.emplace_back(p.a, p.b);
+    return out;
 }
 
 std::size_t candidates_for_tests(const Scene &scene) {

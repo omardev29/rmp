@@ -466,6 +466,9 @@ FrameHooks &frame_hooks() {
     return hooks;
 }
 
+// CRITICAL: the one place the app's frame is given the UI's heavy half. Called
+// from every first use -- ensure_started(), a notice queued, a blur asked for --
+// and from nowhere the core reaches without the game using the UI.
 void join_loop() {
     FrameHooks &hooks = frame_hooks();
     if (hooks.joined) return;

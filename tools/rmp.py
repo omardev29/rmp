@@ -86,6 +86,7 @@ BUILD_DIRS = {
     "release-drm": "the release-drm preset: rmp build release on a Linux console",
     "web": "the web preset: rmp web",
     "memory": "the memory preset, tools/render_check.sh, the musl job's headless build",
+    "perf": "tools/perf_check.py: the performance suite, a release for the software renderer",
     "lint": "the lint preset: the compile database clang-tidy reads",
     "sanitize": "tools/sanitize_check.sh: the unit tests under gcc's ASan and UBSan",
     "coverage": "tools/coverage_check.sh: the tests under clang's coverage, and its report",
@@ -908,12 +909,16 @@ def said_how_to_replay(ctx: Ctx, code: int) -> None:
 # ---------------------------------------------------------------------------
 
 class Stage:
-    def __init__(self, name, summary, steps, scope="framework", in_all=True, when=None):
+    def __init__(self, name, summary, steps, scope="framework", in_all=True, when=None,
+                 takes_args=False):
         self.name = name
         self.summary = summary
         self.steps = steps
         self.scope = scope  # "framework", "game" or "both"
         self.in_all = in_all
+        # Words after the stage's name go where a step says "{args}": `rmp test
+        # perf 0 3`. A stage that takes none refuses them.
+        self.takes_args = takes_args
         # A glob under the project: with nothing matching, the stage has
         # nothing to check and says so instead of failing.
         self.when = when
@@ -1166,6 +1171,16 @@ STAGES = [
            ("run", ["bash", "tools/fuzz.sh", "replay"])], in_all=False),
     Stage("mutation", "Mull and mutmut against every floor (build image, hours)",
           [("run", ["bash", "tools/mutation.sh", "all"])], in_all=False),
+    Stage("perf-budget", "the performance budget names every case; its reader",
+          [("run", ["{python}", "tools/perf_check.py", "--check-file"]),
+           ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
+                    "perf_check_test.py"])]),
+    # The performance suite (tools/perf_check.py; Omar, 2026-12-17): every case
+    # against plain raylib and its line of tools/perf_budget.txt, in groups CI
+    # plays one a runner. `rmp test perf 0 3` plays groups 0 and 3.
+    Stage("perf", "the framework's cost over raylib, against its budget",
+          [("run", ["{python}", "tools/perf_check.py", "run", "{args}"])], in_all=False,
+          takes_args=True),
     Stage("coverage", "what the tests run of src/rmp, against its floors",
           [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "coverage_report_test.py"]),
@@ -1656,10 +1671,11 @@ def cmd_lint(ctx, args):
 
 def cmd_test(ctx, args):
     stages = {s.name: s for s in stages_for(ctx.mode)}
-    if len(args) > 1:
-        raise Usage("one stage at a time; `rmp help test` names them")
     if args and args[0] not in stages:
         raise Usage(f"no stage called {args[0]!r}; `rmp help test` names them")
+    if len(args) > 1 and not stages[args[0]].takes_args:
+        raise Usage("one stage at a time; `rmp help test` names them")
+    extra = args[1:]
     chosen = all_stages(ctx.mode) if not args else [stages[args[0]]]
     for stage in chosen:
         print(f"== {stage.name} ==")
@@ -1667,6 +1683,9 @@ def cmd_test(ctx, args):
             print(f"  skip  nothing matches {stage.when}")
             continue
         for step in stage.steps:
+            if step[0] == "run" and "{args}" in step[1]:
+                argv = [w for a in step[1] for w in (extra if a == "{args}" else [a])]
+                step = ("run", argv, *step[2:])
             run_step(ctx, step)
     print("PASS")
     return OK
@@ -2496,6 +2515,15 @@ FRAMEWORK_ONLY = {
     "examples/": "the framework's examples",
     "tests/": "the framework's tests",
     "tools/": "the framework's gates and generators",
+    "src/rmp/CLAUDE.md": "what the framework's optimisations assume, for whoever edits "
+                         "the framework; a game keeps the framework it was made with",
+    "include/rmp/CLAUDE.md": "sends a header's editor to src/rmp/CLAUDE.md; a game does not "
+                             "edit the framework's headers",
+    "tools/perf_check.py": "the framework's performance suite against plain raylib "
+                           "(tests/perf/); a game has no tests/perf/",
+    "tools/perf_budget.txt": "the framework's performance budget, a line per case of "
+                             "tools/perf_check.py",
+    "tools/ci/perf.sh": "CI's perf job: the framework's performance suite, a group a runner",
     "tools/size_budget.txt": "the demo game's sizes; a game measures its own, and its CI "
                              "prints the lines that would start a budget",
     "tools/install.sh": "the installer: rmp goes on PATH from the framework, never from a game",
@@ -3791,7 +3819,8 @@ COMMANDS = {
         "run only that one.",
         [("rmp test", "everything"),
          ("rmp test smoke", "build, boot and see it draw"),
-         ("rmp test config", "the .toml, the pinned versions, the licences")],
+         ("rmp test config", "the .toml, the pinned versions, the licences"),
+         ("rmp test perf 0 3", "the performance suite's groups 0 and 3")],
         cmd_test),
     "fmt": Command(
         "fmt [check]", "format your C and C++ with clang-format",

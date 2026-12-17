@@ -81,6 +81,15 @@ struct Collectors {
     std::size_t count = 0;
 };
 
+// =============================================================================
+// CRITICAL -- OPTIMISED CODE (Collectible's magnets), READ src/rmp/CLAUDE.md
+// ("Collectible's magnets") BEFORE CHANGING MagnetRun, plain_magnet(),
+// nearest_offset() OR THE PATH IN update() BETWEEN ONE OBJECT'S BEHAVIORS AND
+// THE NEXT'S. A run of plain pickups reuses the collectors the first one found;
+// it is right only while NO game code runs between two of them. A new callback,
+// hook or report on that path must end the run (run.clear()) BEFORE it is
+// entered, or a pickup flies at a collector that stopped collecting.
+// =============================================================================
 struct MagnetRun {
     std::array<Collectors, 4> groups{};
     std::size_t used = 0;
@@ -596,6 +605,8 @@ void mark_for_release(unsigned index) {
 
 unsigned world_version() { return pool.world_version; }
 
+// WARNING: also ends the magnets' run (src/rmp/CLAUDE.md, "Collectible's magnets"):
+// anything that moves the world must come through here.
 void bump_world_version() {
     ++pool.world_version;
     pool.magnets.clear();
@@ -876,6 +887,9 @@ void move_through_map(Object &object, const Tilemap &map, Vector2 step) {
 // plain pickups with no game code between them. Any new callback on that path
 // must end the run BEFORE entering the callback. Reports can call a game sink,
 // so nearest_offset also verifies the report count before reading a group.
+// CRITICAL: what counts as plain decides who may reuse a list of collectors.
+// A subclass, edges, `solid` or any second behavior run code of their own, so
+// they are not plain. Widen this only with a test that the reuse stays right.
 bool plain_magnet([[maybe_unused]] const Object &object) {
 #ifdef __cpp_rtti
     return typeid(object) == typeid(Object) && object.edges == Edge::NONE &&
@@ -929,6 +943,9 @@ void update(const Scene &scene, float delta) {
         // Behaviors first, then the object's own _update: the framework's
         // code runs and then yours, so yours has the last word on what the
         // frame leaves behind.
+        // CRITICAL (src/rmp/CLAUDE.md, "Collectible's magnets"): nothing but
+        // the framework's own code may run from here to the next object's
+        // behaviors while a run is open.
         MagnetRun &run = pool.magnets;
         if (run.requested) {
             if (plain_magnet(*object)) {
@@ -1044,6 +1061,10 @@ template <class Visit> void visit_live(std::span<const unsigned> indices, Visit 
 std::size_t scene_walks_for_tests() { return pool.scene_walks; }
 #endif
 
+// WARNING -- OPTIMISED (src/rmp/CLAUDE.md, "Collectible's magnets"): reads a
+// reused list when the run allows it. A new field the magnet should weigh
+// (a mask, a distance rule) has to be read on BOTH paths, or the reused one
+// answers by the old rule.
 std::optional<Vector2> nearest_offset(const Scene &scene, const Object &self,
                                       unsigned layers, float reach) {
     if (layers == 0) return {};
@@ -1136,9 +1157,19 @@ const std::vector<Object *> &draw_order(const Scene &scene) {
     // Stable, so that objects on the same layer keep creation order. That is
     // the documented tie-break and it is the one that makes a scene look the
     // same twice.
-    std::ranges::stable_sort(pool.draw_order, [](const Object *a, const Object *b) {
+    //
+    // WARNING -- OPTIMISED, see src/rmp/CLAUDE.md ("The draw order"): the list
+    // is built in creation order, so when no layer is out of order it already
+    // IS what the stable sort would give, and the sort is skipped. That holds
+    // only while `by_layer` is the sort's one comparison and the list is built
+    // in creation order: a second key, or another order of building, has to
+    // take the check out too. "the draw order is the stable sort by layer"
+    // (scene_test.cpp) holds it.
+    const auto by_layer = [](const Object *a, const Object *b) {
         return a->layer < b->layer;
-    });
+    };
+    if (!std::ranges::is_sorted(pool.draw_order, by_layer))
+        std::ranges::stable_sort(pool.draw_order, by_layer);
     return pool.draw_order;
 }
 
