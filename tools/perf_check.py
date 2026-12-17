@@ -119,6 +119,10 @@ class Line:
     raylib_ir: int | None
     ratio: float | None  # wall time, perf_rmp over perf_raylib
     commit: str = ""
+    # The medians behind the ratio, in milliseconds a frame: printed and put in
+    # the summary, never in the budget (they are the runner's, not the code's).
+    rmp_ms: float | None = dataclasses.field(default=None, compare=False)
+    raylib_ms: float | None = dataclasses.field(default=None, compare=False)
 
 
 LINE = re.compile(r"^(?P<name>[a-z0-9_]+)\s+(?P<rmp>\d+|\?)\s+(?P<raylib>\d+|\?)\s+"
@@ -306,7 +310,8 @@ def measure(case: Case, build: Path, with_ir: bool) -> Line:
                                                           WALL_WARM, WALL_FRAMES))))
     base = statistics.median(raylib_times)
     ratio = statistics.median(rmp_times) / base if base > 0 else None
-    return Line(rmp_ir, raylib_ir, round(ratio, 3) if ratio is not None else None)
+    return Line(rmp_ir, raylib_ir, round(ratio, 3) if ratio is not None else None,
+                rmp_ms=statistics.median(rmp_times), raylib_ms=base)
 
 
 def build_programs(build: Path) -> None:
@@ -362,6 +367,7 @@ def run(groups: list[int], build: Path, skip_build: bool, summary: Path | None) 
         judged = new if gate_ir else Line(None, None, new.ratio)
         level, said = verdict(case.name, old, judged)
         print(f"PERF_LINE {format_line(case.name, new)}")
+        print(f"PERF_TIME {case.name} rmp_ms={new.rmp_ms:.4f} raylib_ms={new.raylib_ms:.4f}")
         for s in said:
             print(f"{'FAIL' if level == 'fail' else 'WARNING'}: {s}")
             if level == "warn" and os.environ.get("GITHUB_ACTIONS") == "true":
@@ -379,13 +385,15 @@ def run(groups: list[int], build: Path, skip_build: bool, summary: Path | None) 
 def summary_markdown(rows, groups) -> str:
     out = [f"### Performance, group{'s' if len(groups) > 1 else ''} "
            f"{', '.join(map(str, groups))}", "",
-           "| case | rmp instructions/frame | line | raylib | wall ratio | line | |",
-           "|---|---:|---:|---:|---:|---:|---|"]
+           "| case | rmp instructions/frame | line | raylib | rmp ms | raylib ms | wall ratio "
+           "| line | |",
+           "|---|---:|---:|---:|---:|---:|---:|---:|---|"]
     for case, old, new, level in rows:
         def show(v, spec):
             return "?" if v is None else format(v, spec)
         out.append(f"| {case.name} | {show(new.rmp_ir, ',d')} | {show(old.rmp_ir, ',d')} | "
-                   f"{show(new.raylib_ir, ',d')} | {show(new.ratio, '.3f')} | "
+                   f"{show(new.raylib_ir, ',d')} | {show(new.rmp_ms, '.3f')} | "
+                   f"{show(new.raylib_ms, '.3f')} | {show(new.ratio, '.3f')} | "
                    f"{show(old.ratio, '.3f')} | {level} |")
     return "\n".join(out) + "\n\n"
 
