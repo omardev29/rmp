@@ -421,15 +421,15 @@ void release_behaviors(Object &object) {
 }
 
 unsigned hook_mask_for_tests(const Object &object) {
-    const Owner *owner = owner_of(&object);
-    return owner == nullptr ? 0U : owner->hooks;
+    const int slot = Storage::behavior_slot(object);
+    return slot < 0 ? 0U : owners()[static_cast<std::size_t>(slot)].hooks;
 }
 
 unsigned live_hooks_for_tests(const Object &object) {
-    const Owner *owner = owner_of(&object);
-    if (owner == nullptr) return 0U;
+    const int slot = Storage::behavior_slot(object);
+    if (slot < 0) return 0U;
     unsigned hooks = 0;
-    for (const Attached &a : owner->list) {
+    for (const Attached &a : owners()[static_cast<std::size_t>(slot)].list) {
         if (!a.dead) hooks |= hooks_of(*a.ops);
     }
     return hooks;

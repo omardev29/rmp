@@ -48,9 +48,15 @@ static float next_float(float lo, float hi) {
     return lo + ((float)(lcg_state >> 8) / 16777216.0f) * (hi - lo);
 }
 
+/* A whole number from the environment, between 0 and a million, or the
+ * fallback for anything else. */
 static int env_int(const char *name, int fallback) {
     const char *value = getenv(name);
-    return value != NULL ? atoi(value) : fallback;
+    if (value == NULL || *value == '\0') return fallback;
+    char *end = NULL;
+    const long got = strtol(value, &end, 10);
+    if (*end != '\0' || got < 0 || got > 1000000) return fallback;
+    return (int)got;
 }
 
 static Color colour_of(int i) {
@@ -89,14 +95,19 @@ int main(void) {
     const int width = env_int("PERF_WIDTH", 320);
     const int height = env_int("PERF_HEIGHT", 180);
 
+    /* Bounded before anything is opened or allocated: the counts come from
+     * the environment. */
+    if (n < 0 || n > 1000000 || frames < 1 || frames > 1000000) return 1;
+
     SetTraceLogLevel(LOG_WARNING);
     InitWindow(width, height, "perf_raylib");
     Texture2D bunny = LoadTexture(RMP_PERF_RESOURCES "bunny.png");
     Camera2D camera = { 0 };
     camera.zoom = (float)width / WORLD_WIDTH;
 
-    int capacity = n > 0 ? n * 2 + 64 : 64;
+    const int capacity = n * 2 + 64;
     Thing *things = calloc((size_t)capacity, sizeof(Thing));
+    if (things == NULL) return 1;
     int count = 0;
     const int is_static = strcmp(which, "static") == 0;
     const int is_moving = strcmp(which, "moving") == 0;
@@ -135,6 +146,10 @@ int main(void) {
     }
 
     double *times = calloc((size_t)(frames + 1), sizeof(double));
+    if (times == NULL) {
+        free(things);
+        return 1;
+    }
     int timed = 0;
     float owed = 0;
     int made = 0;

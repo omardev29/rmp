@@ -29,12 +29,10 @@
 
 #if __has_include(<valgrind/callgrind.h>)
 #include <valgrind/callgrind.h>
-#define RMP_PERF_TOGGLE() CALLGRIND_TOGGLE_COLLECT
-#else
-#define RMP_PERF_TOGGLE() ((void)0)
 #endif
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -56,13 +54,27 @@ constexpr int SCENES_OBJECTS = 1000;
 
 std::optional<std::string> env(std::string_view name) {
     const std::string key(name);
-    if (std::getenv(key.c_str()) == nullptr) return std::nullopt;
-    return std::string(std::getenv(key.c_str()));
+    // NOLINTNEXTLINE(custom-rmp-raw-pointer): what getenv() hands back, copied at once
+    const char *value = std::getenv(key.c_str());
+    if (value == nullptr) return std::nullopt;
+    return std::string(value);
 }
 
+// A whole number from the environment, or the fallback for one that is not.
 int env_int(std::string_view name, int fallback) {
     const std::optional<std::string> value = env(name);
-    return value ? std::atoi(value->c_str()) : fallback;
+    if (!value) return fallback;
+    int out = fallback;
+    const auto [end, error] =
+        std::from_chars(value->data(), value->data() + value->size(), out);
+    return error == std::errc{} && end == value->data() + value->size() ? out : fallback;
+}
+
+// callgrind's collection on or off (--collect-atstart=no): nothing without it.
+void toggle_measurement() {
+#if __has_include(<valgrind/callgrind.h>)
+    CALLGRIND_TOGGLE_COLLECT;
+#endif
 }
 
 // The same numbers on every run and in perf_raylib.c: a 32-bit LCG.
@@ -200,7 +212,7 @@ public:
                 std::chrono::duration<double, std::milli>(now - _last).count());
         _last = now;
         if (_frame == _warm || _frame == _warm + _frames) {
-            RMP_PERF_TOGGLE();
+            toggle_measurement();
         }
         if (_case == "churn") churn(delta);
         if (++_frame > _warm + _frames) finish();
