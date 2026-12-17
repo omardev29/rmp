@@ -336,9 +336,14 @@ def build_programs(build: Path) -> None:
 
 
 def commit() -> str:
+    """The commit measured: git's, or the CI's own word for it where git cannot
+    read the checkout (a container's user is not its owner: "dubious
+    ownership")."""
     got = subprocess.run(["git", "rev-parse", "--short=7", "HEAD"], cwd=ROOT,
                          capture_output=True, text=True, check=False)
-    return got.stdout.strip() or "unknown"
+    sha = got.stdout.strip() or os.environ.get("GITHUB_SHA", "")[:7] or \
+        os.environ.get("CI_COMMIT_SHORT_SHA", "")
+    return sha or "unknown"
 
 
 def run(groups: list[int], build: Path, skip_build: bool, summary: Path | None) -> int:
