@@ -106,6 +106,7 @@ int main(void) {
     camera.zoom = (float)width / WORLD_WIDTH;
 
     const int capacity = n * 2 + 64;
+    if (capacity < 64 || capacity > 2000064) return 1;
     Thing *things = calloc((size_t)capacity, sizeof(Thing));
     if (things == NULL) return 1;
     int count = 0;
@@ -145,7 +146,8 @@ int main(void) {
         }
     }
 
-    double *times = calloc((size_t)(frames + 1), sizeof(double));
+    if (frames < 1 || frames > 1000000) return 1;
+    double *times = calloc((size_t)frames + 1, sizeof(double));
     if (times == NULL) {
         free(things);
         return 1;

@@ -715,17 +715,17 @@ bool would_meet(const Entry &a, const Entry &b) {
 // std::ranges::sort by (a, b) gives, which is unique because no pair is handed
 // over twice (the corner-cell rule above). "the pairs come out in (a, b) order"
 // (collision_test.cpp) compares the two on random pair lists.
-void order_pairs(std::vector<Pair> *pairs, int objects) {
-    if (pairs->size() < 2) return;
+void order_pairs(std::vector<Pair> &pairs, int objects) {
+    if (pairs.size() < 2) return;
     std::vector<int> &firsts = broad.firsts;
     firsts.assign(static_cast<std::size_t>(objects) + 1, 0);
-    for (const Pair &p : *pairs) ++firsts[static_cast<std::size_t>(p.a) + 1];
+    for (const Pair &p : pairs) ++firsts[static_cast<std::size_t>(p.a) + 1];
     for (std::size_t i = 1; i < firsts.size(); ++i) firsts[i] += firsts[i - 1];
     std::vector<Pair> &ordered = broad.ordered;
-    ordered.resize(pairs->size());
+    ordered.resize(pairs.size());
     // firsts[a] is the write head of a's run while placing, and the start of
     // a+1's run afterwards: placing walks it forward exactly once per pair.
-    for (const Pair &p : *pairs) {
+    for (const Pair &p : pairs) {
         ordered[static_cast<std::size_t>(firsts[static_cast<std::size_t>(p.a)]++)] = p;
     }
     std::size_t from = 0;
@@ -738,7 +738,7 @@ void order_pairs(std::vector<Pair> *pairs, int objects) {
         }
         from = to;
     }
-    pairs->swap(ordered);
+    pairs.swap(ordered);
 }
 
 void candidate_pairs(const std::vector<Entry> &entries, const Grid &grid,
@@ -831,7 +831,7 @@ void candidate_pairs(const std::vector<Entry> &entries, const Grid &grid,
     // In order, so the order is the loop's whatever the cells: the differential
     // test compares this against the O(n^2) loop, the callbacks run in this
     // order, and an order made by the cells would move with the cell size.
-    order_pairs(out, n);
+    order_pairs(*out, n);
     broad.handed_over = out->size();
 }
 
@@ -1177,7 +1177,7 @@ order_pairs_for_tests(std::vector<std::pair<int, int>> pairs, int objects) {
     std::vector<Pair> in;
     in.reserve(pairs.size());
     for (const auto &[a, b] : pairs) in.push_back(Pair{ a, b });
-    order_pairs(&in, objects);
+    order_pairs(in, objects);
     std::vector<std::pair<int, int>> out;
     out.reserve(in.size());
     for (const Pair &p : in) out.emplace_back(p.a, p.b);
