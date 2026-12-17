@@ -799,8 +799,8 @@ namespace {
 
 // The touching pairs in the order detect() found them, not sorted: the order
 // is behaviour, and pairs_of() sorts it away.
-std::vector<std::pair<rmp::Object *, rmp::Object *>> touches_in_order(const rmp::Scene &scene,
-                                                                      bool use_grid) {
+std::vector<std::pair<rmp::Object *, rmp::Object *>>
+touches_in_order(const rmp::Scene &scene, bool use_grid) {
     constexpr std::size_t CAPACITY = 8192;
     // NOLINTNEXTLINE(custom-rmp-raw-pointer): touching_pairs_for_tests' out array
     std::vector<rmp::Object *> raw(CAPACITY * 2, nullptr);
@@ -819,8 +819,9 @@ std::vector<std::pair<rmp::Object *, rmp::Object *>> touches_in_order(const rmp:
 void spawn_layered(World &world, Rng &rng, int count) {
     constexpr std::array<unsigned, 6> BITS{ 0U, 1U, 2U, 4U, 1U | 4U, 0xFFFFFFFFU };
     for (int i = 0; i < count; ++i) {
-        auto &o = world.spawn({ .position = { rng.range(-300, 300), rng.range(-300, 300) },
-                                .shape = rmp::rect({ rng.range(4, 60), rng.range(4, 60) }) });
+        auto &o =
+            world.spawn({ .position = { rng.range(-300, 300), rng.range(-300, 300) },
+                          .shape = rmp::rect({ rng.range(4, 60), rng.range(4, 60) }) });
         o.collision_layer = BITS[rng.next() % BITS.size()];
         o.collision_mask = BITS[rng.next() % BITS.size()];
     }
@@ -869,7 +870,8 @@ TEST_CASE_FIXTURE(Fixture, "the grid hands the pairs over in the loop's order") 
     }
 }
 
-TEST_CASE_FIXTURE(Fixture, "objects nobody can meet hand over no pair and change nothing") {
+TEST_CASE_FIXTURE(Fixture,
+                  "objects nobody can meet hand over no pair and change nothing") {
     World world;
     Rng rng;
     // Two hundred piled up with masks of 0 on a layer no mask has, and a few

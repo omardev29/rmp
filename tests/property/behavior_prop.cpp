@@ -1046,57 +1046,65 @@ void enable_kind(rmp::Object &o, int kind, bool on) {
 } // namespace
 
 TEST_SUITE("property: behavior") {
-    TEST_CASE("a skipped walk never skips a hook, whatever is attached, removed or paused") {
+    TEST_CASE(
+        "a skipped walk never skips a hook, whatever is attached, removed or paused") {
         rmp::test::check(
-            "behavior walks: every live hook is in the mask and is called once a walk", [] {
+            "behavior walks: every live hook is in the mask and is called once a walk",
+            [] {
                 const Session session;
                 std::array<Loose, WALKED_OBJECTS> objects;
                 walked.calls = {};
-                for (std::size_t i = 0; i < objects.size(); ++i) walked.where[i] = &objects[i];
+                for (std::size_t i = 0; i < objects.size(); ++i)
+                    walked.where[i] = &objects[i];
                 std::array<std::array<bool, BEHAVIOR_KINDS>, WALKED_OBJECTS> attached{};
                 std::array<std::array<bool, BEHAVIOR_KINDS>, WALKED_OBJECTS> paused{};
 
                 const int steps = *rc::gen::inRange(1, 80);
                 for (int step = 0; step < steps; ++step) {
-                    const auto at = static_cast<std::size_t>(*rc::gen::inRange(0, WALKED_OBJECTS));
+                    const auto at =
+                        static_cast<std::size_t>(*rc::gen::inRange(0, WALKED_OBJECTS));
                     const int kind = *rc::gen::inRange(0, BEHAVIOR_KINDS);
                     const auto k = static_cast<std::size_t>(kind);
                     rmp::Object &o = objects[at];
                     switch (*rc::gen::inRange(0, 7)) {
-                    case 0:
-                        attach_kind(o, kind); // a second add replaces, unpaused
-                        attached[at][k] = true;
-                        paused[at][k] = false;
-                        break;
-                    case 1:
-                        remove_kind(o, kind);
-                        attached[at][k] = false;
-                        paused[at][k] = false;
-                        break;
-                    case 2:
-                        if (attached[at][k]) {
-                            paused[at][k] = !paused[at][k];
-                            enable_kind(o, kind, !paused[at][k]);
+                        case 0:
+                            attach_kind(o, kind); // a second add replaces, unpaused
+                            attached[at][k] = true;
+                            paused[at][k] = false;
+                            break;
+                        case 1:
+                            remove_kind(o, kind);
+                            attached[at][k] = false;
+                            paused[at][k] = false;
+                            break;
+                        case 2:
+                            if (attached[at][k]) {
+                                paused[at][k] = !paused[at][k];
+                                enable_kind(o, kind, !paused[at][k]);
+                            }
+                            break;
+                        default: {
+                            const int hook = *rc::gen::inRange(0, HOOK_KINDS);
+                            const auto h = static_cast<std::size_t>(hook);
+                            const int before = walked.calls[at][h];
+                            if (hook == 0)
+                                rmp::objects::detail::update_behaviors(o, 0.016f);
+                            if (hook == 1)
+                                rmp::objects::detail::late_update_behaviors(o, 0.016f);
+                            if (hook == 2) rmp::objects::detail::draw_behaviors(o);
+                            if (hook == 3) {
+                                rmp::objects::detail::collide_behaviors(
+                                    o, objects[(at + 1) % objects.size()]);
+                            }
+                            int expected = 0;
+                            for (std::size_t b = 0;
+                                 b < static_cast<std::size_t>(BEHAVIOR_KINDS); ++b) {
+                                if (attached[at][b] && !paused[at][b] && HAS[b][h])
+                                    ++expected;
+                            }
+                            RC_ASSERT(walked.calls[at][h] - before == expected);
+                            break;
                         }
-                        break;
-                    default: {
-                        const int hook = *rc::gen::inRange(0, HOOK_KINDS);
-                        const auto h = static_cast<std::size_t>(hook);
-                        const int before = walked.calls[at][h];
-                        if (hook == 0) rmp::objects::detail::update_behaviors(o, 0.016f);
-                        if (hook == 1) rmp::objects::detail::late_update_behaviors(o, 0.016f);
-                        if (hook == 2) rmp::objects::detail::draw_behaviors(o);
-                        if (hook == 3) {
-                            rmp::objects::detail::collide_behaviors(
-                                o, objects[(at + 1) % objects.size()]);
-                        }
-                        int expected = 0;
-                        for (std::size_t b = 0; b < static_cast<std::size_t>(BEHAVIOR_KINDS); ++b) {
-                            if (attached[at][b] && !paused[at][b] && HAS[b][h]) ++expected;
-                        }
-                        RC_ASSERT(walked.calls[at][h] - before == expected);
-                        break;
-                    }
                     }
                     const unsigned mask = rmp::objects::detail::hook_mask_for_tests(o);
                     const unsigned live = rmp::objects::detail::live_hooks_for_tests(o);
@@ -1105,7 +1113,6 @@ TEST_SUITE("property: behavior") {
                 walked.where = {};
             });
     }
-
 
     TEST_CASE(
         "every behavior with ordinary fields does what it says, whatever the delta") {

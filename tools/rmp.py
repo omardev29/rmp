@@ -2515,6 +2515,10 @@ FRAMEWORK_ONLY = {
     "examples/": "the framework's examples",
     "tests/": "the framework's tests",
     "tools/": "the framework's gates and generators",
+    "src/rmp/CLAUDE.md": "what the framework's optimisations assume, for whoever edits "
+                         "the framework; a game keeps the framework it was made with",
+    "include/rmp/CLAUDE.md": "sends a header's editor to src/rmp/CLAUDE.md; a game does not "
+                             "edit the framework's headers",
     "tools/perf_check.py": "the framework's performance suite against plain raylib "
                            "(tests/perf/); a game has no tests/perf/",
     "tools/perf_budget.txt": "the framework's performance budget, a line per case of "

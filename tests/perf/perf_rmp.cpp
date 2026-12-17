@@ -106,13 +106,14 @@ Color colour_of(int i) {
 }
 
 rmp::Object &square(rmp::Scene &scene, Lcg &rng, int i, Vector2 velocity) {
-    rmp::Object &o = scene.spawn({ .position = { rng.next(0, WORLD_WIDTH), rng.next(0, WORLD_HEIGHT) },
-                                   .shape = { .kind = rmp::ShapeKind::RECTANGLE,
-                                              .size = { 8, 8 },
-                                              .color = colour_of(i) },
-                                   .velocity = velocity,
-                                   .edges = rmp::Edge::BOUNCE,
-                                   .bounds = WORLD });
+    rmp::Object &o =
+        scene.spawn({ .position = { rng.next(0, WORLD_WIDTH), rng.next(0, WORLD_HEIGHT) },
+                      .shape = { .kind = rmp::ShapeKind::RECTANGLE,
+                                 .size = { 8, 8 },
+                                 .color = colour_of(i) },
+                      .velocity = velocity,
+                      .edges = rmp::Edge::BOUNCE,
+                      .bounds = WORLD });
     o.collision_layer = 0; // these collide with nothing: the cases that do say so
     o.collision_mask = 0;
     return o;
@@ -129,7 +130,8 @@ rmp::Object &orbiter(rmp::Scene &scene, Lcg &rng, int i, bool collide) {
     o.add<rmp::behavior::Orbit>(
         { .point = { rng.next(40, WORLD_WIDTH - 40), rng.next(40, WORLD_HEIGHT - 40) },
           .radius = static_cast<float>(20 + i % 40),
-          .degrees_per_second = static_cast<float>(45 + i % 90) * (i % 2 != 0 ? 1.0f : -1.0f),
+          .degrees_per_second =
+              static_cast<float>(45 + i % 90) * (i % 2 != 0 ? 1.0f : -1.0f),
           .angle = static_cast<float>(i % 360),
           .face = rmp::behavior::Face::OUTWARD });
     return o;
@@ -194,7 +196,8 @@ public:
     void _update(float delta) override {
         const auto now = std::chrono::steady_clock::now();
         if (_frame > _warm && _frame <= _warm + _frames)
-            _times.push_back(std::chrono::duration<double, std::milli>(now - _last).count());
+            _times.push_back(
+                std::chrono::duration<double, std::milli>(now - _last).count());
         _last = now;
         if (_frame == _warm || _frame == _warm + _frames) {
             RMP_PERF_TOGGLE();
@@ -210,17 +213,19 @@ private:
         _owed += static_cast<float>(_n) * delta;
         while (_owed >= 1) {
             _owed -= 1;
-            rmp::Object &o = square(*this, _rng, _made, { _rng.next(-60, 60), _rng.next(-60, 60) });
+            rmp::Object &o =
+                square(*this, _rng, _made, { _rng.next(-60, 60), _rng.next(-60, 60) });
             o.add<Lifetime>();
             ++_made;
         }
     }
 
     void bunny(Lcg &rng) {
-        rmp::Object &b = spawn({ .position = { rng.next(0, WORLD_WIDTH), rng.next(0, WORLD_HEIGHT / 2) },
-                                 .velocity = { rng.next(-250, 250), rng.next(-250, 250) },
-                                 .edges = rmp::Edge::BOUNCE,
-                                 .bounds = WORLD });
+        rmp::Object &b = spawn(
+            { .position = { rng.next(0, WORLD_WIDTH), rng.next(0, WORLD_HEIGHT / 2) },
+              .velocity = { rng.next(-250, 250), rng.next(-250, 250) },
+              .edges = rmp::Edge::BOUNCE,
+              .bounds = WORLD });
         b.sprite.texture = _bunny;
         b.collision_layer = 0;
         b.collision_mask = 0;

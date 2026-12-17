@@ -246,7 +246,8 @@ TEST_CASE_FIXTURE(Fixture, "a behavior added inside a walk is drawn the same fra
     CHECK(o.get<Drawer>()->draws == 1);
 }
 
-TEST_CASE_FIXTURE(Fixture, "a walk with no hook to call calls nothing and leaves nothing") {
+TEST_CASE_FIXTURE(Fixture,
+                  "a walk with no hook to call calls nothing and leaves nothing") {
     Loose o;
     Loose other;
     o.add<Minimal>(); // _update only
@@ -278,7 +279,8 @@ struct Releaser {
 
 } // namespace
 
-TEST_CASE_FIXTURE(Fixture, "a record recycled inside its old object's walk ends that walk") {
+TEST_CASE_FIXTURE(Fixture,
+                  "a record recycled inside its old object's walk ends that walk") {
     // The walk keeps the record it started with while the object still names
     // its slot. Released and given to another object mid-walk, the slot is
     // not the object's any more, and the walk must stop -- never run the new

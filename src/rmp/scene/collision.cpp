@@ -762,7 +762,8 @@ void candidate_pairs(const std::vector<Entry> &entries, const Grid &grid,
     active.assign(entries.size(), 0);
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const Object &o = *entries[i].object;
-        active[i] = (o.collision_mask & any_layer) != 0 || (o.collision_layer & any_mask) != 0
+        active[i] =
+            (o.collision_mask & any_layer) != 0 || (o.collision_layer & any_mask) != 0
             ? 1
             : 0;
     }
@@ -1171,8 +1172,8 @@ void collide(Scene &scene) {
     }
 }
 
-std::vector<std::pair<int, int>> order_pairs_for_tests(std::vector<std::pair<int, int>> pairs,
-                                                       int objects) {
+std::vector<std::pair<int, int>>
+order_pairs_for_tests(std::vector<std::pair<int, int>> pairs, int objects) {
     std::vector<Pair> in;
     in.reserve(pairs.size());
     for (const auto &[a, b] : pairs) in.push_back(Pair{ a, b });

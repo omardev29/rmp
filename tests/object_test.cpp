@@ -1113,7 +1113,8 @@ TEST_CASE_FIXTURE(Fixture, "the draw order is layer first, then creation order")
     CHECK(order[3] == &c);
 }
 
-TEST_CASE_FIXTURE(Fixture, "the draw order is the stable sort by layer, frame after frame") {
+TEST_CASE_FIXTURE(Fixture,
+                  "the draw order is the stable sort by layer, frame after frame") {
     // draw_order() skips its sort when the list is already in layer order
     // (src/rmp/CLAUDE.md, "The draw order"): whatever the layers do between
     // frames, what it returns must be what a stable sort by layer of the
@@ -1133,7 +1134,8 @@ TEST_CASE_FIXTURE(Fixture, "the draw order is the stable sort by layer, frame af
             made[next() % made.size()]->layer = static_cast<int>(next() % 5) - 2;
         }
         if (frame % 7 == 0) {
-            for (std::size_t i = 0; i < made.size(); ++i) made[i]->layer = 1; // all on one layer
+            for (std::size_t i = 0; i < made.size(); ++i)
+                made[i]->layer = 1; // all on one layer
         }
         std::vector<rmp::Object *> expected = made;
         std::ranges::stable_sort(expected, {}, [](const auto &o) { return o->layer; });

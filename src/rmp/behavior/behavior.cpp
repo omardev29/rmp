@@ -147,7 +147,8 @@ constexpr unsigned HOOK_COLLISION = 1U << 3;
 unsigned hooks_of(const detail::BehaviorOps &ops) {
     return (ops.update != nullptr ? HOOK_UPDATE : 0U) |
         (ops.late_update != nullptr ? HOOK_LATE_UPDATE : 0U) |
-        (ops.draw != nullptr ? HOOK_DRAW : 0U) | (ops.collision != nullptr ? HOOK_COLLISION : 0U);
+        (ops.draw != nullptr ? HOOK_DRAW : 0U) |
+        (ops.collision != nullptr ? HOOK_COLLISION : 0U);
 }
 
 // CRITICAL: the one place `hooks` may lose a bit -- recomputed from every entry
@@ -310,8 +311,7 @@ void update_behaviors(Object &object, float delta) {
         // owners() is a deque, which never moves a record -- and a lookup only
         // when the slot changed (the object released, its record recycled).
         // Making owners() a container that moves its elements breaks this.
-        Owner *live =
-            Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
+        Owner *live = Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
         if (live == nullptr || i >= live->list.size()) break;
         const Attached a = live->list[i];
         if (a.dead || a.paused) continue;
@@ -336,8 +336,7 @@ void late_update_behaviors(Object &object, float delta) {
         // owners() is a deque, which never moves a record -- and a lookup only
         // when the slot changed (the object released, its record recycled).
         // Making owners() a container that moves its elements breaks this.
-        Owner *live =
-            Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
+        Owner *live = Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
         if (live == nullptr || i >= live->list.size()) break;
         const Attached a = live->list[i];
         if (a.dead || a.paused) continue;
@@ -363,8 +362,7 @@ void draw_behaviors(Object &object) {
         // owners() is a deque, which never moves a record -- and a lookup only
         // when the slot changed (the object released, its record recycled).
         // Making owners() a container that moves its elements breaks this.
-        Owner *live =
-            Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
+        Owner *live = Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
         if (live == nullptr || i >= live->list.size()) break;
         const Attached a = live->list[i];
         if (a.dead || a.paused) continue;
@@ -388,8 +386,7 @@ void collide_behaviors(Object &object, Object &other) {
         // owners() is a deque, which never moves a record -- and a lookup only
         // when the slot changed (the object released, its record recycled).
         // Making owners() a container that moves its elements breaks this.
-        Owner *live =
-            Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
+        Owner *live = Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
         if (live == nullptr || i >= live->list.size()) break;
         const Attached a = live->list[i];
         if (a.dead || a.paused) continue;

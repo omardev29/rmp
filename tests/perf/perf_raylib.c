@@ -54,15 +54,18 @@ static int env_int(const char *name, int fallback) {
 }
 
 static Color colour_of(int i) {
-    Color c = { (unsigned char)(i * 7), (unsigned char)(i * 13), (unsigned char)(i * 29), 255 };
+    Color c = { (unsigned char)(i * 7), (unsigned char)(i * 13), (unsigned char)(i * 29),
+                255 };
     return c;
 }
 
 static void bounce(Thing *t, float half_w, float half_h) {
     if (t->position.x - half_w < 0 && t->velocity.x < 0) t->velocity.x = -t->velocity.x;
-    if (t->position.x + half_w > WORLD_WIDTH && t->velocity.x > 0) t->velocity.x = -t->velocity.x;
+    if (t->position.x + half_w > WORLD_WIDTH && t->velocity.x > 0)
+        t->velocity.x = -t->velocity.x;
     if (t->position.y - half_h < 0 && t->velocity.y < 0) t->velocity.y = -t->velocity.y;
-    if (t->position.y + half_h > WORLD_HEIGHT && t->velocity.y > 0) t->velocity.y = -t->velocity.y;
+    if (t->position.y + half_h > WORLD_HEIGHT && t->velocity.y > 0)
+        t->velocity.y = -t->velocity.y;
 }
 
 static int compare_double(const void *a, const void *b) {
@@ -205,8 +208,8 @@ int main(void) {
     qsort(times, (size_t)timed, sizeof(double), compare_double);
     double sum = 0;
     for (int i = 0; i < timed; ++i) sum += times[i];
-    printf("PERF_DONE case=%s n=%d frames=%d median_ms=%.5f mean_ms=%.5f\n", which, n, timed,
-           timed > 0 ? times[timed / 2] : 0.0, timed > 0 ? sum / timed : 0.0);
+    printf("PERF_DONE case=%s n=%d frames=%d median_ms=%.5f mean_ms=%.5f\n", which, n,
+           timed, timed > 0 ? times[timed / 2] : 0.0, timed > 0 ? sum / timed : 0.0);
     fflush(stdout);
     free(times);
     free(things);
