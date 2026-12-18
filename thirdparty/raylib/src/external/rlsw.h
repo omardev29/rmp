@@ -1095,6 +1095,7 @@ typedef struct {
     SWfactor srcFactor;                                         // Source blending factor
     SWfactor dstFactor;                                         // Destination bleending factor
     uint32_t blendFlags;                                        // Flags about the current blend mode
+    bool blendIsAlpha;                                          // PATCHED (rmp): SRC_ALPHA, ONE_MINUS_SRC_ALPHA
     sw_blend_f blendFunc;                                       // Source blend function
 
     SWface cullFace;                                            // Faces to cull
@@ -2927,12 +2928,32 @@ DEFINE_CLIP_FUNC(scissor_y_min, IS_INSIDE_SCISSOR_Y_MIN, COMPUTE_T_SCISSOR_Y_MIN
 DEFINE_CLIP_FUNC(scissor_y_max, IS_INSIDE_SCISSOR_Y_MAX, COMPUTE_T_SCISSOR_Y_MAX)
 //-------------------------------------------------------------------------------------------
 
+// PATCHED (rmp): every vertex inside every plane -- the frustum's seven and,
+// with the test on, the scissor's four. Sutherland-Hodgman then hands each
+// plane's input back unchanged and in order, so the clip below is the polygon
+// itself: skipping it changes no vertex, only the copies of eleven planes.
+static bool sw_polygon_is_inside(const sw_vertex_t *polygon, int n)
+{
+    const bool scissor = (RLSW.userState & SW_STATE_SCISSOR_TEST) != 0;
+    for (int i = 0; i < n; i++)
+    {
+        const float *h = polygon[i].position;
+        if (!(IS_INSIDE_PLANE_W(h) && IS_INSIDE_PLANE_X_POS(h) && IS_INSIDE_PLANE_X_NEG(h) &&
+              IS_INSIDE_PLANE_Y_POS(h) && IS_INSIDE_PLANE_Y_NEG(h) &&
+              IS_INSIDE_PLANE_Z_POS(h) && IS_INSIDE_PLANE_Z_NEG(h))) return false;
+        if (scissor && !(IS_INSIDE_SCISSOR_X_MIN(h) && IS_INSIDE_SCISSOR_X_MAX(h) &&
+                         IS_INSIDE_SCISSOR_Y_MIN(h) && IS_INSIDE_SCISSOR_Y_MAX(h))) return false;
+    }
+    return true;
+}
+
 // Main polygon clip function
 static bool sw_polygon_clip(sw_vertex_t polygon[SW_MAX_CLIPPED_POLYGON_VERTICES], int *vertexCounter)
 {
     static sw_vertex_t tmp[SW_MAX_CLIPPED_POLYGON_VERTICES];
 
     int n = *vertexCounter;
+    if (sw_polygon_is_inside(polygon, n)) return (n >= 3); // PATCHED (rmp)
 
     #define CLIP_AGAINST_PLANE(FUNC_CLIP)                       \
     {                                                           \
@@ -3923,6 +3944,7 @@ bool swInit(int w, int h)
     RLSW.srcFactor = SW_SRC_ALPHA;
     RLSW.dstFactor = SW_ONE_MINUS_SRC_ALPHA;
     RLSW.blendFunc = sw_blend_SRC_ALPHA_ONE_MINUS_SRC_ALPHA;
+    RLSW.blendIsAlpha = true; // PATCHED (rmp)
 
     RLSW.drawMode = SW_DRAW_INVALID;
     RLSW.polyMode = SW_FILL;
@@ -4248,6 +4270,7 @@ void swBlendFunc(SWfactor sfactor, SWfactor dfactor)
     RLSW.srcFactor = sfactor;
     RLSW.dstFactor = dfactor;
     RLSW.blendFlags = sw_blend_compute_flags(sfactor, dfactor);
+    RLSW.blendIsAlpha = (sfactor == SW_SRC_ALPHA) && (dfactor == SW_ONE_MINUS_SRC_ALPHA);
     RLSW.blendFunc = SW_BLEND_TABLE[sIndex][dIndex];
 }
 
@@ -5435,6 +5458,9 @@ static void SW_RASTER_TRIANGLE_SPAN(const sw_vertex_t *start, const sw_vertex_t 
             #endif
 
             #if (SW_RASTER_TRIANGLE_FLAGS) & SW_STATE_BLEND
+            // PATCHED (rmp): SW_BLEND_ALPHA_FAST, below.
+            if (RLSW.blendIsAlpha && (SW_FINAL_COLOR[3] == 1.0f)) SW_FRAMEBUFFER_COLOR_SET(cPtr, SW_FINAL_COLOR, 0);
+            else if (!RLSW.blendIsAlpha || (SW_FINAL_COLOR[3] != 0.0f))
             {
                 float dstColor[4];
                 SW_FRAMEBUFFER_COLOR_GET(dstColor, cPtr, 0);
@@ -5728,10 +5754,19 @@ static void SW_RASTER_QUAD(const sw_vertex_t *a, const sw_vertex_t *b,
             #endif
 
             #if (SW_RASTER_QUAD_FLAGS) & SW_STATE_BLEND
-                float dstColor[4];
-                SW_FRAMEBUFFER_COLOR_GET(dstColor, cPtr, 0);
-                RLSW.blendFunc(dstColor, srcColor);
-                SW_FRAMEBUFFER_COLOR_SET(cPtr, dstColor, 0);
+                // PATCHED (rmp): with the standard alpha blend, dst = a*src + (1 - a)*dst
+                // is src exactly when a is 1 and dst exactly when a is 0 -- and a pixel
+                // of the 8-bit framebuffer read and written back is the same byte -- so
+                // an opaque source is written and a transparent one leaves the pixel,
+                // with no read and no blend. Anything between blends as before.
+                if (RLSW.blendIsAlpha && (srcColor[3] == 1.0f)) SW_FRAMEBUFFER_COLOR_SET(cPtr, srcColor, 0);
+                else if (!RLSW.blendIsAlpha || (srcColor[3] != 0.0f))
+                {
+                    float dstColor[4];
+                    SW_FRAMEBUFFER_COLOR_GET(dstColor, cPtr, 0);
+                    RLSW.blendFunc(dstColor, srcColor);
+                    SW_FRAMEBUFFER_COLOR_SET(cPtr, dstColor, 0);
+                }
             #else
                 SW_FRAMEBUFFER_COLOR_SET(cPtr, srcColor, 0);
             #endif
