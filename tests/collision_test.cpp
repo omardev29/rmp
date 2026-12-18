@@ -893,6 +893,65 @@ TEST_CASE_FIXTURE(Fixture,
     CHECK(touches_in_order(world, true).size() == 10);
 }
 
+TEST_CASE_FIXTURE(Fixture,
+                  "a pass where nobody can meet still takes the picture the rays read") {
+    // The collision pass builds no grid when no layer in the scene meets a mask
+    // (src/rmp/CLAUDE.md, "The index and its grid"), but where everything was
+    // is still taken at the pass: rmp/object.h promises that a ray fired after
+    // writing a position by hand answers from the start of the pass. An index
+    // built at the ray instead would see the move.
+    World world;
+    auto &near = world.spawn({ .position = { 0, 0 }, .shape = rmp::rect({ 10, 10 }) });
+    auto &far = world.spawn({ .position = { 100, 0 }, .shape = rmp::rect({ 10, 10 }) });
+    near.collision_layer = 1; // a ray finds them
+    near.collision_mask = 0; // and they meet nobody
+    far.collision_layer = 1;
+    far.collision_mask = 0;
+    rmp::objects::detail::collide(world);
+    CHECK(rmp::objects::detail::candidates_for_tests(world) == 0);
+
+    near.position = { 0, 200 }; // by hand, after the pass
+    const rmp::RayQuery along{ .from = { -50, 0 }, .to = { 200, 0 } };
+    CHECK(target_of(world.raycast(along)) == &near);
+    // The grid the ray asked for is the one the reference does without.
+    std::array<rmp::RayHit, 4> grid{};
+    std::array<rmp::RayHit, 4> every{};
+    REQUIRE(rmp::objects::detail::raycast_for_tests(world, along, true, grid) == 2);
+    REQUIRE(rmp::objects::detail::raycast_for_tests(world, along, false, every) == 2);
+    for (std::size_t i = 0; i < 2; ++i) {
+        CHECK(target_of(grid[i]) == target_of(every[i]));
+        CHECK(grid[i].distance == every[i].distance);
+    }
+    // The next pass sees where it went.
+    rmp::objects::detail::collide(world);
+    CHECK(target_of(world.raycast(along)) == &far);
+}
+
+TEST_CASE_FIXTURE(Fixture, "one mask that meets one layer is enough for a pair") {
+    // The scene's layers and masks, ORed, decide whether the pass looks for
+    // pairs at all: a single bit in common across two objects is a pair.
+    World world;
+    auto &a = world.spawn({ .position = { 0, 0 }, .shape = rmp::rect({ 10, 10 }) });
+    auto &b = world.spawn({ .position = { 4, 0 }, .shape = rmp::rect({ 10, 10 }) });
+    auto &c = world.spawn({ .position = { 8, 0 }, .shape = rmp::rect({ 10, 10 }) });
+    a.collision_layer = 4;
+    a.collision_mask = 0;
+    b.collision_layer = 0;
+    b.collision_mask = 4;
+    c.collision_layer = 0;
+    c.collision_mask = 0;
+    const PairList pairs = pairs_of(world, true);
+    REQUIRE(pairs.size() == 1);
+    CHECK(pairs == pairs_of(world, false));
+    // And a mask that meets only its own object's layer meets nobody.
+    b.collision_layer = 2;
+    b.collision_mask = 2;
+    a.collision_mask = 0;
+    a.collision_layer = 1;
+    CHECK(pairs_of(world, true).empty());
+    CHECK(pairs_of(world, false).empty());
+}
+
 TEST_CASE_FIXTURE(Fixture, "they agree when everything is far apart") {
     // The other degenerate case: a huge, nearly empty world, which is where a
     // grid is tempted to allocate millions of buckets and where the fallback

@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <string>
 #include <vector>
@@ -1176,6 +1177,60 @@ TEST_CASE_FIXTURE(Fixture, "changing the layer changes the order next frame") {
 
     a.layer = 5;
     CHECK(rmp::objects::detail::draw_order(world)[0] == &b);
+}
+
+namespace {
+
+// What the Painters drew, in order. The dot says "file state".
+struct {
+    std::vector<const rmp::Object *> order;
+} painted;
+
+// Draws nothing itself (no shape, no sprite), so the draw pass runs with no
+// window. Its _draw() records the order and, once, does what can reach the
+// draw order's scratch from inside a pass: spawns, destroys, asks for it.
+class Painter : public rmp::Object {
+public:
+    std::function<void()> on_draw;
+    void _draw() override {
+        painted.order.push_back(this);
+        if (on_draw) {
+            auto once = std::move(on_draw);
+            on_draw = nullptr;
+            once();
+        }
+    }
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(Fixture,
+                  "a _draw that changes the world does not change the pass it is in") {
+    // The pass takes the list draw_order() made and hands it back after
+    // (src/rmp/CLAUDE.md, "The draw order"): whatever the game's _draw()
+    // does -- spawn, destroy, or anything that refills the scratch -- the
+    // objects drawn this frame are the ones that were there when it started.
+    World world;
+    painted.order.clear();
+    auto &a = world.spawn<Painter>();
+    auto &b = world.spawn<Painter>();
+    auto &c = world.spawn<Painter>();
+    rmp::Ref<Painter> made;
+    a.on_draw = [&] {
+        c.destroy();
+        made = rmp::Ref<Painter>(world.spawn<Painter>({ .layer = -1 }));
+        // The scratch refilled from in here: `made` first, on its layer.
+        CHECK(rmp::objects::detail::draw_order(world).front() == &*made);
+    };
+    rmp::objects::detail::draw(world);
+    CHECK(painted.order == std::vector<const rmp::Object *>{ &a, &b });
+
+    painted.order.clear();
+    rmp::objects::detail::draw(world);
+    REQUIRE(made);
+    CHECK(painted.order == std::vector<const rmp::Object *>{ &*made, &a, &b });
+    // And the scratch is the pass's list again.
+    CHECK(rmp::objects::detail::draw_order(world).size() == 3);
 }
 
 TEST_CASE_FIXTURE(Fixture, "a scene with no objects has an empty draw order") {

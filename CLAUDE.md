@@ -1014,14 +1014,21 @@ here so that nobody "fixes" one back.
 - **What is fast because it is fragile is written down where it lives**
   (Omar, 2026-12-17). `src/rmp/CLAUDE.md` names every optimisation of the
   framework that a plausible edit breaks -- the collision pass's pair filter
-  and its counting sort, the behavior walks' hook mask, dirty compaction and
-  kept record, the draw order's skipped sort, Collectible's magnets, the
-  named-resource index, the UI and texts joining the frame -- with what each
-  assumes, what breaks it and the test that holds it; each site carries a
+  and its counting sort, the pass that looks for no pair when no layer meets
+  a mask, the index whose grid is built only when walked, the behavior walks'
+  hook mask, dirty compaction and kept record, the walks an object with no
+  behaviors skips, the draw order's skipped sort and the list the pass takes
+  instead of copying, Collectible's magnets, the named-resource index, the UI
+  and texts joining the frame -- with what each assumes, what breaks it and
+  the test that holds it; each site carries a
   `CRITICAL` or `WARNING` comment that names its section, and
   `include/rmp/CLAUDE.md` sends a header's editor there first. An
   optimisation changes how much work is done, never what a game sees, and
   comes with a test against the plain way, seen red on a copy that breaks it.
+  And speed never changes the API or the object model (Omar, 2026-12-18):
+  `rmp::Object` keeps its public fields, its virtual hooks and its
+  behaviors, and no data-oriented storage or ECS goes behind them -- what
+  gets faster is how much the framework does for the same calls.
 - **Every release binary has a size budget, and growing it is a decision.**
   `tools/size_budget.txt` holds the size of each binary a release ships -- per
   target, one per ABI for Android, unpacked and after UPX -- with the commit it

@@ -34,7 +34,7 @@ custom-rmp-raw-pointer  src/rmp/save/json_internal.h                          1
 custom-rmp-raw-pointer  src/rmp/save/save.cpp                                 16
 custom-rmp-raw-pointer  src/rmp/save/save_internal.h                          4
 custom-rmp-raw-pointer  src/rmp/save/value.cpp                                12
-custom-rmp-raw-pointer  src/rmp/scene/collision.cpp                           27
+custom-rmp-raw-pointer  src/rmp/scene/collision.cpp                           26
 custom-rmp-raw-pointer  src/rmp/scene/object.cpp                              27
 custom-rmp-raw-pointer  src/rmp/scene/object_internal.h                       1
 custom-rmp-raw-pointer  src/rmp/tilemap/ldtk.cpp                              36

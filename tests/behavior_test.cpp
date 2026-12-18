@@ -246,6 +246,43 @@ TEST_CASE_FIXTURE(Fixture, "a behavior added inside a walk is drawn the same fra
     CHECK(o.get<Drawer>()->draws == 1);
 }
 
+namespace {
+
+struct Settler {
+    int late = 0;
+    int draws = 0;
+    void _late_update(rmp::Object &, float) { ++late; }
+    void _draw(rmp::Object &) { ++draws; }
+};
+
+// No behavior until its own _update puts one on: the pass skips the walks of
+// an object with no behavior record (src/rmp/CLAUDE.md, "Behavior walks"),
+// and must ask again after the object's code, never once before it.
+class Grower : public rmp::Object {
+public:
+    void _update(float) override {
+        if (!get<Settler>()) add<Settler>();
+    }
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(Fixture,
+                  "a behavior an object gives itself runs its later hooks that "
+                  "frame") {
+    World world;
+    auto &o = world.spawn<Grower>();
+    CHECK(rmp::objects::detail::behavior_count(o) == 0);
+    rmp::objects::detail::update(world, 0.016f);
+    REQUIRE(o.get<Settler>());
+    // Added in _update, after the update walk: its _late_update is this frame's.
+    CHECK(o.get<Settler>()->late == 1);
+    rmp::objects::detail::draw(world);
+    CHECK(o.get<Settler>()->draws == 1);
+    rmp::objects::detail::update(world, 0.016f);
+    CHECK(o.get<Settler>()->late == 2);
+}
+
 TEST_CASE_FIXTURE(Fixture,
                   "a walk with no hook to call calls nothing and leaves nothing") {
     Loose o;
