@@ -1073,6 +1073,8 @@ STAGES = [
                     "pointer_check_test.py"])]),
     Stage("cppcheck", "cppcheck: no finding in our code, every suppression says why",
           [("run", ["bash", "tools/cppcheck_check.sh"])], scope="both"),
+    Stage("casts", "raylib calls no function through a pointer of another type",
+          [("run", ["bash", "tools/function_cast_check.sh"])]),
     Stage("headers", "every public header stands alone",
           [("run", ["bash", "tools/header_check.sh"])]),
     Stage("cost", "what each public header costs to include",

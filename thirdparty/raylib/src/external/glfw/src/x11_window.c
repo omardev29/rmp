@@ -555,7 +555,10 @@ static void enableCursor(_GLFWwindow* window)
 
 // Clear its handle when the input context has been destroyed
 //
-static void inputContextDestroyCallback(XIC ic, XPointer clientData, XPointer callData)
+// PATCHED (rmp): an XIMProc, the type libX11 calls an XNDestroyCallback
+// through; it took an XIC and was cast to XIMProc. The first argument is not
+// read.
+static void inputContextDestroyCallback(XIM ic, XPointer clientData, XPointer callData)
 {
     _GLFWwindow* window = (_GLFWwindow*) clientData;
     window->x11.ic = NULL;
@@ -1926,7 +1929,7 @@ void _glfwPushSelectionToManagerX11(void)
 void _glfwCreateInputContextX11(_GLFWwindow* window)
 {
     XIMCallback callback;
-    callback.callback = (XIMProc) inputContextDestroyCallback;
+    callback.callback = inputContextDestroyCallback; // PATCHED (rmp): no cast
     callback.client_data = (XPointer) window;
 
     window->x11.ic = XCreateIC(_glfw.x11.im,
