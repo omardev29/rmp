@@ -1002,9 +1002,15 @@ here so that nobody "fixes" one back.
   320x180 window), and holds each to its line of `tools/perf_budget.txt`.
   Callgrind's instructions a frame (deterministic to an instruction) have the
   size budget's margins: 1.5 % in silence, 10 % with a warning, past that a
-  failure, either way; the wall time is the framework's over raylib's on the
-  same runner, the median of five played in turn, a warning from 10 % over
-  its line and a failure from 25 %, and a warning under it. The instructions
+  failure, either way; the time is the framework's frame over raylib's on the
+  same runner, played in turn, a warning from 10 % over its line and a failure
+  from 25 %, and a warning under it. A frame is timed by the time its thread
+  ran (`CLOCK_THREAD_CPUTIME_ID`), not the wall clock, and the ratio is the
+  fastest of five medians, each program's own (Omar, 2026-12-19): with the
+  wall clock and the median of five, the same instructions measured 1.18
+  times raylib's frame on one GitHub runner and 1.60 on another, and every
+  run had one to three groups red for it. The log names each runner's
+  processor (`PERF_MACHINE`). The instructions
   gate only in the pinned image; the perf job refuses to run without valgrind.
   `rmp test perf [GROUP...]` plays the eight groups on one machine, CI's
   `perf` job one a runner, eight side by side on every push and pull request,

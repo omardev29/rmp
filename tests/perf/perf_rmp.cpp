@@ -15,7 +15,8 @@
 //
 // Under callgrind (--collect-atstart=no) the measured frames are exactly the
 // instructions collected: CALLGRIND_TOGGLE_COLLECT at the first and after the
-// last. Without it, each frame's wall time, from one _update to the next.
+// last. Without it, each frame's time, the thread's (thread_ms()), from one
+// _update to the next.
 // It runs under the smoke test's fixed 1/60 s step (RAY_TEST_MAX_FRAMES), so
 // a run is the same run every time and its instructions a number that
 // does not move.
@@ -33,11 +34,11 @@
 
 #include <algorithm>
 #include <charconv>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -75,6 +76,23 @@ void toggle_measurement() {
 #if __has_include(<valgrind/callgrind.h>)
     CALLGRIND_TOGGLE_COLLECT;
 #endif
+}
+
+// The milliseconds this thread has run, not the wall clock (Omar,
+// 2026-12-19): on a shared runner the time the machine gave to somebody else
+// is not in it, and it landed on one program more than the other -- the same
+// instructions measured 1.18 times raylib's frame on one runner and 1.60 on
+// another. perf_raylib.c reads the same clock. Wall time where a thread has
+// no clock of its own to ask.
+double thread_ms() {
+    timespec now{};
+#if defined(__unix__) || defined(__APPLE__)
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+#else
+    timespec_get(&now, TIME_UTC);
+#endif
+    return (static_cast<double>(now.tv_sec) * 1000.0) +
+           (static_cast<double>(now.tv_nsec) / 1e6);
 }
 
 // The same numbers on every run and in perf_raylib.c: a 32-bit LCG.
@@ -202,14 +220,12 @@ public:
                 square(*this, rng, i, { rng.next(-120, 120), rng.next(-120, 120) });
         }
         _rng = rng;
-        _last = std::chrono::steady_clock::now();
+        _last = thread_ms();
     }
 
     void _update(float delta) override {
-        const auto now = std::chrono::steady_clock::now();
-        if (_frame > _warm && _frame <= _warm + _frames)
-            _times.push_back(
-                std::chrono::duration<double, std::milli>(now - _last).count());
+        const double now = thread_ms();
+        if (_frame > _warm && _frame <= _warm + _frames) _times.push_back(now - _last);
         _last = now;
         if (_frame == _warm || _frame == _warm + _frames) {
             toggle_measurement();
@@ -269,7 +285,7 @@ private:
     Lcg _rng;
     rmp::Texture _bunny;
     std::vector<double> _times;
-    std::chrono::steady_clock::time_point _last;
+    double _last = 0;
 };
 
 } // namespace

@@ -12,10 +12,12 @@ no window, the same run on every runner. Two measures, and both decide:
                 tight as a binary's size -- within 1.5 % in silence, up to
                 10 % with a warning, past that a failure, either way (a line
                 that is too high hides the next growth).
-  wall time     the framework's frame time over raylib's, played in turn on
-                the same runner, the median of five: the machine's noise
-                falls on both. A warning from 10 % over its line, a failure
-                from 25 %; under it, a warning that the line is stale.
+  time          the framework's frame time over raylib's, played in turn on
+                the same runner: the time each thread ran, not the wall
+                clock, and the fastest of five medians (Omar, 2026-12-19),
+                so a machine busy with somebody else adds to neither. A
+                warning from 10 % over its line, a failure from 25 %; under
+                it, a warning that the line is stale.
 
 tools/perf_budget.txt holds a line per case. The cases are split into eight
 groups that share nothing, one CI runner each:
@@ -39,7 +41,6 @@ import dataclasses
 import os
 import re
 import shutil
-import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -54,10 +55,10 @@ GROUPS = 8
 # a small part of a frame and what is measured is the work per object.
 WINDOW = (320, 180)
 # Frames before the measurement and frames measured: callgrind's count is the
-# same every run, so a few frames say it; the wall clock wants more.
+# same every run, so a few frames say it; a clock wants more.
 CALLGRIND_WARM, CALLGRIND_FRAMES = 10, 20
 WALL_WARM, WALL_FRAMES, WALL_REPEATS = 30, 240, 5
-# A case of fewer objects than this plays more frames for the wall clock: a frame
+# A case of fewer objects than this plays more frames for the clock: a frame
 # of a hundred squares is 0.06 ms, and 240 of them were too short a run for the
 # machine's noise to even out -- moving_100 read 0.91x on one runner and 1.30x on
 # another, both at the same instructions.
@@ -122,7 +123,7 @@ CASES = _cases()
 class Line:
     rmp_ir: int | None  # instructions a frame, perf_rmp; None for `?`
     raylib_ir: int | None
-    ratio: float | None  # wall time, perf_rmp over perf_raylib
+    ratio: float | None  # frame time (the thread's), perf_rmp over perf_raylib
     commit: str = ""
     # The medians behind the ratio, in milliseconds a frame: printed and put in
     # the summary, never in the budget (they are the runner's, not the code's).
@@ -234,7 +235,7 @@ def verdict(case: str, old: Line, new: Line) -> tuple[str, list[str]]:
     if new.ratio is not None:
         if old.ratio is None:
             worse("fail")
-            said.append(f"{case}: no wall-time ratio on its line (`?`): write "
+            said.append(f"{case}: no time ratio on its line (`?`): write "
                         f"{new.ratio:.3f} there")
         else:
             change = 100.0 * (new.ratio - old.ratio) / old.ratio
@@ -314,10 +315,14 @@ def measure(case: Case, build: Path, with_ir: bool) -> Line:
         rmp_times.append(_median_ms(_play(rmp, _env(case.play, case.n, WALL_WARM, frames))))
         raylib_times.append(_median_ms(_play(raylib, _env(case.raylib[0], case.raylib[1],
                                                           WALL_WARM, frames))))
-    base = statistics.median(raylib_times)
-    ratio = statistics.median(rmp_times) / base if base > 0 else None
+    # The fastest of the five, each program's own (Omar, 2026-12-19): a
+    # neighbour on the machine only ever adds time, and the median of five
+    # kept a run that two slow rounds had set -- the same instructions
+    # measured 1.18 times raylib's frame on one runner and 1.60 on another.
+    base = min(raylib_times)
+    ratio = min(rmp_times) / base if base > 0 else None
     return Line(rmp_ir, raylib_ir, round(ratio, 3) if ratio is not None else None,
-                rmp_ms=statistics.median(rmp_times), raylib_ms=base)
+                rmp_ms=min(rmp_times), raylib_ms=base)
 
 
 def build_programs(build: Path) -> None:
@@ -347,10 +352,10 @@ def commit() -> str:
 
 
 def machine(cpuinfo: Path = Path("/proc/cpuinfo")) -> str:
-    """The processor this run measured on, for the log: the wall ratio is not
-    the same on every model a hosted runner can be (2026-12-19: one case 1.18
-    on a runner and 1.60 on another, with the same instructions), so a red
-    ratio names the machine that gave it. "unknown" where there is no
+    """The processor this run measured on, for the log: the time ratio was
+    not the same from one hosted runner to the next (2026-12-19: one case
+    1.18 on a runner and 1.60 on another, with the same instructions), so a
+    red ratio names the machine that gave it. "unknown" where there is no
     /proc/cpuinfo or it names no model (macOS, the BSDs)."""
     try:
         text = cpuinfo.read_text(encoding="utf-8", errors="replace")
@@ -375,7 +380,7 @@ def run(groups: list[int], build: Path, skip_build: bool, summary: Path | None) 
             print("FAIL: valgrind is not on PATH, and RMP_REQUIRE_VALGRIND=1: the instructions "
                   "cannot be counted (the pinned image has it)")
             return 1
-        print("note: no valgrind here: the wall time only; the instructions are measured where "
+        print("note: no valgrind here: the time only; the instructions are measured where "
               "valgrind is (the pinned image)")
     gate_ir = IMAGE_MANIFEST.is_file() or os.environ.get("RMP_PERF_STRICT") == "1"
     if with_ir and not gate_ir:
@@ -414,7 +419,7 @@ def run(groups: list[int], build: Path, skip_build: bool, summary: Path | None) 
 def summary_markdown(rows, groups) -> str:
     out = [f"### Performance, group{'s' if len(groups) > 1 else ''} "
            f"{', '.join(map(str, groups))}", "",
-           "| case | rmp instructions/frame | line | raylib | rmp ms | raylib ms | wall ratio "
+           "| case | rmp instructions/frame | line | raylib | rmp ms | raylib ms | time ratio "
            "| line | |",
            "|---|---:|---:|---:|---:|---:|---:|---:|---|"]
     for case, old, new, level in rows:

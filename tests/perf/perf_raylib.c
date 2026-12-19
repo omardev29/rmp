@@ -84,9 +84,19 @@ static int compare_double(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
-static double now_ms(void) {
+/* The milliseconds this thread has run, not the wall clock (Omar,
+   2026-12-19): on a shared runner the time the machine gave to somebody else
+   is not in it, and it landed on one program more than the other -- the same
+   instructions measured 1.18 times raylib's frame on one runner and 1.60 on
+   another. perf_rmp.cpp reads the same clock. Wall time where a thread has no
+   clock of its own to ask. */
+static double thread_ms(void) {
     struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+#if defined(__unix__) || defined(__APPLE__)
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+#else
+    timespec_get(&ts, TIME_UTC);
+#endif
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
 }
 
@@ -152,9 +162,9 @@ int main(void) {
     int timed = 0;
     float owed = 0;
     int made = 0;
-    double last = now_ms();
+    double last = thread_ms();
     for (int frame = 0; frame <= warm + frames; ++frame) {
-        const double at = now_ms();
+        const double at = thread_ms();
         if (frame > warm && frame <= warm + frames) times[timed++] = at - last;
         last = at;
         if (frame == warm || frame == warm + frames) {

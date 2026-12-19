@@ -114,13 +114,13 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(level, "warn")
         self.assertIn("raylib", said[0])
 
-    def test_wall_ratio_warns_from_ten_and_fails_from_twenty_five_percent(self):
+    def test_time_ratio_warns_from_ten_and_fails_from_twenty_five_percent(self):
         self.assertEqual(self.judge(line(ratio=1.0), line(ratio=1.09))[0], "pass")
         self.assertEqual(self.judge(line(ratio=1.0), line(ratio=1.11))[0], "warn")
         self.assertEqual(self.judge(line(ratio=1.0), line(ratio=1.24))[0], "warn")
         self.assertEqual(self.judge(line(ratio=1.0), line(ratio=1.26))[0], "fail")
 
-    def test_wall_ratio_that_falls_says_the_line_is_stale_and_passes(self):
+    def test_time_ratio_that_falls_says_the_line_is_stale_and_passes(self):
         level, said = self.judge(line(ratio=1.0), line(ratio=0.8))
         self.assertEqual(level, "warn")
         self.assertIn("stale", said[0])
@@ -186,6 +186,37 @@ class RunTest(unittest.TestCase):
                 redirect_stdout(out):
             self.assertEqual(perf_check.run([0], ROOT / "build" / "perf", True, None), 1)
         self.assertIn("valgrind", out.getvalue())
+
+
+class MeasureTest(unittest.TestCase):
+    """The time ratio: the thread's clock and the fastest of five medians
+    (Omar, 2026-12-19)."""
+
+    def test_the_ratio_is_the_fastest_round_of_each_program(self):
+        # Two slow rounds of the framework's five, as a neighbour on a shared
+        # runner gives them: the median of five read 3.0, the fastest 1.0.
+        rmp = iter([1.0, 3.0, 1.0, 3.0, 3.0])
+        raylib = iter([1.0, 1.0, 2.0, 1.0, 1.0])
+
+        def median_ms(out):
+            return next(rmp) if out == "perf_rmp" else next(raylib)
+
+        case = next(c for c in perf_check.CASES if c.name == "moving_1000")
+        with mock.patch.object(perf_check, "WALL_REPEATS", 5), \
+                mock.patch.object(perf_check, "_play", side_effect=lambda program, env: program.name), \
+                mock.patch.object(perf_check, "_median_ms", side_effect=median_ms):
+            got = perf_check.measure(case, Path("build/perf"), with_ir=False)
+        self.assertEqual(got.ratio, 1.0)
+        self.assertEqual((got.rmp_ms, got.raylib_ms), (1.0, 1.0))
+
+    def test_both_programs_time_a_frame_by_the_thread_that_ran_it(self):
+        # A frame timed by the wall clock in either one brings back what the
+        # decision took out: the time the machine gave to somebody else.
+        for name in ("perf_rmp.cpp", "perf_raylib.c"):
+            src = (ROOT / "tests" / "perf" / name).read_text(encoding="utf-8")
+            self.assertIn("clock_gettime(CLOCK_THREAD_CPUTIME_ID", src, name)
+            for wall in ("steady_clock", "CLOCK_MONOTONIC", "GetTime()"):
+                self.assertNotIn(wall, src, f"{name}: {wall}")
 
 
 class MachineTest(unittest.TestCase):
