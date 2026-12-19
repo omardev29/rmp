@@ -116,6 +116,14 @@ void draw_one(const Object &object);
 // inside a _collision that is itself walking one.
 std::vector<Object *> live_objects(const Scene &scene);
 
+// The same list read in place, for a reader that runs none of the game's code
+// while it walks -- nothing spawned, destroyed or called back, which is what
+// would move it: the scene's slots in creation order, and the live object in
+// one (empty when the slot is free or its object destroyed). The collision
+// index is built this way (collision.cpp, index_for()).
+std::span<const unsigned> scene_indices(const Scene &scene);
+Ref<Object> live_object(unsigned index);
+
 // Centre to centre, including objects without colliders. Later objects win ties.
 std::optional<Vector2> nearest_offset(const Scene &scene, const Object &self,
                                       unsigned layers, float reach);

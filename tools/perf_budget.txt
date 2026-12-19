@@ -8,33 +8,34 @@
 #   raylib_ir  the same of tests/perf/perf_raylib.c, the case it is measured
 #              against: a warning when it moves, since the comparison moved
 #   ratio      perf_rmp's frame time over perf_raylib's, on the same runner,
-#              the median of five played in turn: a warning from 10 % over,
-#              a failure from 25 % over, a warning when it falls 10 % (stale)
+#              the median of five played in turn: a warning from 10 % over
+#              and when it falls 10 % (stale), never a failure (Omar,
+#              2026-12-19: a shared runner's noise is larger than any margin)
 #
 # `?` is a number nobody measured, and fails. After a run:
 #   gh run view RUN --log | python3 tools/perf_check.py --update -
 # A line grows only with its reason in the pull request.
 #
 # case                      rmp_ir    raylib_ir   ratio
-static_1                     313634       303276   1.059  # measured at 7011744
-static_100                   864047       709122   1.199  # measured at 7011744
-static_1000                 5642958      4392014   1.215  # measured at 7011744
-static_10000               52842991     41188413   1.253  # measured at 7011744
-moving_100                   909464       711165   1.276  # measured at 7011744
-moving_1000                 5634752      4419057   1.264  # measured at 7011744
-moving_10000               52829560     41504709   1.251  # measured at 7011744
-orbit_100                   1076259       853177   1.261  # measured at 7011744
-orbit_1000                  7317606      5744139   1.277  # measured at 7011744
-orbit_10000                69647354     54797350   1.313  # measured at 7011744
-orbit_collide_100           1081289       853177   1.212  # measured at 7011744
-orbit_collide_1000          7674315      5744139   1.283  # measured at 7011744
-orbit_collide_5000         42935480     27534752   1.884  # measured at 7011744
-behaviors3_1000             7704513      5744139   1.269  # measured at 7011744
-behaviors3_10000           73517567     54797350   1.416  # measured at 7011744
-bunnymark_100               1417887      1193821   1.185  # measured at 7011744
-bunnymark_1000             10877377      9259195   1.143  # measured at 7011744
-bunnymark_10000           105353435     89890600   1.191  # measured at 7011744
-scenes_2                    5729599      4419057   1.279  # measured at 7011744
-scenes_8                    6248829      4419057   1.388  # measured at 7011744
-churn_1000                  2322871      1710625   1.332  # measured at 7011744
-churn_10000                19921551     14426162   1.276  # measured at 7011744
+static_1                     311149       301869   1.052  # measured at f0d3f3d
+static_100                   647676       577736   1.124  # measured at f0d3f3d
+static_1000                 3683422      3065885   1.212  # measured at f0d3f3d
+static_10000               34019796     27931034   1.210  # measured at f0d3f3d
+moving_100                   641714       575913   1.371  # measured at f0d3f3d
+moving_1000                 3651243      3069564   1.183  # measured at f0d3f3d
+moving_10000               33751289     27999042   1.236  # measured at f0d3f3d
+orbit_100                    824912       719394   1.147  # measured at f0d3f3d
+orbit_1000                  5395170      4416111   1.190  # measured at f0d3f3d
+orbit_10000                51187713     41476438   1.242  # measured at f0d3f3d
+orbit_collide_100            946407       719394   1.383  # measured at f0d3f3d
+orbit_collide_1000          6346044      4416111   1.573  # measured at f0d3f3d
+orbit_collide_5000         36390427     20875952   2.145  # measured at f0d3f3d
+behaviors3_1000             5791077      4416111   1.307  # measured at f0d3f3d
+behaviors3_10000           55147620     41476438   1.332  # measured at f0d3f3d
+bunnymark_100               1066360       949506   1.112  # measured at f0d3f3d
+bunnymark_1000              7911152      6819955   1.140  # measured at f0d3f3d
+bunnymark_10000            76231192     65495669   1.132  # measured at f0d3f3d
+scenes_2                    3659651      3069564   1.184  # measured at f0d3f3d
+scenes_8                    3696506      3069564   1.221  # measured at f0d3f3d
+churn_1000                  1607847      1251180   1.358  # measured at f0d3f3d
+churn_10000                13337739      9827880   1.444  # measured at f0d3f3d

@@ -546,10 +546,23 @@ std::optional<int> cell_floor(float v, float cell) {
 // Such a ray answers from the start of the current pass, which is what a
 // physics engine with a stepped world does and is the price of the grid being
 // shared at all. Any spawn, destroy or frame boundary makes it current again.
+//
+// =============================================================================
+// CRITICAL -- OPTIMISED (src/rmp/CLAUDE.md, "The index and its grid"): the
+// ENTRIES are the snapshot, taken at the first index_for() of a version -- at
+// the top of the collision pass -- and the rmp/object.h block above RayQuery
+// promises a ray exactly that snapshot. The GRID is only a function of the
+// entries, so it is built the first time something walks it (built_grid():
+// candidate_pairs() when some pair can meet, a raycast) and not before. A
+// scene whose layers meet no mask -- ten thousand squares at mask 0 -- never
+// builds it at all. Never build the ENTRIES lazily: a ray after the pass
+// would see positions written since, which the header says it does not.
+// =============================================================================
 struct Index {
     const Scene *scene = nullptr;
     unsigned version = 0;
     bool built = false;
+    bool grid_built = false; // the grid is of these entries (built_grid())
     std::vector<Entry> entries;
     Grid grid;
     std::vector<int> cursor; // the counting sort's write head per cell
@@ -741,23 +754,37 @@ void order_pairs(std::vector<Pair> &pairs, int objects) {
     pairs.swap(ordered);
 }
 
+// Who can meet anybody at all: an object whose mask touches no layer in the
+// scene, and whose layer no mask in it touches, takes part in no pair. The
+// unions count each object's own layer and mask too, so they only ever let
+// one too many through -- would_meet() still decides every pair. Read from
+// the objects as they are NOW, like layers_interact(): the entries are a
+// snapshot of where things are, never of their layers.
+struct Unions {
+    unsigned layers = 0;
+    unsigned masks = 0;
+    // No layer in the scene is touched by any mask in it: no pair can meet.
+    bool none_meet() const { return (layers & masks) == 0; }
+};
+
+Unions unions_of(const std::vector<Entry> &entries) {
+    Unions u;
+    for (const Entry &e : entries) {
+        u.layers |= e.object->collision_layer;
+        u.masks |= e.object->collision_mask;
+    }
+    return u;
+}
+
 void candidate_pairs(const std::vector<Entry> &entries, const Grid &grid,
-                     std::vector<Pair> *out) {
+                     const Unions &unions, std::vector<Pair> *out) {
     out->clear();
     const int n = static_cast<int>(entries.size());
     const int cells = grid.cell_count();
 
-    // Who can meet anybody at all: an object whose mask touches no layer in the
-    // scene, and whose layer no mask in it touches, takes part in no pair, and
-    // is skipped without looking at its neighbours. The unions count the
-    // object's own layer and mask too, so this only ever keeps one too many --
-    // would_meet() still decides every pair.
-    unsigned any_layer = 0;
-    unsigned any_mask = 0;
-    for (const Entry &e : entries) {
-        any_layer |= e.object->collision_layer;
-        any_mask |= e.object->collision_mask;
-    }
+    // Skipped without looking at its neighbours: see Unions.
+    const unsigned any_layer = unions.layers;
+    const unsigned any_mask = unions.masks;
     std::vector<unsigned char> &active = broad.active;
     active.assign(entries.size(), 0);
     for (std::size_t i = 0; i < entries.size(); ++i) {
@@ -853,7 +880,8 @@ struct Touch {
 };
 
 // Build the index for one scene, or hand back the one that is already current.
-// Everything that walks the world in this file goes through here.
+// Everything that walks the world in this file goes through here. The entries
+// only: the grid over them is built_grid()'s (see Index).
 const Index &index_for(const Scene &scene) {
     if (broad.index.built && broad.index.scene == &scene &&
         broad.index.version == objects::detail::world_version()) {
@@ -863,19 +891,27 @@ const Index &index_for(const Scene &scene) {
     broad.index.scene = &scene;
     broad.index.version = objects::detail::world_version();
     broad.index.built = true;
+    broad.index.grid_built = false;
 
     std::vector<Entry> &entries = broad.index.entries;
     entries.clear();
-    for (Object *object : objects::detail::live_objects(scene)) {
+    // The scene's own list, read in place: nothing in this loop runs the game's
+    // code, spawns or destroys, so nothing can move it underneath. A copy of it
+    // (live_objects()) was a vector of every object allocated and freed for each
+    // pass.
+    for (const unsigned slot : objects::detail::scene_indices(scene)) {
+        const Ref<Object> live = objects::detail::live_object(slot);
+        if (!live) continue;
+        Object &object = *live;
         Entry e;
-        e.object = object;
-        e.shape = placed_of(*object);
+        e.object = &object;
+        e.shape = placed_of(object);
         if (e.shape.kind == ShapeKind::NONE) continue; // nothing to collide with
         // The centre moves with the position, so the old centre is the new one
         // minus however far the position travelled.
-        const Vector2 was = Storage::previous_position(*object);
-        e.from = Vector2{ e.shape.centre.x - (object->position.x - was.x),
-                          e.shape.centre.y - (object->position.y - was.y) };
+        const Vector2 was = Storage::previous_position(object);
+        e.from = Vector2{ e.shape.centre.x - (object.position.x - was.x),
+                          e.shape.centre.y - (object.position.y - was.y) };
         // From somewhere no float can say -- a NaN position the game has
         // since written over -- is a teleport, and a teleport is not a sweep.
         if (!finite(e.from)) e.from = e.shape.centre;
@@ -899,9 +935,18 @@ const Index &index_for(const Scene &scene) {
         }
         entries.push_back(e);
     }
-
-    build_grid(entries, &broad.index.grid, &broad.index.cursor);
     return broad.index;
+}
+
+// The grid over the current index's entries, built the first time it is asked
+// for: a function of the entries alone, so building it later changes nothing
+// but whether it is built at all (see Index).
+const Grid &built_grid() {
+    if (!broad.index.grid_built) {
+        build_grid(broad.index.entries, &broad.index.grid, &broad.index.cursor);
+        broad.index.grid_built = true;
+    }
+    return broad.index.grid;
 }
 
 std::vector<Touch> detect(const Scene &scene, bool use_grid) {
@@ -913,7 +958,16 @@ std::vector<Touch> detect(const Scene &scene, bool use_grid) {
     std::vector<Pair> &pairs = broad.pairs;
     pairs.clear();
     if (use_grid) {
-        candidate_pairs(entries, broad.index.grid, &pairs);
+        // CRITICAL (src/rmp/CLAUDE.md, "The index and its grid"): no layer met
+        // by any mask, no pair the loop below would act on -- so no grid, no
+        // pairs. Exactly the empty list candidate_pairs() would have handed
+        // over, at the cost of one pass over the entries.
+        const Unions unions = unions_of(entries);
+        if (unions.none_meet()) {
+            broad.handed_over = 0;
+            return touching;
+        }
+        candidate_pairs(entries, built_grid(), unions, &pairs);
     } else {
         const int n = static_cast<int>(entries.size());
         for (int i = 0; i < n; ++i) {
@@ -1339,7 +1393,9 @@ int cast(const Scene &scene, const RayQuery &query, std::span<RayHit> out,
     const Index &index = index_for(scene);
     const std::vector<Entry> &entries = index.entries;
     if (entries.empty()) return 0;
-    const Grid &grid = index.grid;
+    // Built here when the pass did not need it (see Index); the reference
+    // test below walks no grid and builds none.
+    const Grid &grid = use_grid ? built_grid() : index.grid;
 
     // The cells the ray starts and ends in, when there is a grid to walk and
     // an int can count them. A ray across more cells than the grid has rows

@@ -954,7 +954,9 @@ void update(const Scene &scene, float delta) {
                 run.clear();
             }
         }
-        update_behaviors(*object, delta);
+        // WARNING -- OPTIMISED (src/rmp/CLAUDE.md, "Behavior walks"): an
+        // object with no behavior record has no behavior to walk.
+        if (Storage::behavior_slot(*object) >= 0) update_behaviors(*object, delta);
         run.current = {};
         if (!object->alive()) continue;
 
@@ -1031,17 +1033,25 @@ void update(const Scene &scene, float delta) {
         // After everything that moves it: this is where a behavior that
         // corrects the final position gets to run. See _late_update in
         // include/rmp/object.h for why it has to be here and not above.
-        late_update_behaviors(*object, delta);
+        // WARNING -- OPTIMISED (src/rmp/CLAUDE.md, "Behavior walks"): as above.
+        if (Storage::behavior_slot(*object) >= 0) late_update_behaviors(*object, delta);
     }
 }
-
-namespace {
 
 std::span<const unsigned> scene_indices(const Scene &scene) {
     const std::vector<unsigned> *indices = indices_for(&scene);
     if (indices == nullptr) return {};
     return *indices;
 }
+
+Ref<Object> live_object(const unsigned index) {
+    if (index >= pool.slots.size()) return {};
+    const Cell &slot = pool.slots[index];
+    if (!slot.occupied || slot.object == nullptr || !slot.object->alive()) return {};
+    return Ref<Object>(*slot.object);
+}
+
+namespace {
 
 // Only for internal readers that cannot spawn or destroy objects during the walk.
 template <class Visit> void visit_live(std::span<const unsigned> indices, Visit visit) {
@@ -1174,15 +1184,26 @@ const std::vector<Object *> &draw_order(const Scene &scene) {
 }
 
 void draw(const Scene &scene) {
-    // A copy, because _draw() is the user's code and may spawn or destroy,
-    // and either one writes to the scratch vector underneath.
-    const std::vector<Object *> order = draw_order(scene);
+    // WARNING -- OPTIMISED (src/rmp/CLAUDE.md, "The draw order"): the list is
+    // TAKEN out of the scratch for the pass and handed back after, where it
+    // used to be copied -- every object's pointer, allocated and freed each
+    // frame. _draw() is the user's code, and anything that reaches draw_order()
+    // from inside one fills a scratch that is no longer this list; the
+    // scratch is the empty vector swapped in, and gets its own allocation.
+    draw_order(scene);
+    std::vector<Object *> order;
+    order.swap(pool.draw_order);
     for (Object *object : order) {
         if (!object->alive()) continue; // an earlier _draw() may have killed it
         draw_one(*object);
-        draw_behaviors(*object);
+        // WARNING -- OPTIMISED (src/rmp/CLAUDE.md, "Behavior walks"): an object
+        // with no behavior record has no behavior to draw.
+        if (Storage::behavior_slot(*object) >= 0) draw_behaviors(*object);
         object->_draw();
     }
+    // The capacity back to the scratch, for the next frame.
+    order.clear();
+    pool.draw_order.swap(order);
 }
 
 // The rectangle the sprite is showing right now: the sheet's current frame when

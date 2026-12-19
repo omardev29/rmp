@@ -2,4 +2,3 @@
 # exactly as tools/coverage_report.py prints them. It only shrinks -- a new
 # public function arrives with a test, and a line whose function a test now
 # calls, or that is gone, fails until it is removed (--update removes it).
-rmp::Object::_draw()

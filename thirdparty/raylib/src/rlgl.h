@@ -1531,27 +1531,44 @@ void rlVertex3f(float x, float y, float z)
         }
     }
 
+    // PATCHED (rmp): the same twelve values written to the same places, with
+    // the buffer, the counter and the current attributes read ONCE, after the
+    // flush above may have moved them. Every store below goes through a float
+    // or an unsigned char pointer, and raylib builds with -fno-strict-aliasing
+    // (and a char may alias anything anyway), so written in place the compiler
+    // had to read RLGL's whole chain again after each one: 145 instructions a
+    // vertex, the most of what a sprite costs the CPU on a GPU.
+    rlVertexBuffer *buffer = &RLGL.currentBatch->vertexBuffer[RLGL.currentBatch->currentBuffer];
+    const int i = RLGL.State.vertexCounter;
+    const float u = RLGL.State.texcoordx, v = RLGL.State.texcoordy;
+    const float nx = RLGL.State.normalx, ny = RLGL.State.normaly, nz = RLGL.State.normalz;
+    const unsigned char r = RLGL.State.colorr, g = RLGL.State.colorg, b = RLGL.State.colorb, a = RLGL.State.colora;
+    float *vertices = buffer->vertices + 3*i;
+    float *texcoords = buffer->texcoords + 2*i;
+    float *normals = buffer->normals + 3*i;
+    unsigned char *colors = buffer->colors + 4*i;
+
     // Add vertices
-    RLGL.currentBatch->vertexBuffer[RLGL.currentBatch->currentBuffer].vertices[3*RLGL.State.vertexCounter] = tx;
-    RLGL.currentBatch->vertexBuffer[RLGL.currentBatch->currentBuffer].vertices[3*RLGL.State.vertexCounter + 1] = ty;
-    RLGL.currentBatch->vertexBuffer[RLGL.currentBatch->currentBuffer].vertices[3*RLGL.State.vertexCounter + 2] = tz;
+    vertices[0] = tx;
+    vertices[1] = ty;
+    vertices[2] = tz;
 
     // Add current texcoord
-    RLGL.currentBatch->vertexBuffer[RLGL.currentBatch->currentBuffer].texcoords[2*RLGL.State.vertexCounter] = RLGL.State.texcoordx;
-    RLGL.currentBatch->vertexBuffer[RLGL.currentBatch->currentBuffer].texcoords[2*RLGL.State.vertexCounter + 1] = RLGL.State.texcoordy;
+    texcoords[0] = u;
+    texcoords[1] = v;
 
     // Add current normal
-    RLGL.currentBatch->vertexBuffer[RLGL.currentBatch->currentBuffer].normals[3*RLGL.State.vertexCounter] = RLGL.State.normalx;
-    RLGL.currentBatch->vertexBuffer[RLGL.currentBatch->currentBuffer].normals[3*RLGL.State.vertexCounter + 1] = RLGL.State.normaly;
-    RLGL.currentBatch->vertexBuffer[RLGL.currentBatch->currentBuffer].normals[3*RLGL.State.vertexCounter + 2] = RLGL.State.normalz;
+    normals[0] = nx;
+    normals[1] = ny;
+    normals[2] = nz;
 
     // Add current color
-    RLGL.currentBatch->vertexBuffer[RLGL.currentBatch->currentBuffer].colors[4*RLGL.State.vertexCounter] = RLGL.State.colorr;
-    RLGL.currentBatch->vertexBuffer[RLGL.currentBatch->currentBuffer].colors[4*RLGL.State.vertexCounter + 1] = RLGL.State.colorg;
-    RLGL.currentBatch->vertexBuffer[RLGL.currentBatch->currentBuffer].colors[4*RLGL.State.vertexCounter + 2] = RLGL.State.colorb;
-    RLGL.currentBatch->vertexBuffer[RLGL.currentBatch->currentBuffer].colors[4*RLGL.State.vertexCounter + 3] = RLGL.State.colora;
+    colors[0] = r;
+    colors[1] = g;
+    colors[2] = b;
+    colors[3] = a;
 
-    RLGL.State.vertexCounter++;
+    RLGL.State.vertexCounter = i + 1;
     RLGL.currentBatch->draws[RLGL.currentBatch->drawCounter - 1].vertexCount++;
 }
 

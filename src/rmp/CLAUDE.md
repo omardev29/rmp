@@ -44,6 +44,17 @@ sorted every pair that shared a cell, and `detect()` threw away every one:
   existing "the grid and the O(n^2) loop agree". `use_grid = false` in
   `detect()` is the plain loop, unfiltered on purpose: it is the reference.
 
+**`detect()` looks for no pair when no layer meets a mask.** The scene's
+layers and masks ORed (`unions_of()`, read from the objects as they are at the
+call, like `layers_interact()`): when they share no bit, no pair passes
+`layers_interact()`, so the list is empty, `handed_over` is 0, and neither the
+grid nor `candidate_pairs()` runs.
+
+- **Breaks it:** a pair that interacts some other way than a mask touching a
+  layer; reading the unions from anything but the objects' fields now.
+- **Holds it:** "one mask that meets one layer is enough for a pair"
+  (`tests/collision_test.cpp`), and every grid-against-loop test above.
+
 **`order_pairs()` is a counting sort, not a comparison sort.** By the first
 object, then each run by the second. The order is behaviour -- the
 `_collision` callbacks run in it -- and it must be exactly
@@ -55,6 +66,28 @@ handed over twice (the corner-cell rule in `candidate_pairs()`).
   are the pass's scratch, like `broad.pairs`).
 - **Holds it:** "the pairs come out in (a, b) order, exactly as a sort puts
   them" (`order_pairs_for_tests()`).
+
+## The index and its grid (`scene/collision.cpp`, `Index`, `built_grid()`)
+
+The index is two things. The ENTRIES -- each object's shape, swept box and
+where it came from -- are a snapshot taken at the first `index_for()` of a
+world version, which is the top of the collision pass, and `rmp/object.h`
+(the block above `RayQuery`) promises a ray exactly that: one fired after a
+position was written by hand answers from the start of the pass. The GRID is a
+function of the entries alone, so `built_grid()` builds it the first time
+something walks it -- `candidate_pairs()`, when some pair can meet, or a
+raycast -- and a scene whose layers meet no mask never builds it. The entries
+are read from the scene's list in place (`scene_indices()`, `live_object()`),
+never through a copy of it: nothing in that loop runs the game's code.
+
+- **Breaks it:** building the ENTRIES lazily too (a ray would see moves made
+  since the pass); building the grid from anything but the entries; anything
+  that reads `broad.index.grid` without `built_grid()`; game code, a spawn or
+  a destroy inside `index_for()`'s loop.
+- **Holds it:** "a pass where nobody can meet still takes the picture the rays
+  read" (`tests/collision_test.cpp`: a mutant that builds the entries at the
+  ray goes red), "THE SECOND DIFFERENTIAL" and the property that the grid's
+  ray is the loop's.
 
 ## Behavior walks (`behavior/behavior.cpp`)
 
@@ -90,6 +123,19 @@ exist only between a `detach()` inside a walk and that walk's end.
   dead ones), and Collectible's magnets, which read the list's size
   (`only_magnet()`), quietly stop reusing their candidates.
 
+**An object with no behavior record is not walked at all.** `update()` and
+`draw()` (`scene/object.cpp`) call `update_behaviors()`,
+`late_update_behaviors()` and `draw_behaviors()` only when
+`Storage::behavior_slot()` is not -1 -- which is what each walk's first lookup
+answers with "nothing" anyway, at the price of a call. The slot is read at
+each call, never once per object: the object's own `_update()` may give it its
+first behavior, whose `_late_update` and `_draw` are that frame's.
+
+- **Breaks it:** reading the slot once before the object's code; a record
+  that exists with the slot at -1.
+- **Holds it:** "a behavior an object gives itself runs its later hooks that
+  frame" (`tests/behavior_test.cpp`).
+
 **A walk keeps the record it started with while the object names the same
 slot.** Each iteration used to look the record up again, because the user's
 code may release the object's behaviors and the record may be recycled by
@@ -107,10 +153,15 @@ record.
 
 The list is built in creation order and stable-sorted by `layer`; when no
 layer is out of order it already is the sorted list, so the sort is skipped.
+`draw()` TAKES the list out of the scratch for the pass and hands it back
+after, where it used to copy it every frame: a `_draw()` that reaches
+`draw_order()` refills a scratch that is no longer the pass's list.
 
 - **Breaks it:** a second sort key, or building the list in another order --
-  either way take the `is_sorted` check out with it.
+  either way take the `is_sorted` check out with it; `draw()` walking the
+  scratch itself instead of the list it took.
 - **Holds it:** "the draw order is the stable sort by layer, frame after frame"
+  and "a _draw that changes the world does not change the pass it is in"
   (`tests/object_test.cpp`).
 
 ## Collectible's magnets (`scene/object.cpp`, `behavior/behavior.cpp`)
