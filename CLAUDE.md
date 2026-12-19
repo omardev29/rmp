@@ -1734,6 +1734,21 @@ Each of these was a real bug, found by reproducing rather than by reading.
   second time with an empty `DISPLAY` and `WAYLAND_DISPLAY` and holds it to
   `RAY_TEST_BOOT_FAIL` and 1 (`SmokeStepTest`, `thirdparty/raylib/PATCHES.md`).
   The framework's tree builds GLFW only, so RGFW's half was seen by hand.
+- **A function called through a pointer of another type is undefined, and
+  only clang's UBSan stops it** (Omar, 2026-12-19: patched in our copy, and a
+  gate). raylib registered RGFW's key callback, which takes an
+  `RGFW_keyEvent`, with a cast to `RGFW_genericFunc`, which RGFW calls with an
+  `RGFW_event`: a sanitized RGFW game died at its first key
+  (`-fsanitize=function`, clang's alone), on a player's machine and never in
+  CI, where no job presses a key on a window and the tree builds GLFW. RGFW
+  and GLFW also cast their input context's destroy callback to `XIMProc`,
+  which libX11 calls it through, and libX11 is not instrumented, so no
+  sanitizer saw those two. Each now takes the type it is called through
+  (`thirdparty/raylib/PATCHES.md`), and `tools/function_cast_check.sh` (`rmp
+  test casts`, the lint job) compiles raylib with both desktop backends under
+  clang's `-Wcast-function-type-strict` and fails any cast from one function
+  type to another but the loaders' `void (*)(void)`. valgrind cannot see it:
+  the call works on every ABI we ship, and memcheck reads memory, not types.
 - **A console's word for itself lies twice.** logind sets
   `XDG_SESSION_TYPE=tty` for an SSH login too, and `startx` keeps the console's
   `tty` inside the X session it starts -- so a display, then SSH, are asked
@@ -1855,7 +1870,8 @@ Each of these was a real bug, found by reproducing rather than by reading.
 `rmp fmt` and `rmp lint` (both clean is a condition, not an intention — see
 below), `rmp test` locally (format, config, the gates — seam, workflows,
 portable, shell patterns, naming, style, ownership, pointers, headers, header cost, licences,
-repo, size budget, and cppcheck where it is installed (CI requires it) —
+repo, size budget, cppcheck where it is installed (CI requires it), and raylib's function casts
+where clang is (CI requires it too) —
 each of those gates seen red on a planted copy of the tree (`gates`: `tests/gates_red_test.py`,
 whose `GATES` names every `tools/*_check.sh` and fails on a new one until it is planted) —
 the configure tests, `rmp` itself, the API-change gate (`api`), the binary readers, the unit

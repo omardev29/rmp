@@ -64,6 +64,7 @@ GATES = {
                          "without its reason and one that matches nothing, each on a probe; "
                          "the tree needs cppcheck and the lint preset's compile database",
     "examples_check.sh": "here",
+    "function_cast_check.sh": "here",
     "glibc_check.sh": "here",
     "header_check.sh": "here",
     "header_cost_check.sh": "here",
@@ -434,6 +435,65 @@ class PortableCheckTest(GateTest):
     def test_a_comment_that_names_a_construct_is_not_one(self):
         self.tree.plant("tools/later.sh", "#!/bin/sh\n# mapfile is bash 4, so not here\n")
         self.assert_green()
+
+
+def clang_with_strict_casts() -> bool:
+    clang = shutil.which("clang")
+    if clang is None:
+        return False
+    got = subprocess.run([clang, "-fsyntax-only", "-Werror=unknown-warning-option",
+                          "-Wcast-function-type-strict", "-x", "c", "/dev/null"],
+                         stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    return got.returncode == 0
+
+
+class FunctionCastCheckTest(GateTest):
+    """Omar, 2026-12-19: raylib's RGFW backend cast its key callback to
+    RGFW_genericFunc, and clang's UBSan stopped a sanitized RGFW game at its
+    first key."""
+
+    SCRIPT = "function_cast_check.sh"
+    LINKS = ("thirdparty",)
+    REQUIRE = {"RMP_REQUIRE_CLANG": "1"}
+
+    def setUp(self):
+        if not clang_with_strict_casts():
+            self.skipTest("no clang 16 or later: the build image has one, and CI runs these")
+        super().setUp()
+
+    def test_the_tree_as_it_is_passes(self):
+        self.assert_green(env=self.REQUIRE)
+
+    def test_planted_a_callback_cast_to_another_type(self):
+        self.tree.plant("probe.c",
+                        "typedef union event { int type; struct key { int type, code; } key; } event;\n"
+                        "typedef void (*generic)(const event *);\n"
+                        "static void on_key(const struct key *k) { (void)k; }\n"
+                        "generic handlers[1] = { (generic)on_key };\n")
+        self.assert_red("FAIL  probe.c:4:", "a cast from void (*)(const struct key *) to "
+                        "void (*)(const union event *)", args=("probe.c",), env=self.REQUIRE)
+
+    def test_a_loader_cast_through_the_generic_pointer_passes(self):
+        """What every OpenGL, EGL and Vulkan loader does: a void (*)(void)
+        from the loader, cast to the function's real type before the call."""
+        self.tree.plant("probe.c",
+                        "typedef void (*proc)(void);\n"
+                        "proc lookup(const char *name);\n"
+                        "typedef int (*add_fn)(int, int);\n"
+                        "int call(void) { add_fn add = (add_fn)lookup(\"add\"); return add(1, 2); }\n"
+                        "proc store(add_fn f) { return (proc)f; }\n")
+        self.assert_green("probe.c", env=self.REQUIRE)
+
+    def test_planted_a_file_that_does_not_compile(self):
+        """A check that read nothing passed nothing."""
+        self.tree.plant("probe.c", "int broken(void) { return }\n")
+        self.assert_red("probe.c did not compile with PLATFORM_DESKTOP_GLFW",
+                        args=("probe.c",), env=self.REQUIRE)
+
+    def test_without_clang_it_says_so_and_ci_fails(self):
+        out = self.assert_green(env={"CLANG": "no-such-clang"})
+        self.assertIn("skip  no no-such-clang", out)
+        self.assert_red("RMP_REQUIRE_CLANG=1", env={"CLANG": "no-such-clang", **self.REQUIRE})
 
 
 class ExamplesCheckTest(GateTest):

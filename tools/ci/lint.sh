@@ -60,6 +60,7 @@ STAGES=(
   "all render"
   "framework format"
   "all cppcheck"
+  "framework function_casts"
 )
 
 unit() {
@@ -494,6 +495,18 @@ lint_cppcheck() {
   ci_stage "cppcheck"
   local -x RMP_REQUIRE_CPPCHECK=1
   bash tools/cppcheck_check.sh
+}
+
+# A function called through a pointer of another type is undefined
+# behaviour, and clang's UBSan stops the program at the call: raylib's RGFW
+# backend cast its key callback that way, and a sanitized RGFW game died at
+# its first key -- a path no job reaches, since none presses a key on a
+# window. clang reads raylib with both desktop backends and names every such
+# cast. The image has clang, so a missing one here is a failure.
+lint_function_casts() {
+  ci_stage "No function called through a pointer of another type"
+  local -x RMP_REQUIRE_CLANG=1
+  bash tools/function_cast_check.sh
 }
 
 # ---------------------------------------------------------------------------

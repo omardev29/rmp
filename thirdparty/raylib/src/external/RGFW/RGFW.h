@@ -6277,8 +6277,10 @@ RGFW_bool RGFW_waitForShowEvent_X11(RGFW_window* win) {
 	return RGFW_TRUE;
 }
 
-RGFWDEF void RGFW_x11_icCallback(XIC ic, char* clientData, char* callData);
-void RGFW_x11_icCallback(XIC ic, char* clientData, char* callData) {
+/* PATCHED (rmp): an XIMProc, the type libX11 calls an XNDestroyCallback through;
+   it took an XIC and was cast to XIMProc. The first argument is not read. */
+RGFWDEF void RGFW_x11_icCallback(XIM ic, XPointer clientData, XPointer callData);
+void RGFW_x11_icCallback(XIM ic, XPointer clientData, XPointer callData) {
 	RGFW_UNUSED(ic); RGFW_UNUSED(callData);
     RGFW_window* win = (RGFW_window*)(void*)clientData;
     win->src.ic = NULL;
@@ -6518,7 +6520,7 @@ void RGFW_XCreateWindow (XVisualInfo visual, const char* name, RGFW_windowFlags 
 
 	if (_RGFW->im) {
 		XIMCallback callback;
-		callback.callback = (XIMProc) RGFW_x11_icCallback;
+		callback.callback = RGFW_x11_icCallback; /* PATCHED (rmp): no cast */
 		callback.client_data = (XPointer) win;
 
 		win->src.ic = XCreateIC(_RGFW->im, XNInputStyle, XIMPreeditNothing | XIMStatusNothing, XNClientWindow, win->src.window, XNFocusWindow, win->src.window, XNDestroyCallback, &callback, NULL);

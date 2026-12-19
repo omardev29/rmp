@@ -716,8 +716,12 @@ static void RGFW_cb_mousemotionfunc(const RGFW_event *e)
     CORE.Input.Touch.position[0] = CORE.Input.Mouse.currentPosition;
     RemapMouseToTouch(2);
 }
-static void RGFW_cb_keyfunc(const RGFW_keyEvent* e)
+// PATCHED (rmp): takes the RGFW_event RGFW calls every callback with, and reads
+// its key; it took an RGFW_keyEvent and was cast to RGFW_genericFunc, a call
+// through a pointer of another type, which UBSan stops at the first key.
+static void RGFW_cb_keyfunc(const RGFW_event *event)
 {
+    const RGFW_keyEvent *e = &event->key;
     if (e->win != platform.window) return;
 
     KeyboardKey key = ConvertScancodeToKey(e->value);
@@ -1929,8 +1933,8 @@ int InitPlatform(void)
     RGFW_setEventCallback(RGFW_mouseButtonReleased, RGFW_cb_mousebuttonfunc);
     RGFW_setEventCallback(RGFW_mouseRawMotion, RGFW_cb_mouserawmotionfunc);
     RGFW_setEventCallback(RGFW_mouseMotion, RGFW_cb_mousemotionfunc);
-    RGFW_setEventCallback(RGFW_keyPressed, (RGFW_genericFunc)RGFW_cb_keyfunc);
-    RGFW_setEventCallback(RGFW_keyReleased, (RGFW_genericFunc)RGFW_cb_keyfunc);
+    RGFW_setEventCallback(RGFW_keyPressed, RGFW_cb_keyfunc); // PATCHED (rmp): no cast
+    RGFW_setEventCallback(RGFW_keyReleased, RGFW_cb_keyfunc); // PATCHED (rmp): no cast
 
     TRACELOG(LOG_INFO, "DISPLAY: Device initialized successfully %s",
         FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI)? "(HighDPI)" : "");
