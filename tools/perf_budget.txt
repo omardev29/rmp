@@ -8,8 +8,9 @@
 #   raylib_ir  the same of tests/perf/perf_raylib.c, the case it is measured
 #              against: a warning when it moves, since the comparison moved
 #   ratio      perf_rmp's frame time over perf_raylib's, on the same runner,
-#              the median of five played in turn: a warning from 10 % over,
-#              a failure from 25 % over, a warning when it falls 10 % (stale)
+#              the median of five played in turn: a warning from 10 % over
+#              and when it falls 10 % (stale), never a failure (Omar,
+#              2026-12-19: a shared runner's noise is larger than any margin)
 #
 # `?` is a number nobody measured, and fails. After a run:
 #   gh run view RUN --log | python3 tools/perf_check.py --update -

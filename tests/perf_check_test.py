@@ -114,11 +114,16 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(level, "warn")
         self.assertIn("raylib", said[0])
 
-    def test_wall_ratio_warns_from_ten_and_fails_from_twenty_five_percent(self):
+    def test_wall_ratio_warns_from_ten_percent_and_never_fails(self):
+        # Omar, 2026-12-19: the instructions decide; the wall time warns.
         self.assertEqual(self.judge(line(ratio=1.0), line(ratio=1.09))[0], "pass")
         self.assertEqual(self.judge(line(ratio=1.0), line(ratio=1.11))[0], "warn")
-        self.assertEqual(self.judge(line(ratio=1.0), line(ratio=1.24))[0], "warn")
-        self.assertEqual(self.judge(line(ratio=1.0), line(ratio=1.26))[0], "fail")
+        self.assertEqual(self.judge(line(ratio=1.0), line(ratio=1.26))[0], "warn")
+        level, said = self.judge(line(ratio=1.0), line(ratio=3.0))
+        self.assertEqual(level, "warn")
+        self.assertIn("+200.0 %", said[0])
+        # The instructions still fail on their own.
+        self.assertEqual(self.judge(line(ratio=1.0), line(rmp=2000, ratio=3.0))[0], "fail")
 
     def test_wall_ratio_that_falls_says_the_line_is_stale_and_passes(self):
         level, said = self.judge(line(ratio=1.0), line(ratio=0.8))

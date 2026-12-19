@@ -13,9 +13,11 @@ no window, the same run on every runner. Two measures, and both decide:
                 10 % with a warning, past that a failure, either way (a line
                 that is too high hides the next growth).
   wall time     the framework's frame time over raylib's, played in turn on
-                the same runner, the median of five: the machine's noise
-                falls on both. A warning from 10 % over its line, a failure
-                from 25 %; under it, a warning that the line is stale.
+                the same runner, the median of five. It warns, from 10 %
+                over its line or under it, and never fails (Omar,
+                2026-12-19): on a shared runner a process starts fast or
+                about 1.6 times slower, on either clock, without ASLR and on
+                one core, so the same instructions measured 1.18 and 1.60.
 
 tools/perf_budget.txt holds a line per case. The cases are split into eight
 groups that share nothing, one CI runner each:
@@ -63,9 +65,9 @@ WALL_WARM, WALL_FRAMES, WALL_REPEATS = 30, 240, 5
 # another, both at the same instructions.
 SMALL_CASE, SMALL_FRAMES = 1000, 1200
 
-# The margins (Omar, 2026-12-17).
+# The margins (Omar, 2026-12-17). The wall time only warns (Omar, 2026-12-19).
 IR_QUIET, IR_FAIL = 1.5, 10.0
-WALL_WARN, WALL_FAIL = 10.0, 25.0
+WALL_WARN = 10.0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -237,13 +239,12 @@ def verdict(case: str, old: Line, new: Line) -> tuple[str, list[str]]:
             said.append(f"{case}: no wall-time ratio on its line (`?`): write "
                         f"{new.ratio:.3f} there")
         else:
+            # A warning however far it goes (Omar, 2026-12-19): the
+            # instructions decide. A process on a shared runner starts fast
+            # or about 1.6 times slower, so the ratio moves by more than any
+            # margin a regression could be told apart by.
             change = 100.0 * (new.ratio - old.ratio) / old.ratio
-            if change > WALL_FAIL:
-                worse("fail")
-                said.append(f"{case}: the framework takes {new.ratio:.3f}x raylib's time, "
-                            f"against a line of {old.ratio:.3f}x ({change:+.1f} %, past "
-                            f"{WALL_FAIL:g} %)")
-            elif change > WALL_WARN:
+            if change > WALL_WARN:
                 worse("warn")
                 said.append(f"{case}: {new.ratio:.3f}x raylib's time against {old.ratio:.3f}x "
                             f"({change:+.1f} %)")

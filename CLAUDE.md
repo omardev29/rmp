@@ -991,8 +991,8 @@ here so that nobody "fixes" one back.
   Two disagreeing checks on
   `[dev] compiler` would have made `mingw` unusable, and the configure tests
   found it the day they existed. A context window ends; a gate does not.
-- **The framework's cost over raylib has a budget too, and both its measures
-  decide** (Omar, 2026-12-17). `tools/perf_check.py` plays 22 cases --
+- **The framework's cost over raylib has a budget too, and its instructions
+  decide** (Omar, 2026-12-17 and 2026-12-19). `tools/perf_check.py` plays 22 cases --
   static, moving and orbiting squares, three behaviors an object, a bunnymark,
   stacked scenes, objects made and destroyed every frame, and collisions on,
   from 1 to 10 000 objects -- as `tests/perf/perf_rmp.cpp` writes them with
@@ -1003,8 +1003,14 @@ here so that nobody "fixes" one back.
   Callgrind's instructions a frame (deterministic to an instruction) have the
   size budget's margins: 1.5 % in silence, 10 % with a warning, past that a
   failure, either way; the wall time is the framework's over raylib's on the
-  same runner, the median of five played in turn, a warning from 10 % over
-  its line and a failure from 25 %, and a warning under it. The instructions
+  same runner, the median of five played in turn, and it only warns, from
+  10 % over its line or under it (Omar, 2026-12-19: it failed at 25 % until
+  then). On a shared runner a process starts fast or about 1.6 times slower,
+  on either clock, with ASLR off and on one core, so the same instructions
+  measured 1.18 and 1.60 times raylib's frame and every run had one to three
+  groups red; the thread's clock and the fastest of five spread wider still
+  (`ccr-efc98317-t8ebp2-x`). The log names each runner's processor
+  (`PERF_MACHINE`). The instructions
   gate only in the pinned image; the perf job refuses to run without valgrind.
   `rmp test perf [GROUP...]` plays the eight groups on one machine, CI's
   `perf` job one a runner, eight side by side on every push and pull request,
