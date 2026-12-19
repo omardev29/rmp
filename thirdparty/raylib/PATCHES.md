@@ -10,7 +10,7 @@ The copy is raylib_cmake_template's (6.2 and its patches, commented
 `PATCHED (raylib_cmake_template)`), with this framework's own on top, commented
 `PATCHED (rmp)`. Every change is at its site; none changes a
 signature of raylib's API (three callbacks of RGFW's and GLFW's now take the
-type they are called through). Under `src/external/` -- the libraries raylib bundles -- four files
+type they are called through). Under `src/external/` -- the libraries raylib bundles -- five files
 are changed: `rlsw.h`, `tinyobj_loader_c.h`, `RGFW/RGFW.h`,
 `RGFW/deps/minigamepad.h` and `glfw/src/x11_window.c`.
 
