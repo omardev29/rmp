@@ -1452,6 +1452,62 @@ void the_framework_look() {
     rmp::ui::shutdown();
 }
 
+// raylib's batch holds RL_DEFAULT_BATCH_BUFFER_ELEMENTS quads' worth of
+// vertices (8192 quads on the desktop) and draws itself when they run out --
+// from inside rlVertex3f() when the primitive being written is the one that
+// fills it, whose patch (thirdparty/raylib/PATCHES.md) reads the buffer and
+// the counter once, after that flush. A shape function flushes on its way out
+// (rlSetTexture(0)) when the batch is exactly full, so only vertices written
+// in one rlBegin() reach the flush inside: triangles, three at a time, past
+// the batch's end. Drawn straight through, and again with the batch drawn by
+// hand every thousand, so it never fills; the begins and ends are the same in
+// both, so are the triangles, their order and their depth, and the two
+// pictures must be the same pixel for pixel.
+void a_full_batch_draws_what_it_filled_with() {
+    constexpr int TRIANGLES = 15000;
+    constexpr int RUN = 1000;
+    const auto picture = [](bool by_hand) {
+        BeginDrawing();
+        ClearBackground(BLACK);
+        rlBegin(RL_TRIANGLES);
+        for (int i = 0; i < TRIANGLES; ++i) {
+            if (i > 0 && i % RUN == 0) {
+                rlEnd();
+                if (by_hand) rlDrawRenderBatchActive();
+                rlBegin(RL_TRIANGLES);
+            }
+            const auto x = static_cast<float>((i * 37) % WIDTH);
+            const auto y = static_cast<float>((i * 53) % HEIGHT);
+            rlColor4ub(static_cast<unsigned char>(i * 7),
+                       static_cast<unsigned char>(i * 13),
+                       static_cast<unsigned char>(i * 29),
+                       static_cast<unsigned char>(128 + (i % 128)));
+            rlVertex2f(x, y);
+            rlVertex2f(x + static_cast<float>(i % 7) - 3, y + 6);
+            rlVertex2f(x + 6, y + static_cast<float>(i % 5));
+        }
+        rlEnd();
+        Shot shot = read_back();
+        EndDrawing();
+        return shot;
+    };
+    const Shot straight = picture(false);
+    const Shot flushed = picture(true);
+    if (!check(straight.usable() && flushed.usable(), "both batches read back")) return;
+    int differ = 0;
+    int lit = 0;
+    for (int y = 0; y < HEIGHT; ++y) {
+        for (int x = 0; x < WIDTH; ++x) {
+            if (!same(straight.at(x, y), flushed.at(x, y))) ++differ;
+            if (!same(straight.at(x, y), BLACK)) ++lit;
+        }
+    }
+    check(lit > WIDTH * HEIGHT / 4,
+          "more triangles than one batch holds cover the frame");
+    check(differ == 0,
+          "a batch that fills mid-primitive draws what one flushed by hand does");
+}
+
 } // namespace
 
 int main() {
@@ -1517,6 +1573,7 @@ int main() {
     rich_text_draws_its_letters();
     tails_and_moved_boxes();
     the_framework_look();
+    a_full_batch_draws_what_it_filled_with();
 
     rmp::ui::detail::set_test_blur_shader(std::nullopt);
     rmp::ui::shutdown();

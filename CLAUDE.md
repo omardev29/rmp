@@ -1246,7 +1246,15 @@ here so that nobody "fixes" one back.
   non-commercial and unknown fail; a zlib or Apache component is either
   pinned unmodified by sha256 or marked modified with a `PATCHES.md`. The
   shipped `LICENSES.txt` is generated from that same block, per family, and
-  goes next to the binary, into the APK and into the iOS bundle.
+  goes next to the binary, into the APK and into the iOS bundle. **raylib's
+  hot paths carry patches of ours for speed** (Omar, 2026-12-18), on the same
+  terms as the fixes: each changes how much raylib does, never a pixel, has
+  its row in `PATCHES.md` and a test of its own seen red on a copy that breaks
+  it, and the e2e goldens hold every picture the software renderer draws. The
+  first three: the software renderer's clip hands back a polygon already
+  inside every plane, its standard alpha blend writes an opaque source and
+  skips a clear one without reading the pixel, and `rlVertex3f()` reads the
+  batch's buffer once a vertex instead of once a store.
 - **The framework warns once, through `RMP_REPORT_ONCE`.** A diagnostic the
   game can trigger every frame (an action nobody defined, a `pop()` with
   nothing underneath, a tag not in the sheet) goes through
