@@ -346,6 +346,23 @@ def commit() -> str:
     return sha or "unknown"
 
 
+def machine(cpuinfo: Path = Path("/proc/cpuinfo")) -> str:
+    """The processor this run measured on, for the log: the wall ratio is not
+    the same on every model a hosted runner can be (2026-12-19: one case 1.18
+    on a runner and 1.60 on another, with the same instructions), so a red
+    ratio names the machine that gave it. "unknown" where there is no
+    /proc/cpuinfo or it names no model (macOS, the BSDs)."""
+    try:
+        text = cpuinfo.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "unknown"
+    models = [ln.split(":", 1)[1].strip() for ln in text.splitlines()
+              if ln.split(":", 1)[0].strip() == "model name" and ":" in ln]
+    if not models or not models[0]:
+        return "unknown"
+    return f"{models[0]}, {len(models)} processors"
+
+
 def run(groups: list[int], build: Path, skip_build: bool, summary: Path | None) -> int:
     problems = check_file()
     if problems:
@@ -367,6 +384,7 @@ def run(groups: list[int], build: Path, skip_build: bool, summary: Path | None) 
     if not skip_build:
         print(f"== building {BUILD} (release, PLATFORM=Memory)")
         build_programs(build)
+    print(f"PERF_MACHINE {machine()}")
     budget = read_budget()
     chosen = [c for c in CASES if c.group in groups]
     sha = commit()

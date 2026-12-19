@@ -188,6 +188,40 @@ class RunTest(unittest.TestCase):
         self.assertIn("valgrind", out.getvalue())
 
 
+class MachineTest(unittest.TestCase):
+    def write(self, text):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        f = Path(d.name) / "cpuinfo"
+        f.write_text(text, encoding="utf-8")
+        return f
+
+    def test_the_model_and_the_count_of_processors(self):
+        f = self.write("processor\t: 0\nmodel name\t: AMD EPYC 7763 64-Core Processor\n\n"
+                       "processor\t: 1\nmodel name\t: AMD EPYC 7763 64-Core Processor\n")
+        self.assertEqual(perf_check.machine(f), "AMD EPYC 7763 64-Core Processor, 2 processors")
+
+    def test_no_file_or_no_model_is_unknown(self):
+        self.assertEqual(perf_check.machine(Path("/nonexistent/cpuinfo")), "unknown")
+        self.assertEqual(perf_check.machine(self.write("processor\t: 0\nmodel\t\t: 1\n")),
+                         "unknown")
+        self.assertEqual(perf_check.machine(self.write("model name\t:\n")), "unknown")
+
+    def test_a_run_says_the_machine_before_its_first_case(self):
+        budget = perf_check.read_budget()
+        out = io.StringIO()
+        with mock.patch.object(perf_check, "machine", return_value="Model X, 4 processors"), \
+                mock.patch.object(perf_check.shutil, "which", return_value="/usr/bin/valgrind"), \
+                mock.patch.object(perf_check, "measure", side_effect=lambda case, *_: perf_check.Line(
+                    budget[case.name].rmp_ir, budget[case.name].raylib_ir, budget[case.name].ratio,
+                    rmp_ms=1.0, raylib_ms=1.0)), \
+                redirect_stdout(out):
+            self.assertEqual(perf_check.run([0], ROOT / "build" / "perf", True, None), 0)
+        log = out.getvalue()
+        self.assertIn("PERF_MACHINE Model X, 4 processors\n", log)
+        self.assertLess(log.index("PERF_MACHINE"), log.index("PERF_LINE"))
+
+
 class CiJobTest(unittest.TestCase):
     def test_the_perf_job_plays_every_group_once(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
