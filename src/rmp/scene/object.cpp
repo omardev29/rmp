@@ -1396,6 +1396,12 @@ int live_count() {
 
 int slot_count() { return static_cast<int>(pool.slots.size()); }
 
+int held_count() {
+    std::size_t held = 0;
+    for (const SceneObjects &entry : pool.by_scene) held += entry.indices.size();
+    return static_cast<int>(held);
+}
+
 void set_generation_for_tests(unsigned index, unsigned generation) {
     Cell *slot = slot_at(index);
     if (slot == nullptr) return;

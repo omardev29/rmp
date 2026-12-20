@@ -46,6 +46,7 @@
 
 #include <raylib.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -304,6 +305,93 @@ bool replace_payload(Slot &slot, std::shared_ptr<void> payload) {
     index_tags(data);
     if (data.watch >= 0) data.seen = rmp::assets::detail::watch_generation(data.watch);
     return true;
+}
+
+std::size_t texture_bytes(const Texture2D &texture) {
+    std::size_t bytes = 0;
+    for (int level = 0; level < texture.mipmaps; ++level) {
+        const int width = std::max(1, texture.width >> level);
+        const int height = std::max(1, texture.height >> level);
+        bytes += static_cast<std::size_t>(
+            std::max(0, GetPixelDataSize(width, height, texture.format)));
+    }
+    return bytes;
+}
+
+namespace {
+
+void count_texture(ResourceCensus &census, const Texture2D &texture,
+                   std::string_view name) {
+    const std::size_t bytes = texture_bytes(texture);
+    ++census.textures;
+    census.texture_bytes += bytes;
+    if (bytes > census.largest_bytes) {
+        census.largest_bytes = bytes;
+        census.largest_width = texture.width;
+        census.largest_height = texture.height;
+        census.largest_name.assign(name);
+    }
+}
+
+void count_payload(ResourceCensus &census, const SlotData &slot) {
+    const void *p = slot.payload.get();
+    switch (slot.kind) {
+        case ResourceKind::TEXTURE:
+            count_texture(census, *static_cast<const Texture2D *>(p), slot.name);
+            break;
+        case ResourceKind::SHEET:
+            count_texture(census, static_cast<const rmp::SheetData *>(p)->texture,
+                          slot.name);
+            break;
+        case ResourceKind::RENDER_TEXTURE: {
+            const auto &target = *static_cast<const RenderTexture2D *>(p);
+            ++census.render_textures;
+            census.render_texture_bytes += texture_bytes(target.texture);
+            // The depth raylib gives a render texture: a 24-bit renderbuffer,
+            // taken as four bytes a pixel, as drivers store it.
+            if (target.depth.id != 0)
+                census.render_texture_bytes +=
+                    static_cast<std::size_t>(target.depth.width) *
+                    static_cast<std::size_t>(target.depth.height) * 4;
+            break;
+        }
+        case ResourceKind::FONT:
+            ++census.fonts;
+            census.font_bytes += texture_bytes(static_cast<const ::Font *>(p)->texture);
+            break;
+        case ResourceKind::SHADER:
+            ++census.shaders;
+            break;
+        case ResourceKind::SOUND: {
+            const auto &sound = *static_cast<const ::Sound *>(p);
+            ++census.sounds;
+            census.sound_bytes += static_cast<std::size_t>(sound.frameCount) *
+                sound.stream.channels * (sound.stream.sampleSize / 8);
+            break;
+        }
+        case ResourceKind::MUSIC:
+            ++census.music;
+            break;
+        case ResourceKind::IMAGE: {
+            const auto &image = *static_cast<const ::Image *>(p);
+            ++census.images;
+            census.image_bytes += static_cast<std::size_t>(
+                std::max(0, GetPixelDataSize(image.width, image.height, image.format)));
+            break;
+        }
+    }
+}
+
+} // namespace
+
+ResourceCensus resource_census() {
+    ResourceCensus census;
+    if (table_destroyed) return census;
+    for (const auto &slot : table().slots) {
+        if (slot->refs > 0 && !slot->stale && slot->payload != nullptr)
+            count_payload(census, *slot);
+    }
+    return census;
 }
 
 int live_count() {

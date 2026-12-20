@@ -899,12 +899,37 @@ def start_game(ctx: Ctx, exe: Path, env=None, capture: bool = False, sudo: bool 
                   "and rmp put it back")
 
 
+class ProcessUse:
+    """What a program used, as the system counts it when it ends: the
+    processor's time (every thread, user and system), the most memory it held
+    (its resident set), and the wall's time from its start to its end."""
+
+    def __init__(self, cpu: float, peak: int, wall: float):
+        self.cpu, self.peak, self.wall = cpu, peak, wall
+
+
+def waited(proc: subprocess.Popen, started: float) -> tuple[int, ProcessUse | None]:
+    """The program's status and what it used: `os.wait4`'s count, on the
+    systems that have it (every one but Windows). ru_maxrss is kilobytes but
+    on macOS, where it is bytes."""
+    wait4 = getattr(os, "wait4", None)
+    if wait4 is None:
+        return proc.wait(), None
+    _, status, used = wait4(proc.pid, 0)
+    proc.returncode = os.waitstatus_to_exitcode(status)
+    peak = used.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+    return proc.returncode, ProcessUse(used.ru_utime + used.ru_stime, peak,
+                                       time.monotonic() - started)
+
+
 def tee_run(ctx: Ctx, argv, env, path: Path) -> subprocess.CompletedProcess:
     """A program whose output is shown as it comes and kept in `path` too:
-    `rmp run perf` reads the renderer raylib names from it afterwards."""
+    `rmp run perf` reads the renderer raylib names from it afterwards, and
+    what the program used (`.use`, a ProcessUse or None)."""
     full_env = dict(os.environ)
     full_env.update(env or {})
     path.parent.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
     try:
         proc = subprocess.Popen([str(a) for a in argv], cwd=str(ctx.root), env=full_env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -916,7 +941,10 @@ def tee_run(ctx: Ctx, argv, env, path: Path) -> subprocess.CompletedProcess:
             sys.stdout.write(line)
             sys.stdout.flush()
             kept.write(line)
-    return subprocess.CompletedProcess(argv, proc.wait())
+    code, use = waited(proc, started)
+    done = subprocess.CompletedProcess(argv, code)
+    done.use = use
+    return done
 
 
 # ---------------------------------------------------------------------------
@@ -937,37 +965,74 @@ SOFTWARE_GL = re.compile(r"llvmpipe|softpipe|swrast|swiftshader|lavapipe|softwar
                          r"basic render|gdi generic", re.I)
 
 
+# The frame record's header, in the order the framework writes it
+# (end_frame_record(), src/rmp/app/clock.cpp): each key and how many whole
+# numbers it holds. `dpi` is a number; `largest` ends with a name, which may be
+# empty and may hold spaces.
+RECORD_KEYS = {"refresh": 1, "vsync": 1, "fps": 1, "capped": 1, "dpi": 0, "batch": 3,
+               "textures": 2, "largest": 3, "render_textures": 2, "fonts": 2, "shaders": 1,
+               "sounds": 2, "music": 1, "images": 2, "frames": 1}
+
+
 class FrameRecord:
     """What the frame record says: the screen's rate (0 unknown), [window]
-    vsync and fps, what the vsync watch capped at (0 none), and each frame in
-    milliseconds, in the order drawn."""
+    vsync and fps, what the vsync watch capped at (0 none), the window's DPI
+    scale and raylib's batch, the framework's resources at their most, and
+    each frame in milliseconds, in the order drawn, with what it drew and held:
+    (draw calls, vertices, batches drawn, objects, scenes)."""
 
-    def __init__(self, refresh: int, vsync: bool, fps: int, capped: int, frames: list[float]):
-        self.refresh, self.vsync, self.fps, self.capped, self.frames = (
-            refresh, vsync, fps, capped, frames)
+    def __init__(self, head: dict[str, list[int]], dpi: float, largest_name: str,
+                 frames: list[float], samples: list[tuple[int, ...]]):
+        self.head, self.dpi, self.largest_name = head, dpi, largest_name
+        self.refresh, self.vsync = head["refresh"][0], head["vsync"][0] == 1
+        self.fps, self.capped = head["fps"][0], head["capped"][0]
+        self.frames, self.samples = frames, samples
 
 
 def read_frame_record(text: str) -> FrameRecord:
     """The file the framework's frame record writes: a header and a line a
     frame. Anything else is refused, with what was wrong."""
     lines = text.splitlines()
-    if not lines or lines[0] != "rmp-perf 1":
-        raise Refused("the frame record does not start with `rmp-perf 1`: not one this rmp reads")
-    head: dict[str, int] = {}
-    for line in lines[1:6]:
+    if not lines or lines[0] != "rmp-perf 2":
+        raise Refused("the frame record does not start with `rmp-perf 2`: not one this rmp reads")
+    head: dict[str, list[int]] = {}
+    dpi, name = 0.0, ""
+    keys = list(RECORD_KEYS)
+    for at, line in enumerate(lines[1:len(keys) + 1]):
         key, _, value = line.partition(" ")
-        if not value.isdigit():
+        if key != keys[at]:
+            raise Refused(f"the frame record's header has {line!r} where {keys[at]} goes")
+        fields = value.split(" ", RECORD_KEYS[key]) if RECORD_KEYS[key] else [value]
+        numbers = fields[:RECORD_KEYS[key]]
+        if key == "largest":
+            name = fields[3] if len(fields) > 3 else ""
+        elif len(fields) != max(1, RECORD_KEYS[key]):
             raise Refused(f"the frame record's header has {line!r}")
-        head[key] = int(value)
-    if set(head) != {"refresh", "vsync", "fps", "capped", "frames"}:
-        raise Refused(f"the frame record's header names {sorted(head)}")
-    try:
-        frames = [float(v) for v in lines[6:]]
-    except ValueError as e:
-        raise Refused(f"the frame record has a frame that is not a number: {e}")
-    if len(frames) != head["frames"]:
-        raise Refused(f"the frame record says {head['frames']} frames and holds {len(frames)}")
-    return FrameRecord(head["refresh"], head["vsync"] == 1, head["fps"], head["capped"], frames)
+        if key == "dpi":
+            try:
+                dpi = float(value)
+            except ValueError:
+                raise Refused(f"the frame record's header has {line!r}")
+            continue
+        if len(numbers) != RECORD_KEYS[key] or not all(n.isdigit() for n in numbers):
+            raise Refused(f"the frame record's header has {line!r}")
+        head[key] = [int(n) for n in numbers]
+    if len(head) + 1 != len(keys):
+        raise Refused(f"the frame record's header ends after {sorted(head)}")
+    frames: list[float] = []
+    samples: list[tuple[int, ...]] = []
+    for line in lines[len(keys) + 1:]:
+        columns = line.split(" ")
+        try:
+            if len(columns) != 6:
+                raise ValueError(f"{line!r} holds {len(columns)} numbers, not 6")
+            frames.append(float(columns[0]))
+            samples.append(tuple(int(c) for c in columns[1:]))
+        except ValueError as e:
+            raise Refused(f"the frame record has a frame that is not a number: {e}")
+    if len(frames) != head["frames"][0]:
+        raise Refused(f"the frame record says {head['frames'][0]} frames and holds {len(frames)}")
+    return FrameRecord(head, dpi, name, frames, samples)
 
 
 def percentile(ordered: list[float], share: float) -> float:
@@ -1026,7 +1091,109 @@ def perf_summary(name: str, record: FrameRecord, renderer: str | None) -> list[s
     return out
 
 
-def run_perf(ctx: Ctx, exe: Path, sudo: bool) -> int:
+# What raylib says of the GPU and the window when it starts: rlgl's device
+# lines, the platform's "Initialized successfully", the sizes rcore logs.
+LOG_FACTS = {
+    "vendor": re.compile(r"> Vendor:\s*(.+?)\s*$", re.M),
+    "version": re.compile(r"> Version:\s*(.+?)\s*$", re.M),
+    "glsl": re.compile(r"> GLSL:\s*(.+?)\s*$", re.M),
+    "platform": re.compile(r"PLATFORM: (.+?): Initialized successfully", re.M),
+    "display": re.compile(r"> Display size:\s*(\d+) x (\d+)", re.M),
+    "screen": re.compile(r"> Screen size:\s*(\d+) x (\d+)", re.M),
+    "render": re.compile(r"> Render size:\s*(\d+) x (\d+)", re.M),
+}
+
+
+def mib(count: int) -> str:
+    return f"{count / (1 << 20):.1f} MiB"
+
+
+def perf_details(record: FrameRecord, log: str, use: ProcessUse | None,
+                 unmeasured: str = "") -> list[str]:
+    """What `rmp run perf --verbose` adds (Omar, 2026-12-20): the GPU and the
+    window as raylib named them, what a frame drew, raylib's batch, the
+    framework's resources at their most, the objects and scenes, and what the
+    process used. Medians and the most over the frames the summary kept."""
+    facts = {key: rx.search(log) for key, rx in LOG_FACTS.items()}
+    out: list[str] = []
+    gl = [facts[k].group(1) for k in ("version", "glsl") if facts[k]]
+    if gl:
+        out.append(f"  OpenGL   {gl[0]}" + (f", GLSL {gl[1]}" if len(gl) > 1 else "") +
+                   (f", by {facts['vendor'].group(1)}" if facts["vendor"] else ""))
+    window = []
+    if facts["platform"]:
+        window.append(facts["platform"].group(1))
+    if facts["screen"]:
+        size = "x".join(facts["screen"].groups())
+        drawn = "x".join(facts["render"].groups()) if facts["render"] else size
+        window.append(f"{size}" + (f", drawn at {drawn}" if drawn != size else ""))
+    if record.dpi:
+        window.append(f"DPI scale {record.dpi:.2f}")
+    if facts["display"]:
+        window.append(f"the display {'x'.join(facts['display'].groups())}" +
+                      (f" at {record.refresh} Hz" if record.refresh else ""))
+    if window:
+        out.append(f"  window   {'; '.join(window)}")
+
+    kept = record.samples[PERF_WARMUP:] if len(record.samples) > 2 * PERF_WARMUP \
+        else record.samples
+
+    def spread(column: int, one: str, many: str) -> str:
+        values = sorted(s[column] for s in kept)
+        middle = statistics.median(values)
+        return f"{middle:,.0f} {one if middle == 1 else many} (most {values[-1]:,})"
+
+    quads, buffers, calls = record.head["batch"]
+    if kept and quads:
+        out.append(f"  draws    a frame: {spread(0, 'draw call', 'draw calls')}, "
+                   f"{spread(1, 'vertex', 'vertices')}, "
+                   f"{spread(2, 'batch drawn', 'batches drawn')}")
+    elif kept:
+        out.append("  draws    not counted: this renderer draws without raylib's batch "
+                   "(OpenGL 1.1 or the software renderer)")
+    if quads:
+        out.append(f"  batch    {quads:,} quads, {buffers} buffer{'s' if buffers != 1 else ''}, "
+                   f"{calls} draw calls before it is drawn ([raylib.batch])")
+        full = sorted(s[2] for s in kept)
+        if full and statistics.median(full) > 1:
+            out.append("           it filled up within a frame: a bigger [raylib.batch] quads "
+                       "draws the same frame in fewer calls")
+
+    textures, texture_bytes = record.head["textures"]
+    if textures:
+        width, height, heaviest = record.head["largest"]
+        named = f": {record.largest_name}" if record.largest_name else ""
+        out.append(f"  textures {textures} at most, {mib(texture_bytes)} on the GPU; the "
+                   f"heaviest {width}x{height}, {mib(heaviest)}{named}")
+    else:
+        out.append("  textures none through rmp::assets")
+    for key, label, what in (("render_textures", "targets  ", "render textures"),
+                             ("fonts", "fonts    ", "fonts, their atlases"),
+                             ("images", "images   ", "images in memory")):
+        count, weight = record.head[key]
+        if count:
+            out.append(f"  {label}{count} {what} at most, {mib(weight)}")
+    if record.head["shaders"][0]:
+        out.append(f"  shaders  {record.head['shaders'][0]} at most")
+    sounds, sound_bytes = record.head["sounds"]
+    music = record.head["music"][0]
+    if sounds or music:
+        out.append(f"  audio    {sounds} sounds at most, {mib(sound_bytes)}; "
+                   f"{music} music stream{'s' if music != 1 else ''}")
+    if kept:
+        out.append(f"  objects  {spread(3, 'object', 'objects')} a frame, in "
+                   f"{spread(4, 'scene', 'scenes')}")
+    if use is not None:
+        out.append(f"  memory   {mib(use.peak)} at most (what the process held in RAM)")
+        share = 100 * use.cpu / use.wall if use.wall > 0 else 0
+        out.append(f"  CPU      {use.cpu:.1f} s in {use.wall:.1f} s of play: {share:.0f} % of "
+                   "one core (every thread)")
+    elif unmeasured:
+        out.append(f"  memory   not measured: {unmeasured}")
+    return out
+
+
+def run_perf(ctx: Ctx, exe: Path, sudo: bool, verbose: bool = False) -> int:
     folder = ctx.root / PERF_RUN_DIR
     folder.mkdir(parents=True, exist_ok=True)
     frames, log = folder / "frames.txt", folder / "log.txt"
@@ -1040,9 +1207,17 @@ def run_perf(ctx: Ctx, exe: Path, sudo: bool) -> int:
               f"with {done.returncode} before its loop did")
         return done.returncode or FAILED
     record = read_frame_record(frames.read_text(encoding="utf-8"))
-    said = RENDERER_LINE.search(log.read_text(encoding="utf-8", errors="replace"))
+    text = log.read_text(encoding="utf-8", errors="replace")
+    said = RENDERER_LINE.search(text)
     print("")
     print("\n".join(perf_summary(exe.stem, record, said.group(1) if said else None)))
+    if verbose:
+        # Under sudo the program rmp started is sudo, and what the system
+        # counts for it is sudo's own.
+        use = None if sudo else getattr(done, "use", None)
+        why = ("the game ran under sudo, and the system counts sudo's own use" if sudo
+               else "this system does not say what a program used (Windows)")
+        print("\n".join(perf_details(record, text, use, why)))
     return done.returncode
 
 
@@ -1380,7 +1555,7 @@ def one_of(args, allowed, default):
     return args[0]
 
 
-RUN_WORDS = ("perf", "rr", "release", "sudo")
+RUN_WORDS = ("perf", "rr", "release", "sudo", "--verbose")
 
 
 def cmd_run(ctx, args):
@@ -1395,6 +1570,9 @@ def cmd_run(ctx, args):
         raise Usage(f"rmp run was given {' '.join(args)}: each word once")
     sudo, record, release = "sudo" in args, "rr" in args, "release" in args
     perf = "perf" in args
+    verbose = "--verbose" in args
+    if verbose and not perf:
+        raise Usage("rmp run --verbose goes with perf: `rmp run perf --verbose`")
     if sudo and record:
         raise Usage("rmp run takes sudo or rr, not both: rr does not record through sudo")
     if perf and record:
@@ -1409,7 +1587,7 @@ def cmd_run(ctx, args):
     name = build(ctx, release)
     exe = ctx.exe(f"{ctx.build_dir(release)}/{name}")
     if perf:
-        return run_perf(ctx, exe, sudo)
+        return run_perf(ctx, exe, sudo, verbose)
     # The game's own exit code is rmp's: a crash is not a success.
     return start_game(ctx, exe, sudo=sudo, record=record, debug=not release).returncode
 
@@ -3917,12 +4095,17 @@ class Command:
 
 COMMANDS = {
     "run": Command(
-        "run [perf|rr|release|sudo|windows] [release]", "build the game (debug) and play it",
+        "run [perf [--verbose]|rr|release|sudo|windows] [release]",
+        "build the game (debug) and play it",
         "Build the game in debug, then play it; only what changed is compiled again. "
         "release plays the build a player gets. perf plays the release as the .toml "
         "says and, when it ends, prints how long its frames took: median, p95, p99 "
         "and the worst, the frames a second and the slowest 1 %, the renderer, and "
-        "whether vsync or [window] fps held it back. rr records the run with rr into "
+        "whether vsync or [window] fps held it back; --verbose adds the OpenGL and the "
+        "window raylib opened, the draw calls, vertices and batches a frame took, "
+        "raylib's batch ([raylib.batch]), the textures, fonts, sounds and shaders the "
+        "game held at most and what they weigh, its objects and scenes, and the "
+        "memory and processor time the process used. rr records the run with rr into "
         "build/rr/, for `rr replay build/rr/latest-trace` to play back, backwards too "
         "(Linux, with rr installed and the processor's counters: not WSL2 or most "
         "virtual machines). On a Linux console with no desktop it builds for DRM/KMS "

@@ -10,6 +10,7 @@
 #include <raylib.h>
 #include <rmp/assets.h> // rmp::Font, which assets::detail::load_font_glyphs() returns
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -196,7 +197,10 @@ void reset_vsync_watch_for_tests();
 // frame_drawn() notes the time from the frame drawn before, frame_skipped()
 // starts the count again (a minimized or paused window is not a frame the
 // player waited for), and end_frame_record(), from begin_stop() while the
-// window is still open, writes a header and a line a frame in milliseconds.
+// window is still open, writes a header -- the screen, raylib's batch and the
+// framework's resources at their most -- and a line a frame: its milliseconds
+// and its sample. `rmp run perf` reads it (tools/rmp.py, read_frame_record(),
+// whose tests read what tests/clock_test.cpp holds this writer to).
 inline constexpr std::size_t MOST_RECORDED_FRAMES = std::size_t{ 1 }
     << 22; // 19 h at 60 Hz
 struct FrameRecordHeader {
@@ -204,14 +208,34 @@ struct FrameRecordHeader {
     bool vsync = false; // [window] vsync
     int fps = 0; // [window] fps, the cap the .toml asked for
     int capped = 0; // what the vsync watch capped at; 0 = left alone
+    float dpi = 0; // the window's DPI scale; 0 = unknown
+    // raylib's default batch ([raylib.batch]); 0 = none: OpenGL 1.1, the
+    // software renderer, iOS's prebuilt raylib
+    int batch_quads = 0;
+    int batch_buffers = 0;
+    int batch_draw_calls = 0;
+};
+// What one frame drew and held, for `rmp run perf --verbose` (Omar,
+// 2026-12-20): rlgl's counts since the frame before (raylib's
+// rlGetRenderStats(), our patch: 0 where it does not count), and the objects
+// and scenes the stack holds as it ends.
+struct FrameSample {
+    unsigned draws = 0; // OpenGL draw calls
+    unsigned vertices = 0;
+    unsigned flushes = 0; // batches drawn with something in them
+    int objects = 0;
+    int scenes = 0;
 };
 void begin_frame_record(std::string_view path);
 // False when the file could not be written, said with a WARNING; true, and
 // nothing written, when no record was begun.
 bool end_frame_record();
 std::span<const float> recorded_frames(); // in seconds, for tests
+std::span<const FrameSample> recorded_samples(); // one a recorded frame, for tests
 // What the header says, from raylib and the .toml or from a test.
 void set_frame_record_provider(rmp::Callback<FrameRecordHeader &> header);
+// What each frame's sample says, from rlgl and the scene stack or from a test.
+void set_frame_sample_provider(rmp::Callback<FrameSample &> sample);
 
 // --- console.cpp -----------------------------------------------------------
 // The Linux console back, however a DRM/KMS game ends. guard_console() runs
@@ -386,6 +410,35 @@ namespace rmp::detail {
 void set_text_hooks(rmp::Callback<> begin_frame, rmp::Callback<> end);
 void text_begin_frame(); // the tables again when one changed; the UI's font
 void text_end(); // a debug build's texts the tables lack
+
+// --- resource.cpp: what the table holds ------------------------------------
+// The resources every live handle keeps, by kind, for the frame record's
+// --verbose half: counts, and what they weigh -- a texture its pixels and
+// every mipmap, a render texture its colour and depth, a font its atlas, a
+// sound its samples, an image its pixels (in memory, not on the GPU). An
+// estimate: the driver's own padding and copies are not counted.
+struct ResourceCensus {
+    int textures = 0; // sheets' textures included
+    std::size_t texture_bytes = 0;
+    int render_textures = 0;
+    std::size_t render_texture_bytes = 0;
+    int fonts = 0;
+    std::size_t font_bytes = 0;
+    int shaders = 0;
+    int sounds = 0;
+    std::size_t sound_bytes = 0;
+    int music = 0;
+    int images = 0;
+    std::size_t image_bytes = 0;
+    // The heaviest texture: its size, its weight and its name ("" adopted)
+    int largest_width = 0;
+    int largest_height = 0;
+    std::size_t largest_bytes = 0;
+    std::string largest_name;
+};
+ResourceCensus resource_census();
+// What a texture weighs on the GPU: every mipmap level's pixels.
+std::size_t texture_bytes(const Texture2D &texture);
 
 // --- resource.cpp: hot reload of a slot ------------------------------------
 // The slot remembers the file it was loaded from (an index of watch.cpp, -1

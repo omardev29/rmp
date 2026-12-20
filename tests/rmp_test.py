@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tokenize
 import unittest
 import unittest.mock
@@ -1238,10 +1239,19 @@ class RunPerfTest(unittest.TestCase):
     the framework's frame record writes (RMP_PERF_FRAMES) and the renderer
     raylib names in the log."""
 
-    @staticmethod
-    def record(frames, refresh=60, vsync=1, fps=0, capped=0):
-        return (f"rmp-perf 1\nrefresh {refresh}\nvsync {vsync}\nfps {fps}\ncapped {capped}\n"
-                f"frames {len(frames)}\n" + "".join(f"{f:.4f}\n" for f in frames))
+    # A record as src/rmp/app/clock.cpp writes it; a test names what differs.
+    HEAD = {"refresh": 60, "vsync": 1, "fps": 0, "capped": 0, "dpi": "1.00",
+            "batch": "8192 1 256", "textures": "0 0", "largest": "0 0 0 ",
+            "render_textures": "0 0", "fonts": "0 0", "shaders": 0, "sounds": "0 0",
+            "music": 0, "images": "0 0"}
+
+    @classmethod
+    def record(cls, frames, samples=None, **head):
+        values = {**cls.HEAD, **head}
+        samples = samples or [(0, 0, 0, 0, 0)] * len(frames)
+        lines = ["rmp-perf 2", *(f"{k} {values[k]}" for k in cls.HEAD), f"frames {len(frames)}"]
+        lines += [f"{f:.4f} " + " ".join(str(c) for c in s) for f, s in zip(frames, samples)]
+        return "\n".join(lines) + "\n"
 
     def summary(self, frames, renderer="NVIDIA GeForce RTX 3060/PCIe/SSE2", **head):
         return "\n".join(rmp.perf_summary("demo", rmp.read_frame_record(
@@ -1254,15 +1264,51 @@ class RunPerfTest(unittest.TestCase):
 
     def test_a_record_that_is_not_one_is_refused_with_what_is_wrong(self):
         good = self.record([1.0, 2.0])
-        for bad, says in ((good.replace("rmp-perf 1", "rmp-perf 2"), "rmp-perf 1"),
+        for bad, says in ((good.replace("rmp-perf 2", "rmp-perf 1"), "rmp-perf 2"),
                           (good.replace("refresh 60", "refresh sixty"), "refresh sixty"),
-                          (good.replace("capped 0", "cap 0"), "names"),
+                          (good.replace("capped 0", "cap 0"), "where capped goes"),
+                          (good.replace("dpi 1.00", "dpi one"), "dpi one"),
+                          (good.replace("batch 8192 1 256", "batch 8192 1"), "batch 8192 1"),
+                          (good.replace("batch 8192 1 256", "batch 8192 1 256 9"), "256 9"),
+                          (good.replace("textures 0 0", "textures 0 -1"), "textures 0 -1"),
                           (good.replace("frames 2", "frames 3"), "says 3 frames and holds 2"),
-                          (good.replace("2.0000", "two"), "not a number"), ("", "rmp-perf 1")):
+                          (good.replace("2.0000 0 0 0 0 0", "two 0 0 0 0 0"), "not a number"),
+                          (good.replace("2.0000 0 0 0 0 0", "2.0000 0 0 0 0"), "holds 5 numbers"),
+                          ("rmp-perf 2\nrefresh 60\n", "ends after"), ("", "rmp-perf 2")):
             with self.subTest(says=says):
                 with self.assertRaises(rmp.Refused) as caught:
                     rmp.read_frame_record(bad)
                 self.assertIn(says, str(caught.exception))
+
+    def test_it_reads_what_the_framework_writes(self):
+        # The record tests/clock_test.cpp holds src/rmp/app/clock.cpp to: one
+        # writer, one reader, and the two cannot drift.
+        test = (REPO / "tests" / "clock_test.cpp").read_text()
+        start = test.index('"rmp-perf 2')
+        literal = test[start:test.index(");", start)]
+        written = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', literal))
+        r = rmp.read_frame_record(written.encode().decode("unicode_escape"))
+        self.assertEqual((r.refresh, r.vsync, r.capped, r.dpi), (144, True, 144, 1.5))
+        self.assertEqual(r.head["batch"], [8192, 1, 256])
+        self.assertEqual(r.frames, [12.5, 12.5])
+        self.assertEqual(r.samples, [(3, 300, 1, 30, 1), (4, 400, 1, 40, 1)])
+        self.assertEqual(r.largest_name, "")
+
+    def test_the_header_keys_are_the_writers_in_its_order(self):
+        source = (REPO / "src" / "rmp" / "app" / "clock.cpp").read_text()
+        start = source.index('"rmp-perf 2')
+        literals = source[start:source.index("h.refresh", start)]
+        fmt = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', literals))
+        keys = [line.split(" ")[0] for line in fmt.split("\\n")[1:] if line]
+        self.assertEqual(keys, list(rmp.RECORD_KEYS))
+        for key, count in rmp.RECORD_KEYS.items():
+            line = next(line for line in fmt.split("\\n") if line.startswith(key + " "))
+            self.assertEqual(line.count("%") - line.count("%s"), max(1, count), line)
+
+    def test_a_name_with_spaces_is_the_rest_of_its_line(self):
+        r = rmp.read_frame_record(self.record([1.0], largest="64 64 16384 sprites/big atlas.png"))
+        self.assertEqual(r.head["largest"], [64, 64, 16384])
+        self.assertEqual(r.largest_name, "sprites/big atlas.png")
 
     def test_the_numbers_leave_the_start_out(self):
         # The start (loading, the first textures), then a steady game with a
@@ -1304,7 +1350,7 @@ class RunPerfTest(unittest.TestCase):
         from tools import perf_check
         self.assertEqual(rmp.SOFTWARE_GL.pattern, perf_check.SOFTWARE_GL.pattern)
 
-    def run_it(self, args, wrote=True, code=0):
+    def run_it(self, args, wrote=True, code=0, use=None):
         with tempfile.TemporaryDirectory() as tmp:
             game = fake_project(Path(tmp) / "g")
             started = []
@@ -1312,9 +1358,12 @@ class RunPerfTest(unittest.TestCase):
             def tee(ctx, argv, env, path):
                 started.append((argv, env, path))
                 if wrote:
-                    Path(env["RMP_PERF_FRAMES"]).write_text(self.record([12.5] * 100))
+                    Path(env["RMP_PERF_FRAMES"]).write_text(
+                        self.record([12.5] * 100, [(2, 8, 1, 3, 1)] * 100))
                 path.write_text("INFO:     > Renderer: AMD Radeon RX 7600 (radeonsi)\n")
-                return subprocess.CompletedProcess(argv, code)
+                done = subprocess.CompletedProcess(argv, code)
+                done.use = use
+                return done
 
             answers = {"tools/configure.py --print-name": (0, "demo\n")}
             with windows(False), console(drm="0"), recording(answers) as rec, \
@@ -1341,6 +1390,139 @@ class RunPerfTest(unittest.TestCase):
                 self.assertIn("renderer AMD Radeon RX 7600 (radeonsi)", out)
                 self.assertIn("median 12.50 ms", out)
                 self.assertIn("mean 80.0", out)
+
+    LOG = ("INFO: GL: OpenGL device information:\n"
+           "INFO:     > Vendor:   AMD\n"
+           "INFO:     > Renderer: AMD Radeon RX 7600 (radeonsi)\n"
+           "INFO:     > Version:  4.6 (Core Profile) Mesa 24.0.5\n"
+           "INFO:     > GLSL:     4.60\n"
+           "INFO: PLATFORM: DESKTOP (GLFW - X11): Initialized successfully\n"
+           "INFO:     > Display size: 2560 x 1440\n"
+           "INFO:     > Screen size:  1280 x 720\n"
+           "INFO:     > Render size:  2560 x 1440\n")
+
+    def details(self, samples=None, use=None, unmeasured="", **head):
+        frames = [16.0] * len(samples or [(0, 0, 0, 0, 0)] * 10)
+        record = rmp.read_frame_record(self.record(frames, samples, **head))
+        return "\n".join(rmp.perf_details(record, self.LOG, use, unmeasured))
+
+    def test_verbose_names_the_opengl_and_the_window(self):
+        out = self.details(refresh=144, dpi="2.00")
+        self.assertIn("OpenGL   4.6 (Core Profile) Mesa 24.0.5, GLSL 4.60, by AMD", out)
+        self.assertIn("window   DESKTOP (GLFW - X11); 1280x720, drawn at 2560x1440; "
+                      "DPI scale 2.00; the display 2560x1440 at 144 Hz", out)
+        # A log that names nothing: no line made up.
+        record = rmp.read_frame_record(self.record([16.0]))
+        self.assertNotIn("OpenGL", "\n".join(rmp.perf_details(record, "", None)))
+
+    def test_verbose_says_what_a_frame_drew_past_the_start(self):
+        start = [(999, 99999, 9, 0, 1)] * rmp.PERF_WARMUP
+        steady = [(12, 4800, 1, 100, 1)] * 60 + [(40, 20000, 3, 150, 2)]
+        out = self.details(start + steady)
+        self.assertIn("draws    a frame: 12 draw calls (most 40), 4,800 vertices (most 20,000), "
+                      "1 batch drawn (most 3)", out)
+        self.assertIn("objects  100 objects (most 150) a frame, in 1 scene (most 2)", out)
+        self.assertIn("batch    8,192 quads, 1 buffer, 256 draw calls before it is drawn "
+                      "([raylib.batch])", out)
+        self.assertNotIn("filled up", out)
+
+    def test_verbose_says_when_the_batch_fills_up(self):
+        out = self.details([(3, 40000, 3, 10, 1)] * 10, batch="16384 2 512")
+        self.assertIn("16,384 quads, 2 buffers, 512 draw calls", out)
+        self.assertIn("a bigger [raylib.batch] quads draws the same frame in fewer calls", out)
+
+    def test_verbose_says_when_nothing_was_counted(self):
+        out = self.details([(0, 0, 0, 5, 1)] * 10, batch="0 0 0")
+        self.assertIn("not counted: this renderer draws without raylib's batch", out)
+        self.assertNotIn("batch    ", out)
+
+    def test_verbose_lists_the_resources_at_their_most(self):
+        out = self.details(textures=f"14 {22 << 20}",
+                           largest=f"2048 2048 {16 << 20} sprites/big atlas.png",
+                           render_textures=f"2 {8 << 20}", fonts=f"3 {1 << 20}", shaders=1,
+                           sounds=f"9 {4 << 20}", music=2, images=f"1 {1 << 20}")
+        self.assertIn("textures 14 at most, 22.0 MiB on the GPU; the heaviest 2048x2048, "
+                      "16.0 MiB: sprites/big atlas.png", out)
+        self.assertIn("targets  2 render textures at most, 8.0 MiB", out)
+        self.assertIn("fonts    3 fonts, their atlases at most, 1.0 MiB", out)
+        self.assertIn("images   1 images in memory at most, 1.0 MiB", out)
+        self.assertIn("shaders  1 at most", out)
+        self.assertIn("audio    9 sounds at most, 4.0 MiB; 2 music streams", out)
+        quiet = self.details()
+        self.assertIn("textures none through rmp::assets", quiet)
+        for absent in ("targets", "fonts", "images", "shaders", "audio"):
+            self.assertNotIn(absent + " ", quiet.replace("textures none", ""))
+
+    def test_verbose_says_what_the_process_used(self):
+        out = self.details(use=rmp.ProcessUse(cpu=12.0, peak=150 << 20, wall=60.0))
+        self.assertIn("memory   150.0 MiB at most (what the process held in RAM)", out)
+        self.assertIn("CPU      12.0 s in 60.0 s of play: 20 % of one core", out)
+        out = self.details(unmeasured="the game ran under sudo")
+        self.assertIn("memory   not measured: the game ran under sudo", out)
+        self.assertNotIn("CPU", out)
+
+    def test_waited_counts_a_real_program(self):
+        if not hasattr(os, "wait4"):
+            self.skipTest("Windows: os.wait4 does not exist, and waited() says None")
+        code = "x = bytearray(64 << 20); import sys; sys.exit(3)"
+        proc = subprocess.Popen([sys.executable, "-c", code])
+        status, use = rmp.waited(proc, time.monotonic())
+        self.assertEqual(status, 3)
+        self.assertEqual(proc.returncode, 3)
+        self.assertGreaterEqual(use.peak, 64 << 20)
+        self.assertLess(use.peak, 1 << 30)
+        self.assertGreater(use.cpu, 0)
+        self.assertGreater(use.wall, 0)
+        proc = subprocess.Popen([sys.executable, "-c", "import os, signal; "
+                                 "os.kill(os.getpid(), signal.SIGTERM)"])
+        status, _ = rmp.waited(proc, time.monotonic())
+        self.assertEqual(status, -15)
+
+    def test_without_wait4_the_status_and_no_use(self):
+        proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.exit(4)"])
+        with unittest.mock.patch.object(rmp.os, "wait4", None, create=True):
+            status, use = rmp.waited(proc, time.monotonic())
+        self.assertEqual((status, use), (4, None))
+
+    def test_perf_verbose_prints_the_details_and_plain_perf_does_not(self):
+        use = rmp.ProcessUse(cpu=2.0, peak=80 << 20, wall=4.0)
+        status, out = self.run_it(["run", "perf", "--verbose"], use=use)
+        self.assertEqual(status, 0, out)
+        self.assertIn("median 12.50 ms", out)
+        self.assertIn("memory   80.0 MiB at most", out)
+        self.assertIn("draws    a frame:", out)
+        status, out = self.run_it(["run", "perf"], use=use)
+        self.assertEqual(status, 0, out)
+        self.assertNotIn("memory", out)
+        self.assertNotIn("draws ", out)
+
+    def test_under_sudo_the_use_is_not_the_games(self):
+        # The program rmp starts is sudo; what the system counts is sudo's.
+        with tempfile.TemporaryDirectory() as tmp:
+            game = fake_project(Path(tmp) / "g")
+            ctx = rmp.Ctx(game)
+
+            def start(ctx, exe, env=None, sudo=False, debug=True, tee=None, **_):
+                Path(env["RMP_PERF_FRAMES"]).write_text(self.record([10.0] * 10))
+                tee.write_text("")
+                done = subprocess.CompletedProcess([str(exe)], 0)
+                done.use = rmp.ProcessUse(cpu=0.01, peak=4 << 20, wall=5.0)
+                return done
+
+            for sudo, says in ((True, "memory   not measured: the game ran under sudo"),
+                               (False, "memory   4.0 MiB at most")):
+                with self.subTest(sudo=sudo), quiet() as printed, \
+                        unittest.mock.patch.object(rmp, "start_game", side_effect=start):
+                    self.assertEqual(rmp.run_perf(ctx, game / "demo", sudo, True), 0)
+                    self.assertIn(says, printed.getvalue())
+
+    def test_verbose_goes_with_perf_alone(self):
+        for args in (["run", "--verbose"], ["run", "release", "--verbose"]):
+            with self.subTest(args=args):
+                status, out = self.run_it(args)
+                self.assertEqual(status, rmp.USAGE, out)
+                self.assertIn("goes with perf", out)
+                self.assertEqual(self.started, [])
 
     def test_perf_and_rr_are_one_or_the_other(self):
         status, out = self.run_it(["run", "perf", "rr"])

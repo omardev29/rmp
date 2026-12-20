@@ -216,6 +216,23 @@ TEST_CASE_FIXTURE(Fixture, "two scenes do not see each other's objects") {
     CHECK(rmp::objects::detail::live_count() == 3);
 }
 
+TEST_CASE_FIXTURE(Fixture,
+                  "held_count() is every scene's list, a destroyed object in it "
+                  "until the frame frees it") {
+    // The frame record's count of objects (`rmp run perf --verbose`).
+    World a;
+    World b;
+    a.spawn();
+    auto &gone = a.spawn();
+    b.spawn();
+    CHECK(rmp::objects::detail::held_count() == 3);
+    gone.destroy();
+    CHECK(rmp::objects::detail::held_count() == 3);
+    rmp::objects::detail::collect();
+    CHECK(rmp::objects::detail::held_count() == 2);
+    CHECK(rmp::objects::detail::held_count() == rmp::objects::detail::live_count());
+}
+
 // ---------------------------------------------------------------------------
 // destroy
 // ---------------------------------------------------------------------------

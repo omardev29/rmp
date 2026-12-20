@@ -528,7 +528,10 @@ DEFAULTS: dict = {
     },
     "ios": {"bundle_id": "com.example.raytest", "deployment_target": "15.6", "settings": {}},
     "icon": {"source": "branding/icon.png", "adaptive_background": "#3DDC84"},
-    "raylib": {"disabled_modules": []},
+    # batch: rlgl's default render batch. quads = 0 is raylib's own size
+    # (8192 under desktop OpenGL, 2048 under OpenGL ES); see the .toml.
+    "raylib": {"disabled_modules": [],
+               "batch": {"quads": 0, "buffers": 1, "draw_calls": 256}},
 "web": {"memory": 64, "grow": False, "backend": "glfw"},
     "input": {"deadzone": 0.2},
     "audio": {"master": 1.0, "music": 0.8, "sfx": 1.0},
@@ -1350,7 +1353,8 @@ def validate_android_sdk(cfg: dict) -> None:
 
 
 def validate_raylib(cfg: dict) -> None:
-    """[raylib] disabled_modules: only the optional ones."""
+    """[raylib] disabled_modules: only the optional ones; [raylib.batch]: sizes
+    rlgl can hold."""
     for mod in cfg["raylib"]["disabled_modules"]:
         if mod in PROTECTED_MODULES:
             raise ConfigError(
@@ -1360,6 +1364,47 @@ def validate_raylib(cfg: dict) -> None:
             raise ConfigError(
                 f"[raylib] disabled_modules: unknown module {mod!r}. "
                 f"Optional modules are: {', '.join(sorted(OPTIONAL_MODULES))}.")
+
+    batch = cfg["raylib"]["batch"]
+    for key, (low, high, what) in BATCH_RANGES.items():
+        value = batch[key]
+        # bool first: in Python `True` is an int, and `quads = true` would
+        # otherwise be a batch of one quad.
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ConfigError(
+                f"[raylib.batch] {key} = {value!r} has to be a whole number from {low} to "
+                f"{high}: {what}.")
+    total = (batch["quads"] or BATCH_QUADS_DEFAULT) * batch["buffers"]
+    if total > BATCH_QUADS_MOST:
+        raise ConfigError(
+            f"[raylib.batch] buffers = {batch['buffers']} times quads = "
+            f"{batch['quads'] or BATCH_QUADS_DEFAULT} is {total} quads, past the "
+            f"{BATCH_QUADS_MOST} the batch may hold in all ({BATCH_BYTES_PER_QUAD} bytes "
+            "a quad, in memory and on the GPU each). Fewer buffers, or a smaller batch.")
+
+
+# [raylib.batch]: what rlgl's default render batch is made of, handed to raylib
+# as its RL_DEFAULT_BATCH_* defines. A quad is 4 vertices: 48 bytes of
+# positions, 32 of texture coordinates, 48 of normals, 16 of colours and 6
+# indices of 4 bytes, in memory and again on the GPU (rlLoadRenderBatch()).
+BATCH_BYTES_PER_QUAD = 168
+BATCH_QUADS_DEFAULT = 8192  # raylib's under desktop OpenGL; 2048 under ES
+BATCH_QUADS_MOST = 1 << 20  # 168 MiB a buffer, every buffer counted
+# OpenGL ES's indices are 16 bits (GL_UNSIGNED_SHORT, ES 3.0 included: rlgl
+# builds it on its ES 2.0 path): 65 536 vertices, 4 a quad.
+BATCH_QUADS_MOST_ES = 16384
+BATCH_RANGES: dict[str, tuple[int, int, str]] = {
+    "quads": (0, BATCH_QUADS_MOST,
+              "0 is raylib's own size (8192 under desktop OpenGL, 2048 under OpenGL ES)"),
+    "buffers": (1, 8, "the batch's vertex buffers, used in turn"),
+    # 1 cannot work: rlSetTexture() writes the second draw call before it
+    # checks the count and draws the batch.
+    "draw_calls": (2, 65536, "how many texture or mode changes one batch holds"),
+}
+# The targets whose raylib draws with OpenGL ES: the web (WebGL), Android
+# (ES20 or ES30), DRM, and iOS (ANGLE; a prebuilt raylib, which the batch
+# keys do not reach).
+ES_TARGETS = ("web", "android", "linux-x64-glibc-drm", "linux-arm64-glibc-drm")
 
 
 def validate_dev_toolchain(cfg: dict) -> None:
@@ -1937,6 +1982,18 @@ def validate_targets(cfg: dict, strict_release: bool) -> None:
         warn("[raylib] disabled_modules has no effect on iOS: it links the prebuilt "
              "raylib.xcframework from the pinned fork, which is built without these flags.")
 
+    batch = cfg["raylib"]["batch"]
+    es = [n for n in ES_TARGETS if n in targets]
+    if batch["quads"] > BATCH_QUADS_MOST_ES and es:
+        raise ConfigError(
+            f"[raylib.batch] quads = {batch['quads']} cannot be drawn by {', '.join(es)}: "
+            f"OpenGL ES's indices are 16 bits, so a batch holds {BATCH_QUADS_MOST_ES} quads "
+            f"(65 536 vertices) at most.\nUse {BATCH_QUADS_MOST_ES} or fewer, or leave "
+            "those targets out ([targets] disabled).")
+    if batch != DEFAULTS["raylib"]["batch"] and "ios" in targets:
+        warn("[raylib.batch] has no effect on iOS: it links the prebuilt raylib.xcframework "
+             "from the pinned fork, whose batch is raylib's own.")
+
     # Strict only where being strict costs nobody anything. A Play application id
     # can never be changed once published, so shipping com.example.* is a mistake
     # you cannot walk back — but failing a plain `cmake --preset debug` over it
@@ -2110,6 +2167,15 @@ def raylib_defs(cfg: dict) -> tuple[list[str], list[str]]:
         flags[MODULE_FLAG[mod]] = 0
 
     defs = ["EXTERNAL_CONFIG_FLAGS"] + [f"{k}={v}" for k, v in sorted(flags.items())]
+    # [raylib.batch]: only what differs from raylib's own, so rlgl.h picks its
+    # default per OpenGL version where the .toml says nothing.
+    batch = cfg["raylib"]["batch"]
+    if batch["quads"]:
+        defs.append(f"RL_DEFAULT_BATCH_BUFFER_ELEMENTS={batch['quads']}")
+    if batch["buffers"] != DEFAULTS["raylib"]["batch"]["buffers"]:
+        defs.append(f"RL_DEFAULT_BATCH_BUFFERS={batch['buffers']}")
+    if batch["draw_calls"] != DEFAULTS["raylib"]["batch"]["draw_calls"]:
+        defs.append(f"RL_DEFAULT_BATCH_DRAWCALLS={batch['draw_calls']}")
 
     # Disabling raudio leaves the framework referencing symbols that no longer
     # exist: rmp::audio is linked into every game (the app feeds its music

@@ -35,6 +35,7 @@
 #include "../src/rmp/ui/internal.h"
 
 #include <raylib.h>
+#include <raymath.h>
 #include <rlgl.h>
 #include <rmp/app.h>
 #include <rmp/assets.h>
@@ -1510,6 +1511,76 @@ void a_full_batch_draws_what_it_filled_with() {
 
 } // namespace
 
+// rlGetRenderStats() (our patch, thirdparty/raylib/PATCHES.md), which
+// `rmp run perf --verbose` prints: the draw calls rlgl made, their vertices
+// and the batches it drew, and the batch's limits. Counted where OpenGL is
+// called, so a test that draws knows each number before it reads it.
+void rlgl_counts_what_it_draws() {
+    const rlRenderStats limits = rlGetRenderStats();
+    // [raylib.batch] in the framework's .toml keeps raylib's own.
+    check(limits.batchQuads == 8192 && limits.batchBuffers == 1 &&
+              limits.batchDrawCalls == 256,
+          "the batch's limits are the ones raylib made it with");
+
+    BeginDrawing();
+    ClearBackground(BLACK);
+    rlDrawRenderBatchActive();
+    rlResetRenderStats();
+    rlRenderStats none = rlGetRenderStats();
+    check(none.drawCalls == 0 && none.vertices == 0 && none.flushes == 0,
+          "a reset counts from nothing");
+    check(none.batchQuads == 8192, "...the limits kept");
+    rlDrawRenderBatchActive();
+    check(rlGetRenderStats().flushes == 0, "an empty batch drawn is no flush");
+
+    for (int i = 0; i < 10; ++i) DrawRectangle(i * 4, 0, 3, 3, RED);
+    rlDrawRenderBatchActive();
+    const rlRenderStats ten = rlGetRenderStats();
+    check(ten.drawCalls == 1 && ten.vertices == 40 && ten.flushes == 1,
+          "ten rectangles: one draw call of forty vertices, one flush");
+
+    // A change of mode is a draw call more: lines, then quads.
+    rlResetRenderStats();
+    DrawLine(0, 10, 20, 10, WHITE);
+    DrawRectangle(0, 20, 3, 3, RED);
+    rlDrawRenderBatchActive();
+    const rlRenderStats two = rlGetRenderStats();
+    check(two.drawCalls == 2 && two.vertices == 6 && two.flushes == 1,
+          "a line and a rectangle: two draw calls, six vertices");
+
+    // One rectangle more than the batch holds: it is drawn when full, and
+    // again at the end.
+    rlResetRenderStats();
+    for (int i = 0; i <= limits.batchQuads; ++i) DrawRectangle(i % WIDTH, 30, 1, 1, RED);
+    rlDrawRenderBatchActive();
+    const rlRenderStats full = rlGetRenderStats();
+    check(full.flushes == 2 && full.drawCalls == 2 &&
+              full.vertices == static_cast<unsigned>(4 * (limits.batchQuads + 1)),
+          "a batch and one quad more: two flushes, every vertex counted once");
+
+    // Outside the batch: a mesh draws through rlDrawVertexArrayElements(),
+    // and drawn three times at once through the instanced call.
+    Mesh plane = GenMeshPlane(10, 10, 1, 1); // 4 vertices, 2 triangles
+    UploadMesh(&plane, false);
+    Material material = LoadMaterialDefault();
+    rlResetRenderStats();
+    DrawMesh(plane, material, MatrixIdentity());
+    const rlRenderStats mesh = rlGetRenderStats();
+    check(mesh.drawCalls == 1 && mesh.vertices == 6 && mesh.flushes == 0,
+          "a mesh is one draw call of its six indices, and no flush");
+    const std::array<Matrix, 3> where{ MatrixIdentity(), MatrixTranslate(1, 0, 0),
+                                       MatrixTranslate(2, 0, 0) };
+    rlResetRenderStats();
+    DrawMeshInstanced(plane, material, where.data(), static_cast<int>(where.size()));
+    const rlRenderStats instanced = rlGetRenderStats();
+    check(instanced.drawCalls == 1 && instanced.vertices == 18,
+          "three instances in one draw call: every instance's vertices");
+    UnloadMaterial(material);
+    UnloadMesh(plane);
+    EndDrawing();
+    rlResetRenderStats();
+}
+
 int main() {
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
@@ -1574,6 +1645,7 @@ int main() {
     tails_and_moved_boxes();
     the_framework_look();
     a_full_batch_draws_what_it_filled_with();
+    rlgl_counts_what_it_draws();
 
     rmp::ui::detail::set_test_blur_shader(std::nullopt);
     rmp::ui::shutdown();

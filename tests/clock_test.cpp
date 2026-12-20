@@ -13,6 +13,7 @@
 
 #include "../src/rmp/audio/audio_internal.h"
 #include "../src/rmp/internal.h"
+#include "../src/rmp/scene/object_internal.h"
 #include "../src/rmp/scene/scene_internal.h"
 #include "../src/rmp/ui/internal.h"
 
@@ -655,12 +656,33 @@ struct Recorded {
             [this](rmp::app::detail::ClockReading &r) { r.now = now; }, [](double) {});
         rmp::app::detail::set_frame_record_provider(
             [](rmp::app::detail::FrameRecordHeader &h) {
-                h = { .refresh = 144, .vsync = true, .fps = 0, .capped = 144 };
+                h = { .refresh = 144,
+                      .vsync = true,
+                      .fps = 0,
+                      .capped = 144,
+                      .dpi = 1.5F,
+                      .batch_quads = 8192,
+                      .batch_buffers = 1,
+                      .batch_draw_calls = 256 };
             });
+        // Each frame's sample: what the test says the frame drew, counted
+        // from the provider's own calls.
+        rmp::app::detail::set_frame_sample_provider(
+            [this](rmp::app::detail::FrameSample &s) {
+                ++samples;
+                s = { .draws = samples,
+                      .vertices = samples * 100,
+                      .flushes = 1,
+                      .objects = static_cast<int>(samples) * 10,
+                      .scenes = 1 };
+            });
+        rmp::detail::release_all();
     }
     ~Recorded() {
         rmp::app::detail::begin_frame_record({});
         rmp::app::detail::set_frame_record_provider({});
+        rmp::app::detail::set_frame_sample_provider({});
+        rmp::detail::release_all();
         rmp::app::detail::set_clock_provider({}, {});
         rmp::app::detail::reset_pace_for_tests();
         std::error_code ignored;
@@ -683,9 +705,21 @@ struct Recorded {
     }
 
     double now = 0;
+    unsigned samples = 0;
     std::string path =
         (std::filesystem::temp_directory_path() / "rmp_clock_test_frames.txt").string();
 };
+
+// A texture in the resource table, made here and never uploaded.
+rmp::detail::Slot *held_texture(std::string_view name, int width, int height) {
+    return rmp::detail::adopt_named(
+        rmp::detail::ResourceKind::TEXTURE, name, 0,
+        Texture2D{ .id = 0,
+                   .width = width,
+                   .height = height,
+                   .mipmaps = 1,
+                   .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 });
+}
 
 } // namespace
 
@@ -720,14 +754,84 @@ TEST_SUITE("app: the frame record") {
         draw_at(2.0125);
         draw_at(2.025);
         CHECK(rmp::app::detail::end_frame_record());
+        // The begin reads a sample to start the counts afresh (1), then one a
+        // frame (2, 3, 4): the first frame has none before it to time it from.
         CHECK(written() ==
-              "rmp-perf 1\nrefresh 144\nvsync 1\nfps 0\ncapped 144\nframes 2\n"
-              "12.5000\n12.5000\n");
+              "rmp-perf 2\nrefresh 144\nvsync 1\nfps 0\ncapped 144\ndpi 1.50\n"
+              "batch 8192 1 256\ntextures 0 0\nlargest 0 0 0 \nrender_textures 0 0\n"
+              "fonts 0 0\nshaders 0\nsounds 0 0\nmusic 0\nimages 0 0\nframes 2\n"
+              "12.5000 3 300 1 30 1\n12.5000 4 400 1 40 1\n");
         // Written once: the record is over.
         CHECK(rmp::app::detail::recorded_frames().empty());
         std::filesystem::remove(path);
         CHECK(rmp::app::detail::end_frame_record());
         CHECK_FALSE(std::filesystem::exists(path));
+    }
+
+    TEST_CASE_FIXTURE(Recorded, "each recorded frame keeps the counts it drew and held") {
+        rmp::app::detail::begin_frame_record(path);
+        draw_at(1.0);
+        draw_at(1.016);
+        rmp::app::detail::frame_skipped(0);
+        draw_at(5.0); // after a skip: not timed, and its counts not kept
+        draw_at(5.02);
+        const std::span<const float> frames = rmp::app::detail::recorded_frames();
+        const auto kept = rmp::app::detail::recorded_samples();
+        REQUIRE(kept.size() == frames.size());
+        REQUIRE(kept.size() == 2);
+        CHECK(kept[0].draws == 3);
+        CHECK(kept[0].vertices == 300);
+        CHECK(kept[0].objects == 30);
+        CHECK(kept[1].draws == 5);
+        CHECK(kept[1].scenes == 1);
+        // Read every frame, the skipped one's too: a frame's counts are its own.
+        CHECK(samples == 5);
+    }
+
+    TEST_CASE_FIXTURE(Recorded,
+                      "the resources are written at their most, and the heaviest") {
+        rmp::app::detail::begin_frame_record(path);
+        rmp::detail::Slot *big = held_texture("sprites/big atlas.png", 64, 64);
+        draw_at(1.0);
+        rmp::detail::Slot *small = held_texture("small.png", 8, 8);
+        draw_at(1.016); // two textures held: the most
+        rmp::detail::release(big);
+        rmp::detail::release(small);
+        rmp::detail::Slot *later = held_texture("later.png", 16, 16);
+        draw_at(1.032); // one, lighter: the most stays
+        CHECK(rmp::app::detail::end_frame_record());
+        const std::string text = written();
+        CHECK(text.find("\ntextures 2 16640\n") != std::string::npos);
+        // A name with a space is the rest of its line.
+        CHECK(text.find("\nlargest 64 64 16384 sprites/big atlas.png\n") !=
+              std::string::npos);
+        rmp::detail::release(later);
+    }
+
+    TEST_CASE_FIXTURE(Recorded, "a line break in a name does not end its line") {
+        rmp::app::detail::begin_frame_record(path);
+        rmp::detail::Slot *odd = held_texture("two\nlines\r.png", 4, 4);
+        draw_at(1.0);
+        draw_at(1.016);
+        CHECK(rmp::app::detail::end_frame_record());
+        CHECK(written().find("\nlargest 4 4 64 two lines .png\n") != std::string::npos);
+        rmp::detail::release(odd);
+    }
+
+    TEST_CASE_FIXTURE(Recorded,
+                      "with no provider a sample reads rlgl and the scene stack") {
+        rmp::app::detail::set_frame_sample_provider({});
+        rmp::app::detail::begin_frame_record(path);
+        draw_at(1.0);
+        draw_at(1.016);
+        const auto kept = rmp::app::detail::recorded_samples();
+        REQUIRE(kept.size() == 1);
+        // The unit tests draw with raylib's software renderer, which has no
+        // batch to count, and run no scene.
+        CHECK(kept[0].draws == 0);
+        CHECK(kept[0].vertices == 0);
+        CHECK(kept[0].objects == rmp::objects::detail::held_count());
+        CHECK(kept[0].scenes == rmp::Scene::depth());
     }
 
     TEST_CASE_FIXTURE(Recorded, "with no file named nothing is noted or written") {

@@ -3327,6 +3327,175 @@ class ConfigureRaylibFlagsTest(unittest.TestCase):
         self.assertGreater(len(parsed), 40, "config.h should define far more than a handful")
 
 
+class RaylibBatchTest(unittest.TestCase):
+    """[raylib.batch] (Omar, 2026-12-20): rlgl's default render batch, handed
+    to raylib as its RL_DEFAULT_BATCH_* defines -- only the ones that differ
+    from raylib's own -- and refused, at its line, where rlgl cannot hold it."""
+
+    DESKTOP = {"enabled": ["linux-x64-glibc", "windows-x64", "macos"], "disabled": []}
+
+    def config(self, targets=None, **batch):
+        cfg = base_config()
+        cfg["raylib"]["batch"].update(batch)
+        if targets is not None:
+            cfg["targets"] = targets
+        return cfg
+
+    def reject(self, said, targets=None, **batch):
+        with self.assertRaises(cfgmod.ConfigError) as caught, quiet():
+            cfgmod.validate(self.config(targets, **batch), False)
+        message = str(caught.exception)
+        self.assertIn(said, message)
+        self.assertTrue(message.startswith("[raylib.batch] "), message)
+        self.assertIsNotNone(cfgmod.locate_from(caught.exception),
+                             f"cannot be pointed at: {message}")
+        return message
+
+    def accept(self, targets=None, **batch) -> str:
+        """What validate() said on stderr, accepting it."""
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            cfgmod.validate(self.config(targets, **batch), False)
+        return said.getvalue()
+
+    def defines(self, **batch) -> list[str]:
+        defs, _ = cfgmod.raylib_defs(self.config(**batch))
+        return [d for d in defs if d.startswith("RL_DEFAULT_BATCH_")]
+
+    def test_the_defaults_are_raylibs_own(self):
+        self.assertEqual(cfgmod.DEFAULTS["raylib"]["batch"],
+                         {"quads": 0, "buffers": 1, "draw_calls": 256})
+        # rlgl.h's own, which the defaults leave to it.
+        rlgl = (REPO / "thirdparty" / "raylib" / "src" / "rlgl.h").read_text()
+        self.assertRegex(rlgl, r"#define RL_DEFAULT_BATCH_BUFFERS\s+1\b")
+        self.assertRegex(rlgl, r"#define RL_DEFAULT_BATCH_DRAWCALLS\s+256\b")
+        self.assertRegex(rlgl, r"#define RL_DEFAULT_BATCH_BUFFER_ELEMENTS\s+"
+                               rf"{cfgmod.BATCH_QUADS_DEFAULT}\b")
+
+    def test_the_defaults_define_nothing(self):
+        self.assertEqual(self.defines(), [])
+
+    def test_each_key_defines_its_own_and_nothing_else(self):
+        self.assertEqual(self.defines(quads=16384),
+                         ["RL_DEFAULT_BATCH_BUFFER_ELEMENTS=16384"])
+        self.assertEqual(self.defines(buffers=3), ["RL_DEFAULT_BATCH_BUFFERS=3"])
+        self.assertEqual(self.defines(draw_calls=1024), ["RL_DEFAULT_BATCH_DRAWCALLS=1024"])
+        self.assertEqual(self.defines(quads=4096, buffers=2, draw_calls=512),
+                         ["RL_DEFAULT_BATCH_BUFFER_ELEMENTS=4096",
+                          "RL_DEFAULT_BATCH_BUFFERS=2", "RL_DEFAULT_BATCH_DRAWCALLS=512"])
+
+    def test_the_defines_reach_the_generated_cmake(self):
+        written = {}
+        original = cfgmod.write
+        cfgmod.write = lambda path, content: written.__setitem__(Path(path).name, content)
+        try:
+            with quiet():
+                cfgmod.gen_raylib_flags(self.config(quads=12000, draw_calls=300))
+        finally:
+            cfgmod.write = original
+        cmake = written["raylib_flags.cmake"]
+        self.assertIn("    RL_DEFAULT_BATCH_BUFFER_ELEMENTS=12000\n", cmake)
+        self.assertIn("    RL_DEFAULT_BATCH_DRAWCALLS=300\n", cmake)
+        self.assertNotIn("RL_DEFAULT_BATCH_BUFFERS", cmake)
+
+    def test_the_edges_of_each_range_are_accepted(self):
+        for batch in ({"quads": 0}, {"quads": 1}, {"quads": cfgmod.BATCH_QUADS_MOST},
+                      {"buffers": 1}, {"buffers": 8},
+                      {"draw_calls": 2}, {"draw_calls": 65536}):
+            with self.subTest(**batch):
+                self.accept(targets=self.DESKTOP, **batch)
+
+    def test_past_each_edge_is_refused(self):
+        for key, value in (("quads", -1), ("quads", cfgmod.BATCH_QUADS_MOST + 1),
+                           ("buffers", 0), ("buffers", 9),
+                           ("draw_calls", 0), ("draw_calls", 1), ("draw_calls", 65537)):
+            with self.subTest(key=key, value=value):
+                message = self.reject(f"{key} = {value} has to be a whole number",
+                                      targets=self.DESKTOP, **{key: value})
+                low, high, _ = cfgmod.BATCH_RANGES[key]
+                self.assertIn(f"from {low} to {high}", message)
+
+    def test_a_bool_or_a_float_is_not_a_count(self):
+        for key in ("quads", "buffers", "draw_calls"):
+            for value in (True, 2.0, "8"):
+                with self.subTest(key=key, value=value):
+                    self.reject(f"{key} = {value!r}", **{key: value})
+
+    def test_one_draw_call_is_refused_because_rlgl_writes_a_second(self):
+        # rlSetTexture() moves to the next draw call and writes it before it
+        # compares the count with RL_DEFAULT_BATCH_DRAWCALLS and draws.
+        rlgl = (REPO / "thirdparty" / "raylib" / "src" / "rlgl.h").read_text()
+        body = rlgl[rlgl.index("\nvoid rlSetTexture(unsigned int id)\n"):]
+        body = body[:body.index("\n}\n", 1)]
+        grow = body.index("RLGL.currentBatch->drawCounter++;")
+        write = body.index("RLGL.currentBatch->draws[RLGL.currentBatch->drawCounter - 1].mode",
+                           grow)
+        check = body.index(">= RL_DEFAULT_BATCH_DRAWCALLS", grow)
+        self.assertLess(write, check)
+        self.assertEqual(cfgmod.BATCH_RANGES["draw_calls"][0], 2)
+
+    def test_opengl_es_holds_16384_quads(self):
+        """ES's indices are 16 bits -- ES 3.0's too: rlgl builds it on its ES
+        2.0 path -- and a quad is 4 vertices."""
+        rlgl = (REPO / "thirdparty" / "raylib" / "src" / "rlgl.h").read_text()
+        self.assertRegex(rlgl, r"#if defined\(GRAPHICS_API_OPENGL_ES3\)\s+"
+                               r"#define GRAPHICS_API_OPENGL_ES2")
+        self.assertRegex(rlgl, r"#if defined\(GRAPHICS_API_OPENGL_ES2\)\s+"
+                               r"unsigned short \*indices;")
+        self.assertEqual(cfgmod.BATCH_QUADS_MOST_ES * 4, 1 << 16)
+        self.accept(quads=cfgmod.BATCH_QUADS_MOST_ES)  # every target, all of ES's
+
+    def test_each_es_target_refuses_a_bigger_batch(self):
+        for target in cfgmod.ES_TARGETS:
+            with self.subTest(target=target):
+                message = self.reject("cannot be drawn by",
+                                      targets={"enabled": [target], "disabled": []},
+                                      quads=cfgmod.BATCH_QUADS_MOST_ES + 1)
+                self.assertIn(target, message)
+                self.assertIn("16384", message)
+        # And the desktop holds it.
+        self.accept(targets=self.DESKTOP, quads=cfgmod.BATCH_QUADS_MOST_ES + 1)
+
+    def test_the_es_targets_are_the_ones_raylib_builds_with_es(self):
+        """raylib's CMake picks OpenGL ES for the web, Android and DRM; our
+        target names for those platforms are ES_TARGETS."""
+        cmake = (REPO / "thirdparty" / "raylib" / "cmake" /
+                 "LibraryConfigurations.cmake").read_text()
+        for platform in ("Web", "Android", "DRM"):
+            with self.subTest(platform=platform):
+                start = cmake.index(f'"{platform}")')
+                block = cmake[start:cmake.index("elseif", start)]
+                self.assertIn("GRAPHICS_API_OPENGL_ES", block)
+        self.assertEqual(
+            set(cfgmod.ES_TARGETS),
+            set(cfgmod.GROUPS["web"]) | set(cfgmod.GROUPS["android"]) |
+            set(cfgmod.GROUPS["drm"]))
+
+    def test_the_buffers_together_hold_a_million_quads_at_most(self):
+        most = cfgmod.BATCH_QUADS_MOST // 8
+        self.accept(targets=self.DESKTOP, quads=most, buffers=8)
+        message = self.reject("past the", targets=self.DESKTOP, quads=most + 1, buffers=8)
+        self.assertIn(str(cfgmod.BATCH_QUADS_MOST), message)
+        # quads = 0 counts as raylib's 8192.
+        self.accept(targets=self.DESKTOP, quads=0, buffers=8)
+
+    def test_ios_is_told_the_batch_does_not_reach_it(self):
+        ios = {"enabled": ["ios"], "disabled": []}
+        self.assertIn("[raylib.batch] has no effect on iOS", self.accept(targets=ios, quads=4096))
+        self.assertNotIn("[raylib.batch]", self.accept(targets=ios))
+        self.assertNotIn("[raylib.batch]", self.accept(targets=self.DESKTOP, quads=4096))
+
+    def test_the_framework_toml_writes_the_defaults(self):
+        toml = cfgmod.tomllib.loads((REPO / "rmp.toml").read_text())
+        self.assertEqual(toml["raylib"]["batch"], cfgmod.DEFAULTS["raylib"]["batch"])
+
+    def test_a_key_nobody_knows_is_refused_at_its_line(self):
+        cfg = copy.deepcopy(cfgmod.DEFAULTS)
+        with self.assertRaises(cfgmod.ConfigError) as caught:
+            cfgmod.deep_merge(cfg, {"raylib": {"batch": {"quad": 4}}})
+        self.assertIn("[raylib.batch.quad]", str(caught.exception))
+
+
 class ConfigureGeneratorsTest(unittest.TestCase):
     """The generated files, parsed by something other than the generator.
 
