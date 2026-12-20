@@ -421,12 +421,11 @@ struct GridData {
     std::vector<unsigned> masks;
     bool filtered = false;
 
-    // The cells, built the first time something walks them after build():
-    // `starts` holds where each cell's run of boxes begins in `items` (cells
-    // + 1 entries); a box with no cells -- one that is not finite -- is in
-    // none. `gridded` false: no cells could describe the boxes within the
-    // budget, and every walk is the loop over all of them.
-    bool walked = false;
+    // The cells, built by build(), so that a query only reads: `starts` holds
+    // where each cell's run of boxes begins in `items` (cells + 1 entries); a
+    // box with no cells -- one that is not finite -- is in none. `gridded`
+    // false: no cells could describe the boxes within the budget, and every
+    // walk is the loop over all of them.
     bool gridded = false;
     float cell = 64;
     int min_x = 0;
@@ -446,9 +445,6 @@ struct GridData {
     std::vector<std::uint32_t> firsts;
     std::vector<Pair> ordered;
 
-    // query()'s: which boxes a query has already seen.
-    std::vector<std::uint32_t> seen;
-    std::uint32_t stamp = 0;
 };
 
 } // namespace detail
@@ -492,7 +488,6 @@ std::optional<detail::CellSpan> span_of(const Rectangle &box, float cell) {
 // fit a budget proportional to the boxes, then a counting sort of the boxes
 // into them. collision.cpp's build_grid(), which says why each step is there.
 void build_cells(detail::GridData &g) {
-    g.walked = true;
     g.gridded = false;
     g.starts.clear();
     g.items.clear();
@@ -632,7 +627,6 @@ void find_pairs(detail::GridData &g) {
             overlap(g.boxes[a], g.boxes[b]);
     };
 
-    if (!g.walked) build_cells(g);
     // Past every pair, the cells are no help: the loop costs less.
     std::int64_t in_cells = 0;
     if (g.gridded) {
@@ -678,17 +672,19 @@ void find_pairs(detail::GridData &g) {
 }
 
 // The boxes a query reaches, each once, sorted: through the cells it covers,
-// or every box when there are none.
+// or every box when there are none. It reads the grid and writes only `out`,
+// so any number of threads may query one grid at once (rmp/ecs.h): a box that
+// spans several of the cells is taken in one of them alone, the first cell
+// its span and the area's share -- the corner rule the pairs follow, where a
+// stamp per box used to say "seen" and made every query a write.
 template <class Hit>
-void query_with(detail::GridData &g, Rectangle area, std::vector<std::uint32_t> &out,
+void query_with(const detail::GridData &g, Rectangle area, std::vector<std::uint32_t> &out,
                 const Hit &hit) {
     out.clear();
-    if (!g.walked) build_cells(g);
     const std::size_t n = g.boxes.size();
     if (!g.gridded) {
         for (std::size_t i = 0; i < n; ++i) {
-            if (usable(g.boxes[i]) && hit(g.boxes[i]))
-                out.push_back(static_cast<std::uint32_t>(i));
+            if (usable(g.boxes[i]) && hit(g.boxes[i])) out.push_back(static_cast<std::uint32_t>(i));
         }
         return;
     }
@@ -697,8 +693,7 @@ void query_with(detail::GridData &g, Rectangle area, std::vector<std::uint32_t> 
     // quotient a box's is (span_of()), compared as a double, which holds both
     // exactly -- and floor(v / cell) only grows with v, so a box the area
     // overlaps always shares a cell with it.
-    const auto cells_of = [&g](float from, float to, int first, int count, int &lo,
-                               int &hi) {
+    const auto cells_of = [&g](float from, float to, int first, int count, int &lo, int &hi) {
         const double a = std::floor(from / g.cell);
         const double b = std::floor(to / g.cell);
         const double last = static_cast<double>(first) + count - 1;
@@ -714,11 +709,6 @@ void query_with(detail::GridData &g, Rectangle area, std::vector<std::uint32_t> 
     if (!cells_of(area.x, area.x + area.width, g.min_x, g.cols, x0, x1) ||
         !cells_of(area.y, area.y + area.height, g.min_y, g.rows, y0, y1))
         return;
-    if (g.seen.size() != n || g.stamp == UINT32_MAX) {
-        g.seen.assign(n, 0);
-        g.stamp = 0;
-    }
-    ++g.stamp;
     for (int cy = y0; cy <= y1; ++cy) {
         for (int cx = x0; cx <= x1; ++cx) {
             const std::size_t c = static_cast<std::size_t>(cy - g.min_y) *
@@ -726,8 +716,8 @@ void query_with(detail::GridData &g, Rectangle area, std::vector<std::uint32_t> 
                 static_cast<std::size_t>(cx - g.min_x);
             for (std::uint32_t k = g.starts[c]; k < g.starts[c + 1]; ++k) {
                 const std::uint32_t i = g.items[k];
-                if (g.seen[i] == g.stamp) continue;
-                g.seen[i] = g.stamp;
+                const detail::CellSpan &s = g.spans[i];
+                if (cx != std::max(s.x0, x0) || cy != std::max(s.y0, y0)) continue;
                 if (hit(g.boxes[i])) out.push_back(i);
             }
         }
@@ -749,8 +739,9 @@ void Grid::build(std::span<const Rectangle> boxes) {
     g.layers.clear();
     g.masks.clear();
     g.filtered = false;
-    g.walked = false;
     g.paired = false;
+    // The cells now, not at the first walk: a query only reads.
+    build_cells(g);
 }
 
 void Grid::build(std::span<const Rectangle> boxes, std::span<const unsigned> layers,

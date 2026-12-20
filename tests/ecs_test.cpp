@@ -24,6 +24,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -414,6 +415,75 @@ TEST_SUITE("ecs: grid") {
         CHECK(out.size() == 1);
     }
 
+    TEST_CASE("eight threads query one grid at once, and each gets the scan's answer") {
+        // query() writes nothing but its own vector (rmp/ecs.h): a thousand
+        // units' perception spread over a scheduler's workers. A query used
+        // to stamp the boxes it saw into the grid, a write two threads made at
+        // once; ThreadSanitizer's nightly run (rmp ci nightly tsan) is what
+        // sees that race, and this is the test it runs.
+        Lcg lcg{ 17 };
+        const std::vector<Rectangle> boxes = scattered(lcg, 3000, 1500, 40);
+        rmp::ecs::Grid grid;
+        grid.build(boxes);
+        std::vector<Rectangle> areas;
+        std::vector<Vector2> points;
+        for (int i = 0; i < 400; ++i) {
+            areas.push_back({ lcg.in(-1600, 1600), lcg.in(-1600, 1600), lcg.in(0, 300),
+                              lcg.in(0, 300) });
+            points.push_back({ lcg.in(-1500, 1500), lcg.in(-1500, 1500) });
+        }
+        std::vector<std::vector<std::uint32_t>> want_areas;
+        std::vector<std::vector<std::uint32_t>> want_points;
+        for (std::size_t i = 0; i < areas.size(); ++i) {
+            want_areas.push_back(scan(boxes, areas[i]));
+            want_points.push_back(scan(boxes, points[i]));
+        }
+        constexpr int THREADS = 8;
+        std::vector<int> wrong(THREADS, 0);
+        std::vector<int> found(THREADS, 0);
+        {
+            std::vector<std::jthread> workers;
+            for (int w = 0; w < THREADS; ++w) {
+                workers.emplace_back([&, w] {
+                    const rmp::ecs::Grid &shared = grid;
+                    std::vector<std::uint32_t> out;
+                    for (std::size_t round = 0; round < 3; ++round) {
+                        for (std::size_t i = static_cast<std::size_t>(w); i < areas.size(); ++i) {
+                            shared.query(areas[i], out);
+                            if (out != want_areas[i]) ++wrong[static_cast<std::size_t>(w)];
+                            found[static_cast<std::size_t>(w)] += static_cast<int>(out.size());
+                            shared.query(points[i], out);
+                            if (out != want_points[i]) ++wrong[static_cast<std::size_t>(w)];
+                        }
+                    }
+                });
+            }
+        }
+        for (int w = 0; w < THREADS; ++w) {
+            CAPTURE(w);
+            CHECK(wrong[static_cast<std::size_t>(w)] == 0);
+            CHECK(found[static_cast<std::size_t>(w)] > 0);
+        }
+    }
+
+    TEST_CASE("a box over many cells is found once by an area over many of them") {
+        // The corner rule: a box is taken in the first cell its span and the
+        // area's share, never in each cell it sits in.
+        std::vector<Rectangle> boxes;
+        for (int i = 0; i < 200; ++i)
+            boxes.push_back({ static_cast<float>(i % 20) * 10, static_cast<float>(i / 20) * 10, 4, 4 });
+        boxes.push_back({ -5, -5, 500, 500 }); // 200: over every cell there is
+        rmp::ecs::Grid grid;
+        grid.build(boxes);
+        std::vector<std::uint32_t> out;
+        for (const Rectangle area : { Rectangle{ -100, -100, 1000, 1000 }, Rectangle{ 50, 50, 30, 30 },
+                                      Rectangle{ 150, 0, 500, 5 } }) {
+            grid.query(area, out);
+            CHECK(out == scan(boxes, area));
+            CHECK(std::count(out.begin(), out.end(), 200U) == 1);
+        }
+    }
+
     TEST_CASE("a query and the pairs agree, asked in either order") {
         Lcg lcg{ 11 };
         const std::vector<Rectangle> boxes = scattered(lcg, 800, 500, 30);
@@ -562,6 +632,31 @@ TEST_SUITE("ecs: move_box") {
             CHECK(std::isfinite(m.box.y));
             CHECK(m.box.x < -1e38f);
         }
+    }
+
+    TEST_CASE("4096 steps at most: past them, a step is longer than a thin wall") {
+        // Astra's case (rmp #119), and the limit rmp/ecs.h writes down: an 8 x 8
+        // box steps at most 4 pixels on 16-pixel cells, 4096 steps a call. At
+        // 16384 pixels the wall still stops it; at 262144 a step is 64 pixels,
+        // longer than the wall is thick, and it is crossed. A move that long
+        // is split into calls.
+        const rmp::Tilemap map = map_of({ ".#...", ".#...", "....." });
+        rmp::ecs::Moved m = rmp::ecs::move_box(map, { 0, 0, 8, 8 }, { 16384, 0 });
+        CHECK(m.right);
+        CHECK(m.box.x == doctest::Approx(8).epsilon(1e-4));
+        m = rmp::ecs::move_box(map, { 0, 0, 8, 8 }, { 262144, 0 });
+        CHECK_FALSE(m.right);
+        CHECK(m.box.x == doctest::Approx(262144).epsilon(1e-5));
+        // Split into calls of the limit, the same move stops at the wall.
+        Rectangle box{ 0, 0, 8, 8 };
+        bool stopped = false;
+        for (int i = 0; i < 16 && !stopped; ++i) {
+            m = rmp::ecs::move_box(map, box, { 16384, 0 });
+            box = m.box;
+            stopped = m.right;
+        }
+        CHECK(stopped);
+        CHECK(box.x == doctest::Approx(8).epsilon(1e-4));
     }
 
     TEST_CASE("buried with no way out, the box stays where it is") {

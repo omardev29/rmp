@@ -94,8 +94,11 @@ public:
     [[nodiscard]] std::size_t size() const { return _sprites.size(); }
 
     // Every sprite, from `texture` (an rmp::Texture is one), in the order
-    // added: later on top. In the space being drawn -- inside a scene's
-    // _draw(), its camera's -- after everything raylib drew before it.
+    // added: later on top, after everything raylib drew before it. In the
+    // space being drawn: an Object's _draw() is under its scene's camera, a
+    // Scene's own _draw() is not -- the app closes the camera before it, for
+    // the interface -- so a crowd drawn there in world units goes between
+    // BeginMode2D(camera.raylib()) and EndMode2D().
     void draw(const Texture2D &texture);
     // Every sprite as a rectangle of its `tint`, `size` big, as
     // DrawRectanglePro() draws it: particles, bullets, debris. `source` is
@@ -133,6 +136,17 @@ struct Pair {
 //
 // Boxes overlap as objects' do: sharing an edge is not touching. A box with a
 // negative size, or a value that is not a finite number, touches nothing.
+//
+// The indices are positions in the span build() was given, so the order of
+// what comes back follows the order the game handed the boxes over in, and
+// is as deterministic as that order. Two ECS libraries walk the same entities
+// in different orders; sort by an id of the game's first for the same answer
+// from both.
+//
+// Threads: once built, query() writes nothing but its `out`, so any number of
+// threads may query one grid at once, each with a vector of its own -- the
+// perception of a thousand units, spread over a scheduler's workers. build()
+// and pairs() change the grid: one thread, and no query while they run.
 class Grid {
 public:
     Grid();
@@ -179,11 +193,17 @@ struct Moved {
 
 // `box` moved by `delta` through `map`'s solid cells as a solid rmp::Object is:
 // one axis at a time, x and then y, so running along a floor never catches on
-// the seam between two tiles; in steps no longer than half a cell, so nothing
-// passes through a floor however fast; stopped at the contact. A box that
-// starts inside a solid cell is first pushed out the shortest way. With no
-// map, the box simply moves. Along an axis whose delta is not a number, or
-// would take the box past what a float holds, it does not move.
+// the seam between two tiles; in steps no longer than half the smaller of a
+// cell and the box, so a fast fall still lands on the floor; stopped at the
+// contact. A box that starts inside a solid cell is first pushed out the
+// shortest way. With no map, the box simply moves. Along an axis whose delta
+// is not a number, or would take the box past what a float holds, it does not
+// move.
+//
+// The steps are 4096 at most, so that an absurd delta costs a bounded call:
+// past 4096 of those half-steps in one call -- 16384 pixels for an 8 x 8 box
+// on 16-pixel cells -- a step is longer than half a cell, and a wall thinner
+// than a step can be crossed. A move that long is split into calls.
 //
 //     const rmp::ecs::Moved moved = rmp::ecs::move_box(map, box, velocity * delta);
 //     box = moved.box;
