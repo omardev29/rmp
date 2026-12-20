@@ -354,38 +354,41 @@ std::size_t image_bytes(const ::Image &image) {
         std::max(0, GetPixelDataSize(image.width, image.height, image.format)));
 }
 
+// The payload a slot holds, as what its kind says it is.
+template <class T> const T &held(const SlotData &slot) {
+    return *static_cast<const T *>(slot.payload.get());
+}
+
 void count_payload(ResourceCensus &census, const SlotData &slot) {
-    const void *p = slot.payload.get();
     switch (slot.kind) {
         case ResourceKind::TEXTURE:
-            count_texture(census, *static_cast<const Texture2D *>(p), slot.name);
+            count_texture(census, held<Texture2D>(slot), slot.name);
             break;
         case ResourceKind::SHEET:
-            count_texture(census, static_cast<const rmp::SheetData *>(p)->texture,
-                          slot.name);
+            count_texture(census, held<rmp::SheetData>(slot).texture, slot.name);
             break;
         case ResourceKind::RENDER_TEXTURE:
             ++census.render_textures;
             census.render_texture_bytes +=
-                render_texture_bytes(*static_cast<const RenderTexture2D *>(p));
+                render_texture_bytes(held<RenderTexture2D>(slot));
             break;
         case ResourceKind::FONT:
             ++census.fonts;
-            census.font_bytes += texture_bytes(static_cast<const ::Font *>(p)->texture);
+            census.font_bytes += texture_bytes(held<::Font>(slot).texture);
             break;
         case ResourceKind::SHADER:
             ++census.shaders;
             break;
         case ResourceKind::SOUND:
             ++census.sounds;
-            census.sound_bytes += sound_bytes(*static_cast<const ::Sound *>(p));
+            census.sound_bytes += sound_bytes(held<::Sound>(slot));
             break;
         case ResourceKind::MUSIC:
             ++census.music;
             break;
         case ResourceKind::IMAGE:
             ++census.images;
-            census.image_bytes += image_bytes(*static_cast<const ::Image *>(p));
+            census.image_bytes += image_bytes(held<::Image>(slot));
             break;
     }
 }

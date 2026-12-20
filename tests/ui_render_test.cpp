@@ -1526,7 +1526,7 @@ void rlgl_counts_what_it_draws() {
     ClearBackground(BLACK);
     rlDrawRenderBatchActive();
     rlResetRenderStats();
-    rlRenderStats none = rlGetRenderStats();
+    const rlRenderStats none = rlGetRenderStats();
     check(none.drawCalls == 0 && none.vertices == 0 && none.flushes == 0,
           "a reset counts from nothing");
     check(none.batchQuads == 8192, "...the limits kept");
@@ -1555,14 +1555,14 @@ void rlgl_counts_what_it_draws() {
     rlDrawRenderBatchActive();
     const rlRenderStats full = rlGetRenderStats();
     check(full.flushes == 2 && full.drawCalls == 2 &&
-              full.vertices == static_cast<unsigned>(4 * (limits.batchQuads + 1)),
+              std::cmp_equal(full.vertices, 4 * (limits.batchQuads + 1)),
           "a batch and one quad more: two flushes, every vertex counted once");
 
     // Outside the batch: a mesh draws through rlDrawVertexArrayElements(),
     // and drawn three times at once through the instanced call.
     Mesh plane = GenMeshPlane(10, 10, 1, 1); // 4 vertices, 2 triangles
     UploadMesh(&plane, false);
-    Material material = LoadMaterialDefault();
+    const Material material = LoadMaterialDefault();
     rlResetRenderStats();
     DrawMesh(plane, material, MatrixIdentity());
     const rlRenderStats mesh = rlGetRenderStats();

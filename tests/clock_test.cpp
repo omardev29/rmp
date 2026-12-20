@@ -711,14 +711,14 @@ struct Recorded {
 };
 
 // A texture in the resource table, made here and never uploaded.
-rmp::detail::Slot *held_texture(std::string_view name, int width, int height) {
-    return rmp::detail::adopt_named(
+rmp::Texture held_texture(std::string_view name, int width, int height) {
+    return rmp::Texture{ rmp::detail::adopt_named(
         rmp::detail::ResourceKind::TEXTURE, name, 0,
         Texture2D{ .id = 0,
                    .width = width,
                    .height = height,
                    .mipmaps = 1,
-                   .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 });
+                   .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 }) };
 }
 
 } // namespace
@@ -791,13 +791,13 @@ TEST_SUITE("app: the frame record") {
     TEST_CASE_FIXTURE(Recorded,
                       "the resources are written at their most, and the heaviest") {
         rmp::app::detail::begin_frame_record(path);
-        rmp::detail::Slot *big = held_texture("sprites/big atlas.png", 64, 64);
+        rmp::Texture big = held_texture("sprites/big atlas.png", 64, 64);
         draw_at(1.0);
-        rmp::detail::Slot *small = held_texture("small.png", 8, 8);
+        rmp::Texture small = held_texture("small.png", 8, 8);
         draw_at(1.016); // two textures held: the most
-        rmp::detail::release(big);
-        rmp::detail::release(small);
-        rmp::detail::Slot *later = held_texture("later.png", 16, 16);
+        big = {};
+        small = {};
+        const rmp::Texture later = held_texture("later.png", 16, 16);
         draw_at(1.032); // one, lighter: the most stays
         CHECK(rmp::app::detail::end_frame_record());
         const std::string text = written();
@@ -805,17 +805,15 @@ TEST_SUITE("app: the frame record") {
         // A name with a space is the rest of its line.
         CHECK(text.find("\nlargest 64 64 16384 sprites/big atlas.png\n") !=
               std::string::npos);
-        rmp::detail::release(later);
     }
 
     TEST_CASE_FIXTURE(Recorded, "a line break in a name does not end its line") {
         rmp::app::detail::begin_frame_record(path);
-        rmp::detail::Slot *odd = held_texture("two\nlines\r.png", 4, 4);
+        const rmp::Texture odd = held_texture("two\nlines\r.png", 4, 4);
         draw_at(1.0);
         draw_at(1.016);
         CHECK(rmp::app::detail::end_frame_record());
         CHECK(written().find("\nlargest 4 4 64 two lines .png\n") != std::string::npos);
-        rmp::detail::release(odd);
     }
 
     TEST_CASE_FIXTURE(Recorded,

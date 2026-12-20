@@ -974,76 +974,74 @@ TEST_SUITE("resources: census") {
     }
 
     TEST_CASE("every kind is counted, with what it weighs") {
+        // Handles, as a game holds them: each lets its slot go when it ends.
         rmp::detail::release_all();
-        rmp::detail::Slot *texture = rmp::detail::adopt_named(
-            ResourceKind::TEXTURE, "sprites/big.png", 0, texture_of(64, 32, 1));
-        rmp::detail::Slot *small = rmp::detail::adopt_named(
-            ResourceKind::TEXTURE, "sprites/small.png", 0, texture_of(8, 8, 1));
-        rmp::SheetData sheet;
-        sheet.texture = texture_of(16, 16, 1);
-        rmp::detail::Slot *sheet_slot =
-            rmp::detail::adopt(ResourceKind::SHEET, std::move(sheet));
+        {
+            rmp::Texture texture{ rmp::detail::adopt_named(
+                ResourceKind::TEXTURE, "sprites/big.png", 0, texture_of(64, 32, 1)) };
+            const rmp::Texture small{ rmp::detail::adopt_named(
+                ResourceKind::TEXTURE, "sprites/small.png", 0, texture_of(8, 8, 1)) };
+            rmp::SheetData sheet;
+            sheet.texture = texture_of(16, 16, 1);
+            const rmp::SpriteSheet sheet_held{ rmp::detail::adopt(ResourceKind::SHEET,
+                                                                  std::move(sheet)) };
 
-        RenderTexture2D target{};
-        target.texture = texture_of(20, 10, 1);
-        target.depth = texture_of(20, 10, 1);
-        target.depth.id = 7; // a depth buffer it has
-        rmp::detail::Slot *render =
-            rmp::detail::adopt(ResourceKind::RENDER_TEXTURE, target);
-        target.depth.id = 0; // none: the colour alone
-        rmp::detail::Slot *flat =
-            rmp::detail::adopt(ResourceKind::RENDER_TEXTURE, target);
+            RenderTexture2D target{};
+            target.texture = texture_of(20, 10, 1);
+            target.depth = texture_of(20, 10, 1);
+            target.depth.id = 7; // a depth buffer it has
+            const rmp::RenderTexture render{ rmp::detail::adopt(
+                ResourceKind::RENDER_TEXTURE, target) };
+            target.depth.id = 0; // none: the colour alone
+            const rmp::RenderTexture flat{ rmp::detail::adopt(
+                ResourceKind::RENDER_TEXTURE, target) };
 
-        ::Font font{};
-        font.texture = texture_of(32, 32, 1);
-        rmp::detail::Slot *font_slot = rmp::detail::adopt(ResourceKind::FONT, font);
-        rmp::detail::Slot *shader = rmp::detail::adopt(ResourceKind::SHADER, ::Shader{});
-        ::Sound sound{};
-        sound.frameCount = 1000;
-        sound.stream.channels = 2;
-        sound.stream.sampleSize = 32;
-        rmp::detail::Slot *sound_slot = rmp::detail::adopt(ResourceKind::SOUND, sound);
-        rmp::detail::Slot *music = rmp::detail::adopt(ResourceKind::MUSIC, ::Music{});
-        ::Image image{};
-        image.width = 5;
-        image.height = 4;
-        image.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8;
-        rmp::detail::Slot *image_slot = rmp::detail::adopt(ResourceKind::IMAGE, image);
+            ::Font font{};
+            font.texture = texture_of(32, 32, 1);
+            rmp::Font font_held{ rmp::detail::adopt(ResourceKind::FONT, font) };
+            const rmp::Shader shader{ rmp::detail::adopt(ResourceKind::SHADER,
+                                                         ::Shader{}) };
+            ::Sound sound{};
+            sound.frameCount = 1000;
+            sound.stream.channels = 2;
+            sound.stream.sampleSize = 32;
+            const rmp::Sound sound_held{ rmp::detail::adopt(ResourceKind::SOUND, sound) };
+            const rmp::Music music{ rmp::detail::adopt(ResourceKind::MUSIC, ::Music{}) };
+            ::Image image{};
+            image.width = 5;
+            image.height = 4;
+            image.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8;
+            const rmp::Image image_held{ rmp::detail::adopt(ResourceKind::IMAGE, image) };
 
-        const rmp::detail::ResourceCensus census = rmp::detail::resource_census();
-        CHECK(census.textures == 3); // the sheet's texture is a texture
-        CHECK(census.texture_bytes == 8192 + 256 + 1024);
-        CHECK(census.largest_width == 64);
-        CHECK(census.largest_height == 32);
-        CHECK(census.largest_bytes == 8192);
-        CHECK(census.largest_name == "sprites/big.png");
-        CHECK(census.render_textures == 2);
-        CHECK(census.render_texture_bytes == (800 + 800) + 800);
-        CHECK(census.fonts == 1);
-        CHECK(census.font_bytes == 4096);
-        CHECK(census.shaders == 1);
-        CHECK(census.sounds == 1);
-        CHECK(census.sound_bytes == 1000 * 2 * 4);
-        CHECK(census.music == 1);
-        CHECK(census.images == 1);
-        CHECK(census.image_bytes == 60);
+            const rmp::detail::ResourceCensus census = rmp::detail::resource_census();
+            CHECK(census.textures == 3); // the sheet's texture is a texture
+            CHECK(census.texture_bytes == 8192 + 256 + 1024);
+            CHECK(census.largest_width == 64);
+            CHECK(census.largest_height == 32);
+            CHECK(census.largest_bytes == 8192);
+            CHECK(census.largest_name == "sprites/big.png");
+            CHECK(census.render_textures == 2);
+            CHECK(census.render_texture_bytes == (800 + 800) + 800);
+            CHECK(census.fonts == 1);
+            CHECK(census.font_bytes == 4096);
+            CHECK(census.shaders == 1);
+            CHECK(census.sounds == 1);
+            CHECK(census.sound_bytes == 1000 * 2 * 4);
+            CHECK(census.music == 1);
+            CHECK(census.images == 1);
+            CHECK(census.image_bytes == 60);
 
-        SUBCASE("and what is released is not") {
-            rmp::detail::release(texture);
-            rmp::detail::release(font_slot);
-            const rmp::detail::ResourceCensus after = rmp::detail::resource_census();
-            CHECK(after.textures == 2);
-            CHECK(after.texture_bytes == 256 + 1024);
-            CHECK(after.largest_name.empty()); // the sheet's, adopted: no name
-            CHECK(after.largest_bytes == 1024);
-            CHECK(after.fonts == 0);
-            texture = nullptr;
-            font_slot = nullptr;
+            SUBCASE("and what is released is not") {
+                texture = {};
+                font_held = {};
+                const rmp::detail::ResourceCensus after = rmp::detail::resource_census();
+                CHECK(after.textures == 2);
+                CHECK(after.texture_bytes == 256 + 1024);
+                CHECK(after.largest_name.empty()); // the sheet's, adopted: no name
+                CHECK(after.largest_bytes == 1024);
+                CHECK(after.fonts == 0);
+            }
         }
-        for (rmp::detail::Slot *slot :
-             { texture, small, sheet_slot, render, flat, font_slot, shader, sound_slot,
-               music, image_slot })
-            rmp::detail::release(slot);
         CHECK(rmp::detail::resource_census().textures == 0);
     }
 
