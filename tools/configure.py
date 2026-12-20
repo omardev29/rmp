@@ -1996,6 +1996,15 @@ def _c_fonts(value: dict) -> str:
     return _c_string(";".join(f"{k}={v}" for k, v in value.items()))
 
 
+def user_cmake_says_something(root: Path | None = None) -> bool:
+    """Whether the game's cmake/user.cmake has a line that is not a comment."""
+    path = (root or REPO) / "cmake" / "user.cmake"
+    if not path.is_file():
+        return False
+    return any(line.strip() and not line.strip().startswith("#")
+               for line in path.read_text(encoding="utf-8", errors="replace").splitlines())
+
+
 def validate_targets(cfg: dict, strict_release: bool) -> None:
     """[targets]: what is built, and what a release of it must not carry."""
     appid = cfg["android"]["application_id"]
@@ -2017,6 +2026,10 @@ def validate_targets(cfg: dict, strict_release: bool) -> None:
     if batch != DEFAULTS["raylib"]["batch"] and "ios" in targets:
         warn("[raylib.batch] has no effect on iOS: it links the prebuilt raylib.xcframework "
              "from the pinned fork, whose batch is raylib's own.")
+
+    if "ios" in targets and user_cmake_says_something():
+        warn("cmake/user.cmake has commands, and iOS builds through the Xcode project "
+             "configure writes, which does not read it: what it adds is not in the iOS app.")
 
     # Strict only where being strict costs nobody anything. A Play application id
     # can never be changed once published, so shipping com.example.* is a mistake

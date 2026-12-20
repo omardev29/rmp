@@ -155,3 +155,15 @@ if(TARGET flecs)
     target_compile_options(flecs PRIVATE -O0)
   endif()
 endif()
+
+# The game's own CMake, cmake/user.cmake (Omar, 2026-12-20), given what the
+# root CMakeLists.txt gives it: the game's target -- here the library Java
+# loads -- its folder, and rmp_game_link().
+set(RMP_GAME_TARGET "${APP_LIB_NAME}")
+set(RMP_GAME_ROOT "${USER_ROOT_DIR}")
+function(rmp_game_link)
+  target_link_libraries(${RMP_GAME_TARGET} PRIVATE ${ARGN})
+endfunction()
+if(EXISTS "${USER_ROOT_DIR}/cmake/user.cmake")
+  include("${USER_ROOT_DIR}/cmake/user.cmake")
+endif()

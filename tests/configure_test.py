@@ -993,6 +993,13 @@ class ReleaseHardeningTest(unittest.TestCase):
         source = Path(cls._tmp.name) / "src"
         shutil.copytree(REPO, source, symlinks=True, ignore=shutil.ignore_patterns(
             ".git", "build", ".zig-*", "generated", "project.yml"))
+        # And a game's cmake/user.cmake with something in it, read in the same
+        # configure (UserCmakeTest asks what reached the game and its tests).
+        (source / "user_probe.c").write_text("int user_probe(void) { return 1; }\n")
+        (source / "cmake" / "user.cmake").write_text(
+            'add_library(user_probe STATIC "${RMP_GAME_ROOT}/user_probe.c")\n'
+            "rmp_game_link(user_probe)\n"
+            "target_compile_definitions(${RMP_GAME_TARGET} PRIVATE RMP_USER_CMAKE_PROBE=1)\n")
         cls.tree = Path(cls._tmp.name) / "build"
         got = subprocess.run(["cmake", "-S", str(source), "-B", str(cls.tree), "-G", "Ninja",
                               "-DCMAKE_BUILD_TYPE=Release", "-DPRODUCTION_BUILD=ON"],
@@ -1043,6 +1050,20 @@ class ReleaseHardeningTest(unittest.TestCase):
         command = self.command_for("src/rmp/app/app.cpp")
         self.assertIn("-D_GLIBCXX_ASSERTIONS", command)
         self.assertIn("-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST", command)
+
+    def test_the_games_user_cmake_reaches_the_game_and_its_tests(self):
+        """cmake/user.cmake (Omar, 2026-12-20), read last: rmp_game_link()
+        links the game and game_test, and RMP_GAME_TARGET is the game."""
+        name = cfgmod.load_config()["project"]["name"]
+        self.assertIn("libuser_probe.a", self.link_line(name))
+        self.assertIn("libuser_probe.a", self.link_line("game_test"))
+        game_main = [c for c in self.commands if c["file"].endswith("/src/main.cpp")
+                     and "/examples/" not in c["file"] and f"{name}.dir" in c.get("output", "")]
+        self.assertTrue(game_main, "the game's src/main.cpp is not in the compile commands")
+        self.assertIn("-DRMP_USER_CMAKE_PROBE=1", game_main[0]["command"])
+        rmp_lib = [c for c in self.commands if "/src/rmp/" in c["file"]]
+        self.assertTrue(rmp_lib)
+        self.assertNotIn("RMP_USER_CMAKE_PROBE", rmp_lib[0]["command"])
 
     def test_the_game_is_linked_hardened(self):
         name = cfgmod.load_config()["project"]["name"]
@@ -3912,6 +3933,68 @@ class ConfigureEcsTest(unittest.TestCase):
                     self.assertNotIn("does not ask", got.stderr)
             (game / "src" / "systems.cpp").write_text("// #include <flecs.h> one day\n")
             self.assertIn("found=FALSE", run("OFF", "TRUE").stdout)
+
+
+class UserCmakeTest(unittest.TestCase):
+    """cmake/user.cmake (Omar, 2026-12-20): the game's own CMake, given to
+    every game by rmp new with nothing in it but comments, read at the end of
+    the game's build and of Android's, and named by configure when iOS -- an
+    Xcode project -- would leave it out. What it does to a real configure is
+    ReleaseHardeningTest's, which configures a tree with one."""
+
+    def test_the_frameworks_copy_says_nothing_and_says_how(self):
+        text = (REPO / "cmake" / "user.cmake").read_text()
+        commands = [line for line in text.splitlines()
+                    if line.strip() and not line.strip().startswith("#")]
+        self.assertEqual(commands, [], "the framework's own build reads nothing from it")
+        for name in ("rmp_game_link(", "${RMP_GAME_TARGET}", "${RMP_GAME_ROOT}", "FetchContent"):
+            self.assertIn(name, text)
+        self.assertFalse(cfgmod.user_cmake_says_something())
+        # rmp new gives it to every game (INCLUDE in tools/rmp.py).
+        self.assertIn('"cmake/user.cmake"', (REPO / "tools" / "rmp.py").read_text())
+
+    def test_it_is_read_last_with_what_it_is_given(self):
+        for path, target in (("CMakeLists.txt", '"${CMAKE_PROJECT_NAME}"'),
+                             ("raymob/app/src/main/cpp/CMakeLists.txt", '"${APP_LIB_NAME}"')):
+            with self.subTest(path=path):
+                text = (REPO / path).read_text()
+                read = text.index("/cmake/user.cmake\")\n")
+                self.assertGreater(read, text.index(f"set(RMP_GAME_TARGET {target})"))
+                self.assertGreater(read, text.index("function(rmp_game_link)"))
+                self.assertGreater(read, text.index("set(RMP_GAME_ROOT "))
+                # Last: after the game's target and its tests, and after Flecs.
+                self.assertEqual(text[read:].count("target_link_libraries"), 0)
+        root = (REPO / "CMakeLists.txt").read_text()
+        read = root.index("/cmake/user.cmake\")\n")
+        self.assertGreater(read, root.index('rmp_add_game("${CMAKE_PROJECT_NAME}"'))
+        self.assertGreater(read, root.index("cmake/game_tests.cmake"))
+
+    def test_what_counts_as_saying_something(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertFalse(cfgmod.user_cmake_says_something(root))  # no file
+            (root / "cmake").mkdir()
+            user = root / "cmake" / "user.cmake"
+            for text, says in (("", False), ("\n\n", False), ("# a comment\n   # another\n", False),
+                               ("rmp_game_link(m)\n", True),
+                               ("# links it\n  find_package(SQLite3)\n", True)):
+                with self.subTest(text=text):
+                    user.write_text(text)
+                    self.assertIs(cfgmod.user_cmake_says_something(root), says)
+
+    def test_ios_says_it_leaves_the_file_out(self):
+        original = cfgmod.user_cmake_says_something
+        self.addCleanup(setattr, cfgmod, "user_cmake_says_something", original)
+        for says, enabled, warned in ((True, ["ios"], True), (False, ["ios"], False),
+                                      (True, ["linux-x64-glibc"], False)):
+            with self.subTest(says=says, enabled=enabled):
+                cfgmod.user_cmake_says_something = lambda root=None, says=says: says
+                cfg = base_config(targets={"enabled": enabled, "disabled": []})
+                cfgmod._warnings.clear()
+                with quiet():
+                    cfgmod.validate(cfg, False)
+                found = [w for w in cfgmod._warnings if "cmake/user.cmake" in w]
+                self.assertEqual(bool(found), warned, cfgmod._warnings)
 
 
 class ConfigureLangTest(unittest.TestCase):

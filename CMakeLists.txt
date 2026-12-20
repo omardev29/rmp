@@ -1748,3 +1748,19 @@ else()
     VERBATIM
   )
 endif()
+
+# --- the game's own CMake: cmake/user.cmake (Omar, 2026-12-20) ---------------
+# Read last, once the game and game_test exist, so that it can do anything
+# CMake does to them. RMP_GAME_TARGET, RMP_GAME_ROOT and rmp_game_link() are
+# what it is given; raymob's CMake gives Android's build the same three.
+set(RMP_GAME_TARGET "${CMAKE_PROJECT_NAME}")
+set(RMP_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+function(rmp_game_link)
+  target_link_libraries(${RMP_GAME_TARGET} PRIVATE ${ARGN})
+  if(TARGET game_test)
+    target_link_libraries(game_test PRIVATE ${ARGN})
+  endif()
+endfunction()
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/user.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/user.cmake")
+endif()

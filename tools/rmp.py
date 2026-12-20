@@ -2809,7 +2809,7 @@ INCLUDE = (
     "cmake/flecs.cmake", "cmake/game_resources.cmake", "cmake/game_tests.cmake",
     "cmake/linux_protocols.cmake",
     "cmake/sanitize.cmake",
-    "cmake/sanitizer_hooks.c", "cmake/sanitize_ignore.txt", "cmake/tcc.cmake",
+    "cmake/sanitizer_hooks.c", "cmake/sanitize_ignore.txt", "cmake/tcc.cmake", "cmake/user.cmake",
     "cmake/tcc_fixup.c", "cmake/windows_clang_cl.cmake", "cmake/windows_cross.cmake",
     "cmake/toolchain-riscv64-linux.cmake", "cmake/web/",
     "include/", "ios/ANGLE-LICENSE.txt", "ios/README.md",
