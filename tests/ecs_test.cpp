@@ -448,12 +448,16 @@ TEST_SUITE("ecs: grid") {
                     const rmp::ecs::Grid &shared = grid;
                     std::vector<std::uint32_t> out;
                     for (std::size_t round = 0; round < 3; ++round) {
-                        for (std::size_t i = static_cast<std::size_t>(w); i < areas.size(); ++i) {
+                        for (std::size_t i = static_cast<std::size_t>(w);
+                             i < areas.size(); ++i) {
                             shared.query(areas[i], out);
-                            if (out != want_areas[i]) ++wrong[static_cast<std::size_t>(w)];
-                            found[static_cast<std::size_t>(w)] += static_cast<int>(out.size());
+                            if (out != want_areas[i])
+                                ++wrong[static_cast<std::size_t>(w)];
+                            found[static_cast<std::size_t>(w)] +=
+                                static_cast<int>(out.size());
                             shared.query(points[i], out);
-                            if (out != want_points[i]) ++wrong[static_cast<std::size_t>(w)];
+                            if (out != want_points[i])
+                                ++wrong[static_cast<std::size_t>(w)];
                         }
                     }
                 });
@@ -471,13 +475,15 @@ TEST_SUITE("ecs: grid") {
         // area's share, never in each cell it sits in.
         std::vector<Rectangle> boxes;
         for (int i = 0; i < 200; ++i)
-            boxes.push_back({ static_cast<float>(i % 20) * 10, static_cast<float>(i / 20) * 10, 4, 4 });
+            boxes.push_back({ static_cast<float>(i % 20) * 10,
+                              static_cast<float>(i / 20) * 10, 4, 4 });
         boxes.push_back({ -5, -5, 500, 500 }); // 200: over every cell there is
         rmp::ecs::Grid grid;
         grid.build(boxes);
         std::vector<std::uint32_t> out;
-        for (const Rectangle area : { Rectangle{ -100, -100, 1000, 1000 }, Rectangle{ 50, 50, 30, 30 },
-                                      Rectangle{ 150, 0, 500, 5 } }) {
+        for (const Rectangle area :
+             { Rectangle{ -100, -100, 1000, 1000 }, Rectangle{ 50, 50, 30, 30 },
+               Rectangle{ 150, 0, 500, 5 } }) {
             grid.query(area, out);
             CHECK(out == scan(boxes, area));
             CHECK(std::count(out.begin(), out.end(), 200U) == 1);

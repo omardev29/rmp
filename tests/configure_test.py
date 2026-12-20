@@ -12765,7 +12765,7 @@ class E2eScriptsTest(unittest.TestCase):
     SHOT = re.compile(r"^\s*\d+\s+shot\s+(\S+)")
 
     # The areas of examples/ whose every example is played from a script.
-    PLAYED = ("games", "ui", "scenes", "input")
+    PLAYED = ("games", "ui", "scenes", "input", "ecs")
     # And the ones that are not, each with why. Every area is in one of the
     # two, so a new one is a decision and not a gap.
     NOT_PLAYED = {

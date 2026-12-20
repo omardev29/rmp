@@ -444,7 +444,6 @@ struct GridData {
     std::vector<unsigned char> active;
     std::vector<std::uint32_t> firsts;
     std::vector<Pair> ordered;
-
 };
 
 } // namespace detail
@@ -678,13 +677,14 @@ void find_pairs(detail::GridData &g) {
 // its span and the area's share -- the corner rule the pairs follow, where a
 // stamp per box used to say "seen" and made every query a write.
 template <class Hit>
-void query_with(const detail::GridData &g, Rectangle area, std::vector<std::uint32_t> &out,
-                const Hit &hit) {
+void query_with(const detail::GridData &g, Rectangle area,
+                std::vector<std::uint32_t> &out, const Hit &hit) {
     out.clear();
     const std::size_t n = g.boxes.size();
     if (!g.gridded) {
         for (std::size_t i = 0; i < n; ++i) {
-            if (usable(g.boxes[i]) && hit(g.boxes[i])) out.push_back(static_cast<std::uint32_t>(i));
+            if (usable(g.boxes[i]) && hit(g.boxes[i]))
+                out.push_back(static_cast<std::uint32_t>(i));
         }
         return;
     }
@@ -693,7 +693,8 @@ void query_with(const detail::GridData &g, Rectangle area, std::vector<std::uint
     // quotient a box's is (span_of()), compared as a double, which holds both
     // exactly -- and floor(v / cell) only grows with v, so a box the area
     // overlaps always shares a cell with it.
-    const auto cells_of = [&g](float from, float to, int first, int count, int &lo, int &hi) {
+    const auto cells_of = [&g](float from, float to, int first, int count, int &lo,
+                               int &hi) {
         const double a = std::floor(from / g.cell);
         const double b = std::floor(to / g.cell);
         const double last = static_cast<double>(first) + count - 1;

@@ -1,0 +1,21 @@
+# examples/ecs/01_crowd, played: a thousand dots kept as plain arrays,
+# moved in one loop, collided through rmp::ecs::Grid and drawn by one
+# SpriteBatch; Space adds 500 more. Every frame is 1/60 s and
+# rmp::random starts at seed 1, so the crowd is the same crowd every run.
+# See tests/e2e/script.h.
+
+1 expect scene CrowdScene
+1 shot start
+
+# A second later: every dot has moved 60 pixels its own way, and those that
+# ran into each other glow.
+60 shot moving
+
+# 500 more, where rmp::random puts them.
+61 tap KEY_SPACE
+63 shot more
+63 expect scene CrowdScene
+
+# Half a second more, fifteen hundred of them.
+93 shot later
+93 end

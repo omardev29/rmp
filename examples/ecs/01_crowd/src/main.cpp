@@ -1,13 +1,14 @@
 // ---------------------------------------------------------------------------
 // examples/ecs/01_crowd/src/main.cpp
 //
-// Three thousand dots and not one rmp::Object: a crowd kept the data-oriented
+// A thousand dots and not one rmp::Object: a crowd kept the data-oriented
 // way, as a structure of arrays -- one std::vector per field, dot i being
 // field i of each -- moved in one loop, collided through rmp::ecs::Grid and
 // drawn by rmp::ecs::SpriteBatch in one draw call. It is what a game does when
 // a profile says its objects ARE the frame: particles, bullets, an army.
 //
-// Space adds a thousand more. Two dots that touch bounce apart and glow.
+// Space adds 500 more. Two dots that run into each other bounce apart and
+// glow.
 //
 // Run it: `rmp example 01_crowd`.
 // ---------------------------------------------------------------------------
@@ -25,15 +26,21 @@
 
 namespace {
 
-constexpr int START = 3000;
-constexpr int MORE = 1000;
-constexpr float SIZE = 5;
+constexpr int START = 1000;
+constexpr int MORE = 500;
+constexpr float SIZE = 4;
 constexpr float SPEED = 60;
-constexpr float GLOW = 0.4f; // seconds a dot glows after it is hit
+constexpr float GLOW = 0.1f; // seconds a dot glows after it is hit
 constexpr Color DOT{ 80, 170, 255, 255 };
 constexpr Color HIT{ 255, 240, 200, 255 };
 constexpr auto WIDTH = static_cast<float>(RMP_WINDOW_WIDTH);
 constexpr auto HEIGHT = static_cast<float>(RMP_WINDOW_HEIGHT);
+
+// Whether two dots are coming closer: then touching is a collision, and
+// otherwise they are already parting.
+bool closing(Vector2 a, Vector2 b, Vector2 va, Vector2 vb) {
+    return ((b.x - a.x) * (vb.x - va.x)) + ((b.y - a.y) * (vb.y - va.y)) < 0;
+}
 
 // Back inside the window, going the other way along that axis.
 void bounce(float &at, float &speed, float most) {
@@ -69,7 +76,11 @@ public:
                          .size = { SIZE, SIZE },
                          .tint = _glow[i] > 0 ? HIT : DOT });
         }
+        // In the world, under the scene's camera: a scene's own _draw() is in
+        // screen space, where the interface goes.
+        BeginMode2D(camera.raylib());
         _batch.draw(); // rectangles: no texture
+        EndMode2D();
 
         rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT });
         rmp::ui::text(TextFormat("%d dots, %d touching",
@@ -106,11 +117,14 @@ private:
         _grid.build(_boxes);
         _touching = 0;
         for (const rmp::ecs::Pair &pair : _grid.pairs()) {
-            _glow[pair.a] = GLOW;
-            _glow[pair.b] = GLOW;
+            ++_touching;
+            if (!closing(_position[pair.a], _position[pair.b], _velocity[pair.a],
+                         _velocity[pair.b]))
+                continue;
             // Apart: each takes the other's velocity.
             std::swap(_velocity[pair.a], _velocity[pair.b]);
-            ++_touching;
+            _glow[pair.a] = GLOW;
+            _glow[pair.b] = GLOW;
         }
     }
 

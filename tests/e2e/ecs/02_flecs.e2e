@@ -1,0 +1,18 @@
+# examples/ecs/02_flecs, played: a swarm of Flecs entities moved and made to
+# count their neighbours by systems on four threads, every one of them
+# querying the same rmp::ecs::Grid; touching units bounce apart and crowded
+# ones glow; Space adds five hundred. Each unit writes only its own
+# components, so four threads draw the same frame one does. See
+# tests/e2e/script.h.
+
+1 expect scene SwarmScene
+1 shot start
+
+60 shot moving
+
+61 tap KEY_SPACE
+63 shot more
+63 expect scene SwarmScene
+
+93 shot later
+93 end

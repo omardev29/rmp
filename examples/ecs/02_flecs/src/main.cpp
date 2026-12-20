@@ -1,0 +1,176 @@
+// ---------------------------------------------------------------------------
+// examples/ecs/02_flecs/src/main.cpp
+//
+// A swarm in Flecs, on four threads: its units are entities, their data are
+// components, and what they do are systems -- the scene owns the world and
+// steps it. rmp gives it the three things Flecs has no answer for: a grid of
+// who is where (rmp::ecs::Grid, which any number of threads may query at
+// once), one draw call for the whole swarm (rmp::ecs::SpriteBatch), and the
+// window, the input and the frame around it.
+//
+// Each frame: the grid of where the units are; Flecs moves them and lets each
+// one count its neighbours, spread over four workers; the units that touch
+// bounce apart. A crowded unit glows. Space adds five hundred more.
+//
+// Flecs is compiled into a game whose rmp.toml says [ecs] flecs = true; an
+// example gets it by including <flecs.h>. Run it: `rmp example 02_flecs`.
+// ---------------------------------------------------------------------------
+
+#include <flecs.h>
+
+#include <rmp/app.h>
+#include <rmp/ecs.h>
+#include <rmp/input.h>
+#include <rmp/random.h>
+#include <rmp/scene.h>
+#include <rmp/ui.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+namespace {
+
+// The components: plain data, nothing else.
+struct Position {
+    Vector2 at;
+};
+struct Velocity {
+    Vector2 v;
+};
+struct Neighbours {
+    int count = 0;
+};
+
+constexpr int START = 1500;
+constexpr int MORE = 500;
+constexpr int THREADS = 4;
+constexpr float SIZE = 5;
+constexpr float SPEED = 50;
+constexpr float SIGHT = 10; // how far a unit counts its neighbours
+constexpr int CROWDED = 4;
+constexpr Color CALM{ 120, 200, 140, 255 };
+constexpr Color TENSE{ 255, 120, 90, 255 };
+constexpr auto WIDTH = static_cast<float>(RMP_WINDOW_WIDTH);
+constexpr auto HEIGHT = static_cast<float>(RMP_WINDOW_HEIGHT);
+
+// Whether two units are coming closer: then touching is a collision, and
+// otherwise they are already parting.
+bool closing(Vector2 a, Vector2 b, Vector2 va, Vector2 vb) {
+    return ((b.x - a.x) * (vb.x - va.x)) + ((b.y - a.y) * (vb.y - va.y)) < 0;
+}
+
+void bounce(float &at, float &speed, float most) {
+    if (at < 0 || at > most) {
+        at = std::clamp(at, 0.0f, most);
+        speed = -speed;
+    }
+}
+
+} // namespace
+
+class SwarmScene : public rmp::Scene {
+public:
+    void _ready() override {
+        background = Color{ 16, 18, 24, 255 };
+        rmp::input::action("more", KEY_SPACE, GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+        _world.set_threads(THREADS);
+
+        // Each unit moves itself: its own data only, so any thread may.
+        _world.system<Position, Velocity>("Move").multi_threaded().each(
+            [](flecs::iter &it, std::size_t, Position &p, Velocity &v) {
+                p.at.x += v.v.x * it.delta_time();
+                p.at.y += v.v.y * it.delta_time();
+                bounce(p.at.x, v.v.x, WIDTH - SIZE);
+                bounce(p.at.y, v.v.y, HEIGHT - SIZE);
+            });
+        // Each unit counts who is near: the grid is read by every worker at
+        // once, each into a vector of its own -- thread_local is one a thread.
+        _world.system<const Position, Neighbours>("Perceive")
+            .multi_threaded()
+            .each([this](const Position &p, Neighbours &n) {
+                thread_local std::vector<std::uint32_t> seen;
+                _grid.query(
+                    Rectangle{ p.at.x - SIGHT, p.at.y - SIGHT, 2 * SIGHT, 2 * SIGHT },
+                    seen);
+                n.count = static_cast<int>(seen.size()) - 1; // not itself
+            });
+        _units = _world.query<const Position>();
+        _drawn = _world.query<const Position, const Neighbours>();
+        add(START);
+    }
+
+    void _update(float delta) override {
+        if (rmp::input::just_pressed("more")) add(MORE);
+        index(); // where every unit is now
+        // Move, then Perceive on that grid, on four threads. A delta of 0 --
+        // a game's first frame -- would make Flecs read a clock of its own.
+        if (delta > 0) _world.progress(delta);
+        bounce_touching(); // the pairs of the same grid, on this thread
+    }
+
+    void _draw() override {
+        _batch.clear();
+        _drawn.each([this](const Position &p, const Neighbours &n) {
+            _batch.add({ .position = p.at,
+                         .size = { SIZE, SIZE },
+                         .tint = n.count >= CROWDED ? TENSE : CALM });
+        });
+        BeginMode2D(camera.raylib());
+        _batch.draw();
+        EndMode2D();
+
+        rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT });
+        rmp::ui::text(TextFormat("%d units on %d threads",
+                                 static_cast<int>(_entities.size()), THREADS));
+        rmp::ui::end();
+    }
+
+private:
+    void add(int count) {
+        for (int i = 0; i < count; ++i) {
+            const Vector2 heading = rmp::random::direction();
+            _world.entity()
+                .set(Position{ { rmp::random::range(0.0f, WIDTH - SIZE),
+                                 rmp::random::range(0.0f, HEIGHT - SIZE) } })
+                .set(Velocity{ { heading.x * SPEED, heading.y * SPEED } })
+                .set(Neighbours{});
+        }
+    }
+
+    // The grid of where every unit is, and which entity each box is.
+    void index() {
+        _boxes.clear();
+        _entities.clear();
+        _units.each([this](flecs::entity e, const Position &p) {
+            _boxes.push_back({ p.at.x, p.at.y, SIZE, SIZE });
+            _entities.push_back(e);
+        });
+        _grid.build(_boxes);
+    }
+
+    // Two that run into each other swap their velocities.
+    void bounce_touching() {
+        for (const rmp::ecs::Pair &pair : _grid.pairs()) {
+            Velocity &a = _entities[pair.a].get_mut<Velocity>();
+            Velocity &b = _entities[pair.b].get_mut<Velocity>();
+            const Rectangle &box_a = _boxes[pair.a];
+            const Rectangle &box_b = _boxes[pair.b];
+            if (closing({ box_a.x, box_a.y }, { box_b.x, box_b.y }, a.v, b.v))
+                std::swap(a.v, b.v);
+        }
+    }
+
+    flecs::world _world;
+    flecs::query<const Position> _units;
+    flecs::query<const Position, const Neighbours> _drawn;
+
+    std::vector<Rectangle> _boxes;
+    std::vector<flecs::entity> _entities;
+    rmp::ecs::Grid _grid;
+    rmp::ecs::SpriteBatch _batch;
+};
+
+RMP_GAME(SwarmScene);
