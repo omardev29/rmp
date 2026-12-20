@@ -1167,12 +1167,12 @@ def perf_details(record: FrameRecord, log: str, use: ProcessUse | None,
                    f"heaviest {width}x{height}, {mib(heaviest)}{named}")
     else:
         out.append("  textures none through rmp::assets")
-    for key, label, what in (("render_textures", "targets  ", "render textures"),
-                             ("fonts", "fonts    ", "fonts, their atlases"),
-                             ("images", "images   ", "images in memory")):
+    for key, line in (("render_textures", "targets  {} render textures at most, {}"),
+                      ("fonts", "fonts    {} fonts at most, their atlases {}"),
+                      ("images", "images   {} images at most, {} in memory")):
         count, weight = record.head[key]
         if count:
-            out.append(f"  {label}{count} {what} at most, {mib(weight)}")
+            out.append("  " + line.format(count, mib(weight)))
     if record.head["shaders"][0]:
         out.append(f"  shaders  {record.head['shaders'][0]} at most")
     sounds, sound_bytes = record.head["sounds"]
@@ -4095,7 +4095,7 @@ class Command:
 
 COMMANDS = {
     "run": Command(
-        "run [perf [--verbose]|rr|release|sudo|windows] [release]",
+        "run [perf|rr|release|sudo|windows] [release] [--verbose]",
         "build the game (debug) and play it",
         "Build the game in debug, then play it; only what changed is compiled again. "
         "release plays the build a player gets. perf plays the release as the .toml "

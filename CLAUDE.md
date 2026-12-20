@@ -1035,6 +1035,22 @@ here so that nobody "fixes" one back.
   raylib named, and whether vsync or `[window] fps` held it back: the
   framework writes each frame's time to the file `RMP_PERF_FRAMES` names
   (the frame record, `src/rmp/internal.h`), and nothing when it names none.
+  `rmp run perf --verbose` (Omar, 2026-12-20) adds the OpenGL and the window
+  raylib named, what each frame drew -- the draw calls, vertices and batches
+  rlgl counts where it calls OpenGL, a patch of ours (`rlGetRenderStats()`,
+  `thirdparty/raylib/PATCHES.md`; 0 under OpenGL 1.1, the software renderer
+  and iOS's prebuilt raylib) -- raylib's batch, the textures, render textures,
+  fonts, shaders, sounds, music and images the resource table held at most and
+  what they weigh (`resource_census()`), the objects and scenes, and the
+  process's most memory and processor time (`os.wait4`: not on Windows, not
+  under sudo). And `[raylib.batch]` (Omar, 2026-12-20) sizes raylib's default
+  batch -- `quads` (0 is raylib's own: 8192 under desktop OpenGL, 2048 under
+  ES), `buffers` and `draw_calls` -- through its `RL_DEFAULT_BATCH_*` defines,
+  only those that differ; `configure.py` refuses, at the line, more than 16384
+  quads with a web, Android or DRM target enabled (ES's indices are 16 bits,
+  ES 3.0's too), a single draw call (rlgl writes a second before it draws the
+  batch) and more than 1 048 576 quads in all its buffers, and says iOS does
+  not take it.
 - **What is fast because it is fragile is written down where it lives**
   (Omar, 2026-12-17). `src/rmp/CLAUDE.md` names every optimisation of the
   framework that a plausible edit breaks -- the collision pass's pair filter

@@ -1444,8 +1444,8 @@ class RunPerfTest(unittest.TestCase):
         self.assertIn("textures 14 at most, 22.0 MiB on the GPU; the heaviest 2048x2048, "
                       "16.0 MiB: sprites/big atlas.png", out)
         self.assertIn("targets  2 render textures at most, 8.0 MiB", out)
-        self.assertIn("fonts    3 fonts, their atlases at most, 1.0 MiB", out)
-        self.assertIn("images   1 images in memory at most, 1.0 MiB", out)
+        self.assertIn("fonts    3 fonts at most, their atlases 1.0 MiB", out)
+        self.assertIn("images   1 images at most, 1.0 MiB in memory", out)
         self.assertIn("shaders  1 at most", out)
         self.assertIn("audio    9 sounds at most, 4.0 MiB; 2 music streams", out)
         quiet = self.details()
