@@ -430,6 +430,10 @@ class UpstreamTest(unittest.TestCase):
         self.assertFalse((self.work / "raylib-6.2").exists())
         self.assertFalse((self.work / "raylib-6.2.tar.gz").exists())
 
+    def test_raylib_6_2_is_pinned_by_a_sha256(self):
+        self.assertRegex(perf_check.UPSTREAM_SHA256, r"\A[0-9a-f]{64}\Z")
+        self.assertIn(f"/tags/{perf_check.UPSTREAM_VERSION}.tar.gz", perf_check.UPSTREAM_URL)
+
     def test_no_pin_downloads_nothing(self):
         with self.assertRaises(perf_check.Refused) as caught:
             self.fetch(sha="")

@@ -539,8 +539,10 @@ BENCH = ("static_1000", "static_10000", "orbit_10000", "orbit_collide_1000",
          "orbit_collide_5000", "bunnymark_10000")
 UPSTREAM_VERSION = "6.2"
 UPSTREAM_URL = f"https://github.com/raysan5/raylib/archive/refs/tags/{UPSTREAM_VERSION}.tar.gz"
-# The tarball's sha256. A download that is not it is never extracted or built.
-UPSTREAM_SHA256 = ""
+# The tarball's sha256, as Omar's machine read it on 2026-12-20 (`curl -sL
+# UPSTREAM_URL | sha256sum`). A download that is not it is never extracted or
+# built.
+UPSTREAM_SHA256 = "df7a13129b1bec9e73a6962efff170beba310ee6eab8f94cd000b7316b4db5ee"
 UPSTREAM_BUILD = "build/perf-upstream"
 
 UPSTREAM_CMAKE = """\
