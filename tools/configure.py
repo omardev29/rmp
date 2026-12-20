@@ -543,6 +543,8 @@ DEFAULTS: dict = {
             "max_size_mb": 600},
     "linux": {"backend": "glfw", "protocol": ["x11"], "glibc": "2.28"},
     "dialogue": {"build": "auto"},
+    # flecs: Flecs (thirdparty/flecs) compiled into the game -- see the .toml.
+    "ecs": {"flecs": False},
     "lang": {"default": "en", "file": "lang.tsv", "folder": "lang", "collect": True,
              "languages": [], "fonts": {}},
     "ui": {"theme": "dark", "font": "", "font_size": 20, "scale": 0,
@@ -915,6 +917,7 @@ def validate(cfg: dict, strict_release: bool) -> None:
     validate_ui(cfg)
     validate_lang(cfg)
     validate_dialogue(cfg)
+    validate_ecs(cfg)
     validate_targets(cfg, strict_release)
 
 
@@ -1906,6 +1909,27 @@ def lang_columns(resources: Path, file: str, folder: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+# The Flecs addons a build that asks for it compiles (Omar, 2026-12-20): the
+# core -- systems, the pipeline, timers, modules and the C++ API -- and, in a
+# desktop's debug build, the REST server and the statistics the explorer at
+# flecs.dev reads (they bring HTTP, JSON and the reflection with them). Flecs
+# adds what each needs itself (flecs.h, "Resolve addon dependencies"). One
+# list for every build system: project.cmake hands both to cmake/flecs.cmake
+# and raymob's CMake, and the iOS project takes the first.
+FLECS_ADDONS = ("FLECS_CUSTOM_BUILD", "FLECS_CPP", "FLECS_MODULE", "FLECS_SYSTEM",
+                "FLECS_PIPELINE", "FLECS_TIMER")
+FLECS_DEBUG_ADDONS = ("FLECS_REST", "FLECS_STATS")
+
+
+def validate_ecs(cfg: dict) -> None:
+    """[ecs] flecs: whether Flecs is compiled into the game."""
+    flecs = cfg["ecs"]["flecs"]
+    if not isinstance(flecs, bool):
+        raise ConfigError(
+            f"[ecs] flecs = {flecs!r} is a switch: true compiles Flecs (thirdparty/flecs) into\n"
+            "  the game, so its code can #include <flecs.h>; false leaves it out.")
+
+
 def validate_lang(cfg: dict, resources: Path | None = None) -> None:
     """[lang]: the default language, the tables, the languages a game ships and
     a font per language."""
@@ -2318,6 +2342,9 @@ set(TEMPLATE_WINDOWS_BACKEND "{cfg["windows"]["backend"]}")
 set(TEMPLATE_LINUX_BACKEND "{cfg["linux"]["backend"]}")
 set(TEMPLATE_LINUX_PROTOCOLS "{";".join(cfg["linux"]["protocol"])}")
 set(TEMPLATE_DIALOGUE_BUILD "{cfg["dialogue"]["build"]}")
+set(TEMPLATE_ECS_FLECS {"ON" if cfg["ecs"]["flecs"] else "OFF"})
+set(TEMPLATE_FLECS_ADDONS "{";".join(FLECS_ADDONS)}")
+set(TEMPLATE_FLECS_DEBUG_ADDONS "{";".join(FLECS_DEBUG_ADDONS)}")
 """)
 
     # The game's name for the web's save folder, handed to cmake/web/rmp_web.js
@@ -2969,6 +2996,15 @@ def gen_ios_project(cfg: dict) -> None:
         icon = ("      - path: Assets.xcassets\n"
                 "        buildPhase: resources\n")
 
+    # [ecs] flecs: Flecs's one source, compiled as C with its warnings left
+    # out (a dependency's), and the addons cmake/flecs.cmake gives a release
+    # -- Flecs's HTTP explorer is for a desktop's debug build alone.
+    flecs_source = flecs_defines = ""
+    if cfg["ecs"]["flecs"]:
+        flecs_source = ("      - path: ../thirdparty/flecs/flecs.c\n"
+                        "        compilerFlags: [\"-w\"]\n")
+        flecs_defines = "".join(f"            - {d}\n" for d in FLECS_ADDONS)
+
     write(REPO / "ios" / "project.yml", f"""# {GEN_HEADER}
 #
 #   cd ios && xcodegen generate
@@ -3006,7 +3042,7 @@ targets:
       - path: ../resources
         type: folder
         buildPhase: resources
-{notice}{icon}    dependencies:
+{flecs_source}{notice}{icon}    dependencies:
       - framework: ../thirdparty/raylib-ios/raylib.xcframework
         embed: false
       - framework: ../thirdparty/raylib-ios/deps/ANGLE/libEGL.xcframework
@@ -3052,6 +3088,7 @@ targets:
           - $(SRCROOT)/../thirdparty/cute_aseprite
           - $(SRCROOT)/../thirdparty/cute_tiled
           - $(SRCROOT)/../thirdparty/cJSON
+          - $(SRCROOT)/../thirdparty/flecs
           - $(SRCROOT)/../thirdparty
 {extra}      # The preprocessor definitions are per configuration, because one of them
       # is: RMP_PRODUCTION_BUILD is 0 in Debug and 1 in Release, like every
@@ -3065,13 +3102,13 @@ targets:
             # Escaped quotes so RMP_RESOURCES_PATH expands to a real string literal
             - RMP_RESOURCES_PATH=\\"./resources/\\"
             - RMP_PRODUCTION_BUILD=0
-        Release:
+{flecs_defines}        Release:
           GCC_PREPROCESSOR_DEFINITIONS:
             - PLATFORM_IOS
             - GRAPHICS_API_OPENGL_ES3
             - RMP_RESOURCES_PATH=\\"./resources/\\"
             - RMP_PRODUCTION_BUILD=1
-""")
+{flecs_defines}""")
 
 
 # ---------------------------------------------------------------------------

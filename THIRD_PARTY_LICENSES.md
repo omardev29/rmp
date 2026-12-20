@@ -37,6 +37,7 @@ cute_aseprite               thirdparty/cute_aseprite                            
 raylib-cpp                  thirdparty/raylib-cpp                                   zlib                     -              subset    all       file
 rres                        thirdparty/rres                                         MIT                      -              no        all       file
 cJSON                       thirdparty/cJSON                                        MIT                      -              no        all       file
+flecs                       thirdparty/flecs                                        MIT                      -              no        all       file
 tiny-AES-c                  thirdparty/rres/external/aes.c                          Unlicense                -              no        all       file:LICENSE-tiny-AES-c.txt
 monocypher                  thirdparty/rres/external/monocypher.c                   BSD-2|CC0                CC0            no        all       header
 lz4                         thirdparty/rres/external/lz4.c                          BSD-2                    -              no        none      header
@@ -178,6 +179,11 @@ changing fails the build.
   included through `src/rmp/save/json_internal.h` by `src/rmp/save/save.cpp` and
   `src/rmp/tilemap/ldtk.cpp` and by no public header, unmodified and pinned by
   content.
+- **Flecs** (Sander Mertens, portions Meta Platforms; MIT) is the
+  entity-component system a game asks for with `[ecs] flecs = true`:
+  compiled into that game alone, by `cmake/flecs.cmake`, unmodified and
+  pinned by content. Every family's notice names it, as it can reach every
+  one.
 - **Clay** (Nic Barker, zlib) is the layout engine behind `rmp::ui`.
 - **raylib-cpp** (Rob Loach, zlib): the math subset only, header-only, behind
   `rmp/math.h`.

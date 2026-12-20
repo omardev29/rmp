@@ -93,6 +93,7 @@ target_include_directories(${APP_LIB_NAME} PRIVATE
     "${USER_ROOT_DIR}/thirdparty/cute_aseprite"
     "${USER_ROOT_DIR}/thirdparty/cute_tiled"
     "${USER_ROOT_DIR}/thirdparty/cJSON"
+    "${USER_ROOT_DIR}/thirdparty/flecs"
     # The bare root too: rmp/math.h includes <raylib-cpp/Vector2.hpp>, which is
     # reached by prefix. It was missing here, so that header did not compile on
     # Android at all -- the same lesson as cute_tiled, one directory up.
@@ -140,3 +141,17 @@ endif()
 
 # Link required libraries to the native application
 target_link_libraries(${APP_LIB_NAME} PRIVATE raylib_static raymoblib ${RMP_GL_LIBRARY})
+
+# Flecs, when rmp.toml's [ecs] flecs asks for it (cmake/flecs.cmake, the same
+# library the desktop and the web build), hidden and in sections like the
+# rest of the release: exported, the linker would keep every function of it.
+include("${USER_ROOT_DIR}/cmake/generated/project.cmake")
+include("${USER_ROOT_DIR}/cmake/flecs.cmake")
+rmp_game_flecs(${APP_LIB_NAME} "${USER_ROOT_DIR}" "${USER_ROOT_DIR}" TRUE)
+if(TARGET flecs)
+  if(PRODUCTION_BUILD)
+    target_compile_options(flecs PRIVATE -O3 -flto -fvisibility=hidden -ffunction-sections -fdata-sections)
+  else()
+    target_compile_options(flecs PRIVATE -O0)
+  endif()
+endif()

@@ -3787,6 +3787,133 @@ class ConfigureDialogueTest(unittest.TestCase):
         self.assertRegex(toml[toml.index("\n[dialogue]"):], r"\nbuild = \"auto\"\n")
 
 
+class ConfigureEcsTest(unittest.TestCase):
+    """[ecs] flecs (Omar, 2026-12-20): a switch, off by default, that compiles
+    Flecs into the game -- every wrong value refused, and what it writes for
+    CMake, raymob and the iOS project."""
+
+    def generated(self, flecs):
+        captured = {}
+        original = cfgmod.write
+        cfgmod.write = lambda path, content: captured.__setitem__(Path(path).name, content)
+        self.addCleanup(setattr, cfgmod, "write", original)
+        cfg = base_config(ecs={"flecs": flecs})
+        with quiet():
+            cfgmod.gen_cmake(cfg)
+            cfgmod.gen_ios_project(cfg)
+        return captured
+
+    def test_it_is_off_by_default_and_takes_a_switch(self):
+        self.assertIs(cfgmod.DEFAULTS["ecs"]["flecs"], False)
+        for flecs in (True, False):
+            with self.subTest(flecs=flecs), quiet():
+                cfgmod.validate(base_config(ecs={"flecs": flecs}), False)
+
+    def test_anything_but_a_switch_is_refused(self):
+        for bad in ("true", "yes", 1, 0, None, [], {}, 1.0):
+            with self.subTest(flecs=bad):
+                with self.assertRaises(cfgmod.ConfigError) as caught, quiet():
+                    cfgmod.validate(base_config(ecs={"flecs": bad}), False)
+                self.assertIn("[ecs] flecs", str(caught.exception))
+                self.assertIn("a switch", str(caught.exception))
+
+    def test_cmake_is_told_and_given_the_addons(self):
+        for flecs, value in ((False, "OFF"), (True, "ON")):
+            with self.subTest(flecs=flecs):
+                project = self.generated(flecs)["project.cmake"]
+                self.assertIn(f"set(TEMPLATE_ECS_FLECS {value})", project)
+                self.assertIn('set(TEMPLATE_FLECS_ADDONS "FLECS_CUSTOM_BUILD;FLECS_CPP;'
+                              'FLECS_MODULE;FLECS_SYSTEM;FLECS_PIPELINE;FLECS_TIMER")', project)
+                self.assertIn('set(TEMPLATE_FLECS_DEBUG_ADDONS "FLECS_REST;FLECS_STATS")',
+                              project)
+
+    def test_the_ios_project_compiles_flecs_only_when_asked(self):
+        off = self.generated(False)["project.yml"]
+        on = self.generated(True)["project.yml"]
+        # The search path is there either way: the four include lists agree.
+        for spec in (off, on):
+            self.assertIn("$(SRCROOT)/../thirdparty/flecs\n", spec)
+        self.assertNotIn("flecs.c", off)
+        self.assertNotIn("FLECS_", off)
+        self.assertIn("      - path: ../thirdparty/flecs/flecs.c\n"
+                      "        compilerFlags: [\"-w\"]\n", on)
+        # In both configurations, and never the REST server: a phone has no
+        # explorer to talk to.
+        for addon in cfgmod.FLECS_ADDONS:
+            self.assertEqual(on.count(f"            - {addon}\n"), 2, addon)
+        for addon in cfgmod.FLECS_DEBUG_ADDONS:
+            self.assertNotIn(addon, on)
+        yaml = require_yaml(self)
+        spec = yaml.safe_load(on)
+        target = next(iter(spec["targets"].values()))
+        self.assertIn({"path": "../thirdparty/flecs/flecs.c", "compilerFlags": ["-w"]},
+                      target["sources"])
+        debug = target["settings"]["configs"]["Debug"]["GCC_PREPROCESSOR_DEFINITIONS"]
+        self.assertIn("FLECS_CPP", debug)
+        self.assertIn("RMP_PRODUCTION_BUILD=0", debug)
+
+    def test_the_toml_says_it_and_every_build_reads_it(self):
+        toml = (REPO / "rmp.toml").read_text()
+        self.assertRegex(toml[toml.index("\n[ecs]"):], r"\nflecs = false\n")
+        flecs = (REPO / "cmake" / "flecs.cmake").read_text()
+        for name in ("TEMPLATE_FLECS_ADDONS", "TEMPLATE_FLECS_DEBUG_ADDONS",
+                     "TEMPLATE_ECS_FLECS", "thirdparty/flecs/flecs.c"):
+            self.assertIn(name, flecs)
+        self.assertIn("include(cmake/flecs.cmake)", (REPO / "CMakeLists.txt").read_text())
+        raymob = (REPO / "raymob/app/src/main/cpp/CMakeLists.txt").read_text()
+        self.assertIn('include("${USER_ROOT_DIR}/cmake/flecs.cmake")', raymob)
+        self.assertIn('include("${USER_ROOT_DIR}/cmake/generated/project.cmake")', raymob)
+        self.assertIn("rmp_flecs_library", (REPO / "cmake" / "game_tests.cmake").read_text())
+
+    def test_a_game_that_includes_flecs_without_asking_is_stopped_by_cmake(self):
+        """CMake stops the game whose code includes <flecs.h> while rmp.toml
+        leaves Flecs out, with the lines to write -- not the linker, twenty
+        undefined symbols later. An example (no .toml) gets it by including
+        it; a file under src/rmp/ never counts."""
+        if shutil.which("cmake") is None:
+            if IN_BUILD_IMAGE:
+                raise AssertionError("the build image has cmake; this cannot skip there")
+            self.skipTest("cmake")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game = root / "game"
+            (game / "src" / "rmp").mkdir(parents=True)
+            (game / "src" / "rmp" / "framework.cpp").write_text("#include <flecs.h>\n")
+            (game / "src" / "main.cpp").write_text("int main() {}\n")
+            shutil.copy(REPO / "cmake" / "flecs.cmake", root / "flecs.cmake")
+
+            def run(flecs, is_game):
+                script = root / "ask.cmake"
+                script.write_text(
+                    "cmake_minimum_required(VERSION 3.25)\n"
+                    f'include("{(root / "flecs.cmake").as_posix()}")\n'
+                    f"set(TEMPLATE_ECS_FLECS {flecs})\n"
+                    f'rmp_includes_flecs("{game.as_posix()}" _found)\n'
+                    'message(STATUS "found=${_found}")\n'
+                    f"if(NOT TEMPLATE_ECS_FLECS AND {is_game})\n"
+                    f'  rmp_game_flecs(none "{game.as_posix()}" "{root.as_posix()}" {is_game})\n'
+                    "endif()\n")
+                return subprocess.run(["cmake", "-P", str(script)], capture_output=True,
+                                      text=True, stdin=subprocess.DEVNULL)
+
+            got = run("OFF", "TRUE")
+            self.assertEqual(got.returncode, 0, got.stderr)
+            self.assertIn("found=FALSE", got.stdout)  # src/rmp/ is the framework's
+            for spelled in ("#include <flecs.h>", '  #  include "flecs.h"'):
+                with self.subTest(spelled=spelled):
+                    (game / "src" / "systems.cpp").write_text(f"{spelled}\nint x;\n")
+                    got = run("OFF", "TRUE")
+                    self.assertNotEqual(got.returncode, 0)
+                    self.assertIn("includes <flecs.h>, and rmp.toml does not ask", got.stderr)
+                    self.assertIn("flecs = true", got.stderr)
+                    # An example has no .toml to ask: including it is asking.
+                    got = run("OFF", "FALSE")
+                    self.assertIn("found=TRUE", got.stdout)
+                    self.assertNotIn("does not ask", got.stderr)
+            (game / "src" / "systems.cpp").write_text("// #include <flecs.h> one day\n")
+            self.assertIn("found=FALSE", run("OFF", "TRUE").stdout)
+
+
 class ConfigureLangTest(unittest.TestCase):
     """[lang]: every key, every wrong value and type, the combinations that
     cannot work, and the header it reaches."""
