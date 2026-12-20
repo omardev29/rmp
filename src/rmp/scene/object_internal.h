@@ -254,6 +254,11 @@ void reset_for_tests();
 // one's place.
 int live_count();
 int slot_count();
+// The objects the scenes hold, in one sum of each scene's list -- the frame
+// record's count, a frame at a time, which live_count()'s walk of every slot
+// would cost. Destroyed ones not yet freed are still held: freeing is the
+// frame's last step.
+int held_count();
 
 // Put a slot's generation counter where a test needs it. The only way to reach
 // the wrap-around at 2^32 without running for a month: a test pokes the counter

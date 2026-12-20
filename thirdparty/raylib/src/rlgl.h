@@ -736,6 +736,20 @@ RLAPI bool rlCheckRenderBatchLimit(int vCount);         // Check internal buffer
 
 RLAPI void rlSetTexture(unsigned int id);               // Set current texture for render batch and check buffers limits
 
+// PATCHED (rmp): what rlgl drew since rlResetRenderStats(), and the default
+// batch's limits, for `rmp run perf --verbose`. Counted under OpenGL 3.3 and
+// ES; 1.1 and the software renderer draw without the batch and report zeros.
+typedef struct rlRenderStats {
+    unsigned int drawCalls;     // glDrawArrays()/glDrawElements() calls, instanced ones included
+    unsigned int vertices;      // Vertices those calls drew, every instance's
+    unsigned int flushes;       // Times a batch was drawn with vertices in it
+    int batchQuads;             // The default batch's size in quads, 0 without a window
+    int batchBuffers;           // Its vertex buffers (multi-buffering)
+    int batchDrawCalls;         // The draw calls it holds before it is drawn
+} rlRenderStats;
+RLAPI rlRenderStats rlGetRenderStats(void);             // Get what was drawn since the last reset, and the batch's limits
+RLAPI void rlResetRenderStats(void);                    // Set the counts of draw calls, vertices and flushes to 0
+
 //------------------------------------------------------------------------------------------------------------------------
 
 // Vertex buffers management
@@ -1111,6 +1125,7 @@ typedef struct rlglData {
 // Global Variables Definition
 //----------------------------------------------------------------------------------
 static bool isGpuReady = false;
+static rlRenderStats rlStats = { 0 };   // PATCHED (rmp): see rlGetRenderStats()
 static double rlCullDistanceNear = RL_CULL_DISTANCE_NEAR;
 static double rlCullDistanceFar = RL_CULL_DISTANCE_FAR;
 
@@ -2986,6 +3001,7 @@ void rlDrawRenderBatch(rlRenderBatch *batch)
     // NOTE: If there is not vertex data, buffers doesn't need to be updated (vertexCount > 0)
     if (RLGL.State.vertexCounter > 0)
     {
+        rlStats.flushes++;  // PATCHED (rmp): see rlGetRenderStats()
         // Activate elements VAO
         if (RLGL.ExtSupported.vao) glBindVertexArray(batch->vertexBuffer[batch->currentBuffer].vaoId);
 
@@ -3136,6 +3152,10 @@ void rlDrawRenderBatch(rlRenderBatch *batch)
                 // Bind current draw call texture, activated as GL_TEXTURE0 and bound to sampler2D texture0 by default
                 glBindTexture(GL_TEXTURE_2D, batch->draws[i].textureId);
 
+                // PATCHED (rmp): see rlGetRenderStats()
+                rlStats.drawCalls++;
+                rlStats.vertices += (unsigned int)batch->draws[i].vertexCount;
+
                 if ((batch->draws[i].mode == RL_LINES) || (batch->draws[i].mode == RL_TRIANGLES)) glDrawArrays(batch->draws[i].mode, vertexOffset, batch->draws[i].vertexCount);
                 else
                 {
@@ -3248,6 +3268,32 @@ bool rlCheckRenderBatchLimit(int vCount)
 #endif
 
     return overflow;
+}
+
+// PATCHED (rmp): what rlgl drew since rlResetRenderStats(), and the default
+// batch's limits -- see the declaration
+rlRenderStats rlGetRenderStats(void)
+{
+    rlRenderStats stats = rlStats;
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+    // Only between rlglInit() and rlglClose(): the batch's arrays are freed
+    // after, and its pointer is not cleared
+    if (isGpuReady && (RLGL.defaultBatch.vertexBuffer != NULL))
+    {
+        stats.batchQuads = RLGL.defaultBatch.vertexBuffer[0].elementCount;
+        stats.batchBuffers = RLGL.defaultBatch.bufferCount;
+        stats.batchDrawCalls = RL_DEFAULT_BATCH_DRAWCALLS;
+    }
+#endif
+    return stats;
+}
+
+// PATCHED (rmp): the counts of draw calls, vertices and flushes back to 0
+void rlResetRenderStats(void)
+{
+    rlStats.drawCalls = 0;
+    rlStats.vertices = 0;
+    rlStats.flushes = 0;
 }
 
 // Textures data management
@@ -4095,6 +4141,10 @@ void rlDisableVertexAttribute(unsigned int index)
 // Draw vertex array
 void rlDrawVertexArray(int offset, int count)
 {
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+    rlStats.drawCalls++;    // PATCHED (rmp): see rlGetRenderStats()
+    rlStats.vertices += (unsigned int)count;
+#endif
     glDrawArrays(GL_TRIANGLES, offset, count);
 }
 
@@ -4105,6 +4155,10 @@ void rlDrawVertexArrayElements(int offset, int count, const void *buffer)
     unsigned short *bufferPtr = (unsigned short *)buffer;
     if (offset > 0) bufferPtr += offset;
 
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+    rlStats.drawCalls++;    // PATCHED (rmp): see rlGetRenderStats()
+    rlStats.vertices += (unsigned int)count;
+#endif
     glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const unsigned short *)bufferPtr);
 }
 
@@ -4112,6 +4166,8 @@ void rlDrawVertexArrayElements(int offset, int count, const void *buffer)
 void rlDrawVertexArrayInstanced(int offset, int count, int instances)
 {
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+    rlStats.drawCalls++;    // PATCHED (rmp): see rlGetRenderStats()
+    rlStats.vertices += (unsigned int)count*(unsigned int)instances;
     glDrawArraysInstanced(GL_TRIANGLES, offset, count, instances);
 #endif
 }
@@ -4124,6 +4180,8 @@ void rlDrawVertexArrayElementsInstanced(int offset, int count, const void *buffe
     unsigned short *bufferPtr = (unsigned short *)buffer;
     if (offset > 0) bufferPtr += offset;
 
+    rlStats.drawCalls++;    // PATCHED (rmp): see rlGetRenderStats()
+    rlStats.vertices += (unsigned int)count*(unsigned int)instances;
     glDrawElementsInstanced(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const unsigned short *)bufferPtr, instances);
 #endif
 }

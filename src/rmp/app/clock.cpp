@@ -15,13 +15,16 @@
 
 #include "../audio/audio_internal.h"
 #include "../internal.h"
+#include "../scene/object_internal.h"
 #include "../scene/scene_internal.h"
 
 #include <rmp/app.h>
 #include <rmp/config.h>
 #include <rmp/object.h> // rmp::Callback
+#include <rmp/scene.h> // Scene::depth(), the frame record's scenes
 
 #include <raylib.h>
+#include <rlgl.h> // rlGetRenderStats(), the frame record's draw calls
 
 #include <algorithm>
 #include <array>
@@ -230,12 +233,71 @@ namespace {
 struct {
     std::string path;
     std::vector<float> seconds;
+    std::vector<FrameSample> samples; // one a time in `seconds`
+    rmp::detail::ResourceCensus most; // each count and weight at its most
     double last = 0; // read_clock().now at the frame drawn before; 0 = none
 } record;
 
 rmp::Callback<FrameRecordHeader &> &record_header() {
     static rmp::Callback<FrameRecordHeader &> header;
     return header;
+}
+
+rmp::Callback<FrameSample &> &record_sample() {
+    static rmp::Callback<FrameSample &> sample;
+    return sample;
+}
+
+FrameSample read_sample() {
+    FrameSample sample;
+    if (record_sample()) {
+        record_sample()(sample);
+        return sample;
+    }
+#if !defined(PLATFORM_IOS)
+    // iOS links a prebuilt raylib, which counts nothing: rlGetRenderStats() is
+    // our patch (thirdparty/raylib/PATCHES.md).
+    const rlRenderStats stats = rlGetRenderStats();
+    rlResetRenderStats();
+    sample.draws = stats.drawCalls;
+    sample.vertices = stats.vertices;
+    sample.flushes = stats.flushes;
+#endif
+    sample.objects = rmp::objects::detail::held_count();
+    sample.scenes = rmp::Scene::depth();
+    return sample;
+}
+
+// Each count and weight at its most over the record, and the heaviest
+// texture seen.
+void keep_most(rmp::detail::ResourceCensus &most,
+               const rmp::detail::ResourceCensus &now) {
+    most.textures = std::max(most.textures, now.textures);
+    most.texture_bytes = std::max(most.texture_bytes, now.texture_bytes);
+    most.render_textures = std::max(most.render_textures, now.render_textures);
+    most.render_texture_bytes =
+        std::max(most.render_texture_bytes, now.render_texture_bytes);
+    most.fonts = std::max(most.fonts, now.fonts);
+    most.font_bytes = std::max(most.font_bytes, now.font_bytes);
+    most.shaders = std::max(most.shaders, now.shaders);
+    most.sounds = std::max(most.sounds, now.sounds);
+    most.sound_bytes = std::max(most.sound_bytes, now.sound_bytes);
+    most.music = std::max(most.music, now.music);
+    most.images = std::max(most.images, now.images);
+    most.image_bytes = std::max(most.image_bytes, now.image_bytes);
+    if (now.largest_bytes > most.largest_bytes) {
+        most.largest_bytes = now.largest_bytes;
+        most.largest_width = now.largest_width;
+        most.largest_height = now.largest_height;
+        most.largest_name = now.largest_name;
+    }
+}
+
+// A name on one line of the record: a line break in it would end the line.
+std::string one_line(std::string text) {
+    std::ranges::replace(text, '\n', ' ');
+    std::ranges::replace(text, '\r', ' ');
+    return text;
 }
 
 FrameRecordHeader read_record_header() {
@@ -249,6 +311,13 @@ FrameRecordHeader read_record_header() {
     h.vsync = RMP_WINDOW_VSYNC != 0;
     h.fps = RMP_WINDOW_FPS;
     h.capped = vsync_capped();
+    h.dpi = GetWindowScaleDPI().x;
+#if !defined(PLATFORM_IOS)
+    const rlRenderStats stats = rlGetRenderStats();
+    h.batch_quads = stats.batchQuads;
+    h.batch_buffers = stats.batchBuffers;
+    h.batch_draw_calls = stats.batchDrawCalls;
+#endif
     return h;
     // RMP_COVERAGE_ON
 }
@@ -265,32 +334,59 @@ struct Close {
 void begin_frame_record(const std::string_view path) {
     record.path.assign(path);
     record.seconds.clear();
+    record.samples.clear();
+    record.most = {};
     record.last = 0;
-    if (!record.path.empty()) record.seconds.reserve(4096);
+    if (!record.path.empty()) {
+        record.seconds.reserve(4096);
+        record.samples.reserve(4096);
+        (void)read_sample(); // what was drawn before the record is not a frame's
+    }
 }
 
 std::span<const float> recorded_frames() { return record.seconds; }
 
+std::span<const FrameSample> recorded_samples() { return record.samples; }
+
 void set_frame_record_provider(rmp::Callback<FrameRecordHeader &> header) {
     record_header() = std::move(header);
+}
+
+void set_frame_sample_provider(rmp::Callback<FrameSample &> sample) {
+    record_sample() = std::move(sample);
 }
 
 bool end_frame_record() {
     if (record.path.empty()) return true;
     const std::string path = std::exchange(record.path, {});
     const FrameRecordHeader h = read_record_header();
+    const rmp::detail::ResourceCensus &m = record.most;
     const std::unique_ptr<std::FILE, Close> file(std::fopen(path.c_str(), "w"));
     bool ok = file != nullptr;
     if (ok) {
         ok = std::fprintf(
                  file.get(),
-                 "rmp-perf 1\nrefresh %d\nvsync %d\nfps %d\ncapped %d\nframes %zu\n",
-                 h.refresh, h.vsync ? 1 : 0, h.fps, h.capped, record.seconds.size()) > 0;
-        for (const float s : record.seconds)
+                 "rmp-perf 2\nrefresh %d\nvsync %d\nfps %d\ncapped %d\ndpi %.2f\n"
+                 "batch %d %d %d\ntextures %d %zu\nlargest %d %d %zu %s\n"
+                 "render_textures %d %zu\nfonts %d %zu\nshaders %d\n"
+                 "sounds %d %zu\nmusic %d\nimages %d %zu\nframes %zu\n",
+                 h.refresh, h.vsync ? 1 : 0, h.fps, h.capped, static_cast<double>(h.dpi),
+                 h.batch_quads, h.batch_buffers, h.batch_draw_calls, m.textures,
+                 m.texture_bytes, m.largest_width, m.largest_height, m.largest_bytes,
+                 one_line(m.largest_name).c_str(), m.render_textures,
+                 m.render_texture_bytes, m.fonts, m.font_bytes, m.shaders, m.sounds,
+                 m.sound_bytes, m.music, m.images, m.image_bytes,
+                 record.seconds.size()) > 0;
+        for (std::size_t i = 0; i < record.seconds.size(); ++i) {
+            const FrameSample &s = record.samples[i];
             ok = ok &&
-                std::fprintf(file.get(), "%.4f\n", static_cast<double>(s) * 1000.0) > 0;
+                std::fprintf(file.get(), "%.4f %u %u %u %d %d\n",
+                             static_cast<double>(record.seconds[i]) * 1000.0, s.draws,
+                             s.vertices, s.flushes, s.objects, s.scenes) > 0;
+        }
     }
     record.seconds.clear();
+    record.samples.clear();
     // A condition of the machine (a folder nobody can write), not a mistake of
     // the game's: a TraceLog, never RMP_REPORT_ONCE.
     if (!ok) TraceLog(LOG_WARNING, "APP: rmp run perf: could not write %s", path.c_str());
@@ -311,8 +407,14 @@ void frame_drawn() {
     if (timing.drawn < 2) ++timing.drawn;
     if (record.path.empty()) return;
     const double now = read_clock().now;
-    if (record.last > 0 && record.seconds.size() < MOST_RECORDED_FRAMES)
+    // Read every frame, so that a frame's counts are its own: rlgl's restart
+    // from 0 each time they are read.
+    const FrameSample sample = read_sample();
+    keep_most(record.most, rmp::detail::resource_census());
+    if (record.last > 0 && record.seconds.size() < MOST_RECORDED_FRAMES) {
         record.seconds.push_back(static_cast<float>(now - record.last));
+        record.samples.push_back(sample);
+    }
     record.last = now;
 }
 

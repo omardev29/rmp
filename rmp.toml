@@ -403,6 +403,22 @@ adaptive_background = "#3DDC84"
 # NOTE: this does not affect iOS, which links a prebuilt xcframework.
 disabled_modules = []
 
+[raylib.batch]
+# raylib's render batch: what it gathers before it hands the GPU one draw call.
+# A frame that fills it is drawn in several calls; `rmp run perf --verbose`
+# says how many a frame took, and how big this batch was.
+# quads       Its size: 0 is raylib's own -- 8192 under desktop OpenGL, 2048
+#             under OpenGL ES. A web, Android or DRM target holds 16384 at
+#             most (ES's indices are 16 bits). 168 bytes a quad, in memory and
+#             on the GPU.
+# buffers     Vertex buffers used in turn, 1 to 8.
+# draw_calls  Texture or mode changes one batch holds before it is drawn,
+#             2 to 65536.
+# NOTE: this does not affect iOS, which links a prebuilt xcframework.
+quads      = 0
+buffers    = 1
+draw_calls = 256
+
 [dev]
 # Debug builds only, the ones that never ship: `rmp run`, `rmp test` and every
 # `debug` preset -- and the software-render check CI runs on every push (the
