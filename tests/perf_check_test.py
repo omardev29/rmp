@@ -4,8 +4,10 @@ what it is for. The cases themselves are measured by the perf job."""
 
 from __future__ import annotations
 
+import contextlib
 import io
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -225,6 +227,259 @@ class MachineTest(unittest.TestCase):
         log = out.getvalue()
         self.assertIn("PERF_MACHINE Model X, 4 processors\n", log)
         self.assertLess(log.index("PERF_MACHINE"), log.index("PERF_LINE"))
+
+
+class RendererTest(unittest.TestCase):
+    """`rmp test perf` plays the GPU when there is one, and raylib's software
+    renderer when there is not, saying why (Omar, 2026-12-19)."""
+
+    NVIDIA = "INFO: GL: OpenGL device information:\nINFO:     > Vendor:   NVIDIA\n" \
+             "INFO:     > Renderer: NVIDIA GeForce RTX 3060/PCIe/SSE2\n"
+    LLVMPIPE = "INFO:     > Renderer: llvmpipe (LLVM 19.1.7, 256 bits)\n"
+
+    def detect(self, log=None, env=None, display=True, built=True, opened=True):
+        def play(program, env_):
+            self.played = env_
+            if not opened:
+                raise perf_check.Refused("no window")
+            return log or ""
+
+        def build(build_dir, platform):
+            self.platform = platform
+            if not built:
+                raise perf_check.Refused("`cmake` failed:\nno compiler")
+
+        environ = {k: v for k, v in perf_check.os.environ.items() if k != "RMP_PERF_RENDERER"}
+        with mock.patch.dict(perf_check.os.environ, {**environ, **(env or {})}, clear=True), \
+                mock.patch.object(perf_check, "display_here", return_value=display), \
+                mock.patch.object(perf_check, "build_programs", side_effect=build), \
+                mock.patch.object(perf_check, "_play", side_effect=play):
+            return perf_check.detect_renderer(Path("build/perf-gpu"), False)
+
+    def test_a_gpu_is_named_as_opengl_names_it(self):
+        r = self.detect(self.NVIDIA)
+        self.assertTrue(r.gpu)
+        self.assertEqual(r.name, "NVIDIA GeForce RTX 3060/PCIe/SSE2")
+        self.assertEqual(self.platform, "Desktop")
+        # The probe asks raylib for the INFO line, and nothing waits for vsync.
+        self.assertEqual(self.played["PERF_LOG_INFO"], "1")
+        self.assertEqual(self.played["vblank_mode"], "0")
+
+    def test_an_opengl_that_draws_on_the_processor_is_not_a_gpu(self):
+        for renderer in ("llvmpipe (LLVM 19.1.7, 256 bits)", "softpipe", "SwiftShader Device",
+                         "Microsoft Basic Render Driver", "GDI Generic"):
+            with self.subTest(renderer=renderer):
+                r = self.detect(f"INFO:     > Renderer: {renderer}\n")
+                self.assertFalse(r.gpu)
+                self.assertEqual(r.name, perf_check.RLSW)
+                self.assertIn(renderer, r.why)
+
+    def test_asked_for_the_gpu_it_takes_whatever_draws_opengl(self):
+        r = self.detect(self.LLVMPIPE, env={"RMP_PERF_RENDERER": "gpu"})
+        self.assertTrue(r.gpu)
+        self.assertIn("llvmpipe", r.name)
+
+    def test_each_way_to_no_gpu_says_why(self):
+        self.assertIn("RMP_PERF_RENDERER=software",
+                      self.detect(self.NVIDIA, env={"RMP_PERF_RENDERER": "software"}).why)
+        self.assertIn("no display", self.detect(self.NVIDIA, display=False).why)
+        self.assertIn("the desktop build failed", self.detect(self.NVIDIA, built=False).why)
+        self.assertIn("a window did not open", self.detect(self.NVIDIA, opened=False).why)
+        self.assertIn("named no OpenGL renderer", self.detect("INFO: nothing\n").why)
+        for r in (self.detect(self.NVIDIA, display=False), self.detect("x")):
+            self.assertFalse(r.gpu)
+
+    def test_a_renderer_asked_for_by_another_name_is_refused(self):
+        with self.assertRaises(perf_check.Refused):
+            self.detect(self.NVIDIA, env={"RMP_PERF_RENDERER": "vulkan"})
+
+    def test_a_display_is_there_on_windows_and_macos_and_named_elsewhere(self):
+        self.assertTrue(perf_check.display_here({}, "win32"))
+        self.assertTrue(perf_check.display_here({}, "darwin"))
+        self.assertFalse(perf_check.display_here({}, "linux"))
+        self.assertTrue(perf_check.display_here({"DISPLAY": ":0"}, "linux"))
+        self.assertTrue(perf_check.display_here({"WAYLAND_DISPLAY": "wayland-0"}, "freebsd14"))
+        self.assertFalse(perf_check.display_here({"DISPLAY": ""}, "linux"))
+
+    def test_the_renderer_line_is_read_from_raylibs_log(self):
+        self.assertEqual(perf_check.renderer_of(self.NVIDIA), "NVIDIA GeForce RTX 3060/PCIe/SSE2")
+        self.assertIsNone(perf_check.renderer_of("INFO: GL: no renderer here\n"))
+
+
+class ReportTest(unittest.TestCase):
+    def test_numbers_read_like_the_docs_write_them(self):
+        self.assertEqual(perf_check.number(1234567.8), "1 234 568")
+        self.assertEqual(perf_check.fps(4.0), 250.0)
+        self.assertEqual(perf_check.fps(0), 0.0)
+        self.assertEqual(perf_check.versus(1.2, 1.0), "20.0 % slower")
+        self.assertEqual(perf_check.versus(0.8, 1.0), "20.0 % faster")
+        self.assertEqual(perf_check.versus(1.004, 1.0), "the same")
+        self.assertEqual(perf_check.versus(1.0, 0), "-")
+
+    def test_every_case_says_what_it_plays(self):
+        said = {c.name: perf_check.what(c) for c in perf_check.CASES}
+        self.assertEqual(said["static_1"], "1 square that does not move")
+        self.assertEqual(said["static_10000"], "10 000 squares that do not move")
+        self.assertEqual(said["scenes_8"], "1 000 squares over 8 scenes")
+        self.assertIn("raylib checks none", said["orbit_collide_5000"])
+        self.assertEqual(len(set(said.values())), len(said))
+
+    def test_the_table_lines_its_columns_up(self):
+        lines = perf_check.table(["case", "ms"], [["a", "1.5"], ["longer", "12.25"]], {1})
+        self.assertEqual(lines, ["  case       ms", "  ------  -----", "  a         1.5",
+                                 "  longer  12.25"])
+
+    def run_report(self, gpu):
+        renderer = perf_check.Renderer(True, "NVIDIA X") if gpu else \
+            perf_check.Renderer(False, perf_check.RLSW, "no display here")
+        built, played = [], []
+
+        def wall(program, case_name, n, frames, window, extra):
+            played.append((program.name, case_name, n, window, extra))
+            return 2.0 if program.name == "perf_rmp" else 1.6
+
+        out = io.StringIO()
+        with mock.patch.object(perf_check, "detect_renderer", return_value=renderer), \
+                mock.patch.object(perf_check, "build_programs",
+                                  side_effect=lambda b, *a: built.append(b)), \
+                mock.patch.object(perf_check, "_wall", side_effect=wall), redirect_stdout(out):
+            self.assertEqual(perf_check.report([0], False), 0)
+        return out.getvalue(), built, played
+
+    def test_on_a_gpu_the_report_names_it_and_plays_the_desktop_build(self):
+        out, built, played = self.run_report(gpu=True)
+        self.assertIn("renderer  the GPU: NVIDIA X", out)
+        self.assertIn("1280x720, vsync off", out)
+        self.assertEqual(built, [])  # the probe built it
+        self.assertTrue(all(w == perf_check.GPU_WINDOW and e == perf_check.GPU_ENV
+                            for _, _, _, w, e in played))
+        self.assertIn("25.0 % slower", out)
+        self.assertIn("static_1 ", out)
+        self.assertIn("A report, not a check", out)
+
+    def test_without_one_it_plays_the_software_renderer_and_says_why(self):
+        out, built, played = self.run_report(gpu=False)
+        self.assertIn("raylib's software renderer (rlsw): no display here", out)
+        self.assertEqual(built, [perf_check.ROOT / perf_check.BUILD])
+        self.assertTrue(all(w == perf_check.WINDOW and e == {} for _, _, _, w, e in played))
+        # Every case of the group, each program five times.
+        cases = [c for c in perf_check.CASES if c.group == 0]
+        self.assertEqual(len(played), 2 * perf_check.REPORT_ROUNDS * len(cases))
+
+    def test_bench_takes_no_group(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(perf_check.main(["report", "bench", "0"]), 1)
+        self.assertIn("takes no group", out.getvalue())
+
+
+class UpstreamTest(unittest.TestCase):
+    """raylib 6.2 for `rmp test perf bench`: downloaded once, and nothing in
+    it read before its sha256 is the pinned one."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.work = Path(d.name)
+        self.tarball = self.make({"raylib-6.2/CMakeLists.txt": "project(raylib)\n",
+                                  "raylib-6.2/src/raylib.h": "/* raylib */\n"})
+        self.sha = perf_check.hashlib.sha256(self.tarball).hexdigest()
+        self.opened = 0
+
+    @staticmethod
+    def make(files: dict, link: str | None = None) -> bytes:
+        buf = io.BytesIO()
+        with perf_check.tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for name, text in files.items():
+                data = text.encode()
+                info = perf_check.tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+            if link:
+                info = perf_check.tarfile.TarInfo(link)
+                info.type = perf_check.tarfile.SYMTYPE
+                info.linkname = "/etc/passwd"
+                tar.addfile(info)
+        return buf.getvalue()
+
+    def opener(self, body):
+        def opened(url, timeout):
+            self.opened += 1
+            return io.BytesIO(body)
+        return opened
+
+    def fetch(self, body=None, sha=None):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            return perf_check.fetch_upstream(self.work, "https://example.invalid/6.2.tar.gz",
+                                             self.sha if sha is None else sha,
+                                             self.opener(self.tarball if body is None else body))
+
+    def test_the_pinned_tarball_is_extracted_without_its_top_folder_and_kept(self):
+        tree = self.fetch()
+        self.assertEqual((tree / "src" / "raylib.h").read_text(), "/* raylib */\n")
+        self.assertTrue((tree / "CMakeLists.txt").is_file())
+        self.assertEqual(self.opened, 1)
+        self.assertEqual(self.fetch(), tree)
+        self.assertEqual(self.opened, 1)  # the second time it is already here
+
+    def test_a_download_that_is_not_the_pin_is_never_extracted(self):
+        with self.assertRaises(perf_check.Refused) as caught:
+            self.fetch(body=self.make({"raylib-6.2/src/raylib.h": "evil\n"}))
+        self.assertIn("not the pinned", str(caught.exception))
+        self.assertFalse((self.work / "raylib-6.2").exists())
+        self.assertFalse((self.work / "raylib-6.2.tar.gz").exists())
+
+    def test_raylib_6_2_is_pinned_by_a_sha256(self):
+        self.assertRegex(perf_check.UPSTREAM_SHA256, r"\A[0-9a-f]{64}\Z")
+        self.assertIn(f"/tags/{perf_check.UPSTREAM_VERSION}.tar.gz", perf_check.UPSTREAM_URL)
+
+    def test_no_pin_downloads_nothing(self):
+        with self.assertRaises(perf_check.Refused) as caught:
+            self.fetch(sha="")
+        self.assertIn("RMP_PERF_UPSTREAM", str(caught.exception))
+        self.assertEqual(self.opened, 0)
+
+    def test_an_archive_that_climbs_out_or_links_is_refused(self):
+        for body in (self.make({"raylib-6.2/../../outside": "x"}),
+                     self.make({"raylib-6.2/src/raylib.h": "x"}, link="raylib-6.2/src/l")):
+            with self.subTest():
+                sha = perf_check.hashlib.sha256(body).hexdigest()
+                with self.assertRaises(perf_check.Refused):
+                    self.fetch(body=body, sha=sha)
+        self.assertFalse((self.work.parent / "outside").exists())
+
+    def test_a_copy_already_here_is_named_by_rmp_perf_upstream(self):
+        tree = self.work / "mine"
+        (tree / "src").mkdir(parents=True)
+        with mock.patch.dict(perf_check.os.environ, {"RMP_PERF_UPSTREAM": str(tree)}):
+            with self.assertRaises(perf_check.Refused):
+                perf_check.upstream_source()  # no raylib.h yet
+            (tree / "src" / "raylib.h").write_text("")
+            (tree / "CMakeLists.txt").write_text("")
+            self.assertEqual(perf_check.upstream_source(), tree.resolve())
+
+    def test_it_is_built_by_its_own_cmake_with_the_suites_program(self):
+        ran = []
+
+        def run(argv, **_):
+            ran.append(argv)
+            if "--build" in argv:
+                exe = Path(argv[argv.index("--build") + 1]) / "perf_raylib"
+                exe.parent.mkdir(parents=True, exist_ok=True)
+                exe.write_text("")
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        with mock.patch.object(perf_check, "ROOT", self.work), \
+                mock.patch.object(perf_check.subprocess, "run", side_effect=run):
+            exe = perf_check.build_upstream(Path("/src/raylib-6.2"), "Memory")
+        cmake = (self.work / perf_check.UPSTREAM_BUILD / "memory" / "project" /
+                 "CMakeLists.txt").read_text()
+        self.assertIn('add_subdirectory("/src/raylib-6.2" raylib)', cmake)
+        self.assertIn("tests/perf/perf_raylib.c", cmake)
+        self.assertIn("-DPLATFORM=Memory", ran[0])
+        self.assertIn("-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON", ran[0])
+        self.assertTrue(exe.name.startswith("perf_raylib"))
 
 
 class CiJobTest(unittest.TestCase):

@@ -42,6 +42,7 @@ import platform
 import re
 import shlex
 import shutil
+import statistics
 import subprocess
 import tempfile
 import textwrap
@@ -87,6 +88,9 @@ BUILD_DIRS = {
     "web": "the web preset: rmp web",
     "memory": "the memory preset, tools/render_check.sh, the musl job's headless build",
     "perf": "tools/perf_check.py: the performance suite, a release for the software renderer",
+    "perf-gpu": "tools/perf_check.py report: the performance suite for the desktop's OpenGL",
+    "perf-upstream": "tools/perf_check.py report bench: raylib 6.2 as released, built here",
+    "perf-run": "rmp run perf: the frames and the log of the run",
     "lint": "the lint preset: the compile database clang-tidy reads",
     "sanitize": "tools/sanitize_check.sh: the unit tests under gcc's ASan and UBSan",
     "coverage": "tools/coverage_check.sh: the tests under clang's coverage, and its report",
@@ -843,7 +847,7 @@ def rr_record(ctx: Ctx) -> tuple[list[str], dict[str, str]]:
 
 
 def start_game(ctx: Ctx, exe: Path, env=None, capture: bool = False, sudo: bool = False,
-               record: bool = False, debug: bool = True):
+               record: bool = False, debug: bool = True, tee: Path | None = None):
     """Start a game a build made, and hand back how it ended. On a Linux
     console, ask first whether it can reach the screen and the keyboard --
     refused, with what to do, when it cannot -- and put the terminal back
@@ -860,7 +864,8 @@ def start_game(ctx: Ctx, exe: Path, env=None, capture: bool = False, sudo: bool 
         under, more = rr_record(ctx)
         env = {**(env or {}), **more}
     if not ctx.session().drm:
-        done = ctx.run([*under, exe], env=env, check=False, capture=capture)
+        done = (tee_run(ctx, [*under, exe], env, tee) if tee is not None
+                else ctx.run([*under, exe], env=env, check=False, capture=capture))
         if record:
             said_how_to_replay(ctx, done.returncode)
         return done
@@ -882,7 +887,8 @@ def start_game(ctx: Ctx, exe: Path, env=None, capture: bool = False, sudo: bool 
     argv = [*argv[:-1], *under, argv[-1]]
     terminal = TerminalState.save(GAME_STDIN)
     try:
-        done = ctx.run(argv, env=env, check=False, capture=capture)
+        done = (tee_run(ctx, argv, env, tee) if tee is not None
+                else ctx.run(argv, env=env, check=False, capture=capture))
         if record:
             said_how_to_replay(ctx, done.returncode)
         return done
@@ -891,6 +897,153 @@ def start_game(ctx: Ctx, exe: Path, env=None, capture: bool = False, sudo: bool 
         if changed:
             print(f"  console  the game left the terminal changed -- {', '.join(changed)} -- "
                   "and rmp put it back")
+
+
+def tee_run(ctx: Ctx, argv, env, path: Path) -> subprocess.CompletedProcess:
+    """A program whose output is shown as it comes and kept in `path` too:
+    `rmp run perf` reads the renderer raylib names from it afterwards."""
+    full_env = dict(os.environ)
+    full_env.update(env or {})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        proc = subprocess.Popen([str(a) for a in argv], cwd=str(ctx.root), env=full_env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                errors="replace")
+    except FileNotFoundError:
+        raise Refused(f"{argv[0]} is not installed, or not on PATH")
+    with path.open("w", encoding="utf-8") as kept:
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            kept.write(line)
+    return subprocess.CompletedProcess(argv, proc.wait())
+
+
+# ---------------------------------------------------------------------------
+# rmp run perf (Omar, 2026-12-19): the game's release, played as the .toml
+# says -- vsync and [window] fps as they are -- and, when it ends, how long
+# its frames took. The framework writes the frames (RMP_PERF_FRAMES, the frame
+# record in src/rmp/internal.h); the renderer is the one raylib names in the
+# log. The first frames are the start -- loading, the first textures -- and
+# are left out of the numbers.
+# ---------------------------------------------------------------------------
+
+PERF_RUN_DIR = "build/perf-run"
+PERF_WARMUP = 30
+RENDERER_LINE = re.compile(r"> Renderer:\s*(.+?)\s*$", re.M)
+# An OpenGL that draws on the processor (tools/perf_check.py's SOFTWARE_GL,
+# which PerfRunTest holds this to).
+SOFTWARE_GL = re.compile(r"llvmpipe|softpipe|swrast|swiftshader|lavapipe|software|"
+                         r"basic render|gdi generic", re.I)
+
+
+class FrameRecord:
+    """What the frame record says: the screen's rate (0 unknown), [window]
+    vsync and fps, what the vsync watch capped at (0 none), and each frame in
+    milliseconds, in the order drawn."""
+
+    def __init__(self, refresh: int, vsync: bool, fps: int, capped: int, frames: list[float]):
+        self.refresh, self.vsync, self.fps, self.capped, self.frames = (
+            refresh, vsync, fps, capped, frames)
+
+
+def read_frame_record(text: str) -> FrameRecord:
+    """The file the framework's frame record writes: a header and a line a
+    frame. Anything else is refused, with what was wrong."""
+    lines = text.splitlines()
+    if not lines or lines[0] != "rmp-perf 1":
+        raise Refused("the frame record does not start with `rmp-perf 1`: not one this rmp reads")
+    head: dict[str, int] = {}
+    for line in lines[1:6]:
+        key, _, value = line.partition(" ")
+        if not value.isdigit():
+            raise Refused(f"the frame record's header has {line!r}")
+        head[key] = int(value)
+    if set(head) != {"refresh", "vsync", "fps", "capped", "frames"}:
+        raise Refused(f"the frame record's header names {sorted(head)}")
+    try:
+        frames = [float(v) for v in lines[6:]]
+    except ValueError as e:
+        raise Refused(f"the frame record has a frame that is not a number: {e}")
+    if len(frames) != head["frames"]:
+        raise Refused(f"the frame record says {head['frames']} frames and holds {len(frames)}")
+    return FrameRecord(head["refresh"], head["vsync"] == 1, head["fps"], head["capped"], frames)
+
+
+def percentile(ordered: list[float], share: float) -> float:
+    """The value `share` of the way up an ordered list (nearest rank)."""
+    return ordered[min(len(ordered) - 1, max(0, int(round(share * len(ordered))) - 1))]
+
+
+def renderer_text(renderer: str | None) -> str:
+    if renderer is None:
+        return "not named (the log said no `> Renderer:`)"
+    if SOFTWARE_GL.search(renderer):
+        return f"{renderer} -- software: drawn on the processor, with no GPU"
+    return renderer
+
+
+def perf_summary(name: str, record: FrameRecord, renderer: str | None) -> list[str]:
+    """What `rmp run perf` prints when the game ends."""
+    frames = record.frames
+    if not frames:
+        return [f"  perf     {name}: no frame was drawn"]
+    kept = frames[PERF_WARMUP:] if len(frames) > 2 * PERF_WARMUP else frames
+    left = len(frames) - len(kept)
+    ordered = sorted(kept)
+    mean = sum(kept) / len(kept)
+    median = statistics.median(ordered)
+    slowest = ordered[-max(1, len(ordered) // 100):]
+    low = sum(slowest) / len(slowest)
+
+    def rate(ms: float) -> str:
+        return f"{1000.0 / ms:.1f}" if ms > 0 else "-"
+
+    def ms(v: float) -> str:
+        return f"{v:.2f}"
+
+    out = [f"  perf     {name}, the release: {len(frames)} frames in {sum(frames) / 1000:.1f} s"
+           + (f" (the first {left} left out: the start)" if left else ""),
+           f"  renderer {renderer_text(renderer)}",
+           f"  frame    median {ms(median)} ms   mean {ms(mean)}   p95 "
+           f"{ms(percentile(ordered, 0.95))}   p99 {ms(percentile(ordered, 0.99))}   worst "
+           f"{ms(ordered[-1])}",
+           f"  FPS      mean {rate(mean)}   median {rate(median)}   1 % low {rate(low)} "
+           "(the slowest 1 % of frames)"]
+
+    def near(target: int) -> bool:
+        return target > 0 and abs(median - 1000.0 / target) <= 0.05 * 1000.0 / target
+
+    if record.capped:
+        out.append(f"  limit    capped at {record.capped} FPS: vsync was asked for and nothing "
+                   "waited for it, so the framework capped the game at the screen's rate")
+    elif record.fps and near(record.fps):
+        out.append(f"  limit    [window] fps = {record.fps} caps the game: what it could do "
+                   "is not measured")
+    elif record.vsync and near(record.refresh):
+        out.append(f"  limit    vsync: the frames come at the screen's {record.refresh} Hz, "
+                   "and the game may do more ([window] vsync = false to see)")
+    return out
+
+
+def run_perf(ctx: Ctx, exe: Path, sudo: bool) -> int:
+    folder = ctx.root / PERF_RUN_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    frames, log = folder / "frames.txt", folder / "log.txt"
+    frames.unlink(missing_ok=True)
+    print(f"  perf     {exe.name}, the release: play it, and close it for the numbers")
+    # An absolute path: a desktop release changes into its own folder.
+    done = start_game(ctx, exe, env={"RMP_PERF_FRAMES": str(frames.resolve())}, sudo=sudo,
+                      debug=False, tee=log)
+    if not frames.is_file():
+        print(f"  perf     the game wrote no frames to {frames.relative_to(ctx.root)}: it ended "
+              f"with {done.returncode} before its loop did")
+        return done.returncode or FAILED
+    record = read_frame_record(frames.read_text(encoding="utf-8"))
+    said = RENDERER_LINE.search(log.read_text(encoding="utf-8", errors="replace"))
+    print("")
+    print("\n".join(perf_summary(exe.stem, record, said.group(1) if said else None)))
+    return done.returncode
 
 
 def said_how_to_replay(ctx: Ctx, code: int) -> None:
@@ -1178,11 +1331,14 @@ STAGES = [
            ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "perf_check_test.py"])]),
     # The performance suite (tools/perf_check.py; Omar, 2026-12-17): every case
-    # against plain raylib and its line of tools/perf_budget.txt, in groups CI
-    # plays one a runner. `rmp test perf 0 3` plays groups 0 and 3.
-    Stage("perf", "the framework's cost over raylib, against its budget",
-          [("run", ["{python}", "tools/perf_check.py", "run", "{args}"])], in_all=False,
-          takes_args=True),
+    # against plain raylib. This stage is this machine's frame times, on its
+    # GPU when it has one, in a game too -- a report, never a gate (Omar,
+    # 2026-12-19): the budget, tools/perf_budget.txt, is `rmp ci perf GROUP`'s,
+    # on the software renderer. `rmp test perf 0 3` plays groups 0 and 3, and
+    # `rmp test perf bench` the framework beside raylib 6.2 as released.
+    Stage("perf", "this machine's frame times: the framework's beside raylib's",
+          [("run", ["{python}", "tools/perf_check.py", "report", "{args}"])], scope="both",
+          in_all=False, takes_args=True),
     Stage("coverage", "what the tests run of src/rmp, against its floors",
           [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "coverage_report_test.py"]),
@@ -1224,7 +1380,7 @@ def one_of(args, allowed, default):
     return args[0]
 
 
-RUN_WORDS = ("rr", "release", "sudo")
+RUN_WORDS = ("perf", "rr", "release", "sudo")
 
 
 def cmd_run(ctx, args):
@@ -1238,17 +1394,24 @@ def cmd_run(ctx, args):
     if len(set(args)) != len(args):
         raise Usage(f"rmp run was given {' '.join(args)}: each word once")
     sudo, record, release = "sudo" in args, "rr" in args, "release" in args
+    perf = "perf" in args
     if sudo and record:
         raise Usage("rmp run takes sudo or rr, not both: rr does not record through sudo")
+    if perf and record:
+        raise Usage("rmp run takes perf or rr, not both: a recorded run is not a measured one")
+    # perf measures what a player gets: the release, whether or not it was said.
+    release = release or perf
     if sudo:
         # Before the build, not after it: nothing is built for a refusal.
         refuse_sudo_for_a_window(ctx)
     if record:
         rr_record(ctx)  # refused before anything is built
     name = build(ctx, release)
+    exe = ctx.exe(f"{ctx.build_dir(release)}/{name}")
+    if perf:
+        return run_perf(ctx, exe, sudo)
     # The game's own exit code is rmp's: a crash is not a success.
-    return start_game(ctx, ctx.exe(f"{ctx.build_dir(release)}/{name}"), sudo=sudo,
-                      record=record, debug=not release).returncode
+    return start_game(ctx, exe, sudo=sudo, record=record, debug=not release).returncode
 
 
 def cmd_build(ctx, args):
@@ -2472,11 +2635,11 @@ INCLUDE = (
     "cmake/toolchain-riscv64-linux.cmake", "cmake/web/",
     "include/", "ios/ANGLE-LICENSE.txt", "ios/README.md",
     "package.json", "package-lock.json", "raymob/", "resources/", "src/",
-    "tests/smoke_test.h", "tests/game/", "thirdparty/",
+    "tests/smoke_test.h", "tests/game/", "tests/perf/", "tests/perf.cmake", "thirdparty/",
     "tools/configure.py", "tools/license_db.py", "tools/rres_pack.c", "tools/md5.c",
     "tools/md5.h", "tools/linux_build.sh", "tools/glibc_check.sh", "tools/upx_pack.sh",
     "tools/render_check.sh", "tools/shipped_check.sh", "tools/ship_resources.sh",
-    "tools/versions_check.sh", "tools/cppcheck_check.sh",
+    "tools/versions_check.sh", "tools/cppcheck_check.sh", "tools/perf_check.py",
     "tools/dev_shell.sh",
     "tools/android_release_check.py", "tools/binary_check.py", "tools/build_noise.py",
     "tools/build_warnings.py",
@@ -2521,8 +2684,6 @@ FRAMEWORK_ONLY = {
                          "the framework; a game keeps the framework it was made with",
     "include/rmp/CLAUDE.md": "sends a header's editor to src/rmp/CLAUDE.md; a game does not "
                              "edit the framework's headers",
-    "tools/perf_check.py": "the framework's performance suite against plain raylib "
-                           "(tests/perf/); a game has no tests/perf/",
     "tools/perf_budget.txt": "the framework's performance budget, a line per case of "
                              "tools/perf_check.py",
     "tools/ci/perf.sh": "CI's perf job: the framework's performance suite, a group a runner",
@@ -3756,9 +3917,12 @@ class Command:
 
 COMMANDS = {
     "run": Command(
-        "run [rr|release|sudo|windows] [release]", "build the game (debug) and play it",
+        "run [perf|rr|release|sudo|windows] [release]", "build the game (debug) and play it",
         "Build the game in debug, then play it; only what changed is compiled again. "
-        "release plays the build a player gets. rr records the run with rr into "
+        "release plays the build a player gets. perf plays the release as the .toml "
+        "says and, when it ends, prints how long its frames took: median, p95, p99 "
+        "and the worst, the frames a second and the slowest 1 %, the renderer, and "
+        "whether vsync or [window] fps held it back. rr records the run with rr into "
         "build/rr/, for `rr replay build/rr/latest-trace` to play back, backwards too "
         "(Linux, with rr installed and the processor's counters: not WSL2 or most "
         "virtual machines). On a Linux console with no desktop it builds for DRM/KMS "
@@ -3768,8 +3932,8 @@ COMMANDS = {
         "MinGW-w64 and starts it under Wine. RMP_DRM=1 or 0 overrides what rmp decides.",
         [("rmp run", "build, then start the game"),
          ("rmp run release", "the release build, as a player gets it"),
-         ("rmp run rr", "recorded by rr: rr replay build/rr/latest-trace"),
-         ("rmp run sudo", "on a console: the game as root, the build as you")],
+         ("rmp run perf", "the release, and how long its frames took when it ends"),
+         ("rmp run rr", "recorded by rr: rr replay build/rr/latest-trace")],
         cmd_run),
     "build": Command(
         "build [release|windows]", "compile the game: debug, release, Windows",
@@ -3821,8 +3985,8 @@ COMMANDS = {
         "run only that one.",
         [("rmp test", "everything"),
          ("rmp test smoke", "build, boot and see it draw"),
-         ("rmp test config", "the .toml, the pinned versions, the licences"),
-         ("rmp test perf 0 3", "the performance suite's groups 0 and 3")],
+         ("rmp test perf", "this machine's frame times, on its GPU when it has one"),
+         ("rmp test perf bench", "the framework beside raylib 6.2 as released")],
         cmd_test),
     "fmt": Command(
         "fmt [check]", "format your C and C++ with clang-format",

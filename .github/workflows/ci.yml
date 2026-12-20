@@ -424,7 +424,8 @@ jobs:
   # plain raylib, case by case -- callgrind's instructions a frame and the wall
   # time against raylib's on the same runner -- held to tools/perf_budget.txt.
   # Eight runners, a group of tools/perf_check.py each, side by side from the
-  # start; `rmp test perf` plays the same groups on one machine.
+  # start; `rmp ci perf GROUP` is a group's job anywhere (in the image), and
+  # `rmp test perf` only reports this machine's times.
   perf:
     needs: config
     if: needs.config.outputs.framework == 'true'
