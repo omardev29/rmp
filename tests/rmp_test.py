@@ -1221,7 +1221,7 @@ class RunRrTest(unittest.TestCase):
                 (["run", "rr", "sudo"], {}, "sudo or rr, not both"),
                 (["run", "rr", "rr"], {}, "each word once"),
                 (["run", "fast"], {},
-                 "rmp run takes perf, rr, release, sudo or windows, not 'fast'"),
+                 "rmp run takes perf, rr, release, sudo, --verbose or windows, not 'fast'"),
                 (["run", "rr"], {"sanitize": ["valgrind"]}, "valgrind and rr cannot both run")):
             with self.subTest(args=args, kw=kw):
                 status, out = self.run_it(args, **kw)

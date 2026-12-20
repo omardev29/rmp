@@ -333,6 +333,27 @@ void count_texture(ResourceCensus &census, const Texture2D &texture,
     }
 }
 
+// What a render texture, a sound and an image weigh, beside a texture's.
+std::size_t render_texture_bytes(const RenderTexture2D &target) {
+    // The depth raylib gives a render texture: a 24-bit renderbuffer, taken
+    // as four bytes a pixel, as drivers store it.
+    const std::size_t depth = target.depth.id == 0
+        ? 0
+        : static_cast<std::size_t>(target.depth.width) *
+            static_cast<std::size_t>(target.depth.height) * 4;
+    return texture_bytes(target.texture) + depth;
+}
+
+std::size_t sound_bytes(const ::Sound &sound) {
+    return static_cast<std::size_t>(sound.frameCount) * sound.stream.channels *
+        (sound.stream.sampleSize / 8);
+}
+
+std::size_t image_bytes(const ::Image &image) {
+    return static_cast<std::size_t>(
+        std::max(0, GetPixelDataSize(image.width, image.height, image.format)));
+}
+
 void count_payload(ResourceCensus &census, const SlotData &slot) {
     const void *p = slot.payload.get();
     switch (slot.kind) {
@@ -343,18 +364,11 @@ void count_payload(ResourceCensus &census, const SlotData &slot) {
             count_texture(census, static_cast<const rmp::SheetData *>(p)->texture,
                           slot.name);
             break;
-        case ResourceKind::RENDER_TEXTURE: {
-            const auto &target = *static_cast<const RenderTexture2D *>(p);
+        case ResourceKind::RENDER_TEXTURE:
             ++census.render_textures;
-            census.render_texture_bytes += texture_bytes(target.texture);
-            // The depth raylib gives a render texture: a 24-bit renderbuffer,
-            // taken as four bytes a pixel, as drivers store it.
-            if (target.depth.id != 0)
-                census.render_texture_bytes +=
-                    static_cast<std::size_t>(target.depth.width) *
-                    static_cast<std::size_t>(target.depth.height) * 4;
+            census.render_texture_bytes +=
+                render_texture_bytes(*static_cast<const RenderTexture2D *>(p));
             break;
-        }
         case ResourceKind::FONT:
             ++census.fonts;
             census.font_bytes += texture_bytes(static_cast<const ::Font *>(p)->texture);
@@ -362,23 +376,17 @@ void count_payload(ResourceCensus &census, const SlotData &slot) {
         case ResourceKind::SHADER:
             ++census.shaders;
             break;
-        case ResourceKind::SOUND: {
-            const auto &sound = *static_cast<const ::Sound *>(p);
+        case ResourceKind::SOUND:
             ++census.sounds;
-            census.sound_bytes += static_cast<std::size_t>(sound.frameCount) *
-                sound.stream.channels * (sound.stream.sampleSize / 8);
+            census.sound_bytes += sound_bytes(*static_cast<const ::Sound *>(p));
             break;
-        }
         case ResourceKind::MUSIC:
             ++census.music;
             break;
-        case ResourceKind::IMAGE: {
-            const auto &image = *static_cast<const ::Image *>(p);
+        case ResourceKind::IMAGE:
             ++census.images;
-            census.image_bytes += static_cast<std::size_t>(
-                std::max(0, GetPixelDataSize(image.width, image.height, image.format)));
+            census.image_bytes += image_bytes(*static_cast<const ::Image *>(p));
             break;
-        }
     }
 }
 
