@@ -189,6 +189,30 @@ void watch_vsync(bool asked);
 int vsync_capped();
 void reset_vsync_watch_for_tests();
 
+// The frame record (Omar, 2026-12-19): `rmp run perf` starts the game's
+// release with RMP_PERF_FRAMES naming a file, and prints from it, when the game
+// ends, how long its frames took. begin_frame_record() is handed that name by
+// begin_run() -- empty when it is not set, and then nothing is noted;
+// frame_drawn() notes the time from the frame drawn before, frame_skipped()
+// starts the count again (a minimized or paused window is not a frame the
+// player waited for), and end_frame_record(), from begin_stop() while the
+// window is still open, writes a header and a line a frame in milliseconds.
+inline constexpr std::size_t MOST_RECORDED_FRAMES = std::size_t{ 1 }
+    << 22; // 19 h at 60 Hz
+struct FrameRecordHeader {
+    int refresh = 0; // the screen's rate; 0 = unknown
+    bool vsync = false; // [window] vsync
+    int fps = 0; // [window] fps, the cap the .toml asked for
+    int capped = 0; // what the vsync watch capped at; 0 = left alone
+};
+void begin_frame_record(std::string_view path);
+// False when the file could not be written, said with a WARNING; true, and
+// nothing written, when no record was begun.
+bool end_frame_record();
+std::span<const float> recorded_frames(); // in seconds, for tests
+// What the header says, from raylib and the .toml or from a test.
+void set_frame_record_provider(rmp::Callback<FrameRecordHeader &> header);
+
 // --- console.cpp -----------------------------------------------------------
 // The Linux console back, however a DRM/KMS game ends. guard_console() runs
 // before InitWindow: on a DRM/KMS build it remembers the terminal raylib is

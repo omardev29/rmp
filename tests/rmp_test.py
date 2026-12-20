@@ -1219,7 +1219,8 @@ class RunRrTest(unittest.TestCase):
                 (["run", "rr"], {"system": "Darwin"}, "rr records on Linux only, and this is Darwin"),
                 (["run", "rr", "sudo"], {}, "sudo or rr, not both"),
                 (["run", "rr", "rr"], {}, "each word once"),
-                (["run", "fast"], {}, "rmp run takes rr, release, sudo or windows, not 'fast'"),
+                (["run", "fast"], {},
+                 "rmp run takes perf, rr, release, sudo or windows, not 'fast'"),
                 (["run", "rr"], {"sanitize": ["valgrind"]}, "valgrind and rr cannot both run")):
             with self.subTest(args=args, kw=kw):
                 status, out = self.run_it(args, **kw)
@@ -1229,6 +1230,130 @@ class RunRrTest(unittest.TestCase):
                 if "valgrind" not in says:
                     self.assertNotIn(["cmake", "--preset", "debug"],
                                      [argv for argv, _ in self.calls])
+
+
+class RunPerfTest(unittest.TestCase):
+    """`rmp run perf` (Omar, 2026-12-19): the game's release, played as the
+    .toml says, and how long its frames took when it ends -- from the file
+    the framework's frame record writes (RMP_PERF_FRAMES) and the renderer
+    raylib names in the log."""
+
+    @staticmethod
+    def record(frames, refresh=60, vsync=1, fps=0, capped=0):
+        return (f"rmp-perf 1\nrefresh {refresh}\nvsync {vsync}\nfps {fps}\ncapped {capped}\n"
+                f"frames {len(frames)}\n" + "".join(f"{f:.4f}\n" for f in frames))
+
+    def summary(self, frames, renderer="NVIDIA GeForce RTX 3060/PCIe/SSE2", **head):
+        return "\n".join(rmp.perf_summary("demo", rmp.read_frame_record(
+            self.record(frames, **head)), renderer))
+
+    def test_a_record_reads_back(self):
+        r = rmp.read_frame_record(self.record([16.6667, 17.0], refresh=144, capped=144))
+        self.assertEqual((r.refresh, r.vsync, r.fps, r.capped), (144, True, 0, 144))
+        self.assertEqual(r.frames, [16.6667, 17.0])
+
+    def test_a_record_that_is_not_one_is_refused_with_what_is_wrong(self):
+        good = self.record([1.0, 2.0])
+        for bad, says in ((good.replace("rmp-perf 1", "rmp-perf 2"), "rmp-perf 1"),
+                          (good.replace("refresh 60", "refresh sixty"), "refresh sixty"),
+                          (good.replace("capped 0", "cap 0"), "names"),
+                          (good.replace("frames 2", "frames 3"), "says 3 frames and holds 2"),
+                          (good.replace("2.0000", "two"), "not a number"), ("", "rmp-perf 1")):
+            with self.subTest(says=says):
+                with self.assertRaises(rmp.Refused) as caught:
+                    rmp.read_frame_record(bad)
+                self.assertIn(says, str(caught.exception))
+
+    def test_the_numbers_leave_the_start_out(self):
+        # The start (loading, the first textures), then a steady game with a
+        # few slow frames at the end.
+        frames = [100.0] * rmp.PERF_WARMUP + [10.0] * 97 + [20.0, 30.0, 40.0]
+        out = self.summary(frames)
+        self.assertIn(f"{len(frames)} frames", out)
+        self.assertIn(f"the first {rmp.PERF_WARMUP} left out", out)
+        self.assertIn("median 10.00 ms", out)
+        self.assertIn("worst 40.00", out)
+        self.assertIn("p95 10.00", out)
+        self.assertIn("p99 30.00", out)
+        self.assertIn("median 100.0", out)  # frames a second
+        self.assertIn("1 % low 25.0", out)  # the slowest frame of 100: 40 ms
+        self.assertIn("renderer NVIDIA GeForce RTX 3060/PCIe/SSE2", out)
+        self.assertNotIn("limit", out)
+
+    def test_a_short_run_keeps_every_frame(self):
+        out = self.summary([10.0] * 20)
+        self.assertNotIn("left out", out)
+        self.assertIn("median 10.00 ms", out)
+        self.assertIn("no frame was drawn", "\n".join(rmp.perf_summary(
+            "demo", rmp.read_frame_record(self.record([])), None)))
+
+    def test_it_says_what_held_the_game_back(self):
+        self.assertIn("vsync: the frames come at the screen's 60 Hz",
+                      self.summary([16.6667] * 100, refresh=60, vsync=1))
+        self.assertIn("[window] fps = 30 caps the game",
+                      self.summary([33.3333] * 100, vsync=0, fps=30))
+        self.assertIn("capped at 144 FPS", self.summary([6.9444] * 100, refresh=144, capped=144))
+        self.assertNotIn("limit", self.summary([5.0] * 100, refresh=60, vsync=1))
+
+    def test_the_renderer_says_when_it_is_software(self):
+        self.assertIn("software: drawn on the processor",
+                      self.summary([5.0] * 10, renderer="llvmpipe (LLVM 19.1.7, 256 bits)"))
+        self.assertIn("not named", self.summary([5.0] * 10, renderer=None))
+        # One list of the OpenGL that draw in software, here and in the report.
+        sys.path.insert(0, str(REPO))
+        from tools import perf_check
+        self.assertEqual(rmp.SOFTWARE_GL.pattern, perf_check.SOFTWARE_GL.pattern)
+
+    def run_it(self, args, wrote=True, code=0):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = fake_project(Path(tmp) / "g")
+            started = []
+
+            def tee(ctx, argv, env, path):
+                started.append((argv, env, path))
+                if wrote:
+                    Path(env["RMP_PERF_FRAMES"]).write_text(self.record([12.5] * 100))
+                path.write_text("INFO:     > Renderer: AMD Radeon RX 7600 (radeonsi)\n")
+                return subprocess.CompletedProcess(argv, code)
+
+            answers = {"tools/configure.py --print-name": (0, "demo\n")}
+            with windows(False), console(drm="0"), recording(answers) as rec, \
+                    quiet() as printed, contextlib.redirect_stderr(printed), \
+                    unittest.mock.patch.object(rmp, "tee_run", side_effect=tee):
+                try:
+                    status = rmp.main(args, cwd=game)
+                except SystemExit as stop:
+                    status = stop.code
+            self.calls, self.started, self.game = rec.calls, started, game
+            return status, printed.getvalue()
+
+    def test_perf_plays_the_release_and_prints_the_numbers(self):
+        for args in (["run", "perf"], ["run", "perf", "release"], ["run", "release", "perf"]):
+            with self.subTest(args=args):
+                status, out = self.run_it(args)
+                self.assertEqual(status, 0, out)
+                self.assertIn(["cmake", "--preset", "release"], [a for a, _ in self.calls])
+                argv, env, log = self.started[0]
+                self.assertTrue(str(argv[-1]).endswith(str(Path("build/release/demo"))), argv)
+                frames = Path(env["RMP_PERF_FRAMES"])
+                self.assertTrue(frames.is_absolute())  # a release changes into its folder
+                self.assertEqual(frames.parent, (self.game / rmp.PERF_RUN_DIR).resolve())
+                self.assertIn("renderer AMD Radeon RX 7600 (radeonsi)", out)
+                self.assertIn("median 12.50 ms", out)
+                self.assertIn("mean 80.0", out)
+
+    def test_perf_and_rr_are_one_or_the_other(self):
+        status, out = self.run_it(["run", "perf", "rr"])
+        self.assertEqual(status, rmp.USAGE, out)
+        self.assertIn("perf or rr", out)
+        self.assertEqual(self.started, [])
+
+    def test_a_game_that_wrote_no_frames_says_so_with_its_status(self):
+        status, out = self.run_it(["run", "perf"], wrote=False, code=3)
+        self.assertEqual(status, 3, out)
+        self.assertIn("wrote no frames", out)
+        status, out = self.run_it(["run", "perf"], wrote=False, code=0)
+        self.assertEqual(status, rmp.FAILED, out)
 
 
 class ValgrindRunTest(unittest.TestCase):
@@ -3531,8 +3656,6 @@ class StagesAgreeWithLintTest(unittest.TestCase):
         "fuzz": "deep",
         # Hours of Mull and mutmut: every Sunday, one job a module.
         "mutation": "deep.yml/mutation",
-        # The performance suite: eight runners, a group each, beside lint.
-        "perf": "perf",
     }
     # The steps of a stage that run in a job other than the stage's own, each
     # with why. A step is named by its token: the script and the words after it.
@@ -3544,12 +3667,15 @@ class StagesAgreeWithLintTest(unittest.TestCase):
     # A step CI runs in shards: once for everything here, once a shard there.
     # `mutation.sh all` is every module `mutation.sh run` takes, one job each
     # (deep.yml lists them with `mutation.sh modules`).
-    SHARDED = {"tools/mutation.sh all": "tools/mutation.sh run",
-               # every group perf_check.py has, `rmp ci perf GROUP` one a runner
-               "tools/perf_check.py run {args}": "tools/perf_check.py run"}
+    SHARDED = {"tools/mutation.sh all": "tools/mutation.sh run"}
     # The stages no CI job runs, each with why.
     NOT_A_CHECK = {"render-update": "a recording of the golden hash, not a check",
-                   "e2e-update": "a recording of the e2e goldens, not a check"}
+                   "e2e-update": "a recording of the e2e goldens, not a check",
+                   # Omar, 2026-12-19: this machine's frame times, on its GPU
+                   # when it has one -- a report, not a check. The budget is
+                   # the perf job's, `rmp ci perf GROUP` (tools/ci/perf.sh),
+                   # eight runners on the software renderer.
+                   "perf": "a report of this machine's frame times, not a check"}
 
     def tokens(self, stage):
         out = []
@@ -4668,7 +4794,9 @@ class NewTest(unittest.TestCase):
         self.assertTrue((self.game / "tests" / "smoke_test.h").is_file())
         # Of tests/, the CI hook and the game's own tests, and nothing else.
         self.assertEqual(sorted(p for p in have.split() if p.startswith("tests/")),
-                         ["tests/game/main_menu_test.cpp", "tests/smoke_test.h"])
+                         ["tests/game/main_menu_test.cpp", "tests/perf.cmake",
+                          "tests/perf/perf_raylib.c", "tests/perf/perf_rmp.cpp",
+                          "tests/perf/resources/bunny.png", "tests/smoke_test.h"])
 
     def test_it_brings_its_own_tests_and_what_builds_them(self):
         """tests/game/ is the game's: doctest comes with it, and the CMake

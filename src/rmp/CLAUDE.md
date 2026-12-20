@@ -16,9 +16,10 @@ change is wrong, not the test. If a change makes an invariant below false,
 take the optimisation out in the same commit -- a slower framework is a bug
 report; a framework that skips a hook is a game that breaks in silence.
 
-**How it is measured.** `tools/perf_check.py` (`rmp test perf`, CI's `perf`
-job, eight runners) plays 22 cases against plain raylib and holds them to
-`tools/perf_budget.txt`. A change here that moves a line moves it in the same
+**How it is measured.** `tools/perf_check.py` (`rmp ci perf GROUP`, CI's
+`perf` job, eight runners) plays 22 cases against plain raylib and holds them
+to `tools/perf_budget.txt`; `rmp test perf` reports what this machine does,
+on its GPU when it has one, and holds nothing. A change here that moves a line moves it in the same
 pull request, with the before and after in its description.
 
 ---
@@ -230,9 +231,11 @@ it is first used. A game with no menu is about 280 KB smaller.
 1. Read the section above for every file you touched.
 2. `rmp test` (the unit tests and the properties above run there) and, in the
    pinned image, `./rmp ci tidy` and `rmp test coverage`.
-3. `rmp test perf` for a change in a hot path -- the collision pass, the
-   walks, `update()`, `draw()`, the assets -- and the new lines of
-   `tools/perf_budget.txt` in the same pull request when they move.
+3. `rmp ci perf GROUP` in the pinned image (`tools/dev_shell.sh`) for a
+   change in a hot path -- the collision pass, the walks, `update()`,
+   `draw()`, the assets -- and the new lines of `tools/perf_budget.txt` in
+   the same pull request when they move; `rmp test perf` says what it does
+   on this machine's GPU.
 4. A new optimisation gets a section here, a `CRITICAL`/`WARNING` comment that
    names it, and a test that compares it with the plain way -- seen red on a
    copy that breaks it.

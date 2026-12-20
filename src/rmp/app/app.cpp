@@ -28,6 +28,7 @@
 
 #include <chrono> // the value rmp::random is seeded from
 #include <cstdlib>
+#include <string_view>
 #include <cstring>
 #include <filesystem> // the executable's folder, wide on Windows
 #include <memory> // std::exit() on the iOS CI path
@@ -286,6 +287,12 @@ void begin_run() {
     // the game's. Told before anything is loaded, so an example with its own
     // resources/ reads its own. See resources_root() in internal.h.
     rmp::assets::detail::set_resources_root(RMP_RESOURCES_PATH);
+    // `rmp run perf`: the file its frames are written to when the run ends
+    // (the frame record, src/rmp/internal.h). An absolute path, since a
+    // desktop release changes into its own folder below.
+    // NOLINTNEXTLINE(custom-rmp-raw-pointer): what getenv() hands back, copied at once
+    const char *perf = std::getenv("RMP_PERF_FRAMES");
+    begin_frame_record(perf != nullptr ? std::string_view(perf) : std::string_view());
 #if defined(RMP_DIALOGUE_EMBEDDED)
     // The game's .yarn, compiled when it was built ([dialogue] build).
     rmp::dialogue::detail::set_embedded(rmp::dialogue::detail::embedded_programs());
@@ -440,6 +447,9 @@ void end_frame() {
 // releasing the table after the window is a segfault on the way out, and only
 // under xvfb -- a real driver tolerates it and says nothing.
 void begin_stop() {
+    // The frame record first, while the window is open: its header says the
+    // screen's rate (`rmp run perf`).
+    (void)end_frame_record();
     // ORDER, and every step of it was paid for once.
     //
     //   scenes first. A scene can hold an rmp::Texture as a member, and its

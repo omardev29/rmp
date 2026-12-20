@@ -23,11 +23,14 @@
 
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <vector>
 #include <string>
 #include <limits>
 #include <optional>
+#include <sstream>
 
 namespace {
 
@@ -632,5 +635,118 @@ TEST_SUITE("app: the vsync watch") {
         CHECK(w.caps.empty());
         draw_frames(2);
         CHECK(w.caps.size() == 1);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The frame record (src/rmp/internal.h): what `rmp run perf` reads when the
+// game ends -- how long each drawn frame took, after a header.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// A clock that moves when the test says, a header the test chose, and the
+// record ended however the case went.
+struct Recorded {
+    Recorded() {
+        rmp::app::detail::reset_pace_for_tests();
+        rmp::app::detail::set_fixed_delta(0);
+        rmp::app::detail::set_clock_provider(
+            [this](rmp::app::detail::ClockReading &r) { r.now = now; }, [](double) {});
+        rmp::app::detail::set_frame_record_provider(
+            [](rmp::app::detail::FrameRecordHeader &h) {
+                h = { .refresh = 144, .vsync = true, .fps = 0, .capped = 144 };
+            });
+    }
+    ~Recorded() {
+        rmp::app::detail::begin_frame_record({});
+        rmp::app::detail::set_frame_record_provider({});
+        rmp::app::detail::set_clock_provider({}, {});
+        rmp::app::detail::reset_pace_for_tests();
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+    }
+    Recorded(const Recorded &) = delete;
+    Recorded &operator=(const Recorded &) = delete;
+    Recorded(Recorded &&) = delete;
+    Recorded &operator=(Recorded &&) = delete;
+
+    void draw_at(double seconds) {
+        now = seconds;
+        rmp::app::detail::frame_drawn();
+    }
+    [[nodiscard]] std::string written() const {
+        const std::ifstream in(path);
+        std::stringstream all;
+        all << in.rdbuf();
+        return all.str();
+    }
+
+    double now = 0;
+    std::string path =
+        (std::filesystem::temp_directory_path() / "rmp_clock_test_frames.txt").string();
+};
+
+} // namespace
+
+TEST_SUITE("app: the frame record") {
+    TEST_CASE_FIXTURE(Recorded, "each drawn frame is the time from the one before") {
+        rmp::app::detail::begin_frame_record(path);
+        draw_at(1.0); // the first: nothing before it to time it from
+        draw_at(1.016);
+        draw_at(1.05);
+        const std::span<const float> frames = rmp::app::detail::recorded_frames();
+        REQUIRE(frames.size() == 2);
+        CHECK(frames[0] == doctest::Approx(0.016).epsilon(1e-4));
+        CHECK(frames[1] == doctest::Approx(0.034).epsilon(1e-4));
+    }
+
+    TEST_CASE_FIXTURE(Recorded, "a skipped frame starts the count again") {
+        rmp::app::detail::begin_frame_record(path);
+        draw_at(1.0);
+        draw_at(1.016);
+        rmp::app::detail::frame_skipped(0); // minimized: the wait is not a frame
+        draw_at(5.0);
+        draw_at(5.02);
+        const std::span<const float> frames = rmp::app::detail::recorded_frames();
+        REQUIRE(frames.size() == 2);
+        CHECK(frames[1] == doctest::Approx(0.02).epsilon(1e-4));
+    }
+
+    TEST_CASE_FIXTURE(Recorded,
+                      "the end writes the header and a line a frame in milliseconds") {
+        rmp::app::detail::begin_frame_record(path);
+        draw_at(2.0);
+        draw_at(2.0125);
+        draw_at(2.025);
+        CHECK(rmp::app::detail::end_frame_record());
+        CHECK(written() ==
+              "rmp-perf 1\nrefresh 144\nvsync 1\nfps 0\ncapped 144\nframes 2\n"
+              "12.5000\n12.5000\n");
+        // Written once: the record is over.
+        CHECK(rmp::app::detail::recorded_frames().empty());
+        std::filesystem::remove(path);
+        CHECK(rmp::app::detail::end_frame_record());
+        CHECK_FALSE(std::filesystem::exists(path));
+    }
+
+    TEST_CASE_FIXTURE(Recorded, "with no file named nothing is noted or written") {
+        rmp::app::detail::begin_frame_record({});
+        draw_at(1.0);
+        draw_at(1.016);
+        CHECK(rmp::app::detail::recorded_frames().empty());
+        CHECK(rmp::app::detail::end_frame_record());
+        CHECK_FALSE(std::filesystem::exists(path));
+    }
+
+    TEST_CASE_FIXTURE(Recorded,
+                      "a file that cannot be written is said, and the run goes on") {
+        rmp::app::detail::begin_frame_record(
+            (std::filesystem::temp_directory_path() / "no-such-folder" / "frames.txt")
+                .string());
+        draw_at(1.0);
+        draw_at(1.016);
+        CHECK_FALSE(rmp::app::detail::end_frame_record());
+        CHECK(rmp::app::detail::recorded_frames().empty());
     }
 }

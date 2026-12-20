@@ -174,6 +174,17 @@ private:
 class Perf : public rmp::Scene {
 public:
     void _ready() override {
+        // `rmp test perf` on a GPU (tools/perf_check.py): nothing waits for
+        // the screen, whatever [window] vsync and fps say -- plain raylib's
+        // program never asks for either.
+        // Never on the web, where the browser paces the frame
+        // (NoSetTargetFpsOnTheWebTest); the suite does not build there.
+#if !defined(PLATFORM_WEB) && !defined(__EMSCRIPTEN__)
+        if (env("PERF_VSYNC_OFF") == "1") {
+            ClearWindowState(FLAG_VSYNC_HINT);
+            SetTargetFPS(0);
+        }
+#endif
         _case = env("PERF_CASE").value_or("static");
         _n = env_int("PERF_N", 0);
         _warm = env_int("PERF_WARM", 10);

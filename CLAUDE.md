@@ -1012,11 +1012,29 @@ here so that nobody "fixes" one back.
   (`ccr-efc98317-t8ebp2-x`). The log names each runner's processor
   (`PERF_MACHINE`). The instructions
   gate only in the pinned image; the perf job refuses to run without valgrind.
-  `rmp test perf [GROUP...]` plays the eight groups on one machine, CI's
-  `perf` job one a runner, eight side by side on every push and pull request,
+  The budget is `rmp ci perf GROUP`'s alone (Omar, 2026-12-19): CI's `perf`
+  job, a group a runner, eight side by side on every push and pull request,
   and a release waits for it; `perf-budget`, in `rmp test` and the lint job,
   holds the file to the cases. After a run, `gh run view RUN --log | python3
   tools/perf_check.py --update -` is the one commit, with the reason.
+  **And a game measures itself with the same tools** (Omar, 2026-12-19):
+  `rmp test perf [GROUP...]` -- a game's copy carries `tests/perf/` and
+  `tools/perf_check.py` -- reports the suite's frame times on this machine,
+  the framework's beside plain raylib's, with frames a second: on its GPU
+  when a desktop build opens a window on one (nothing waiting for vsync), and
+  on raylib's software renderer when it has none or the only OpenGL is a
+  software one (llvmpipe, SwiftShader...), saying which and why;
+  `RMP_PERF_RENDERER=gpu|software` chooses. A report, never a gate. `rmp test
+  perf bench` puts raylib 6.2 as released beside them, with and without
+  collisions: downloaded once into `build/perf-upstream/`, pinned by its
+  sha256 (`UPSTREAM_SHA256`; a download that is not it is never extracted)
+  and built by raylib's own CMake, or the copy `RMP_PERF_UPSTREAM` names.
+  `rmp run perf` plays the game's release as its `.toml` says and, when it
+  ends, prints its frame times -- median, p95, p99, the worst, the frames a
+  second and the slowest 1 %, the first 30 frames left out -- the renderer
+  raylib named, and whether vsync or `[window] fps` held it back: the
+  framework writes each frame's time to the file `RMP_PERF_FRAMES` names
+  (the frame record, `src/rmp/internal.h`), and nothing when it names none.
 - **What is fast because it is fragile is written down where it lives**
   (Omar, 2026-12-17). `src/rmp/CLAUDE.md` names every optimisation of the
   framework that a plausible edit breaks -- the collision pass's pair filter

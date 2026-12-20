@@ -103,7 +103,11 @@ int main(void) {
      * the environment. */
     if (n < 0 || n > MAX_OBJECTS || frames < 1 || frames >= MAX_FRAMES) return 1;
 
-    SetTraceLogLevel(LOG_WARNING);
+    /* raylib's INFO lines only when tools/perf_check.py asks, to read the
+       renderer raylib names when the window opens (`rmp test perf` looking for
+       a GPU); nothing is logged in the frames measured either way. */
+    const char *info = getenv("PERF_LOG_INFO");
+    SetTraceLogLevel(info != NULL && info[0] == '1' ? LOG_INFO : LOG_WARNING);
     InitWindow(width, height, "perf_raylib");
     Texture2D bunny = LoadTexture(RMP_PERF_RESOURCES "bunny.png");
     Camera2D camera = { 0 };

@@ -27,9 +27,14 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <memory>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace rmp::app::detail {
 
@@ -217,8 +222,84 @@ void begin_pace() {
 
 Pace pace() { return pacing.now; }
 
+namespace {
+
+// The frame record -- see internal.h. Empty `path`: no record. Not constant-
+// initialised like the clock (a string and a vector), and nothing reads it
+// before begin_run().
+struct {
+    std::string path;
+    std::vector<float> seconds;
+    double last = 0; // read_clock().now at the frame drawn before; 0 = none
+} record;
+
+rmp::Callback<FrameRecordHeader &> &record_header() {
+    static rmp::Callback<FrameRecordHeader &> header;
+    return header;
+}
+
+FrameRecordHeader read_record_header() {
+    FrameRecordHeader h;
+    if (record_header()) {
+        record_header()(h);
+        return h;
+    }
+    // RMP_COVERAGE_OFF(a window: the unit tests have none, and raylib asks GLFW for the window's monitor)
+    h.refresh = GetMonitorRefreshRate(GetCurrentMonitor());
+    h.vsync = RMP_WINDOW_VSYNC != 0;
+    h.fps = RMP_WINDOW_FPS;
+    h.capped = vsync_capped();
+    return h;
+    // RMP_COVERAGE_ON
+}
+
+// C's stdio, closed by its handle (tools/style_check.sh S8: no iostreams).
+struct Close {
+    // The deleter IS the owner: this is where an owning FILE * ends.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory,custom-rmp-raw-pointer)
+    void operator()(std::FILE *file) const { std::fclose(file); }
+};
+
+} // namespace
+
+void begin_frame_record(const std::string_view path) {
+    record.path.assign(path);
+    record.seconds.clear();
+    record.last = 0;
+    if (!record.path.empty()) record.seconds.reserve(4096);
+}
+
+std::span<const float> recorded_frames() { return record.seconds; }
+
+void set_frame_record_provider(rmp::Callback<FrameRecordHeader &> header) {
+    record_header() = std::move(header);
+}
+
+bool end_frame_record() {
+    if (record.path.empty()) return true;
+    const std::string path = std::exchange(record.path, {});
+    const FrameRecordHeader h = read_record_header();
+    const std::unique_ptr<std::FILE, Close> file(std::fopen(path.c_str(), "w"));
+    bool ok = file != nullptr;
+    if (ok) {
+        ok = std::fprintf(
+                 file.get(),
+                 "rmp-perf 1\nrefresh %d\nvsync %d\nfps %d\ncapped %d\nframes %zu\n",
+                 h.refresh, h.vsync ? 1 : 0, h.fps, h.capped, record.seconds.size()) > 0;
+        for (const float s : record.seconds)
+            ok = ok &&
+                std::fprintf(file.get(), "%.4f\n", static_cast<double>(s) * 1000.0) > 0;
+    }
+    record.seconds.clear();
+    // A condition of the machine (a folder nobody can write), not a mistake of
+    // the game's: a TraceLog, never RMP_REPORT_ONCE.
+    if (!ok) TraceLog(LOG_WARNING, "APP: rmp run perf: could not write %s", path.c_str());
+    return ok;
+}
+
 void frame_skipped(const double seconds) {
     timing.drawn = 0;
+    record.last = 0;
     // Under a fixed step (the e2e driver, a test) nothing waits: the frames
     // are as long as the step says, however long the machine took.
     // And only with a window: without one raylib's clock stands at 0, and
@@ -228,6 +309,11 @@ void frame_skipped(const double seconds) {
 
 void frame_drawn() {
     if (timing.drawn < 2) ++timing.drawn;
+    if (record.path.empty()) return;
+    const double now = read_clock().now;
+    if (record.last > 0 && record.seconds.size() < MOST_RECORDED_FRAMES)
+        record.seconds.push_back(static_cast<float>(now - record.last));
+    record.last = now;
 }
 
 // ---------------------------------------------------------------------------
