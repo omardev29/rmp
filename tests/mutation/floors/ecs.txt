@@ -1,0 +1,10 @@
+# rmp::ecs: the instanced crowd's fallback, the grid over a game's own boxes
+# and move_box() through the map. The instanced draw call itself is OpenGL,
+# which no mutation run has (RMP_COVERAGE_OFF in ecs.cpp says the same): its
+# mutants are tests/ui_render_test.cpp's, seen red by hand (the pull request
+# that brought it lists them).
+kind     cxx
+sources  src/rmp/ecs/ecs.cpp
+tests    unit_test -ts=ecs*
+tests    property_test -ts=*ecs
+floor    0
