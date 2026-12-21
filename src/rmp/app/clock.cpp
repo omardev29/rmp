@@ -193,6 +193,8 @@ WindowState window_state() {
     return w;
 }
 
+bool window_open() { return read_clock().window; }
+
 void set_clock_provider(rmp::Callback<ClockReading &> reading,
                         rmp::Callback<double> wait) {
     clock_host.reading = std::move(reading);

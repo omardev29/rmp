@@ -122,7 +122,9 @@ rmp::Tilemap map_of(const std::vector<std::string> &rows) {
     layer.height = static_cast<int>(rows.size());
     layer.cell_width = CELL;
     layer.cell_height = CELL;
-    layer.gids.assign(static_cast<std::size_t>(layer.width * layer.height), 0);
+    layer.gids.assign(static_cast<std::size_t>(layer.width) *
+                          static_cast<std::size_t>(layer.height),
+                      0);
     for (const std::string &row : rows) {
         for (const char c : row) layer.solid_cells.push_back(c == '#');
     }
@@ -443,13 +445,14 @@ TEST_SUITE("ecs: grid") {
         std::vector<int> found(THREADS, 0);
         {
             std::vector<std::jthread> workers;
+            workers.reserve(THREADS);
             for (int w = 0; w < THREADS; ++w) {
                 workers.emplace_back([&, w] {
                     const rmp::ecs::Grid &shared = grid;
                     std::vector<std::uint32_t> out;
                     for (std::size_t round = 0; round < 3; ++round) {
-                        for (std::size_t i = static_cast<std::size_t>(w);
-                             i < areas.size(); ++i) {
+                        for (auto i = static_cast<std::size_t>(w); i < areas.size();
+                             ++i) {
                             shared.query(areas[i], out);
                             if (out != want_areas[i])
                                 ++wrong[static_cast<std::size_t>(w)];
@@ -474,9 +477,10 @@ TEST_SUITE("ecs: grid") {
         // The corner rule: a box is taken in the first cell its span and the
         // area's share, never in each cell it sits in.
         std::vector<Rectangle> boxes;
+        boxes.reserve(201);
         for (int i = 0; i < 200; ++i)
-            boxes.push_back({ static_cast<float>(i % 20) * 10,
-                              static_cast<float>(i / 20) * 10, 4, 4 });
+            const int row = i / 20;
+            boxes.push_back({ static_cast<float>(i % 20) * 10, static_cast<float>(row * 10), 4, 4 });
         boxes.push_back({ -5, -5, 500, 500 }); // 200: over every cell there is
         rmp::ecs::Grid grid;
         grid.build(boxes);

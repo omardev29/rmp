@@ -37,6 +37,13 @@ what is ours.
 |---|---|
 | [01_actions](input/01_actions/src/main.cpp) | Named actions with as many bindings as you like, eight-direction movement in one call, and the routing that stops a finger on a UI button from also firing the gun — which costs no code at all. |
 
+## [`ecs/`](ecs) — `rmp::ecs`
+
+| | |
+|---|---|
+| [01_crowd](ecs/01_crowd/src/main.cpp) | A thousand dots and not one `rmp::Object`: a structure of arrays -- one `std::vector` a field -- moved in one loop, collided through `rmp::ecs::Grid` and drawn by one `rmp::ecs::SpriteBatch` under the scene's camera. What a game does when its objects ARE the frame. |
+| [02_flecs](ecs/02_flecs/src/main.cpp) | A swarm in Flecs on four threads: entities, components and systems, one of which lets every unit count its neighbours by querying the same `rmp::ecs::Grid` from every worker. Flecs is compiled in because the code includes `<flecs.h>`; a game asks for it with `[ecs] flecs = true`. |
+
 ## [`ui/`](ui) — `rmp::ui`
 
 | | |

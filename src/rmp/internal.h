@@ -139,6 +139,10 @@ struct ClockReading {
 };
 void set_clock_provider(rmp::Callback<ClockReading &> reading,
                         rmp::Callback<double> wait);
+// Whether a window is open, as the clock reads it: what draws outside the
+// frame -- rmp::ecs's batches, which a game may draw or free with none --
+// asks this, and not raylib, so that it goes through the clock's seam.
+bool window_open();
 
 // [window] pause_unfocused, which a test can change.
 void set_pause_unfocused(bool pause);

@@ -32,6 +32,7 @@ src/rmp/dialogue/yarn_markup.cpp 92
 src/rmp/dialogue/yarn_parse.cpp  86
 src/rmp/dialogue/yarn_value.cpp  88
 src/rmp/dialogue/yarn_vm.cpp     87
+src/rmp/ecs/ecs.cpp              86
 src/rmp/input/input.cpp          93
 src/rmp/internal.h               100
 src/rmp/random/random.cpp        100

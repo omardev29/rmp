@@ -1869,6 +1869,7 @@ void a_crowd_is_one_draw_call() {
     // what its buffers held: the same pixels as raylib's one by one.
     for (const int count : { 50000, 7, 300000 }) {
         std::vector<SpriteInstance> sprites;
+        sprites.reserve(static_cast<std::size_t>(count));
         for (int i = 0; i < count; ++i) {
             sprites.push_back(
                 { .position = { static_cast<float>((i * 7) % WIDTH),

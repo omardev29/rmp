@@ -26,6 +26,7 @@
 #include <rmp/ecs.h>
 #include <rmp/tilemap.h> // Tilemap::solid_in()
 
+#include "../internal.h" // window_open(), the clock's seam
 #include "../tilemap/tilemap_internal.h" // smallest_cell()
 #include "ecs_internal.h"
 
@@ -73,7 +74,7 @@ struct BatchBuffers {
     // nothing to unload, and calling OpenGL then would be a call through
     // function pointers into a context that is gone.
     ~BatchBuffers() {
-        if (!IsWindowReady()) return;
+        if (!rmp::app::detail::window_open()) return;
         for (const Ring &ring : rings) {
             if (ring.vao != 0) rlUnloadVertexArray(ring.vao);
             if (ring.vbo != 0) rlUnloadVertexBuffer(ring.vbo);
@@ -347,7 +348,7 @@ void rects_one_by_one(std::span<const SpriteInstance> rects) {
 
 void draw_with(detail::BatchBuffers &buffers, const Texture2D &texture,
                std::span<const SpriteInstance> sprites) {
-    if (sprites.empty() || texture.id == 0 || !IsWindowReady()) return;
+    if (sprites.empty() || texture.id == 0 || !rmp::app::detail::window_open()) return;
     if (instancing() && ready()) {
         draw_instanced(
             buffers, sprites, texture.id,
@@ -360,7 +361,7 @@ void draw_with(detail::BatchBuffers &buffers, const Texture2D &texture,
 
 void draw_rects_with(detail::BatchBuffers &buffers,
                      std::span<const SpriteInstance> rects) {
-    if (rects.empty() || !IsWindowReady()) return;
+    if (rects.empty() || !rmp::app::detail::window_open()) return;
     if (instancing() && ready()) {
         draw_instanced(buffers, rects, rlGetTextureIdDefault(), { 1, 1 }, true);
         return;
@@ -728,7 +729,7 @@ void query_with(const detail::GridData &g, Rectangle area,
             }
         }
     }
-    std::sort(out.begin(), out.end());
+    std::ranges::sort(out);
 }
 
 } // namespace

@@ -148,7 +148,7 @@ rmp::Tilemap map_of(const MapSpec &m) {
     layer.height = m.h;
     layer.cell_width = m.cell;
     layer.cell_height = m.cell;
-    layer.gids.assign(static_cast<std::size_t>(m.w * m.h), 0);
+    layer.gids.assign(static_cast<std::size_t>(m.w) * static_cast<std::size_t>(m.h), 0);
     layer.solid_cells = m.solid;
     data->layers.push_back(std::move(layer));
     rmp::Tilemap map;
@@ -162,8 +162,8 @@ rmp::Tilemap map_of(const MapSpec &m) {
 rc::Gen<Rectangle> box_near(const MapSpec &m) {
     return rc::gen::exec([m] {
         if (*rc::gen::inRange(0, 10) == 0) return *gen::hostile_rect();
-        const float span_x = static_cast<float>(m.w * m.cell);
-        const float span_y = static_cast<float>(m.h * m.cell);
+        const auto span_x = static_cast<float>(m.w * m.cell);
+        const auto span_y = static_cast<float>(m.h * m.cell);
         const auto quarter = [](float lo, float hi) {
             return lo +
                 static_cast<float>(

@@ -57,7 +57,7 @@ struct SpriteInstance {
     Vector2 origin{}; // from the top left, in pixels: the pivot
     float rotation = 0; // degrees, clockwise
     Rectangle source{}; // texture pixels; no width or height: all of it; negative flips
-    Color tint = WHITE;
+    Color tint = WHITE; // multiplies the texture's colours, as DrawTexturePro()'s does
 };
 
 namespace detail {
@@ -76,6 +76,7 @@ struct GridData; // a Grid's cells and scratch: src/rmp/ecs/ecs.cpp
 // speed. Without a window, draw() does nothing.
 class SpriteBatch {
 public:
+    // An empty batch: nothing is made on the GPU until the first draw().
     SpriteBatch();
     ~SpriteBatch();
     SpriteBatch(SpriteBatch &&other) noexcept;
@@ -83,8 +84,11 @@ public:
     SpriteBatch(const SpriteBatch &) = delete;
     SpriteBatch &operator=(const SpriteBatch &) = delete;
 
+    // No sprites, and the memory kept for the next frame's.
     void clear() { _sprites.clear(); }
+    // Room for `count` sprites before the batch grows.
     void reserve(std::size_t count) { _sprites.reserve(count); }
+    // One sprite more, at the end: drawn over the ones before it.
     void add(const SpriteInstance &sprite) { _sprites.push_back(sprite); }
     // Room for `count` more, at the end, to be written in place: a whole
     // column of a game's arrays copied in one loop, with no check a sprite.
@@ -122,8 +126,8 @@ void draw_rects(std::span<const SpriteInstance> rects);
 // Two boxes that overlap: their indices in the span build() was given, the
 // lower first.
 struct Pair {
-    std::uint32_t a = 0;
-    std::uint32_t b = 0;
+    std::uint32_t a = 0; // the lower index
+    std::uint32_t b = 0; // the higher
 };
 
 // A uniform grid over boxes, the broad phase rmp::Object's collisions use,
@@ -149,6 +153,7 @@ struct Pair {
 // and pairs() change the grid: one thread, and no query while they run.
 class Grid {
 public:
+    // An empty grid: no pairs and nothing found until build().
     Grid();
     ~Grid();
     Grid(Grid &&other) noexcept;
@@ -183,11 +188,11 @@ private:
 
 // Where move_box() left a box, and what stopped it.
 struct Moved {
-    Rectangle box{};
+    Rectangle box{}; // where it ended
     bool left = false; // a solid cell on its left stopped it
-    bool right = false;
+    bool right = false; // one on its right
     bool floor = false; // it landed: a solid cell below stopped it
-    bool ceiling = false;
+    bool ceiling = false; // it hit its head: a solid cell above stopped it
     bool buried = false; // inside solid cells, with no way out: it did not move
 };
 

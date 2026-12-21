@@ -213,7 +213,8 @@ public:
             for (int i = 0; i < _n; ++i) bunny(rng);
         } else if (_case == "ecs_bunnymark") {
             for (int i = 0; i < _n; ++i) {
-                _at.push_back({ rng.next(0, WORLD_WIDTH), rng.next(0, WORLD_HEIGHT / 2) });
+                _at.push_back(
+                    { rng.next(0, WORLD_WIDTH), rng.next(0, WORLD_HEIGHT / 2) });
                 _speed.push_back({ rng.next(-250, 250), rng.next(-250, 250) });
             }
         } else if (_case == "ecs_grid") {
