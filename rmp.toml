@@ -673,6 +673,18 @@ max_elements = 512
 #          "auto"      runtime in a debug build, embedded in a release.
 build = "auto"
 
+[ecs]
+# The pieces for a game that draws a crowd too big for rmp::Object: rmp/ecs.h
+# (instanced sprites, a grid, a box moved through the map) is always there, and
+# works with any entity-component system or plain arrays of the game's own.
+#
+# flecs  true compiles Flecs (thirdparty/flecs, MIT) into the game, so its code
+#        can #include <flecs.h>: the core -- systems, the pipeline, timers,
+#        modules, the C++ API -- and, in a desktop's debug build, the REST
+#        server the explorer at flecs.dev reads. false leaves it out, and a
+#        game that includes it anyway is stopped when CMake configures it.
+flecs = false
+
 [lang]
 # rmp::Text and rmp::lang -- the game in more than one language. A literal the
 # framework is handed ("Play") is looked up in the tables below by its text;

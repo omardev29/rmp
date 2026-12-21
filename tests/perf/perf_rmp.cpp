@@ -7,7 +7,10 @@
 // what "the framework's overhead" is measured against.
 //
 //   PERF_CASE    static, moving, orbit, orbit_collide, behaviors3,
-//                bunnymark, scenes, churn
+//                bunnymark, scenes, churn; and outside the object model,
+//                rmp::ecs as a game with an ECS writes it: ecs_bunnymark
+//                (arrays of bunnies, one SpriteBatch) and ecs_grid (squares
+//                moved in arrays, their pairs from an rmp::ecs::Grid)
 //   PERF_N       how many objects (for scenes: how many scenes, a thousand
 //                objects split between them)
 //   PERF_WARM    frames before the measurement starts
@@ -24,6 +27,7 @@
 #include <rmp/app.h>
 #include <rmp/assets.h>
 #include <rmp/behavior.h>
+#include <rmp/ecs.h>
 #include <rmp/object.h>
 #include <rmp/scene.h>
 
@@ -33,6 +37,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstddef>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -206,6 +211,17 @@ public:
             }
         } else if (_case == "bunnymark") {
             for (int i = 0; i < _n; ++i) bunny(rng);
+        } else if (_case == "ecs_bunnymark") {
+            for (int i = 0; i < _n; ++i) {
+                _at.push_back(
+                    { rng.next(0, WORLD_WIDTH), rng.next(0, WORLD_HEIGHT / 2) });
+                _speed.push_back({ rng.next(-250, 250), rng.next(-250, 250) });
+            }
+        } else if (_case == "ecs_grid") {
+            for (int i = 0; i < _n; ++i) {
+                _at.push_back({ rng.next(0, WORLD_WIDTH), rng.next(0, WORLD_HEIGHT) });
+                _speed.push_back({ rng.next(-120, 120), rng.next(-120, 120) });
+            }
         } else if (_case == "scenes") {
             const int scenes = std::max(1, _n);
             if (scenes > 1) push<Layer>(SCENES_OBJECTS / scenes, scenes - 2);
@@ -226,7 +242,24 @@ public:
             toggle_measurement();
         }
         if (_case == "churn") churn(delta);
+        if (_case == "ecs_bunnymark" || _case == "ecs_grid") move_arrays(delta);
+        if (_case == "ecs_grid") pair_up();
         if (++_frame > _warm + _frames) finish();
+    }
+
+    void _draw() override {
+        if (_case == "ecs_bunnymark") {
+            _batch.clear();
+            for (const Vector2 &at : _at) _batch.add({ .position = at });
+            _batch.draw(_bunny);
+        } else if (_case == "ecs_grid") {
+            _batch.clear();
+            for (std::size_t i = 0; i < _at.size(); ++i)
+                _batch.add({ .position = _at[i],
+                             .size = { 8, 8 },
+                             .tint = colour_of(static_cast<int>(i)) });
+            _batch.draw();
+        }
     }
 
 private:
@@ -241,6 +274,33 @@ private:
             o.add<Lifetime>();
             ++_made;
         }
+    }
+
+    // ecs_*: the bunnies or squares in two arrays, moved and bounced in one
+    // loop -- gravity for the bunnies, as Gravity gives the objects.
+    void move_arrays(float delta) {
+        const bool falls = _case == "ecs_bunnymark";
+        for (std::size_t i = 0; i < _at.size(); ++i) {
+            if (falls) _speed[i].y += 500 * delta;
+            _at[i].x += _speed[i].x * delta;
+            _at[i].y += _speed[i].y * delta;
+            if (_at[i].x < 0 || _at[i].x > WORLD_WIDTH) {
+                _at[i].x = std::clamp(_at[i].x, 0.0f, WORLD_WIDTH);
+                _speed[i].x = -_speed[i].x;
+            }
+            if (_at[i].y < 0 || _at[i].y > WORLD_HEIGHT) {
+                _at[i].y = std::clamp(_at[i].y, 0.0f, WORLD_HEIGHT);
+                _speed[i].y = -_speed[i].y;
+            }
+        }
+    }
+
+    // ecs_grid: every square's box into the grid, and the pairs that touch.
+    void pair_up() {
+        _boxes.clear();
+        for (const Vector2 &at : _at) _boxes.push_back({ at.x, at.y, 8, 8 });
+        _grid.build(_boxes);
+        _touching += _grid.pairs().size();
     }
 
     void bunny(Lcg &rng) {
@@ -265,6 +325,7 @@ private:
         const double mean = _times.empty() ? 0 : sum / static_cast<double>(_times.size());
         std::printf("PERF_DONE case=%s n=%d frames=%d median_ms=%.5f mean_ms=%.5f\n",
                     _case.c_str(), _n, static_cast<int>(_times.size()), median, mean);
+        if (_case == "ecs_grid") std::printf("PERF_PAIRS %zu\n", _touching);
         std::fflush(stdout);
         rmp::app::quit();
     }
@@ -279,6 +340,12 @@ private:
     bool _done = false;
     Lcg _rng;
     rmp::Texture _bunny;
+    std::vector<Vector2> _at; // ecs_*: where each one is
+    std::vector<Vector2> _speed;
+    std::vector<Rectangle> _boxes;
+    rmp::ecs::Grid _grid;
+    rmp::ecs::SpriteBatch _batch;
+    std::size_t _touching = 0;
     std::vector<double> _times;
     std::chrono::steady_clock::time_point _last;
 };

@@ -17,7 +17,7 @@ take the optimisation out in the same commit -- a slower framework is a bug
 report; a framework that skips a hook is a game that breaks in silence.
 
 **How it is measured.** `tools/perf_check.py` (`rmp ci perf GROUP`, CI's
-`perf` job, eight runners) plays 22 cases against plain raylib and holds them
+`perf` job, eight runners) plays 25 cases against plain raylib and holds them
 to `tools/perf_budget.txt`; `rmp test perf` reports what this machine does,
 on its GPU when it has one, and holds nothing. A change here that moves a line moves it in the same
 pull request, with the before and after in its description.
@@ -223,6 +223,61 @@ it is first used. A game with no menu is about 280 KB smaller.
   UI's heavy half; a default in `providers` that names the fonts or the measure.
   Nothing gates the size yet but the size budget's lines; the release of a
   one-scene game with no menu must not grow back to 1.18 MB.
+
+## rmp::ecs (`ecs/ecs.cpp`, #119)
+
+The pieces a game's own ECS uses (Omar, 2026-12-20). Not one optimisation of
+the object model: a second way, and each piece is fast because of something
+written down here.
+
+**`Grid::query()` writes nothing.** The cells are built in `build()`, and a
+query that crosses several cells a box sits in takes it in one of them alone,
+the first its span and the area's share -- the corner rule the pairs follow --
+never by a stamp in the grid. `rmp/ecs.h` promises any number of threads may
+query one grid at once, and `examples/ecs/02_flecs` queries it from four.
+
+- **Breaks it:** any write to `GridData` on the way through a query -- a stamp,
+  a cache, cells built at the first query again; `query()` stopping being
+  `const` on the data it reads.
+- **Holds it:** "eight threads query one grid at once, and each gets the scan's
+  answer" (`tests/ecs_test.cpp`), which the nightly ThreadSanitizer run plays:
+  seen red under TSan on the stamped version (a data race at `++g.stamp`);
+  "a box over many cells is found once by an area over many of them".
+
+**The pairs are the plain loop's.** The grid is a copy of the collision
+pass's (a cell the size of the average box, doubled to a budget, a counting
+sort into the cells, a pair handed over once by the corner cell, a counting
+sort into `(a, b)` order), not a call into it: that one is the objects', and
+fragile in its own ways (above).
+
+- **Breaks it:** a box placed in cells the loop would not pair (a negative
+  size, a value that is not finite: `usable()` keeps both out of both); a pair
+  handed over twice; the run sort not by `b`.
+- **Holds it:** "the grid's pairs are the plain loop's, whatever the boxes" and
+  the property "the grid is the O(n^2) loop", layers and all.
+
+**The instanced sprite is `DrawTexturePro()`'s arithmetic, on the GPU.** The
+vertex shader resolves the source, the flips, the size and the turn in the
+same order as `DrawTexturePro()` (`rtextures.c`), and the corners are the
+batch's (top left, bottom left, bottom right; top left, bottom right, top
+right): counter-clockwise, which raylib's culling keeps, and the same
+diagonal. So an unrotated sprite is the same pixels, in a camera too; a
+turned one takes the GPU's sine.
+
+- **Breaks it:** another order of the arithmetic, another winding (culled:
+  nothing drawn) or diagonal; a matrix that leaves out `rlGetMatrixTransform()`
+  (an `rlPushMatrix()` lost); drawing without `rlDrawRenderBatchActive()`
+  first (on top of what raylib drew later).
+- **Holds it:** `ui_render_test`'s ecs checks -- instanced, one by one and by
+  hand, pixel for pixel, plain, in cameras, under a pushed matrix -- seen red on
+  ten planted mutants of the shader and the draw path (#119's description).
+
+**`move_box()` is `move_through_map()` on a box.** The same steps, limit,
+bisection and push-out as a solid object's (`scene/object.cpp`): a change to
+one is a change to the other, or the two disagree.
+
+- **Holds it:** "move_box moves a box as one frame moves a solid object"
+  (`tests/ecs_test.cpp`), over a lattice of starts and speeds.
 
 ---
 

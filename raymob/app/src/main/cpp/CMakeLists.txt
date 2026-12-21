@@ -93,6 +93,7 @@ target_include_directories(${APP_LIB_NAME} PRIVATE
     "${USER_ROOT_DIR}/thirdparty/cute_aseprite"
     "${USER_ROOT_DIR}/thirdparty/cute_tiled"
     "${USER_ROOT_DIR}/thirdparty/cJSON"
+    "${USER_ROOT_DIR}/thirdparty/flecs"
     # The bare root too: rmp/math.h includes <raylib-cpp/Vector2.hpp>, which is
     # reached by prefix. It was missing here, so that header did not compile on
     # Android at all -- the same lesson as cute_tiled, one directory up.
@@ -140,3 +141,29 @@ endif()
 
 # Link required libraries to the native application
 target_link_libraries(${APP_LIB_NAME} PRIVATE raylib_static raymoblib ${RMP_GL_LIBRARY})
+
+# Flecs, when rmp.toml's [ecs] flecs asks for it (cmake/flecs.cmake, the same
+# library the desktop and the web build), hidden and in sections like the
+# rest of the release: exported, the linker would keep every function of it.
+include("${USER_ROOT_DIR}/cmake/generated/project.cmake")
+include("${USER_ROOT_DIR}/cmake/flecs.cmake")
+rmp_game_flecs(${APP_LIB_NAME} "${USER_ROOT_DIR}" "${USER_ROOT_DIR}" TRUE)
+if(TARGET flecs)
+  if(PRODUCTION_BUILD)
+    target_compile_options(flecs PRIVATE -O3 -flto -fvisibility=hidden -ffunction-sections -fdata-sections)
+  else()
+    target_compile_options(flecs PRIVATE -O0)
+  endif()
+endif()
+
+# The game's own CMake, cmake/user.cmake (Omar, 2026-12-20), given what the
+# root CMakeLists.txt gives it: the game's target -- here the library Java
+# loads -- its folder, and rmp_game_link().
+set(RMP_GAME_TARGET "${APP_LIB_NAME}")
+set(RMP_GAME_ROOT "${USER_ROOT_DIR}")
+function(rmp_game_link)
+  target_link_libraries(${RMP_GAME_TARGET} PRIVATE ${ARGN})
+endfunction()
+if(EXISTS "${USER_ROOT_DIR}/cmake/user.cmake")
+  include("${USER_ROOT_DIR}/cmake/user.cmake")
+endif()

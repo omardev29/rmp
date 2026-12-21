@@ -728,8 +728,8 @@ here so that nobody "fixes" one back.
   uploads. Goldens come from the image only -- `tools/dev_shell.sh bash -c
   'python3 tools/configure.py && ./rmp test e2e-update'`; the script and the
   driver refuse it elsewhere -- and every picture that changed is looked at
-  before it is committed. Every example of `games/`, `ui/`, `scenes/` and
-  `input/` has a script or a line in `tests/e2e/pending.txt`, which only shrinks
+  before it is committed. Every example of `games/`, `ui/`, `scenes/`,
+  `input/` and `ecs/` has a script or a line in `tests/e2e/pending.txt`, which only shrinks
   (`E2eScriptsTest`, `PENDING_CEILING`, 0 since every one has a script);
   `ads/`, `assets/`, `platform/` and `plain_c/` are `NOT_PLAYED` with the reason
   in the test, and a new area is one or the other. On every frame the driver
@@ -992,11 +992,12 @@ here so that nobody "fixes" one back.
   `[dev] compiler` would have made `mingw` unusable, and the configure tests
   found it the day they existed. A context window ends; a gate does not.
 - **The framework's cost over raylib has a budget too, and its instructions
-  decide** (Omar, 2026-12-17 and 2026-12-19). `tools/perf_check.py` plays 22 cases --
+  decide** (Omar, 2026-12-17 and 2026-12-19). `tools/perf_check.py` plays 25 cases --
   static, moving and orbiting squares, three behaviors an object, a bunnymark,
   stacked scenes, objects made and destroyed every frame, and collisions on,
-  from 1 to 10 000 objects -- as `tests/perf/perf_rmp.cpp` writes them with
-  scenes and behaviors and as `tests/perf/perf_raylib.c` writes them in plain
+  from 1 to 10 000 objects, and outside the object model `rmp::ecs`'s
+  bunnymark at 10 000 and 100 000 and its grid at 10 000 -- as
+  `tests/perf/perf_rmp.cpp` writes them with scenes and behaviors and as `tests/perf/perf_raylib.c` writes them in plain
   raylib, in a release built for the software renderer (`build/perf`:
   PRODUCTION_BUILD, PLATFORM=Memory, the smoke test's fixed step and a
   320x180 window), and holds each to its line of `tools/perf_budget.txt`.
@@ -1051,6 +1052,43 @@ here so that nobody "fixes" one back.
   ES 3.0's too), a single draw call (rlgl writes a second before it draws the
   batch) and more than 1 048 576 quads in all its buffers, and says iOS does
   not take it.
+- **A crowd too big for `rmp::Object` leaves the object model through
+  `rmp::ecs`, and its ECS is the game's own** (Omar, 2026-12-20). `rmp/ecs.h`
+  is not an entity-component system: `SpriteBatch`, `draw_sprites()` and
+  `draw_rects()` draw a crowd in one instanced draw call where OpenGL 3.3 or
+  ES 3.0 is, and through raylib one by one where not, with
+  `DrawTexturePro()`'s pixels either way; `Grid` is the objects' broad phase
+  over boxes a game keeps itself, whose `query()` writes nothing -- any number
+  of threads may query one grid at once; `build()` and `pairs()` are one
+  thread's -- and whose answers are indices in the order the boxes were
+  handed over (sorting by an id of the game's own is the game's, as Astra's
+  Flecs and EnTT runs showed); `move_box()` is a solid object's move through
+  the map on a box, at most 4096 steps a call, written down rather than swept
+  (a move longer than 4096 half-steps can cross a thin wall, and is split into
+  calls). The object model stays what the framework is for (Omar, 2026-12-18,
+  above); this is the way out of it for the games that need one.
+  **Flecs is in the framework, compiled only into the game that asks**:
+  `thirdparty/flecs` (4.2.0, unmodified, pinned, MIT) is built by
+  `cmake/flecs.cmake` into a game whose `.toml` says `[ecs] flecs = true` --
+  on every target, raymob's and the iOS project's builds included -- and into
+  an example whose code includes `<flecs.h>`; its core addons always
+  (`FLECS_ADDONS` in `configure.py`), the REST server and statistics the
+  flecs.dev explorer reads in a desktop's debug build alone
+  (`FLECS_DEBUG_ADDONS`); a game that includes it without asking is stopped
+  at configure with the lines to write. EnTT is the docs', through
+  `cmake/user.cmake`. `examples/ecs/` holds both ways: arrays of the STL
+  (`01_crowd`) and Flecs on four threads (`02_flecs`), played by e2e scripts.
+  On the web Flecs has one thread: Emscripten's threads need a page served
+  cross-origin isolated, which itch.io and most hosts are not, and Flecs
+  stops the game when `set_threads()` past 1 cannot start one -- so
+  `02_flecs` asks for one there (the docs' browser job found it aborting).
+- **`cmake/user.cmake` is the game's own CMake** (Omar, 2026-12-20). `rmp
+  new` gives it with nothing but comments, and the framework never writes it
+  again; `CMakeLists.txt` and raymob's CMake read it last, after the game,
+  its tests and Flecs exist, with `rmp_game_link()` (the game, `game_test`
+  and Android's library at once), `RMP_GAME_TARGET` and `RMP_GAME_ROOT`. The
+  iOS project does not read it, and `configure.py` says so when it has
+  commands and iOS is enabled (`UserCmakeTest`).
 - **What is fast because it is fragile is written down where it lives**
   (Omar, 2026-12-17). `src/rmp/CLAUDE.md` names every optimisation of the
   framework that a plausible edit breaks -- the collision pass's pair filter

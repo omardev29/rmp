@@ -29,6 +29,7 @@
 // difference between them.
 // ===========================================================================
 
+#include "../src/rmp/ecs/ecs_internal.h"
 #include "../src/rmp/internal.h"
 #include "../src/rmp/ui/backdrop.h"
 #include "../src/rmp/tilemap/tilemap_internal.h"
@@ -39,17 +40,20 @@
 #include <rlgl.h>
 #include <rmp/app.h>
 #include <rmp/assets.h>
+#include <rmp/ecs.h>
 #include <rmp/tilemap.h>
 #include <rmp/ui.h>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -1581,6 +1585,335 @@ void rlgl_counts_what_it_draws() {
     rlResetRenderStats();
 }
 
+// --- rmp::ecs: a crowd in one draw call -----------------------------------
+//
+// Every check draws the same sprites three ways -- one instanced draw call,
+// the fallback the software renderer and ES 2.0 take (draw_one_by_one_for_
+// tests()), and DrawTexturePro() or DrawRectanglePro() by hand -- and holds
+// them to the same pixels. A rotated sprite takes the GPU's sine and cosine
+// where raylib takes the C library's, so it may put an edge a pixel apart:
+// those are held to a few edge pixels, and to the same middle.
+
+namespace {
+
+using rmp::ecs::SpriteInstance;
+
+// A sheet whose every texel differs, so a sprite that samples the wrong one,
+// or flips the wrong way, shows it.
+rmp::Texture distinct_sheet() {
+    ::Image image = GenImageColor(16, 8, BLANK);
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 16; ++x) {
+            ImageDrawPixel(&image, x, y,
+                           Color{ static_cast<unsigned char>(x * 16),
+                                  static_cast<unsigned char>(y * 32),
+                                  static_cast<unsigned char>(255 - x * 8 - y * 4), 255 });
+        }
+    }
+    rmp::Texture sheet = texture_of(image);
+    UnloadImage(image);
+    return sheet;
+}
+
+// DrawTexturePro() as each sprite means it: no source is the whole texture,
+// no size is the source's own.
+void sprites_by_hand(const Texture2D &t, std::span<const SpriteInstance> sprites) {
+    for (const SpriteInstance &s : sprites) {
+        Rectangle source = s.source;
+        if (source.width == 0 && source.height == 0)
+            source = Rectangle{ 0, 0, static_cast<float>(t.width),
+                                static_cast<float>(t.height) };
+        Vector2 size = s.size;
+        if (size.x == 0 && size.y == 0)
+            size = { std::abs(source.width), std::abs(source.height) };
+        DrawTexturePro(t, source, { s.position.x, s.position.y, size.x, size.y },
+                       s.origin, s.rotation, s.tint);
+    }
+}
+
+void rects_by_hand(std::span<const SpriteInstance> rects) {
+    for (const SpriteInstance &r : rects) {
+        DrawRectanglePro({ r.position.x, r.position.y, r.size.x, r.size.y }, r.origin,
+                         r.rotation, r.tint);
+    }
+}
+
+// Whole, a frame, scaled, flipped either way and both, an origin, a tint, a
+// translucent one over the others, a destination given negative: what
+// DrawTexturePro() takes, unrotated or turned by `turn` degrees each.
+std::vector<SpriteInstance> sprite_cases(float turn) {
+    std::vector<SpriteInstance> out{
+        { .position = { 8, 8 } },
+        { .position = { 40, 8 }, .source = { 4, 2, 6, 4 } },
+        { .position = { 64, 8 }, .size = { 48, 24 } },
+        { .position = { 120, 8 }, .source = { 0, 0, -16, 8 } },
+        { .position = { 144, 8 }, .source = { 0, 0, 16, -8 } },
+        { .position = { 168, 8 }, .size = { 32, 16 }, .source = { 2, 1, -12, -6 } },
+        { .position = { 230, 30 }, .size = { 40, 20 }, .origin = { 20, 10 } },
+        { .position = { 8, 60 }, .size = { 64, 32 }, .tint = Color{ 255, 128, 64, 255 } },
+        { .position = { 40, 70 },
+          .size = { 64, 32 },
+          .tint = Color{ 255, 255, 255, 128 } },
+        { .position = { 140, 60 }, .size = { -32, -16 }, .source = { 8, 0, 8, 8 } },
+        { .position = { 200, 100 }, .size = { 3, 2 }, .source = { 5, 5, 1, 1 } },
+    };
+    if (turn != 0) {
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            out[i].rotation = turn * static_cast<float>(i + 1);
+            out[i].origin = Vector2{ 6, 3 };
+        }
+    }
+    return out;
+}
+
+std::vector<SpriteInstance> rect_cases(float turn) {
+    std::vector<SpriteInstance> out{
+        { .position = { 10, 10 }, .size = { 30, 20 }, .tint = RED },
+        { .position = { 50, 10 }, .size = { 1, 1 }, .tint = GREEN },
+        { .position = { 70, 20 },
+          .size = { 40, 40 },
+          .origin = { 20, 20 },
+          .tint = BLUE },
+        { .position = { 20, 25 }, .size = { 60, 30 }, .tint = Color{ 255, 255, 0, 100 } },
+        { .position = { 150.5f, 90.5f }, .size = { 17.25f, 9.75f }, .tint = ORANGE },
+    };
+    if (turn != 0) {
+        for (std::size_t i = 0; i < out.size(); ++i)
+            out[i].rotation = turn * static_cast<float>(i + 1);
+    }
+    return out;
+}
+
+template <class Draw> Shot ecs_picture(Draw &&draw) {
+    BeginDrawing();
+    ClearBackground(DARKGRAY);
+    draw();
+    Shot shot = read_back();
+    EndDrawing();
+    return shot;
+}
+
+// How many pixels differ, and how many are not the background.
+struct Difference {
+    int differ = 0;
+    int lit = 0;
+};
+
+Difference difference(const Shot &a, const Shot &b) {
+    Difference d;
+    for (int y = 0; y < a.height(); ++y) {
+        for (int x = 0; x < a.width(); ++x) {
+            if (!same(a.at(x, y), b.at(x, y))) ++d.differ;
+            if (!same(a.at(x, y), DARKGRAY)) ++d.lit;
+        }
+    }
+    return d;
+}
+
+// Drawn three ways inside `around` (a camera, a pushed matrix, or nothing),
+// and every pair held to the same pixels -- or, `edges`, to few pixels apart.
+template <class Around>
+void three_ways(std::string_view name, const Texture2D &sheet,
+                const std::vector<SpriteInstance> &sprites, bool rects, bool edges,
+                Around &&around) {
+    rmp::ecs::SpriteBatch batch;
+    for (const SpriteInstance &s : sprites) batch.add(s);
+    const auto instanced =
+        ecs_picture([&] { around([&] { rects ? batch.draw() : batch.draw(sheet); }); });
+    rmp::ecs::detail::draw_one_by_one_for_tests(true);
+    const auto one_by_one = ecs_picture([&] {
+        around([&] {
+            rects ? rmp::ecs::draw_rects(sprites)
+                  : rmp::ecs::draw_sprites(sheet, sprites);
+        });
+    });
+    rmp::ecs::detail::draw_one_by_one_for_tests(false);
+    const auto by_hand = ecs_picture([&] {
+        around([&] { rects ? rects_by_hand(sprites) : sprites_by_hand(sheet, sprites); });
+    });
+    if (!check(instanced.usable() && one_by_one.usable() && by_hand.usable(),
+               std::string(name) + ": the three pictures read back"))
+        return;
+    check(difference(by_hand, ecs_picture([] {})).differ > 100,
+          std::string(name) + ": raylib's picture has something in it");
+    check(identical(one_by_one, by_hand, std::string(name) + "-one-by-one"),
+          std::string(name) + ": one by one is DrawTexturePro's pixels");
+    if (!edges) {
+        check(identical(instanced, by_hand, std::string(name) + "-instanced"),
+              std::string(name) + ": one instanced draw call is the same pixels");
+        return;
+    }
+    // Turned: the same sprites, an edge apart at most. A wrong origin, a
+    // wrong sign or the wrong corner moves whole sprites, far past this.
+    const Difference d = difference(instanced, by_hand);
+    std::printf("      %d of %d lit pixels differ\n", d.differ, d.lit);
+    if (d.differ * 40 > d.lit) save(instanced, name, "instanced");
+    check(d.lit > 500 && d.differ * 40 <= d.lit,
+          std::string(name) + ": instanced, within an edge pixel of raylib's");
+}
+
+void instanced_sprites_are_raylibs() {
+    const auto no_around = [](const auto &draw) { draw(); };
+    const rmp::Texture sheet = distinct_sheet();
+    const Texture2D &t = sheet;
+    three_ways("ecs sprites", t, sprite_cases(0), false, false, no_around);
+    three_ways("ecs rects", t, rect_cases(0), true, false, no_around);
+
+    // Inside a scene's camera: offset, target, zoom and a turn of its own.
+    Camera2D camera{};
+    camera.offset = { 30, 12 };
+    camera.target = { 6, 4 };
+    camera.zoom = 1.5f;
+    const auto in_camera = [&camera](const auto &draw) {
+        BeginMode2D(camera);
+        draw();
+        EndMode2D();
+    };
+    three_ways("ecs sprites in a camera", t, sprite_cases(0), false, false, in_camera);
+    camera.rotation = 30;
+    three_ways("ecs sprites in a turned camera", t, sprite_cases(0), false, false,
+               in_camera);
+    // Inside rlPushMatrix(): raylib moves each vertex on the CPU, the batch
+    // hands the GPU the matrix -- the same place, rounded another way. A
+    // scale that puts a pixel's centre exactly on a texel's edge (1.5: every
+    // third pixel) may take the texel beside it there (seen: lines of 686
+    // pixels a texel apart, the geometry the same), so the scale is one that
+    // never does.
+    const auto pushed = [](const auto &draw) {
+        rlPushMatrix();
+        rlTranslatef(7, -3, 0);
+        rlScalef(1, 2, 1);
+        draw();
+        rlPopMatrix();
+    };
+    three_ways("ecs sprites in a pushed matrix", t, sprite_cases(0), false, false,
+               pushed);
+    three_ways("ecs rects in a pushed matrix", t, rect_cases(0), true, false, pushed);
+
+    three_ways("ecs sprites turned", t, sprite_cases(17), false, true, no_around);
+    three_ways("ecs rects turned", t, rect_cases(23), true, true, no_around);
+}
+
+// What a frame is made of: raylib's batch, then the crowd, then raylib again
+// -- on top of each other in that order, as one by one.
+void instanced_sprites_keep_the_order() {
+    const rmp::Texture sheet = distinct_sheet();
+    const Texture2D &t = sheet;
+    const std::vector<SpriteInstance> crowd{
+        { .position = { 20, 20 }, .size = { 80, 40 } },
+        { .position = { 60, 40 }, .size = { 80, 40 } }
+    };
+    const std::vector<SpriteInstance> second{ { .position = { 100, 30 },
+                                                .size = { 50, 50 } } };
+    rmp::ecs::SpriteBatch first_batch;
+    rmp::ecs::SpriteBatch second_batch;
+    for (const SpriteInstance &s : crowd) first_batch.add(s);
+    for (const SpriteInstance &s : second) second_batch.add(s);
+    const std::vector<SpriteInstance> sparks{
+        { .position = { 90, 50 }, .size = { 30, 30 }, .tint = Color{ 0, 255, 255, 160 } }
+    };
+    const auto layered = ecs_picture([&] {
+        DrawRectangle(10, 10, 60, 60, RED);
+        first_batch.draw(t);
+        DrawRectangle(50, 30, 40, 40, Color{ 0, 0, 255, 200 });
+        second_batch.draw(t);
+        rmp::ecs::draw_rects(sparks);
+        DrawTexture(t, 120, 70, WHITE);
+    });
+    const auto by_hand = ecs_picture([&] {
+        DrawRectangle(10, 10, 60, 60, RED);
+        sprites_by_hand(t, crowd);
+        DrawRectangle(50, 30, 40, 40, Color{ 0, 0, 255, 200 });
+        sprites_by_hand(t, second);
+        rects_by_hand(sparks);
+        DrawTexture(t, 120, 70, WHITE);
+    });
+    check(identical(layered, by_hand, "ecs-order"),
+          "raylib, a batch, raylib, a batch, draw_rects(), raylib: drawn in that order");
+}
+
+// The draw calls rlgl counts (rlGetRenderStats(), our patch): a crowd is one,
+// whatever its size; what raylib gathered before it is drawn first.
+void a_crowd_is_one_draw_call() {
+    const rmp::Texture sheet = distinct_sheet();
+    const Texture2D &t = sheet;
+    rmp::ecs::SpriteBatch batch;
+    for (int i = 0; i < 50000; ++i) {
+        batch.add({ .position = { static_cast<float>(i % WIDTH),
+                                  static_cast<float>((i / WIDTH) % HEIGHT) },
+                    .size = { 1, 1 },
+                    .source = { static_cast<float>(i % 16), static_cast<float>(i % 8), 1,
+                                1 } });
+    }
+    BeginDrawing();
+    ClearBackground(BLACK);
+    rlDrawRenderBatchActive();
+    rlResetRenderStats();
+    batch.draw(t);
+    const rlRenderStats alone = rlGetRenderStats();
+    check(alone.drawCalls == 1 && alone.vertices == 6 * 50000 && alone.flushes == 0,
+          "fifty thousand sprites: one draw call of six corners each, and no flush");
+    rlResetRenderStats();
+    DrawRectangle(0, 0, 4, 4, RED);
+    batch.draw(t);
+    const rlRenderStats after = rlGetRenderStats();
+    check(after.drawCalls == 2 && after.flushes == 1,
+          "a rectangle before it: raylib's batch drawn first, then the crowd");
+    rlResetRenderStats();
+    rmp::ecs::draw_rects(batch.sprites());
+    check(rlGetRenderStats().drawCalls == 1, "...and as rectangles, one draw call too");
+    EndDrawing();
+    rlResetRenderStats();
+
+    // The same crowd, a large one, one that shrinks and one that grows past
+    // what its buffers held: the same pixels as raylib's one by one.
+    for (const int count : { 50000, 7, 300000 }) {
+        std::vector<SpriteInstance> sprites;
+        sprites.reserve(static_cast<std::size_t>(count));
+        for (int i = 0; i < count; ++i) {
+            sprites.push_back(
+                { .position = { static_cast<float>((i * 7) % WIDTH),
+                                static_cast<float>((i * 3) % HEIGHT) },
+                  .size = { 2, 2 },
+                  .source = { static_cast<float>(i % 15), static_cast<float>(i % 7), 2,
+                              2 },
+                  .tint = Color{ 255, static_cast<unsigned char>(i % 256), 255, 255 } });
+        }
+        const auto instanced = ecs_picture([&] {
+            batch.clear();
+            for (const SpriteInstance &s : sprites) batch.add(s);
+            batch.draw(t);
+        });
+        const auto shared = ecs_picture([&] { rmp::ecs::draw_sprites(t, sprites); });
+        const auto by_hand = ecs_picture([&] { sprites_by_hand(t, sprites); });
+        const std::string name = "ecs-crowd-" + std::to_string(count);
+        check(identical(instanced, by_hand, name) &&
+                  identical(shared, by_hand, name + "-shared"),
+              name +
+                  ": a batch kept across sizes, and the shared buffers, draw raylib's "
+                  "pixels");
+    }
+}
+
+// Nothing to draw with: no picture changes, and nothing is reported.
+void a_crowd_with_nothing_draws_nothing() {
+    const auto empty = ecs_picture([] {});
+    rmp::ecs::SpriteBatch batch;
+    batch.add({ .position = { 10, 10 }, .size = { 50, 50 } });
+    const Texture2D none{};
+    const auto drawn = ecs_picture([&] {
+        batch.draw(none);
+        rmp::ecs::draw_sprites(none, batch.sprites());
+        rmp::ecs::SpriteBatch nothing;
+        nothing.draw();
+        rmp::ecs::draw_rects({});
+    });
+    check(identical(drawn, empty, "ecs-nothing"),
+          "a texture that is none, and an empty batch, draw nothing");
+}
+
+} // namespace
+
 int main() {
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
@@ -1646,6 +1979,10 @@ int main() {
     the_framework_look();
     a_full_batch_draws_what_it_filled_with();
     rlgl_counts_what_it_draws();
+    instanced_sprites_are_raylibs();
+    instanced_sprites_keep_the_order();
+    a_crowd_is_one_draw_call();
+    a_crowd_with_nothing_draws_nothing();
 
     rmp::ui::detail::set_test_blur_shader(std::nullopt);
     rmp::ui::shutdown();

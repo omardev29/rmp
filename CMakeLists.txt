@@ -979,6 +979,7 @@ target_include_directories(rmp SYSTEM PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/raymob"
   "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/clay"
   "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/cJSON"
+  "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/flecs"
   "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty"
 )
 # The library's RMP_RESOURCES_PATH is the game's, and it is only a DEFAULT: the
@@ -1150,6 +1151,7 @@ endif()
 # raylib: its own main(), no entry point, no framework. It gets raylib and
 # nothing else, which is the whole point of that example.
 include(cmake/game_resources.cmake)
+include(cmake/flecs.cmake)
 function(rmp_add_game NAME DIR)
   file(GLOB_RECURSE _game_sources CONFIGURE_DEPENDS
     "${DIR}/src/*.cpp"
@@ -1199,6 +1201,12 @@ function(rmp_add_game NAME DIR)
 
   if(EXISTS "${DIR}/include")
     target_include_directories(${NAME} PRIVATE "${DIR}/include")
+  endif()
+  # Flecs: the game's when its .toml asks, an example's when it includes it.
+  if(DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    rmp_game_flecs(${NAME} "${DIR}" "${CMAKE_CURRENT_SOURCE_DIR}" TRUE)
+  else()
+    rmp_game_flecs(${NAME} "${DIR}" "${CMAKE_CURRENT_SOURCE_DIR}" FALSE)
   endif()
 
   rmp_game_resources("${DIR}" _res _res_dir)
@@ -1739,4 +1747,20 @@ else()
     COMMENT "Generating assembler files"
     VERBATIM
   )
+endif()
+
+# --- the game's own CMake: cmake/user.cmake (Omar, 2026-12-20) ---------------
+# Read last, once the game and game_test exist, so that it can do anything
+# CMake does to them. RMP_GAME_TARGET, RMP_GAME_ROOT and rmp_game_link() are
+# what it is given; raymob's CMake gives Android's build the same three.
+set(RMP_GAME_TARGET "${CMAKE_PROJECT_NAME}")
+set(RMP_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+function(rmp_game_link)
+  target_link_libraries(${RMP_GAME_TARGET} PRIVATE ${ARGN})
+  if(TARGET game_test)
+    target_link_libraries(game_test PRIVATE ${ARGN})
+  endif()
+endfunction()
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/user.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/user.cmake")
 endif()

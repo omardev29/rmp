@@ -123,6 +123,14 @@ def _cases() -> list[Case]:
     # A sixtieth of the objects made and destroyed every frame.
     add("churn_1000", "churn", 1000, ("churn", 1000), 2)
     add("churn_10000", "churn", 10000, ("churn", 10000), 5)
+    # rmp::ecs, outside the object model: bunnies in arrays drawn by one
+    # SpriteBatch against raylib's bunnymark, and squares in arrays paired by
+    # rmp::ecs::Grid against raylib's moving squares, which pair nothing. On
+    # the software renderer the batch draws one by one; on a GPU,
+    # `rmp test perf` shows the one draw call.
+    add("ecs_bunnymark_10000", "ecs_bunnymark", 10000, ("bunnymark", 10000), 6)
+    add("ecs_bunnymark_100000", "ecs_bunnymark", 100000, ("bunnymark", 100000), 3)
+    add("ecs_grid_10000", "ecs_grid", 10000, ("moving", 10000), 7)
     return out
 
 
@@ -379,7 +387,9 @@ WHAT = {"static": "{n} square{s} that do{es} not move",
         "behaviors3": "{n} squares, an Orbit, a counter and a turn each",
         "bunnymark": "{n} sprites that fall and bounce",
         "scenes": "1 000 squares over {n} scenes",
-        "churn": "{n} squares, a sixtieth made and destroyed a frame"}
+        "churn": "{n} squares, a sixtieth made and destroyed a frame",
+        "ecs_bunnymark": "{n} sprites in arrays, one SpriteBatch",
+        "ecs_grid": "{n} squares in arrays, paired by a Grid"}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -536,7 +546,8 @@ def report(groups: list[int], skip_build: bool) -> int:
 # optimisation); RMP_PERF_UPSTREAM names a copy already on this machine.
 
 BENCH = ("static_1000", "static_10000", "orbit_10000", "orbit_collide_1000",
-         "orbit_collide_5000", "bunnymark_10000")
+         "orbit_collide_5000", "bunnymark_10000", "ecs_bunnymark_10000",
+         "ecs_bunnymark_100000")
 UPSTREAM_VERSION = "6.2"
 UPSTREAM_URL = f"https://github.com/raysan5/raylib/archive/refs/tags/{UPSTREAM_VERSION}.tar.gz"
 # The tarball's sha256, as Omar's machine read it on 2026-12-20 (`curl -sL

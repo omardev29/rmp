@@ -993,6 +993,13 @@ class ReleaseHardeningTest(unittest.TestCase):
         source = Path(cls._tmp.name) / "src"
         shutil.copytree(REPO, source, symlinks=True, ignore=shutil.ignore_patterns(
             ".git", "build", ".zig-*", "generated", "project.yml"))
+        # And a game's cmake/user.cmake with something in it, read in the same
+        # configure (UserCmakeTest asks what reached the game and its tests).
+        (source / "user_probe.c").write_text("int user_probe(void) { return 1; }\n")
+        (source / "cmake" / "user.cmake").write_text(
+            'add_library(user_probe STATIC "${RMP_GAME_ROOT}/user_probe.c")\n'
+            "rmp_game_link(user_probe)\n"
+            "target_compile_definitions(${RMP_GAME_TARGET} PRIVATE RMP_USER_CMAKE_PROBE=1)\n")
         cls.tree = Path(cls._tmp.name) / "build"
         got = subprocess.run(["cmake", "-S", str(source), "-B", str(cls.tree), "-G", "Ninja",
                               "-DCMAKE_BUILD_TYPE=Release", "-DPRODUCTION_BUILD=ON"],
@@ -1043,6 +1050,20 @@ class ReleaseHardeningTest(unittest.TestCase):
         command = self.command_for("src/rmp/app/app.cpp")
         self.assertIn("-D_GLIBCXX_ASSERTIONS", command)
         self.assertIn("-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST", command)
+
+    def test_the_games_user_cmake_reaches_the_game_and_its_tests(self):
+        """cmake/user.cmake (Omar, 2026-12-20), read last: rmp_game_link()
+        links the game and game_test, and RMP_GAME_TARGET is the game."""
+        name = cfgmod.load_config()["project"]["name"]
+        self.assertIn("libuser_probe.a", self.link_line(name))
+        self.assertIn("libuser_probe.a", self.link_line("game_test"))
+        game_main = [c for c in self.commands if c["file"].endswith("/src/main.cpp")
+                     and "/examples/" not in c["file"] and f"{name}.dir" in c.get("output", "")]
+        self.assertTrue(game_main, "the game's src/main.cpp is not in the compile commands")
+        self.assertIn("-DRMP_USER_CMAKE_PROBE=1", game_main[0]["command"])
+        rmp_lib = [c for c in self.commands if "/src/rmp/" in c["file"]]
+        self.assertTrue(rmp_lib)
+        self.assertNotIn("RMP_USER_CMAKE_PROBE", rmp_lib[0]["command"])
 
     def test_the_game_is_linked_hardened(self):
         name = cfgmod.load_config()["project"]["name"]
@@ -3787,6 +3808,195 @@ class ConfigureDialogueTest(unittest.TestCase):
         self.assertRegex(toml[toml.index("\n[dialogue]"):], r"\nbuild = \"auto\"\n")
 
 
+class ConfigureEcsTest(unittest.TestCase):
+    """[ecs] flecs (Omar, 2026-12-20): a switch, off by default, that compiles
+    Flecs into the game -- every wrong value refused, and what it writes for
+    CMake, raymob and the iOS project."""
+
+    def generated(self, flecs):
+        captured = {}
+        original = cfgmod.write
+        cfgmod.write = lambda path, content: captured.__setitem__(Path(path).name, content)
+        self.addCleanup(setattr, cfgmod, "write", original)
+        cfg = base_config(ecs={"flecs": flecs})
+        with quiet():
+            cfgmod.gen_cmake(cfg)
+            cfgmod.gen_ios_project(cfg)
+        return captured
+
+    def test_it_is_off_by_default_and_takes_a_switch(self):
+        self.assertIs(cfgmod.DEFAULTS["ecs"]["flecs"], False)
+        for flecs in (True, False):
+            with self.subTest(flecs=flecs), quiet():
+                cfgmod.validate(base_config(ecs={"flecs": flecs}), False)
+
+    def test_anything_but_a_switch_is_refused(self):
+        for bad in ("true", "yes", 1, 0, None, [], {}, 1.0):
+            with self.subTest(flecs=bad):
+                with self.assertRaises(cfgmod.ConfigError) as caught, quiet():
+                    cfgmod.validate(base_config(ecs={"flecs": bad}), False)
+                self.assertIn("[ecs] flecs", str(caught.exception))
+                self.assertIn("a switch", str(caught.exception))
+
+    def test_cmake_is_told_and_given_the_addons(self):
+        for flecs, value in ((False, "OFF"), (True, "ON")):
+            with self.subTest(flecs=flecs):
+                project = self.generated(flecs)["project.cmake"]
+                self.assertIn(f"set(TEMPLATE_ECS_FLECS {value})", project)
+                self.assertIn('set(TEMPLATE_FLECS_ADDONS "FLECS_CUSTOM_BUILD;FLECS_CPP;'
+                              'FLECS_MODULE;FLECS_SYSTEM;FLECS_PIPELINE;FLECS_TIMER")', project)
+                self.assertIn('set(TEMPLATE_FLECS_DEBUG_ADDONS "FLECS_REST;FLECS_STATS")',
+                              project)
+
+    def test_the_ios_project_compiles_flecs_only_when_asked(self):
+        off = self.generated(False)["project.yml"]
+        on = self.generated(True)["project.yml"]
+        # The search path is there either way: the four include lists agree.
+        for spec in (off, on):
+            self.assertIn("$(SRCROOT)/../thirdparty/flecs\n", spec)
+        self.assertNotIn("flecs.c", off)
+        self.assertNotIn("FLECS_", off)
+        self.assertIn("      - path: ../thirdparty/flecs/flecs.c\n"
+                      "        compilerFlags: [\"-w\"]\n", on)
+        # In both configurations, and never the REST server: a phone has no
+        # explorer to talk to.
+        for addon in cfgmod.FLECS_ADDONS:
+            self.assertEqual(on.count(f"            - {addon}\n"), 2, addon)
+        for addon in cfgmod.FLECS_DEBUG_ADDONS:
+            self.assertNotIn(addon, on)
+        yaml = require_yaml(self)
+        spec = yaml.safe_load(on)
+        target = next(iter(spec["targets"].values()))
+        self.assertIn({"path": "../thirdparty/flecs/flecs.c", "compilerFlags": ["-w"]},
+                      target["sources"])
+        debug = target["settings"]["configs"]["Debug"]["GCC_PREPROCESSOR_DEFINITIONS"]
+        self.assertIn("FLECS_CPP", debug)
+        self.assertIn("RMP_PRODUCTION_BUILD=0", debug)
+
+    def test_the_toml_says_it_and_every_build_reads_it(self):
+        toml = (REPO / "rmp.toml").read_text()
+        self.assertRegex(toml[toml.index("\n[ecs]"):], r"\nflecs = false\n")
+        flecs = (REPO / "cmake" / "flecs.cmake").read_text()
+        for name in ("TEMPLATE_FLECS_ADDONS", "TEMPLATE_FLECS_DEBUG_ADDONS",
+                     "TEMPLATE_ECS_FLECS", "thirdparty/flecs/flecs.c"):
+            self.assertIn(name, flecs)
+        self.assertIn("include(cmake/flecs.cmake)", (REPO / "CMakeLists.txt").read_text())
+        raymob = (REPO / "raymob/app/src/main/cpp/CMakeLists.txt").read_text()
+        self.assertIn('include("${USER_ROOT_DIR}/cmake/flecs.cmake")', raymob)
+        self.assertIn('include("${USER_ROOT_DIR}/cmake/generated/project.cmake")', raymob)
+        self.assertIn("rmp_flecs_library", (REPO / "cmake" / "game_tests.cmake").read_text())
+
+    def test_a_game_that_includes_flecs_without_asking_is_stopped_by_cmake(self):
+        """CMake stops the game whose code includes <flecs.h> while rmp.toml
+        leaves Flecs out, with the lines to write -- not the linker, twenty
+        undefined symbols later. An example (no .toml) gets it by including
+        it; a file under src/rmp/ never counts."""
+        if shutil.which("cmake") is None:
+            if IN_BUILD_IMAGE:
+                raise AssertionError("the build image has cmake; this cannot skip there")
+            self.skipTest("cmake")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game = root / "game"
+            (game / "src" / "rmp").mkdir(parents=True)
+            (game / "src" / "rmp" / "framework.cpp").write_text("#include <flecs.h>\n")
+            (game / "src" / "main.cpp").write_text("int main() {}\n")
+            shutil.copy(REPO / "cmake" / "flecs.cmake", root / "flecs.cmake")
+
+            def run(flecs, is_game):
+                script = root / "ask.cmake"
+                script.write_text(
+                    "cmake_minimum_required(VERSION 3.25)\n"
+                    f'include("{(root / "flecs.cmake").as_posix()}")\n'
+                    f"set(TEMPLATE_ECS_FLECS {flecs})\n"
+                    f'rmp_includes_flecs("{game.as_posix()}" _found)\n'
+                    'message(STATUS "found=${_found}")\n'
+                    f"if(NOT TEMPLATE_ECS_FLECS AND {is_game})\n"
+                    f'  rmp_game_flecs(none "{game.as_posix()}" "{root.as_posix()}" {is_game})\n'
+                    "endif()\n")
+                return subprocess.run(["cmake", "-P", str(script)], capture_output=True,
+                                      text=True, stdin=subprocess.DEVNULL)
+
+            got = run("OFF", "TRUE")
+            self.assertEqual(got.returncode, 0, got.stderr)
+            self.assertIn("found=FALSE", got.stdout)  # src/rmp/ is the framework's
+            for spelled in ("#include <flecs.h>", '  #  include "flecs.h"'):
+                with self.subTest(spelled=spelled):
+                    (game / "src" / "systems.cpp").write_text(f"{spelled}\nint x;\n")
+                    got = run("OFF", "TRUE")
+                    self.assertNotEqual(got.returncode, 0)
+                    self.assertIn("includes <flecs.h>, and rmp.toml does not ask", got.stderr)
+                    self.assertIn("flecs = true", got.stderr)
+                    # An example has no .toml to ask: including it is asking.
+                    got = run("OFF", "FALSE")
+                    self.assertIn("found=TRUE", got.stdout)
+                    self.assertNotIn("does not ask", got.stderr)
+            (game / "src" / "systems.cpp").write_text("// #include <flecs.h> one day\n")
+            self.assertIn("found=FALSE", run("OFF", "TRUE").stdout)
+
+
+class UserCmakeTest(unittest.TestCase):
+    """cmake/user.cmake (Omar, 2026-12-20): the game's own CMake, given to
+    every game by rmp new with nothing in it but comments, read at the end of
+    the game's build and of Android's, and named by configure when iOS -- an
+    Xcode project -- would leave it out. What it does to a real configure is
+    ReleaseHardeningTest's, which configures a tree with one."""
+
+    def test_the_frameworks_copy_says_nothing_and_says_how(self):
+        text = (REPO / "cmake" / "user.cmake").read_text()
+        commands = [line for line in text.splitlines()
+                    if line.strip() and not line.strip().startswith("#")]
+        self.assertEqual(commands, [], "the framework's own build reads nothing from it")
+        for name in ("rmp_game_link(", "${RMP_GAME_TARGET}", "${RMP_GAME_ROOT}", "FetchContent"):
+            self.assertIn(name, text)
+        self.assertFalse(cfgmod.user_cmake_says_something())
+        # rmp new gives it to every game (INCLUDE in tools/rmp.py).
+        self.assertIn('"cmake/user.cmake"', (REPO / "tools" / "rmp.py").read_text())
+
+    def test_it_is_read_last_with_what_it_is_given(self):
+        for path, target in (("CMakeLists.txt", '"${CMAKE_PROJECT_NAME}"'),
+                             ("raymob/app/src/main/cpp/CMakeLists.txt", '"${APP_LIB_NAME}"')):
+            with self.subTest(path=path):
+                text = (REPO / path).read_text()
+                read = text.index("/cmake/user.cmake\")\n")
+                self.assertGreater(read, text.index(f"set(RMP_GAME_TARGET {target})"))
+                self.assertGreater(read, text.index("function(rmp_game_link)"))
+                self.assertGreater(read, text.index("set(RMP_GAME_ROOT "))
+                # Last: after the game's target and its tests, and after Flecs.
+                self.assertEqual(text[read:].count("target_link_libraries"), 0)
+        root = (REPO / "CMakeLists.txt").read_text()
+        read = root.index("/cmake/user.cmake\")\n")
+        self.assertGreater(read, root.index('rmp_add_game("${CMAKE_PROJECT_NAME}"'))
+        self.assertGreater(read, root.index("cmake/game_tests.cmake"))
+
+    def test_what_counts_as_saying_something(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertFalse(cfgmod.user_cmake_says_something(root))  # no file
+            (root / "cmake").mkdir()
+            user = root / "cmake" / "user.cmake"
+            for text, says in (("", False), ("\n\n", False), ("# a comment\n   # another\n", False),
+                               ("rmp_game_link(m)\n", True),
+                               ("# links it\n  find_package(SQLite3)\n", True)):
+                with self.subTest(text=text):
+                    user.write_text(text)
+                    self.assertIs(cfgmod.user_cmake_says_something(root), says)
+
+    def test_ios_says_it_leaves_the_file_out(self):
+        original = cfgmod.user_cmake_says_something
+        self.addCleanup(setattr, cfgmod, "user_cmake_says_something", original)
+        for says, enabled, warned in ((True, ["ios"], True), (False, ["ios"], False),
+                                      (True, ["linux-x64-glibc"], False)):
+            with self.subTest(says=says, enabled=enabled):
+                cfgmod.user_cmake_says_something = lambda root=None, says=says: says
+                cfg = base_config(targets={"enabled": enabled, "disabled": []})
+                cfgmod._warnings.clear()
+                with quiet():
+                    cfgmod.validate(cfg, False)
+                found = [w for w in cfgmod._warnings if "cmake/user.cmake" in w]
+                self.assertEqual(bool(found), warned, cfgmod._warnings)
+
+
 class ConfigureLangTest(unittest.TestCase):
     """[lang]: every key, every wrong value and type, the combinations that
     cannot work, and the header it reaches."""
@@ -5901,7 +6111,17 @@ class WarningsOnOurCodeTest(unittest.TestCase):
         made = re.findall(r"^\s*add_(?:executable|library)\((\$\{\w+\}|\w+)(?![^)\n]*\bIMPORTED\b)",
                           self.CMAKE, re.M)
         self.assertGreaterEqual(len(made), 8, made)
-        for target in sorted(set(made)):
+        # A library made of a vendored source alone -- Flecs, cmake/flecs.cmake
+        # -- is a dependency's, and is held to the dependencies' rule instead:
+        # its warnings are not shown (-w, /w).
+        vendored = re.findall(r"^\s*add_library\((\w+)\b[^)\n]*\bthirdparty/[^)\n]*\)",
+                              self.CMAKE, re.M)
+        self.assertIn("flecs", vendored)
+        for target in vendored:
+            with self.subTest(dependency=target):
+                self.assertRegex(self.CMAKE, rf"target_compile_options\({target} PRIVATE "
+                                             r"\"\$<IF:\$<C_COMPILER_ID:MSVC>,/w,-w>\"\)")
+        for target in sorted(set(made) - set(vendored)):
             with self.subTest(target=target):
                 self.assertTrue(f"rmp_apply_warnings({target})" in self.CMAKE,
                                 f"{target} is built from our sources and has no rmp_apply_warnings()")
@@ -10150,7 +10370,7 @@ class DocumentedTreeTest(unittest.TestCase):
                "input.h": ["rmp::input"], "ui.h": ["rmp::ui"], "assets.h": ["rmp::assets"],
                "tilemap.h": ["rmp::Tilemap"], "audio.h": ["rmp::audio"], "save.h": ["rmp::save"],
                "random.h": ["rmp::random"], "ads.h": ["rmp::ads"],
-               "text.h": ["rmp::lang"], "dialogue.h": ["rmp::Dialogue"],
+               "text.h": ["rmp::lang"], "dialogue.h": ["rmp::Dialogue"], "ecs.h": ["rmp::ecs"],
                "math.h": [], "config.h": []}  # math and config are not modules with a row
 
     def test_the_readme_namespace_table_names_every_module(self):
@@ -11396,8 +11616,12 @@ class ConfigureProjectNameTest(unittest.TestCase):
         for path in (REPO / "CMakeLists.txt", REPO / "thirdparty" / "raylib" / "src" / "CMakeLists.txt",
                      REPO / "thirdparty" / "raymob" / "CMakeLists.txt",
                      *sorted((REPO / "cmake").glob("*.cmake"))):
+            # A comment defines nothing: cmake/user.cmake shows an
+            # add_library() of the game's own in its comments.
+            code = "\n".join(line for line in path.read_text().splitlines()
+                              if not line.lstrip().startswith("#"))
             for m in re.finditer(r"\b(?:add_executable|add_library|add_custom_target)\(\s*([A-Za-z_][A-Za-z0-9_]*)\b",
-                                 path.read_text()):
+                                 code):
                 defined.add(m.group(1))
         self.assertGreater(len(defined), 5)
         self.assertEqual(defined - cfgmod.RESERVED_NAMES, set(),
@@ -12555,7 +12779,7 @@ class E2eScriptsTest(unittest.TestCase):
     SHOT = re.compile(r"^\s*\d+\s+shot\s+(\S+)")
 
     # The areas of examples/ whose every example is played from a script.
-    PLAYED = ("games", "ui", "scenes", "input")
+    PLAYED = ("games", "ui", "scenes", "input", "ecs")
     # And the ones that are not, each with why. Every area is in one of the
     # two, so a new one is a decision and not a gap.
     NOT_PLAYED = {
