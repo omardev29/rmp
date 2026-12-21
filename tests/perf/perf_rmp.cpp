@@ -69,9 +69,7 @@ std::optional<std::string> env(std::string_view name) {
 
 // What DrawTexture() is handed, an int cut toward zero, as perf_raylib.c
 // casts it.
-float whole(float x) {
-    return static_cast<float>(static_cast<int>(x));
-}
+float whole(float x) { return static_cast<float>(static_cast<int>(x)); }
 
 // A whole number from the environment, or the fallback for one that is not.
 int env_int(std::string_view name, int fallback) {
@@ -272,7 +270,8 @@ public:
             const Vector2 half{ static_cast<float>(_bunny.raw().width) / 2,
                                 static_cast<float>(_bunny.raw().height) / 2 };
             for (const Vector2 &at : _at)
-                _batch.add({ .position = { whole(at.x - half.x), whole(at.y - half.y) } });
+                _batch.add(
+                    { .position = { whole(at.x - half.x), whole(at.y - half.y) } });
         } else {
             for (std::size_t i = 0; i < _at.size(); ++i)
                 _batch.add({ .position = _at[i],
@@ -292,7 +291,7 @@ public:
         if (const std::optional<std::string> picture = env("PERF_PICTURE");
             picture && _frame == _warm + _frames) {
             rlDrawRenderBatchActive();
-            Image shot = LoadImageFromScreen();
+            const Image shot = LoadImageFromScreen();
             ExportImage(shot, picture->c_str());
             UnloadImage(shot);
         }
@@ -317,17 +316,20 @@ private:
     // turn back where half the thing would leave the world, moving out.
     void move_arrays(float delta) {
         const bool falls = _case == "ecs_bunnymark";
-        const Vector2 half = falls ? Vector2{ static_cast<float>(_bunny.raw().width) / 2,
-                                              static_cast<float>(_bunny.raw().height) / 2 }
-                                   : Vector2{ 4, 4 };
+        const Vector2 half = falls
+            ? Vector2{ static_cast<float>(_bunny.raw().width) / 2,
+                       static_cast<float>(_bunny.raw().height) / 2 }
+            : Vector2{ 4, 4 };
         for (std::size_t i = 0; i < _at.size(); ++i) {
             if (falls) _speed[i].y += 500 * delta;
             _at[i].x += _speed[i].x * delta;
             _at[i].y += _speed[i].y * delta;
             Vector2 &v = _speed[i];
-            if ((_at[i].x - half.x < 0 && v.x < 0) || (_at[i].x + half.x > WORLD_WIDTH && v.x > 0))
+            if ((_at[i].x - half.x < 0 && v.x < 0) ||
+                (_at[i].x + half.x > WORLD_WIDTH && v.x > 0))
                 v.x = -v.x;
-            if ((_at[i].y - half.y < 0 && v.y < 0) || (_at[i].y + half.y > WORLD_HEIGHT && v.y > 0))
+            if ((_at[i].y - half.y < 0 && v.y < 0) ||
+                (_at[i].y + half.y > WORLD_HEIGHT && v.y > 0))
                 v.y = -v.y;
         }
     }
