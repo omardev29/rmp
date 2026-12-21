@@ -5,7 +5,8 @@
  * processor's part of it and the GPU's own time for the draw (a timer query):
  *
  *   batch    raylib's batch: DrawTexture() a sprite, four corners from the CPU
- *   inst6    what rmp::ecs does: one instanced draw, six vertices an instance
+ *   inst6    what rmp::ecs did: one instanced draw, six vertices an instance
+ *   index4   what rmp::ecs does since rmp #121: four corners and six indices
  *   strip4   the same instances, a strip of four vertices each
  *   pull6    no instances: 6 n vertices, each reading its sprite from a
  *            buffer texture by gl_VertexID
@@ -118,13 +119,17 @@ static void attribute(GLuint index, GLint size, GLenum type, GLboolean unit, siz
     glVertexAttribDivisor(index, 1);
 }
 
-typedef struct { double frame, cpu, gpu; uint32_t picture; } Result;
+typedef struct { double frame, cpu, gpu; uint32_t picture; GLuint64 shaded; } Result;
+#ifndef GL_VERTEX_SHADER_INVOCATIONS
+#define GL_VERTEX_SHADER_INVOCATIONS 0x82F0 /* ARB_pipeline_statistics_query */
+#endif
 
 static Result play(const char *way, int n, int frames, Texture2D bunny) {
     static double frame_ms[MAX_FRAMES], cpu_ms[MAX_FRAMES], gpu_ms[MAX_FRAMES];
     int timed = 0, gpu_timed = 0;
     const int is_batch = strcmp(way, "batch") == 0, is_strip = strcmp(way, "strip4") == 0;
     const int is_pull6 = strcmp(way, "pull6") == 0, is_pull4 = strcmp(way, "pull4") == 0;
+    const int is_index4 = strcmp(way, "index4") == 0;
     const int is_orphan = strcmp(way, "orphan6") == 0, is_pull = is_pull6 || is_pull4;
     const GLsizeiptr bytes = (GLsizeiptr)n * (GLsizeiptr)sizeof(Sprite);
     const float half_w = (float)bunny.width / 2, half_h = (float)bunny.height / 2;
@@ -142,12 +147,14 @@ static Result play(const char *way, int n, int frames, Texture2D bunny) {
         program = rlLoadShaderProgram(is_pull6 ? PULL6 : is_pull4 ? PULL4 : INSTANCED, FRAGMENT);
         if (program == 0) { printf("PROBE_FAIL %s: the shader did not build\n", way); exit(1); }
         const float list[12] = { 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0 };
+        const float quad4[8] = { 0, 0, 0, 1, 1, 1, 1, 0 };
+        const unsigned short two[6] = { 0, 1, 2, 0, 2, 3 };
         const float strip[8] = { 0, 0, 0, 1, 1, 0, 1, 1 };
         glGenVertexArrays(2, vao); glGenBuffers(2, vbo);
         glGenBuffers(1, &corners);
         glBindBuffer(GL_ARRAY_BUFFER, corners);
-        glBufferData(GL_ARRAY_BUFFER, is_strip ? (GLsizeiptr)sizeof strip : (GLsizeiptr)sizeof list,
-                     is_strip ? strip : list, GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, is_strip || is_index4 ? (GLsizeiptr)sizeof strip : (GLsizeiptr)sizeof list,
+                     is_index4 ? quad4 : is_strip ? strip : list, GL_STATIC_DRAW);
         if (is_pull4) {
             GLuint *ix = malloc(sizeof(GLuint) * 6 * (size_t)n);
             for (GLuint i = 0; i < (GLuint)n; ++i) {
@@ -163,6 +170,11 @@ static Result play(const char *way, int n, int frames, Texture2D bunny) {
         if (is_pull) glGenTextures(2, tbo);
         for (int r = 0; r < 2; ++r) {
             glBindVertexArray(vao[r]);
+            if (is_index4) {
+                if (indices == 0) glGenBuffers(1, &indices);
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices);
+                glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof two, two, GL_STATIC_DRAW);
+            }
             glBindBuffer(GL_ARRAY_BUFFER, vbo[r]);
             glBufferData(GL_ARRAY_BUFFER, bytes, NULL, GL_DYNAMIC_DRAW);
             if (is_pull) {
@@ -189,6 +201,8 @@ static Result play(const char *way, int n, int frames, Texture2D bunny) {
     Camera2D camera = { 0 };
     camera.zoom = (float)GetScreenWidth() / W;
     double last = now_ms();
+    GLuint count_query = 0;
+    GLuint64 shaded = 0;
     uint32_t picture = 2166136261U;
     for (int f = 0; f < WARM + frames; ++f) {
         const double start = now_ms();
@@ -212,6 +226,8 @@ static Result play(const char *way, int n, int frames, Texture2D bunny) {
             gpu_ms[gpu_timed++] = (double)ns / 1e6;
         }
         glBeginQuery(GL_TIME_ELAPSED, query);
+        const int last_frame = f == WARM + frames - 1;
+        if (last_frame) { glGenQueries(1, &count_query); glBeginQuery(GL_VERTEX_SHADER_INVOCATIONS, count_query); }
         if (is_batch) {
             for (int i = 0; i < n; ++i)
                 DrawTexture(bunny, (int)(at[i].x - half_w), (int)(at[i].y - half_h), WHITE);
@@ -240,12 +256,14 @@ static Result play(const char *way, int n, int frames, Texture2D bunny) {
             glBindVertexArray(vao[r]);
             if (is_pull6) glDrawArrays(GL_TRIANGLES, 0, 6 * n);
             else if (is_pull4) glDrawElements(GL_TRIANGLES, 6 * n, GL_UNSIGNED_INT, NULL);
+            else if (is_index4) glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, NULL, n);
             else if (is_strip) glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, n);
             else glDrawArraysInstanced(GL_TRIANGLES, 0, 6, n);
             glBindVertexArray(0);
             glBindTexture(GL_TEXTURE_2D, 0);
             rlDisableShader();
         }
+        if (last_frame) glEndQuery(GL_VERTEX_SHADER_INVOCATIONS);
         glEndQuery(GL_TIME_ELAPSED);
         EndMode2D();
         if (f == WARM + frames - 1) {
@@ -258,6 +276,8 @@ static Result play(const char *way, int n, int frames, Texture2D bunny) {
         if (f > WARM) cpu_ms[timed - 1] = now_ms() - start;
         EndDrawing();
     }
+    glGetQueryObjectui64v(count_query, GL_QUERY_RESULT, &shaded);
+    glDeleteQueries(1, &count_query);
     const GLenum error = glGetError();
     if (error != GL_NO_ERROR) { printf("PROBE_FAIL %s: OpenGL error 0x%x\n", way, error); exit(1); }
     glDeleteQueries(QUERIES, queries);
@@ -265,10 +285,10 @@ static Result play(const char *way, int n, int frames, Texture2D bunny) {
         rlUnloadShaderProgram(program);
         glDeleteVertexArrays(2, vao); glDeleteBuffers(2, vbo); glDeleteBuffers(1, &corners);
         if (is_pull) glDeleteTextures(2, tbo);
-        if (is_pull4) glDeleteBuffers(1, &indices);
+        if (is_pull4 || is_index4) glDeleteBuffers(1, &indices);
     }
     free(at); free(speed); free(sprites);
-    return (Result){ median(frame_ms, timed), median(cpu_ms, timed), median(gpu_ms, gpu_timed), picture };
+    return (Result){ median(frame_ms, timed), median(cpu_ms, timed), median(gpu_ms, gpu_timed), picture, shaded };
 }
 
 int main(void) {
@@ -279,7 +299,7 @@ int main(void) {
     enum { ROUNDS = 3, WAYS = 12 };
     char names[256];
     const char *asked = getenv("PROBE_WAYS");
-    snprintf(names, sizeof names, "%s", asked != NULL && *asked != 0 ? asked : "batch inst6 strip4 pull6 pull4 orphan6");
+    snprintf(names, sizeof names, "%s", asked != NULL && *asked != 0 ? asked : "batch inst6 index4 strip4 pull6 pull4");
     const char *ways[WAYS];
     int count = 0;
     for (char *w = strtok(names, " "); w != NULL && count < WAYS; w = strtok(NULL, " ")) ways[count++] = w;
@@ -293,19 +313,20 @@ int main(void) {
            GetScreenWidth(), GetScreenHeight(), frames, ROUNDS);
     static double frame[WAYS][ROUNDS], cpu[WAYS][ROUNDS], gpu[WAYS][ROUNDS];
     uint32_t picture[WAYS] = { 0 };
+    GLuint64 shaded[WAYS] = { 0 };
     for (int r = 0; r < ROUNDS; ++r) {
         for (int w = 0; w < count; ++w) {
             const Result got = play(ways[w], n, frames, bunny);
             frame[w][r] = got.frame; cpu[w][r] = got.cpu; gpu[w][r] = got.gpu;
-            picture[w] = got.picture;
+            picture[w] = got.picture; shaded[w] = got.shaded;
             fprintf(stderr, ".");
         }
     }
     fprintf(stderr, "\n");
-    printf("way        frame ms   cpu ms   gpu draw ms   picture\n");
+    printf("way        frame ms   cpu ms   gpu draw ms   picture    vertices shaded a sprite\n");
     for (int w = 0; w < count; ++w)
-        printf("%-9s %9.3f %8.3f %13.3f   %08x\n", ways[w], median(frame[w], ROUNDS),
-               median(cpu[w], ROUNDS), median(gpu[w], ROUNDS), picture[w]);
+        printf("%-9s %9.3f %8.3f %13.3f   %08x   %.2f\n", ways[w], median(frame[w], ROUNDS),
+               median(cpu[w], ROUNDS), median(gpu[w], ROUNDS), picture[w], (double)shaded[w] / n);
     UnloadTexture(bunny);
     CloseWindow();
     return 0;
