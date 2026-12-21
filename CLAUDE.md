@@ -815,10 +815,30 @@ here so that nobody "fixes" one back.
   A game gets `tests/game/` (doctest, built with its `src/` into
   `game_test`, `rmp test unit`), and the framework runs the same folder
   against the demo game, so doctest ships with every game.
-  **`new`, `install` and `update` are global commands** (`GLOBAL_COMMANDS`):
-  they act on the framework that ships the `rmp` being run and are never
-  handed to a game's copy, which refuses `install` and `update` -- a game
-  keeps the framework it was made with.
+  **`new`, `install`, `upgrade` and `update` are global commands**
+  (`GLOBAL_COMMANDS`): they are the framework's that ships the `rmp` being
+  run and are never handed to a game's copy, which refuses them.
+- **`rmp upgrade` moves the framework, and `rmp update` a game to it** (Omar,
+  2026-12-21; until then `rmp update` was what `upgrade` is, and a game kept
+  the framework it was made with). `rmp update`, inside a game, brings the
+  framework's part of it to the commit of the framework on PATH, and what is
+  the game's -- `YOURS` in `tools/rmp.py`, held to the README `rmp new` writes:
+  `rmp.toml`, `game.cmake`, `src/` and `include/` but `rmp/` in each,
+  `resources/`, `branding/`, `tests/game/` -- it never touches. It is a
+  three-way merge, and git's: the game `rmp new` made at the commit the game
+  came from and the one it makes now are both made again, their difference is
+  a commit, and `git cherry-pick --no-commit` puts it on the game. So a
+  conflict is git's too, and each file in one is named with why; past
+  `MANY_CONFLICTS` of them, or in a game not laid out as `rmp new` lays one
+  out (`LAYOUT`), nothing changes and it says how to update by hand
+  (`rmp update force` leaves the conflicts in the files). It wants a game
+  whose changes are committed and commits nothing: `git reset --hard` undoes
+  it. The commit a game came from is in its `thirdparty/rmp/COMMIT`, written
+  by `rmp new` and `rmp update`; a game from before that file is placed by its
+  files, at the oldest commit as close as any, because a base too old costs a
+  conflict and one too new loses a change in silence (`UpdateTest`,
+  `UpdateRealGameTest`). The installers call `rmp upgrade`, or `rmp update` in
+  a clone older than that name.
 - **`rmp` dies with a traceback when a program it starts prints bytes that
   are not UTF-8** (Omar, 2026-11-20): the one exception to "a sentence, never
   a traceback" (R7). `subprocess.run(text=True)` decodes strictly, so a git

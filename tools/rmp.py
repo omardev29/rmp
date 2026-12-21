@@ -7,9 +7,9 @@ the root of a project only find a Python 3.11+ and hand it every argument.
 
 Inside a project, a framework `rmp` on PATH runs that project's OWN
 tools/rmp.py, so a game keeps the rmp it was made with when the framework moves
-on (RMP_NO_DELEGATE=1 turns that off). `rmp new`, `rmp install` and
-`rmp update` are the exceptions (GLOBAL_COMMANDS): they act on the framework
-that ships the rmp being run.
+on, until `rmp update` brings it there (RMP_NO_DELEGATE=1 turns that off).
+`rmp new`, `rmp install`, `rmp upgrade` and `rmp update` are the exceptions
+(GLOBAL_COMMANDS): they are the framework's that ships the rmp being run.
 
 The project is the nearest folder, from here upwards, holding
 rmp.toml. It is the framework itself when it also holds
@@ -2855,6 +2855,19 @@ RENAME = {"LICENSE": "thirdparty/rmp/LICENSE"}
 
 GITLINKS = ("thirdparty/raylib-ios",)
 
+# The framework's commit a game's framework part is from: written by rmp new
+# and rmp update, read by the next rmp update, which could not tell the
+# framework's changes from the game's without it. Beside the framework's
+# licence, the one folder of a game that is about where it came from.
+MADE_FROM = "thirdparty/rmp/COMMIT"
+
+# What of a new game is the game's from then on -- what game_readme() says is
+# yours -- and what inside those folders is still the framework's. `rmp
+# update` never touches the first: it moves the framework's part alone.
+YOURS = ("README.md", TOML, "game.cmake", "src/", "include/", "resources/", "branding/",
+         "tests/game/")
+NOT_YOURS = ("src/rmp/", "include/rmp/")
+
 FRAMEWORK_ONLY = {
     "tools/ci/rmp_new.sh": "CI's rmp_new job: what the framework's rmp new makes, checked; a game has no rmp new",
     "tools/ci/tidy.sh": "CI's tidy job: clang-tidy over the framework's sources, held to its "
@@ -2880,7 +2893,7 @@ FRAMEWORK_ONLY = {
     "tests/": "the framework's tests",
     "tools/": "the framework's gates and generators",
     "src/rmp/CLAUDE.md": "what the framework's optimisations assume, for whoever edits "
-                         "the framework; a game keeps the framework it was made with",
+                         "the framework; a game takes it as it is",
     "include/rmp/CLAUDE.md": "sends a header's editor to src/rmp/CLAUDE.md; a game does not "
                              "edit the framework's headers",
     "tools/perf_budget.txt": "the framework's performance budget, a line per case of "
@@ -2908,6 +2921,12 @@ def classify(path: str):
             if hit and (best is None or len(pattern) > len(best[1])):
                 best = (kind, pattern)
     return best
+
+
+def is_yours(path: str) -> bool:
+    """Whether a path of a game is the game's own, not the framework's part."""
+    return not path.startswith(NOT_YOURS) and any(
+        path == mine or (mine.endswith("/") and path.startswith(mine)) for mine in YOURS)
 
 
 def tracked(framework: Path):
@@ -3135,9 +3154,9 @@ def classified(entries):
 
 def new_game_paths(entries) -> list[str]:
     """Every path a new game's index holds: the manifest's, renamed where it
-    says, plus the README rmp new writes and the submodule."""
+    says, plus the README and the commit rmp new writes and the submodule."""
     want = {RENAME.get(p, p) for m, s, p in entries if classify(p)[0] in ("include", "rename")}
-    want |= {"README.md", GITLINKS[0]}
+    want |= {"README.md", MADE_FROM, GITLINKS[0]}
     return sorted(want)
 
 
@@ -3210,6 +3229,7 @@ def make_game(framework: Path, target: Path, name: str, app_id: str, bundle_id: 
     ])
     strip_components(target, framework_only_components())
     (target / "README.md").write_text(game_readme(name), encoding="utf-8")
+    (target / MADE_FROM).write_text(made_from_text(framework_commit(framework)), encoding="utf-8")
     # The submodule's folder, empty, as a clone without --recursive has it:
     # without it, `git add -A` would stage the gitlink's deletion.
     (target / GITLINKS[0]).mkdir(parents=True, exist_ok=True)
@@ -3246,6 +3266,20 @@ def make_game(framework: Path, target: Path, name: str, app_id: str, bundle_id: 
                              text=True)
         if got.returncode != 0:
             raise Refused(f"the new game failed {' '.join(check)}:\n{got.stdout}{got.stderr}")
+
+
+def framework_commit(framework: Path) -> str:
+    got = subprocess.run(["git", "-C", str(framework), "rev-parse", "HEAD"],
+                         capture_output=True, text=True)
+    if got.returncode != 0:
+        raise Refused(f"{framework} has no commit to name: {got.stderr.strip()}")
+    return got.stdout.strip()
+
+
+def made_from_text(commit: str) -> str:
+    return ("# The commit of rmp this game's framework part is from. rmp new and rmp update\n"
+            "# write it, and the next rmp update reads it: leave it as it is.\n"
+            f"{commit}\n")
 
 
 def framework_only_components() -> list[str]:
@@ -3289,15 +3323,16 @@ def secrets_token() -> str:
 
 
 # ---------------------------------------------------------------------------
-# rmp install, rmp update: the rmp on your PATH
+# rmp install, rmp upgrade: the rmp on your PATH
 # ---------------------------------------------------------------------------
 #
 # tools/install.sh and tools/install.ps1 clone the framework into
 # ~/.local/share/rmp (%LOCALAPPDATA%\rmp on Windows) and then run exactly these
-# two: `rmp update` when the clone is already there, `rmp install` after. The
-# installers are served from the docs site at FRAMEWORK_REF while the clone
-# tracks main, so what these two take and do is a contract (InstallTest pins
-# it). Both act on the framework that ships the rmp being run, never on a
+# two: `rmp upgrade` when the clone is already there -- `rmp update`, the name
+# it had until 2026-12-21, when that clone is older than the new one --
+# `rmp install` after. The installers are served from the docs site at
+# FRAMEWORK_REF while the clone tracks main, so what these two take and do is a
+# contract (InstallTest pins it). Both act on the framework that ships the rmp being run, never on a
 # game's copy, which is why neither is delegated (GLOBAL_COMMANDS).
 
 RC_BEGIN = "# added by rmp install: ~/.local/bin on PATH"
@@ -3323,8 +3358,8 @@ def this_framework(command: str) -> Path:
     """The framework this rmp.py belongs to; a game's copy refuses."""
     framework = Path(__file__).resolve().parents[1]
     if mode_of(framework) != "framework":
-        raise Refused(f"this rmp belongs to the game in {framework}, which keeps the framework "
-                      f"it was made with. Run {command} with the rmp on your PATH.")
+        raise Refused(f"this rmp belongs to the game in {framework}, and {command} is the "
+                      f"framework's to do. Run {command} with the rmp on your PATH.")
     return framework
 
 
@@ -3556,11 +3591,11 @@ def cmd_install(_ctx, args):
     return install_posix(framework, force)
 
 
-def cmd_update(_ctx, args):
+def cmd_upgrade(_ctx, args):
     no_args(args)
-    framework = this_framework("rmp update")
+    framework = this_framework("rmp upgrade")
     if shutil.which("git") is None:
-        raise Refused("rmp update needs git")
+        raise Refused("rmp upgrade needs git")
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
 
     def git(*argv):
@@ -3573,14 +3608,14 @@ def cmd_update(_ctx, args):
                       "from. Update it the way you got it.")
     branch = git("symbolic-ref", "-q", "--short", "HEAD").stdout.strip()
     if branch != "main":
-        raise Refused(f"{framework} is on {branch or 'a detached HEAD'}, and rmp update only "
+        raise Refused(f"{framework} is on {branch or 'a detached HEAD'}, and rmp upgrade only "
                       f"moves main:\n  git -C {framework} switch main")
     if "origin" not in git("remote").stdout.split():
         raise Refused(f"{framework} has no origin to update from:\n"
                       f"  git -C {framework} remote add origin {FRAMEWORK_URL}")
     changed = git("status", "--porcelain", "--untracked-files=no").stdout.rstrip()
     if changed:
-        raise Refused(f"{framework} has changes of its own, and an update would have to mix "
+        raise Refused(f"{framework} has changes of its own, and an upgrade would have to mix "
                       f"them in:\n{changed}\n  git -C {framework} stash     # to set them aside")
     before = git("rev-parse", "--short", "HEAD").stdout.strip()
     fetched = git("fetch", "--quiet", "origin", "main")
@@ -3589,7 +3624,7 @@ def cmd_update(_ctx, args):
     if git("merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD").returncode != 0:
         ahead = git("rev-list", "--count", "FETCH_HEAD..HEAD").stdout.strip()
         raise Refused(f"main in {framework} has {ahead} commit(s) that origin's main does not, "
-                      "and rmp update never merges. Push them, or move them to a branch.")
+                      "and rmp upgrade never merges. Push them, or move them to a branch.")
     merged = git("merge", "--ff-only", "--quiet", "FETCH_HEAD")
     if merged.returncode != 0:
         raise Refused("git merge --ff-only failed:\n" + (merged.stderr or merged.stdout).strip())
@@ -3598,7 +3633,310 @@ def cmd_update(_ctx, args):
         print(f"  ok       up to date at {after}  ({tilde(framework)})")
     else:
         count = git("rev-list", "--count", f"{before}..{after}").stdout.strip()
-        print(f"  updated  {before} -> {after}, {count} commit(s)  ({tilde(framework)})")
+        print(f"  upgraded {before} -> {after}, {count} commit(s)  ({tilde(framework)})")
+        print("rmp update, inside a game, brings the game to it")
+    return OK
+
+
+# ---------------------------------------------------------------------------
+# rmp update: a game's framework part, moved to this framework's commit
+# ---------------------------------------------------------------------------
+#
+# A three-way merge, and git's own (Omar, 2026-12-21). The base is the game
+# `rmp new` made at the commit this game came from, the other side the game it
+# makes at this framework's: both are made again, each by its own commit's
+# rmp.py, so a file rmp new renames, edits or leaves out is right on both
+# sides. What differs between them, less what is the game's (YOURS), becomes
+# one commit in the game's repository, and `git cherry-pick --no-commit` puts
+# it on the game: a file only the framework changed is taken, one only the
+# game changed is kept, one both changed is merged, and a conflict is one like
+# any other -- git status, git mergetool and git reset all know it.
+
+# Files in conflict past which an update is refused, and undone, unless it is
+# forced: settling that many by hand is more work than moving the game's own
+# files into a new game.
+MANY_CONFLICTS = 20
+
+# Without these a game is not laid out as rmp new lays one out, and there is
+# nothing to merge into.
+LAYOUT = ("CMakeLists.txt", "cmake/", "include/rmp/", "src/rmp/", "tools/configure.py",
+          "tools/rmp.py")
+
+
+def git_run(folder: Path, *argv: str, feed: str | None = None, **env: str):
+    given = {"input": feed} if feed is not None else {"stdin": subprocess.DEVNULL}
+    return subprocess.run(["git", "-C", str(folder), *argv], capture_output=True, text=True,
+                          env=dict(os.environ, GIT_TERMINAL_PROMPT="0", **env), **given)
+
+
+def git_must(folder: Path, *argv: str, feed: str | None = None, **env: str) -> str:
+    got = git_run(folder, *argv, feed=feed, **env)
+    if got.returncode != 0:
+        words = [a for a in argv if not a.startswith("-")][:2]
+        raise Refused(f"git {' '.join(words)} failed in {folder}:\n"
+                      + (got.stderr or got.stdout).strip())
+    return got.stdout
+
+
+def tree_of(folder: Path, commit: str = "HEAD") -> dict[str, tuple[str, str]]:
+    """{path: (mode, sha)} of a commit's tree, from `folder` down."""
+    out = {}
+    for entry in git_must(folder, "ls-tree", "-r", "-z", commit).split("\0"):
+        if entry:
+            meta, path = entry.split("\t", 1)
+            mode, _kind, sha = meta.split()
+            out[path] = (mode, sha)
+    return out
+
+
+def folders_of(paths) -> set[str]:
+    """Every folder that holds one of `paths`, at any depth, each ending in /."""
+    return {path[:i + 1] for path in paths for i, c in enumerate(path) if c == "/"}
+
+
+def recorded_commit(root: Path) -> str | None:
+    try:
+        text = (root / MADE_FROM).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    found = re.search(r"(?m)^[0-9a-f]{40}$", text)
+    return found.group(0) if found else None
+
+
+def closest_commit(framework: Path, game: dict[str, tuple[str, str]]) -> str:
+    """The commit of the framework a game with no record of one came from: the
+    one with the most files the game holds as they were there. The OLDEST of
+    those that tie: they differ only in files the game changed too, and a base
+    that is too old costs at worst a conflict git shows -- both sides made the
+    same change -- while one too new reads a change the game never got as one
+    it undid, and leaves it out in silence."""
+    best, most, of = None, 0, 1
+    for commit in git_must(framework, "rev-list", "--first-parent", "--reverse", "HEAD").split():
+        given = {path: sha for path, (_mode, sha) in tree_of(framework, commit).items()
+                 if (classify(path) or ("", ""))[0] == "include" and not is_yours(path)}
+        same = sum(1 for path, sha in given.items() if game.get(path, ("", ""))[1] == sha)
+        if same > most:
+            best, most, of = commit, same, len(given)
+    if best is None or most * 2 < of:
+        raise Refused("no commit of this framework looks like the one this game was made from: "
+                      f"at best, {most} of its {of} files are the game's.\n" + by_hand())
+    return best
+
+
+def by_hand() -> str:
+    return ("Update it by hand: make a new game beside this one, and copy into it what is "
+            "yours.\n  rmp new ../new_game\n  " + ", ".join(YOURS)
+            + "\n  (all of src/ and include/ but " + " and ".join(NOT_YOURS) + ")")
+
+
+@contextlib.contextmanager
+def made_again(framework: Path, commits: list[str]):
+    """The game rmp new makes at each commit of the framework, by that
+    commit's own rmp.py: a folder with a repository of its own, its index
+    holding the game. Gone, checkouts included, when the block ends."""
+    folder = Path(tempfile.mkdtemp(prefix="rmp-update-"))
+    checkouts = []
+    try:
+        games = []
+        for i, commit in enumerate(commits):
+            checkout = folder / f"rmp-{i}"
+            checkouts.append(checkout)
+            git_must(framework, "worktree", "add", "--quiet", "--detach", str(checkout), commit)
+            game = folder / f"game_{i}"
+            got = subprocess.run([sys.executable, str(checkout / "tools" / "rmp.py"), "new",
+                                  str(game)], cwd=folder, capture_output=True, text=True,
+                                 stdin=subprocess.DEVNULL)
+            if got.returncode != 0:
+                raise Refused(f"rmp new at {commit[:7]} made no game to compare with:\n"
+                              + (got.stdout + got.stderr).strip())
+            games.append(game)
+        yield games
+    finally:
+        for checkout in checkouts:
+            git_run(framework, "worktree", "remove", "--force", str(checkout))
+        remove_tree(folder)
+        git_run(framework, "worktree", "prune")
+
+
+def index_of(game: Path) -> dict[str, tuple[str, str]]:
+    """{path: (mode, sha)} of a game made again, its framework part alone."""
+    return {path: (mode, sha) for mode, sha, path in tracked(game)
+            if path != MADE_FROM and not is_yours(path)}
+
+
+def framework_change(root: Path, games: list[Path], game: dict[str, tuple[str, str]],
+                     after: str) -> tuple[str, list[str]]:
+    """The commit, now in the game's repository, that takes the framework part
+    from the first of `games` to the second; and what it leaves out, folders
+    the game removed whole. Only the files that changed are in it, so that is
+    all git has to bring over."""
+    old, new = (index_of(made) for made in games)
+    # game.cmake is the game's, and it is given once: to a game made before
+    # there was one.
+    given = {path: (mode, sha) for mode, sha, path in tracked(games[1]) if path == "game.cmake"}
+    if "game.cmake" not in game and not (games[0] / "game.cmake").exists():
+        new |= given
+    removed = folders_of(old) - folders_of(game)
+    changed, left_out = set(), set()
+    for path in old.keys() | new.keys():
+        if old.get(path) == new.get(path):
+            continue
+        gone = sorted(folders_of([path]) & removed)
+        if gone:
+            left_out.add(gone[0])
+        else:
+            changed.add(path)
+    prefix = git_must(root, "rev-parse", "--show-prefix").strip()
+    who = {f"GIT_{role}_{what}": value for role in ("AUTHOR", "COMMITTER")
+           for what, value in (("NAME", "rmp"), ("EMAIL", "rmp@localhost"))}
+    commits = []
+    for made, files in zip(games, (old, new)):
+        own = {"GIT_INDEX_FILE": str(made / ".git" / "rmp-update-index")}
+        listed = "".join(f"{files[path][0]} {files[path][1]}\t{prefix}{path}\0"
+                         for path in sorted(changed) if path in files)
+        git_must(made, "update-index", "-z", "--index-info", feed=listed, **own)
+        tree = git_must(made, "write-tree", **own).strip()
+        commit = git_must(made, "commit-tree", tree, "-m", "rmp", **who).strip()
+        git_must(made, "update-ref", "refs/heads/rmp-update", commit)
+        git_must(root, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", str(made),
+                "refs/heads/rmp-update")
+        commits.append(commit)
+    tree = git_must(root, "rev-parse", f"{commits[1]}^{{tree}}").strip()
+    commit = git_must(root, "commit-tree", tree, "-p", commits[0], "-m",
+                     f"Update rmp to {after[:7]}", **who).strip()
+    return commit, sorted(left_out)
+
+
+def unmerged(root: Path) -> dict[str, set[str]]:
+    """{path: which of 1 (the framework's old), 2 (the game's) and 3 (the
+    framework's new) there are} of every file git could not merge."""
+    out: dict[str, set[str]] = {}
+    for entry in git_must(root, "ls-files", "-u", "-z").split("\0"):
+        if entry:
+            meta, path = entry.split("\t", 1)
+            out.setdefault(path, set()).add(meta.split()[2])
+    return out
+
+
+def conflict_line(root: Path, path: str, stages: set[str]) -> str:
+    if stages == {"1", "2"}:
+        return f"{path}\n             you changed it, and the framework no longer has it"
+    if len(stages) == 1:
+        return f"{path}\n             moved by the framework, by you or by both: see git status"
+    try:
+        marks = sum(1 for line in (root / path).read_text(encoding="utf-8",
+                                                           errors="replace").splitlines()
+                    if line.startswith("<<<<<<< "))
+    except OSError:
+        marks = 0
+    if not marks:
+        return f"{path}\n             both changed it, and it is not text to merge: yours is there"
+    who = "both have it now, and they differ" if "1" not in stages else "both changed it"
+    return f"{path}\n             {who}: {marks} place{'s' if marks > 1 else ''} marked <<<<<<<"
+
+
+def cmd_update(ctx, args):
+    force = one_of(args, ("force",), "") == "force"
+    framework = this_framework("rmp update")
+    if ctx is None:
+        raise Refused(f"rmp update brings a game to this framework, and there is no game here "
+                      f"(no {TOML} here or above). To update the framework itself: rmp upgrade.\n"
+                      f"A game made before its settings were in {TOML} is too old to merge. "
+                      + by_hand())
+    if ctx.mode == "framework":
+        raise Refused("this is the framework, not a game: rmp upgrade updates it, and rmp update, "
+                      "inside a game, brings the game to it")
+    if shutil.which("git") is None:
+        raise Refused("rmp update needs git")
+    root = ctx.root
+    if git_run(framework, "rev-parse", "HEAD").returncode != 0:
+        raise Refused(f"{framework} is not a git clone, so it cannot say what changed since this "
+                      "game was made. Install rmp with its installer, and try again.")
+    if git_run(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}").returncode != 0:
+        raise Refused("the game has no commit to update, and to go back to. Commit it first:\n"
+                      f'  git -C {root} init && git -C {root} add -A && git -C {root} commit')
+    dirty = git_must(root, "status", "--porcelain", "--untracked-files=no").rstrip()
+    if dirty:
+        raise Refused("the game has changes that are not committed, and an update would mix with "
+                      f"them:\n{dirty}\nCommit them, or git stash, and update after.")
+
+    game = tree_of(root)
+    lost = [piece for piece in LAYOUT if piece not in game.keys() | folders_of(game)]
+    if lost:
+        raise Refused(f"this game is not laid out as rmp makes one -- no {', '.join(lost)} -- so "
+                      f"there is nothing to merge the framework's changes into.\n{by_hand()}")
+
+    after = framework_commit(framework)
+    before = recorded_commit(root)
+    if before and git_run(framework, "cat-file", "-e", f"{before}^{{commit}}").returncode != 0:
+        print(f"  note     {MADE_FROM} names {before[:7]}, which this framework does not have")
+        before = None
+    if before is None:
+        before = closest_commit(framework, game)
+        print(f"  found    this game's framework part is closest to rmp {before[:7]}")
+    if before == after:
+        print(f"  ok       up to date with rmp {after[:7]}  ({tilde(framework)})")
+        print("rmp upgrade fetches a newer one, when there is")
+        return OK
+    if git_run(framework, "merge-base", "--is-ancestor", after, before).returncode == 0:
+        raise Refused(f"this game has rmp {before[:7]}, newer than {after[:7]} in "
+                      f"{tilde(framework)}. rmp upgrade first.")
+
+    with made_again(framework, [before, after]) as games:
+        commit, left_out = framework_change(root, games, game, after)
+    picked = git_run(root, "cherry-pick", "--no-commit", commit)
+    conflicts = unmerged(root)
+    if picked.returncode != 0 and not conflicts:
+        git_run(root, "reset", "--hard", "--quiet", "HEAD")
+        raise Refused("git could not put the update on the game, which is as it was:\n"
+                      + (picked.stderr or picked.stdout).strip())
+    # A file the game removed stays removed, as a folder does.
+    for path in [p for p, stages in conflicts.items() if stages == {"1", "3"}]:
+        git_must(root, "rm", "--quiet", "--cached", "--", path)
+        (root / path).unlink(missing_ok=True)
+        del conflicts[path]
+        left_out.append(path)
+    if len(conflicts) > MANY_CONFLICTS and not force:
+        git_must(root, "reset", "--hard", "--quiet", "HEAD")
+        print("\n".join(f"  conflict {path}" for path in sorted(conflicts)))
+        raise Refused(f"rmp {before[:7]} -> {after[:7]} changes too much of what this game changed "
+                      f"too: {len(conflicts)} files conflict, above. The game is as it was.\n"
+                      f"{by_hand()}\nOr settle them one by one in this game: rmp update force")
+
+    (root / MADE_FROM).parent.mkdir(parents=True, exist_ok=True)
+    (root / MADE_FROM).write_text(made_from_text(after), encoding="utf-8")
+    git_must(root, "add", "--", MADE_FROM)
+    changed = [line for line in git_must(root, "diff", "--cached", "--name-only", "-z",
+                                        "HEAD").split("\0") if line]
+    print(f"  updated  rmp {before[:7]} -> {after[:7]}: {len(changed)} file(s)")
+    for path in sorted(left_out):
+        print(f"  left out {path}, which this game removed")
+    undo = "  git reset --hard       undoes the whole update"
+    if conflicts:
+        for path in sorted(conflicts):
+            print(f"  conflict {conflict_line(root, path, conflicts[path])}")
+        raise Refused(f"{len(conflicts)} file(s) conflict, above; the rest is updated. Settle each "
+                      "one and git add it, or git rm it, then:\n"
+                      f'  rmp test\n  git commit -m "Update rmp to {after[:7]}"\n{undo}')
+
+    # The new configure.py reads the game's .toml, which no update touches: a
+    # key the framework renamed or dropped is said here, not by the next build.
+    checked = subprocess.run([sys.executable, "tools/configure.py"], cwd=root, text=True,
+                             capture_output=True, stdin=subprocess.DEVNULL)
+    if checked.returncode != 0:
+        print((checked.stdout + checked.stderr).strip())
+        raise Refused(f"the update is in, and this game's {TOML} is not one the new framework "
+                      f"takes, above. Change it, then:\n  rmp test\n"
+                      f'  git commit -a -m "Update rmp to {after[:7]}"\n{undo}')
+    # It writes the triggers of the CI's files from the .toml ([ci] on_push).
+    synced = [line for line in git_must(root, "diff", "--name-only", "--relative", "-z",
+                                       "--ignore-submodules=all").split("\0") if line]
+    if synced:
+        git_must(root, "add", "--", *synced)
+    print("next, once you have looked at it (git diff --cached):")
+    print("  rmp test")
+    print(f'  git commit -m "Update rmp to {after[:7]}"')
+    print(undo)
     return OK
 
 
@@ -4300,14 +4638,29 @@ COMMANDS = {
          ("rmp install force", "replace a different rmp that is in the way"),
          ("rmp help", "then, in a new terminal")],
         cmd_install, needs_project=False),
-    "update": Command(
-        "update", "update the framework this rmp comes from",
+    "upgrade": Command(
+        "upgrade", "update the framework this rmp comes from",
         "Update the framework that this rmp comes from: fetch origin and move main "
         "forward to it. A clone with changes of its own, on another branch or with "
-        "commits origin does not have is refused, never merged. A game is not "
-        "touched: it keeps the framework it was made with.",
-        [("rmp update", "prints the commit before and after"),
-         ("rmp new my_game", "a new game gets the updated framework")],
+        "commits origin does not have is refused, never merged. No game is touched: "
+        "rmp update, inside one, brings it to the upgraded framework.",
+        [("rmp upgrade", "prints the commit before and after"),
+         ("rmp update", "then, inside a game, moves the game to it")],
+        cmd_upgrade, needs_project=False),
+    "update": Command(
+        "update [force]", "bring this game to the framework this rmp comes from",
+        "Bring the framework's part of this game -- src/rmp/, include/rmp/, thirdparty/, "
+        "cmake/, tools/, the CI and the projects of each platform -- to the framework this "
+        "rmp comes from, merging what the game changed there. What is yours is not touched: "
+        f"{TOML}, game.cmake, the rest of src/ and include/, resources/, branding/ and "
+        "tests/game/. A file both changed in the same place is a conflict: the command "
+        "names it and git marks it. When too many conflict, or the game is not laid out as "
+        "rmp makes one, nothing changes and it says how to update by hand; force leaves the "
+        "conflicts in the files anyway. Nothing is committed: the update is staged, in a "
+        "game whose own changes have to be committed first.",
+        [("rmp upgrade", "first: the framework itself"),
+         ("rmp update", "then, inside the game"),
+         ("git reset --hard", "undoes it, before you commit")],
         cmd_update, needs_project=False),
     "doctor": Command(
         "doctor [report]", "what this machine has to build with rmp, and what it lacks",
@@ -4402,9 +4755,9 @@ HELP_FLAGS = ("-h", "--help")
 
 # Run by the rmp they are typed into, never handed to a game's copy: each acts
 # on the framework that ships this file -- a new game made from it, the link
-# that puts it on PATH, the clone that updates -- and a game's copy of the
-# framework is never updated (it keeps the one it was made with).
-GLOBAL_COMMANDS = ("new", "install", "update")
+# that puts it on PATH, the clone that upgrades -- or, `update`, brings the
+# game to it, which the game's own older copy could not.
+GLOBAL_COMMANDS = ("new", "install", "upgrade", "update")
 
 
 def delegate(root: Path, argv: list[str]) -> int | None:

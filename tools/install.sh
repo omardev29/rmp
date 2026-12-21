@@ -15,7 +15,7 @@
 # without the file contents of old commits) and runs `rmp install`, which links
 # ~/.local/bin/rmp to it and adds ~/.local/bin to PATH in your shell's startup
 # file only if it is not on PATH already. Run again, it updates the clone with
-# `rmp update` instead. It needs git and a Python 3.11+ and stops, saying how
+# `rmp upgrade` instead. It needs git and a Python 3.11+ and stops, saying how
 # to get them, without either. It never uses sudo and never installs a
 # package: what a build still needs -- CMake, Ninja, a C++ compiler, the X11
 # headers on Linux, or on a Linux console with no desktop the DRM/KMS ones --
@@ -223,7 +223,14 @@ main() {
 
     if [ -d "$dest/.git" ]; then
         say "rmp: updating the framework in $dest"
-        if ! "$dest/rmp" update < /dev/null; then
+        # `rmp upgrade` was `rmp update` until 2026-12-21, and the clone can be
+        # older than this script. Asked of the clone itself: inside a game,
+        # rmp hands a command it does not know to the game's own copy.
+        verb=upgrade
+        if ! RMP_NO_DELEGATE=1 "$dest/rmp" upgrade --help < /dev/null > /dev/null 2>&1; then
+            verb=update
+        fi
+        if ! "$dest/rmp" "$verb" < /dev/null; then
             fail "$dest could not be updated (see above). Fix it, or move it away and"
             say "run this again."
             return 1

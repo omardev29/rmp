@@ -5015,7 +5015,7 @@ class NewTest(unittest.TestCase):
         entries = rmp.tracked(REPO)
         want = {rmp.RENAME.get(p, p) for _, _, p in entries
                 if rmp.classify(p)[0] in ("include", "rename")}
-        want |= {"README.md", "thirdparty/raylib-ios"}
+        want |= {"README.md", "thirdparty/rmp/COMMIT", "thirdparty/raylib-ios"}
         have = set(self.git("ls-files").split())
         self.assertEqual(have, want)
 
@@ -5340,8 +5340,14 @@ class MakeGameInProcessTest(unittest.TestCase):
         self.entries.append(("160000", "a" * 40, rmp.GITLINKS[0]))
         self.game.mkdir()
         env = {"GIT_CONFIG_GLOBAL": str(tmp / "none"), "GIT_CONFIG_NOSYSTEM": "1",
-               "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t"}
+               "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
         with environment(**env), quiet():
+            # A game records the commit it is made from, so the framework has one.
+            for argv in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "framework"]):
+                subprocess.run(["git", "-C", str(self.framework), *argv], check=True)
+            self.commit = subprocess.run(["git", "-C", str(self.framework), "rev-parse", "HEAD"],
+                                         capture_output=True, text=True, check=True).stdout.strip()
             rmp.make_game(self.framework, self.game, "space_rocks", "com.example.space_rocks",
                           "com.example.space-rocks", self.entries)
         self.index = subprocess.run(["git", "-C", str(self.game), "ls-files", "-s"],
@@ -5349,6 +5355,10 @@ class MakeGameInProcessTest(unittest.TestCase):
 
     def text(self, rel):
         return (self.game / rel).read_text(encoding="utf-8")
+
+    def test_the_commit_it_was_made_from_is_recorded(self):
+        self.assertEqual(self.text(rmp.MADE_FROM).splitlines()[-1], self.commit)
+        self.assertIn(rmp.MADE_FROM, self.index)
 
     def test_the_index_is_the_manifest_with_its_modes(self):
         paths = sorted(line.split("\t", 1)[1] for line in self.index.splitlines())
@@ -5709,7 +5719,7 @@ class ModeTest(unittest.TestCase):
 
 # ---------------------------------------------------------------------------
 # The installers -- tools/install.sh, tools/install.ps1 -- and the two commands
-# they run, `rmp install` and `rmp update`.
+# they run, `rmp install` and `rmp upgrade`.
 # ---------------------------------------------------------------------------
 
 INSTALL_SH = REPO / "tools" / "install.sh"
@@ -6100,10 +6110,47 @@ class InstallTest(InstallFixture):
             after = git_in(self.clone_of(home), self.git_env, "rev-parse", "--short", "HEAD")
             self.assertEqual(git_in(self.clone_of(home), self.git_env, "rev-parse", "HEAD"),
                              git_in(self.src, self.git_env, "rev-parse", "HEAD"))
-            self.assertIn(f"updated  {before} -> {after}, 1 commit(s)", self.said(got))
+            self.assertIn(f"upgraded {before} -> {after}, 1 commit(s)", self.said(got))
             self.assertNotIn("cloning", self.said(got))
         finally:
             git_in(self.src, self.git_env, "reset", "-q", "--hard", "HEAD~1")
+
+    def test_a_clone_from_before_rmp_upgrade_is_updated_by_its_old_name(self):
+        """The script comes from the docs site and the clone is the user's: one
+        cloned before 2026-12-21 knows `rmp update`, which moved the framework
+        then, and no `rmp upgrade`. Run inside a game too, whose own rmp would
+        answer for the clone's."""
+        home = self.fresh()
+        self.assertEqual(self.install(home).returncode, 0)
+        old = self.clone_of(home) / "tools" / "rmp.py"
+        text = old.read_text()
+        # The names it had: upgrade is unknown, update is what upgrade is now.
+        for new, was in (('"upgrade": Command(', '"update": Command('),
+                         ('GLOBAL_COMMANDS = ("new", "install", "upgrade", "update")',
+                          'GLOBAL_COMMANDS = ("new", "install", "update")')):
+            self.assertEqual(text.count(new), 1, new)
+            text = text.replace(new, was)
+        cut = text.index('    "update": Command(\n        "update [force]"')
+        text = text[:cut] + text[text.index('    "doctor": Command('):]
+        old.write_text(text)
+        git_in(self.clone_of(home), self.git_env, "commit", "-qam", "as it was")
+        was_src = git_in(self.src, self.git_env, "rev-parse", "HEAD")
+        git_in(self.src, self.git_env, "pull", "-q", str(self.clone_of(home)), "main")
+        (self.src / "NEWS").write_text("one more\n")
+        git_in(self.src, self.git_env, "add", "NEWS")
+        git_in(self.src, self.git_env, "commit", "-q", "-m", "news")
+        game = fake_project(self.tmp / f"game{self.count}")
+        shutil.copy2(RMP_PY, game / "tools" / "rmp.py")
+        before = home_snapshot(game)
+        try:
+            got = self.install(home, cwd=game)
+            self.assertEqual(got.returncode, 0, self.said(got))
+            self.assertIn("1 commit(s)", self.said(got))
+            self.assertEqual(git_in(self.clone_of(home), self.git_env, "rev-parse", "HEAD"),
+                             git_in(self.src, self.git_env, "rev-parse", "HEAD"))
+            self.assertEqual(home_snapshot(game), before)
+        finally:
+            git_in(self.src, self.git_env, "reset", "-q", "--hard", was_src)
 
     def test_a_folder_in_the_way_is_left_alone(self):
         home = self.fresh()
@@ -6262,11 +6309,17 @@ class InstallerContractTest(unittest.TestCase):
     def calls(self, pattern, text):
         return {m.group(1) for m in re.finditer(pattern, text)}
 
-    def test_they_run_rmp_for_install_and_update_and_nothing_else(self):
+    def test_they_run_rmp_for_install_and_upgrade_and_nothing_else(self):
         sh = self.calls(r'"\$dest/rmp" ([a-z-]+)', INSTALL_SH.read_text())
         ps1 = self.calls(r"& \$rmp ([a-z-]+)", INSTALL_PS1.read_text())
-        self.assertEqual(sh, {"install", "update"})
-        self.assertEqual(ps1, {"install", "update"})
+        self.assertEqual(sh, {"install", "upgrade"})
+        self.assertEqual(ps1, {"install", "upgrade"})
+        # And, by a variable, upgrade or -- for a clone older than that name --
+        # update, never one without asking first.
+        self.assertEqual(self.calls(r"(?m)^\s*verb=(\w+)$", INSTALL_SH.read_text()),
+                         {"upgrade", "update"})
+        self.assertEqual(self.calls(r"\$verb = '(\w+)'", INSTALL_PS1.read_text()),
+                         {"upgrade", "update"})
         for name in sh:
             with self.subTest(command=name):
                 spec = rmp.COMMANDS[name]
@@ -6433,7 +6486,7 @@ class InstallPs1UnderIexTest(InstallFixture):
                                "'RMP_AFTER_IEX'"], capture_output=True, text=True, env=env,
                               timeout=180)
 
-    def test_it_returns_to_its_caller_and_runs_install_then_update(self):
+    def test_it_returns_to_its_caller_and_runs_install_then_upgrade(self):
         local = self.fresh("local")
         got = self.iex(local)
         self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
@@ -6443,7 +6496,8 @@ class InstallPs1UnderIexTest(InstallFixture):
         again = self.iex(local)
         self.assertTrue(again.stdout.rstrip().endswith("RMP_AFTER_IEX"), again.stdout)
         self.assertEqual((local / "calls.txt").read_text(),
-                         "rmp.cmd install\nrmp.cmd update\nrmp.cmd install\n")
+                         "rmp.cmd install\nrmp.cmd upgrade --help\nrmp.cmd upgrade\n"
+                         "rmp.cmd install\n")
 
     def test_without_git_it_throws_and_clones_nothing(self):
         local = self.fresh("local")
@@ -6455,8 +6509,8 @@ class InstallPs1UnderIexTest(InstallFixture):
         self.assertFalse((local / "rmp").exists())
 
 
-class UpdateTest(unittest.TestCase):
-    """`rmp update`, on a clone made by git: main moves forward to origin's,
+class UpgradeTest(unittest.TestCase):
+    """`rmp upgrade`, on a clone made by git: main moves forward to origin's,
     or nothing moves and it says why."""
 
     def setUp(self):
@@ -6472,9 +6526,9 @@ class UpdateTest(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def update(self, clone=None):
+    def upgrade(self, clone=None):
         return subprocess.run([sys.executable, str((clone or self.clone) / "tools" / "rmp.py"),
-                               "update"], cwd=self.tmp, capture_output=True, text=True,
+                               "upgrade"], cwd=self.tmp, capture_output=True, text=True,
                               env=dict(os.environ, **self.env), stdin=subprocess.DEVNULL)
 
     def head(self, where=None):
@@ -6487,14 +6541,14 @@ class UpdateTest(unittest.TestCase):
 
     def refused(self, *says):
         before = self.head()
-        got = self.update()
+        got = self.upgrade()
         self.assertEqual(got.returncode, 1, got.stdout + got.stderr)
         for text in says:
             self.assertIn(text, got.stdout)
         self.assertEqual(self.head(), before, "it moved anyway")
 
     def test_up_to_date_says_so(self):
-        got = self.update()
+        got = self.upgrade()
         self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
         short = git_in(self.clone, self.env, "rev-parse", "--short", "HEAD")
         self.assertIn(f"up to date at {short}", got.stdout)
@@ -6503,11 +6557,11 @@ class UpdateTest(unittest.TestCase):
         before = git_in(self.clone, self.env, "rev-parse", "--short", "HEAD")
         self.commit_in(self.src)
         self.commit_in(self.src, "MORE")
-        got = self.update()
+        got = self.upgrade()
         self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
         self.assertEqual(self.head(), self.head(self.src))
         after = git_in(self.clone, self.env, "rev-parse", "--short", "HEAD")
-        self.assertIn(f"updated  {before} -> {after}, 2 commit(s)", got.stdout)
+        self.assertIn(f"upgraded {before} -> {after}, 2 commit(s)", got.stdout)
         self.assertEqual(len(git_in(self.clone, self.env, "log", "--merges", "--oneline")), 0)
 
     def test_changes_of_its_own_are_refused(self):
@@ -6518,7 +6572,7 @@ class UpdateTest(unittest.TestCase):
     def test_an_untracked_file_is_no_change(self):
         self.commit_in(self.src)
         (self.clone / "notes.txt").write_text("mine\n")
-        got = self.update()
+        got = self.upgrade()
         self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
         self.assertEqual(self.head(), self.head(self.src))
 
@@ -6546,16 +6600,17 @@ class UpdateTest(unittest.TestCase):
     def test_a_copy_that_is_not_a_clone_is_refused(self):
         copy = self.tmp / "copy"
         shutil.copytree(self.clone, copy, ignore=shutil.ignore_patterns(".git"))
-        got = self.update(copy)
+        got = self.upgrade(copy)
         self.assertEqual(got.returncode, 1, got.stdout + got.stderr)
         self.assertIn("is not a git clone", got.stdout)
 
-    def test_a_games_copy_refuses_install_and_update(self):
-        """A game keeps the framework it was made with: its own tools/rmp.py
-        never moves it, and never puts itself on PATH."""
+    def test_a_games_copy_refuses_install_upgrade_and_update(self):
+        """A game's own tools/rmp.py is not the framework: it has no clone to
+        move, nothing newer to bring the game to, and never puts itself on
+        PATH."""
         game = fake_project(self.tmp / "game")
         shutil.copy2(RMP_PY, game / "tools" / "rmp.py")
-        for command in ("update", "install"):
+        for command in ("upgrade", "update", "install"):
             with self.subTest(command=command):
                 got = subprocess.run([sys.executable, str(game / "tools" / "rmp.py"), command],
                                      cwd=game, capture_output=True, text=True,
@@ -6565,12 +6620,503 @@ class UpdateTest(unittest.TestCase):
                 self.assertFalse((self.tmp / "home").exists())
 
 
-class GlobalCommandsTest(unittest.TestCase):
-    """new, install and update are run by the rmp they are typed into, never
-    handed to the game's copy that a framework rmp hands everything else to."""
+# A framework in miniature for UpdateTest: the files rmp update asks for, and a
+# tools/rmp.py whose `new` gives a game what the real one does -- every tracked
+# file but the marker, LICENSE under its new name, a README, the submodule's
+# pin, all of it in a new repository's index.
+SMALL_NEW = '''\
+import pathlib, shutil, subprocess, sys
+here, game = pathlib.Path(__file__).resolve().parents[1], pathlib.Path(sys.argv[2])
+git = lambda where, *a: subprocess.run(["git", "-C", str(where), *a], check=True,
+                                       capture_output=True, text=True).stdout
+game.mkdir()
+git(game, "init", "-q")
+for entry in git(here, "ls-files", "-s").splitlines():
+    meta, path = entry.split("\\t")
+    if path == "tests/configure_test.py":
+        continue
+    if meta.startswith("160000"):
+        pin = meta.split()[1]
+        continue
+    to = game / ("thirdparty/rmp/LICENSE" if path == "LICENSE" else path)
+    to.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(here / path, to)
+(game / "README.md").write_text("a game\\n")
+git(game, "add", "-A")
+git(game, "update-index", "--add", "--cacheinfo", f"160000,{pin},thirdparty/raylib-ios")
+'''
 
-    def test_they_are_three_and_need_no_project(self):
-        self.assertEqual(rmp.GLOBAL_COMMANDS, ("new", "install", "update"))
+# configure.py's half: it refuses a key the framework dropped, and writes the
+# CI's file from the .toml.
+SMALL_CONFIGURE = '''\
+import pathlib, sys
+if "old_key" in pathlib.Path("rmp.toml").read_text():
+    sys.exit("rmp.toml:2: old_key is new_key now")
+ci = pathlib.Path(".gitlab-ci.yml")
+if "sync = true" in ci.read_text():
+    ci.write_text(ci.read_text().replace("sync = true", "synced"))
+'''
+
+
+def numbered(name: str, **lines: str) -> str:
+    """Thirty lines of text, some of them given: l7="..." is line 7."""
+    return "".join(lines.get(f"l{i}", f"{name} line {i}") + "\n" for i in range(1, 31))
+
+
+class UpdateTest(unittest.TestCase):
+    """`rmp update`: the framework's part of a game moves to the framework's
+    commit, git merging what the game changed in it; what is the game's is not
+    read; and whatever cannot be merged is named, or undone."""
+
+    PIN, NEXT_PIN = "1" * 40, "2" * 40
+
+    def setUp(self):
+        if shutil.which("git") is None:
+            self.skipTest("git not installed")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name).resolve()
+        self.env = git_identity(self.tmp)
+        self.fw = self.tmp / "framework"
+        self.fw.mkdir()
+        git_in(self.fw, self.env, "init", "-q", "-b", "main")
+        git_in(self.fw, self.env, "update-index", "--add", "--cacheinfo",
+               f"160000,{self.PIN},thirdparty/raylib-ios")
+        (self.fw / "thirdparty" / "raylib-ios").mkdir(parents=True)
+        self.v1 = self.release({
+            rmp.FRAMEWORK_MARKER: "", "LICENSE": "MIT\n", "tools/rmp.py": SMALL_NEW,
+            "tools/configure.py": SMALL_CONFIGURE, ".gitlab-ci.yml": "jobs\n",
+            "CMakeLists.txt": numbered("cmake"), "cmake/degraded.cmake": numbered("degraded"),
+            "cmake/tcc.cmake": numbered("tcc"), "include/rmp/app.h": numbered("app.h"),
+            "src/rmp/app/app.cpp": numbered("app.cpp"), "src/rmp/app/clock.cpp": numbered("clock"),
+            "raymob/build.gradle": numbered("gradle"), "raymob/app/x.java": numbered("java"),
+            "thirdparty/raylib/logo.bin": b"\0one\0", "game.cmake": "# yours\n",
+            rmp.TOML: '[project]\nname = "demo"\n', "src/main.cpp": "// template\n",
+            "src/scenes/main_menu.cpp": "// template\n", "resources/rabbit.png": b"\0rabbit"})
+
+    def release(self, files: dict, pin: str | None = None) -> str:
+        """A commit of the framework: {path: text, bytes, or None to remove}."""
+        for path, text in files.items():
+            where = self.fw / path
+            if text is None:
+                where.unlink()
+                continue
+            where.parent.mkdir(parents=True, exist_ok=True)
+            where.write_bytes(text if isinstance(text, bytes) else text.encode())
+        git_in(self.fw, self.env, "add", "-A", "--", *(files or ["LICENSE"]))
+        if pin:
+            git_in(self.fw, self.env, "update-index", "--cacheinfo",
+                   f"160000,{pin},thirdparty/raylib-ios")
+        git_in(self.fw, self.env, "commit", "-q", "-m", "a release")
+        return git_in(self.fw, self.env, "rev-parse", "HEAD")
+
+    def game(self, name="game", at: str | None = "HEAD") -> Path:
+        """A game made by the framework as it is now, committed, with the
+        record of `at` in it (None: a game from before there was one)."""
+        game = self.tmp / name
+        subprocess.run([sys.executable, str(self.fw / "tools" / "rmp.py"), "new", str(game)],
+                       check=True, env=dict(os.environ, **self.env))
+        (game / "thirdparty" / "raylib-ios").mkdir(parents=True)
+        if at is not None:
+            commit = git_in(self.fw, self.env, "rev-parse", at)
+            (game / rmp.MADE_FROM).write_text(rmp.made_from_text(commit))
+            git_in(game, self.env, "add", rmp.MADE_FROM)
+        git_in(game, self.env, "commit", "-q", "-m", "New game")
+        return game
+
+    def change(self, game: Path, files: dict) -> None:
+        """The game's own work, committed."""
+        for path, text in files.items():
+            where = game / path
+            if text is None:
+                rmp.remove_tree(where)
+                continue
+            where.parent.mkdir(parents=True, exist_ok=True)
+            where.write_bytes(text if isinstance(text, bytes) else text.encode())
+        git_in(game, self.env, "add", "-A", "--", *files)
+        git_in(game, self.env, "commit", "-q", "-m", "mine")
+
+    def update(self, game: Path, *args, code=0) -> str:
+        with unittest.mock.patch.object(rmp, "this_framework", lambda command: self.fw), \
+                environment(**self.env):
+            got, out, err = call(["update", *args], cwd=game)
+        self.assertEqual(got, code, out + err)
+        # However it ended: no checkout and no change left in the framework.
+        self.assertEqual(git_in(self.fw, self.env, "worktree", "list").count("\n"), 0)
+        self.assertEqual(git_in(self.fw, self.env, "status", "--porcelain"), "")
+        return out + err
+
+    def status(self, game: Path) -> dict:
+        out = {}
+        for line in git_in(game, self.env, "status", "--porcelain", "--no-renames").split("\n"):
+            if line.strip():
+                out[line.strip().split(" ", 1)[1].strip()] = line[:2].strip()
+        return out
+
+    def assertUntouched(self, game: Path):
+        self.assertEqual(git_in(game, self.env, "status", "--porcelain"), "")
+
+    # --- what moves, and what does not --------------------------------------
+
+    def test_the_frameworks_part_moves_and_nothing_of_the_games_does(self):
+        game = self.game()
+        self.change(game, {"src/main.cpp": "// my game\n", "src/objects/ship.cpp": "// a ship\n",
+                           "resources/rabbit.png": None})
+        head = git_in(game, self.env, "rev-parse", "HEAD")
+        v2 = self.release({
+            "src/rmp/app/app.cpp": numbered("app.cpp", l3="a fix"), "include/rmp/ecs.h": "new\n",
+            "cmake/tcc.cmake": None, "LICENSE": "MIT, 2027\n",
+            # And in the framework's own demo game, which a game's part is not.
+            "src/main.cpp": "// another template\n", "src/scenes/main_menu.cpp": "// another\n",
+            "src/scenes/credits.cpp": "// more\n", rmp.TOML: '[project]\nname = "demo2"\n',
+            "resources/rabbit.png": b"\0hare", "game.cmake": "# yours, reworded\n"})
+        out = self.update(game)
+        self.assertEqual(self.status(game), {
+            "src/rmp/app/app.cpp": "M", "include/rmp/ecs.h": "A", "cmake/tcc.cmake": "D",
+            "thirdparty/rmp/LICENSE": "M", rmp.MADE_FROM: "M"})
+        self.assertIn(f"updated  rmp {self.v1[:7]} -> {v2[:7]}: 5 file(s)", out)
+        self.assertIn(f'git commit -m "Update rmp to {v2[:7]}"', out)
+        self.assertEqual((game / "src/rmp/app/app.cpp").read_text(), numbered("app.cpp", l3="a fix"))
+        self.assertEqual((game / "src/main.cpp").read_text(), "// my game\n")
+        self.assertFalse((game / "src/scenes/credits.cpp").exists())
+        self.assertEqual(rmp.recorded_commit(game), v2)
+        # Staged, and not committed: the game looks at it first.
+        self.assertEqual(git_in(game, self.env, "rev-parse", "HEAD"), head)
+        git_in(game, self.env, "commit", "-q", "-m", "Update rmp")
+        self.assertIn(f"up to date with rmp {v2[:7]}", self.update(game))
+        self.assertUntouched(game)
+
+    def test_changes_in_other_places_are_merged(self):
+        game = self.game()
+        self.change(game, {"CMakeLists.txt": numbered("cmake", l28="mine"),
+                           "cmake/degraded.cmake": numbered("degraded", l2="mine")})
+        self.release({"CMakeLists.txt": numbered("cmake", l2="theirs")})
+        self.update(game)
+        self.assertEqual((game / "CMakeLists.txt").read_text(),
+                         numbered("cmake", l2="theirs", l28="mine"))
+        self.assertEqual((game / "cmake/degraded.cmake").read_text(),
+                         numbered("degraded", l2="mine"))
+
+    def test_the_submodules_pin_moves_with_it(self):
+        game = self.game()
+        self.release({}, pin=self.NEXT_PIN)
+        self.update(game)
+        self.assertIn(self.NEXT_PIN, git_in(game, self.env, "ls-files", "-s",
+                                            "thirdparty/raylib-ios"))
+
+    def test_what_configure_writes_for_the_ci_is_staged_too(self):
+        game = self.game()
+        self.release({".gitlab-ci.yml": "jobs\nsync = true\n"})
+        self.update(game)
+        self.assertEqual(git_in(game, self.env, "diff", "--name-only"), "")
+        self.assertIn("synced", git_in(game, self.env, "show", ":.gitlab-ci.yml"))
+
+    def test_a_game_in_a_folder_of_a_bigger_repository(self):
+        made = self.game()
+        shop = self.tmp / "shop"
+        shop.mkdir()
+        rmp.remove_tree(made / ".git")
+        (made / "thirdparty" / "raylib-ios").rmdir()
+        shutil.move(str(made), str(shop / "game"))
+        (shop / "CMakeLists.txt").write_text("the shop's\n")
+        git_in(shop, self.env, "init", "-q")
+        git_in(shop, self.env, "add", "-A")
+        git_in(shop, self.env, "commit", "-q", "-m", "all of it")
+        self.change(shop / "game", {"CMakeLists.txt": numbered("cmake", l28="mine")})
+        self.release({"CMakeLists.txt": numbered("cmake", l2="theirs"),
+                      "raymob/build.gradle": numbered("gradle", l5="theirs")})
+        self.update(shop / "game")
+        self.assertEqual((shop / "game" / "CMakeLists.txt").read_text(),
+                         numbered("cmake", l2="theirs", l28="mine"))
+        self.assertEqual((shop / "CMakeLists.txt").read_text(), "the shop's\n")
+        self.assertEqual(sorted(self.status(shop)), [
+            "game/CMakeLists.txt", "game/raymob/build.gradle", f"game/{rmp.MADE_FROM}"])
+
+    def test_game_cmake_is_given_once(self):
+        self.release({"game.cmake": None})
+        old, had = self.game("old"), None
+        self.release({"game.cmake": "# yours\n"})
+        had = self.game("had")
+        self.change(had, {"game.cmake": None})
+        self.release({"game.cmake": "# reworded\n", "CMakeLists.txt": numbered("cmake", l2="x")})
+        self.update(old)
+        self.assertEqual((old / "game.cmake").read_text(), "# reworded\n")
+        self.update(had)     # it had one, and threw it away
+        self.assertFalse((had / "game.cmake").exists())
+
+    # --- conflicts ------------------------------------------------------------
+
+    def test_a_conflict_is_named_and_marked_and_the_rest_is_updated(self):
+        game = self.game()
+        self.change(game, {"CMakeLists.txt": numbered("cmake", l5="mine", l25="mine")})
+        v2 = self.release({"CMakeLists.txt": numbered("cmake", l5="theirs", l25="theirs"),
+                           "src/rmp/app/app.cpp": numbered("app.cpp", l3="a fix")})
+        out = self.update(game, code=1)
+        self.assertRegex(out, r"conflict CMakeLists\.txt\n +both changed it: 2 places marked <<<<<<<")
+        self.assertIn("1 file(s) conflict", out)
+        self.assertIn("git reset --hard", out)
+        self.assertEqual(self.status(game)["CMakeLists.txt"], "UU")
+        text = (game / "CMakeLists.txt").read_text()
+        self.assertIn("mine\n=======\ntheirs\n>>>>>>> ", text)
+        self.assertIn(f"(Update rmp to {v2[:7]})", text)
+        self.assertEqual((game / "src/rmp/app/app.cpp").read_text(), numbered("app.cpp", l3="a fix"))
+        self.assertEqual(rmp.recorded_commit(game), v2)
+        # Settled, it commits like any merge, and the next update starts there.
+        (game / "CMakeLists.txt").write_text(numbered("cmake", l5="both", l25="both"))
+        git_in(game, self.env, "commit", "-q", "-a", "-m", "Update rmp")
+        self.assertIn("up to date", self.update(game))
+
+    def test_the_other_ways_two_changes_meet_are_each_said(self):
+        game = self.game()
+        self.change(game, {"cmake/tcc.cmake": numbered("tcc", l5="mine"),
+                           "include/rmp/ecs.h": "mine\n", "thirdparty/raylib/logo.bin": b"\0mine\0"})
+        self.release({"cmake/tcc.cmake": None, "include/rmp/ecs.h": "theirs\n",
+                      "thirdparty/raylib/logo.bin": b"\0theirs\0"})
+        out = self.update(game, code=1)
+        self.assertRegex(out, r"conflict cmake/tcc\.cmake\n +you changed it, and the framework no "
+                              r"longer has it")
+        self.assertRegex(out, r"conflict include/rmp/ecs\.h\n +both have it now, and they differ: "
+                              r"1 place marked")
+        self.assertRegex(out, r"conflict thirdparty/raylib/logo\.bin\n +both changed it, and it is "
+                              r"not text to merge: yours is there")
+        self.assertEqual((game / "cmake/tcc.cmake").read_text(), numbered("tcc", l5="mine"))
+        self.assertEqual((game / "thirdparty/raylib/logo.bin").read_bytes(), b"\0mine\0")
+        git_in(game, self.env, "reset", "-q", "--hard")
+        self.assertUntouched(game)
+        self.assertEqual((game / "include/rmp/ecs.h").read_text(), "mine\n")
+
+    def test_what_the_game_removed_stays_removed(self):
+        game = self.game()
+        self.change(game, {"raymob": None, "cmake/tcc.cmake": None})
+        self.release({"raymob/build.gradle": numbered("gradle", l5="theirs"),
+                      "raymob/app/new.java": "new\n", "cmake/tcc.cmake": numbered("tcc", l5="x"),
+                      "cmake/degraded.cmake": numbered("degraded", l5="x")})
+        out = self.update(game)
+        self.assertIn("left out raymob/, which this game removed", out)
+        self.assertIn("left out cmake/tcc.cmake, which this game removed", out)
+        self.assertFalse((game / "raymob").exists())
+        self.assertFalse((game / "cmake/tcc.cmake").exists())
+        self.assertEqual(sorted(self.status(game)), ["cmake/degraded.cmake", rmp.MADE_FROM])
+
+    def test_too_many_conflicts_change_nothing_and_say_how_by_hand(self):
+        game = self.game()
+        files = {"CMakeLists.txt": "cmake", "cmake/tcc.cmake": "tcc", "raymob/build.gradle": "gradle"}
+        self.change(game, {path: numbered(name, l5="mine") for path, name in files.items()})
+        self.release({**{path: numbered(name, l5="theirs") for path, name in files.items()},
+                      "include/rmp/ecs.h": "new\n"})
+        with unittest.mock.patch.object(rmp, "MANY_CONFLICTS", 2):
+            out = self.update(game, code=1)
+            for path in files:
+                self.assertIn(f"  conflict {path}\n", out)
+            self.assertIn("3 files conflict", out)
+            self.assertIn("The game is as it was", out)
+            self.assertIn("rmp new ../new_game", out)
+            for mine in rmp.YOURS:
+                self.assertIn(mine, out)
+            self.assertIn("rmp update force", out)
+            self.assertUntouched(game)
+            self.assertFalse((game / "include/rmp/ecs.h").exists())
+            out = self.update(game, "force", code=1)
+        self.assertEqual({self.status(game)[path] for path in files}, {"UU"})
+        self.assertIn("3 file(s) conflict", out)
+        # And exactly as many as it takes is not too many.
+        git_in(game, self.env, "reset", "-q", "--hard")
+        with unittest.mock.patch.object(rmp, "MANY_CONFLICTS", 3):
+            self.assertIn("3 file(s) conflict", self.update(game, code=1))
+
+    # --- refused, with nothing changed --------------------------------------
+
+    def refused(self, game: Path, *says: str) -> None:
+        before = git_in(game, self.env, "status", "--porcelain")
+        out = self.update(game, code=1)
+        for text in says:
+            self.assertIn(text, out)
+        self.assertEqual(git_in(game, self.env, "status", "--porcelain"), before)
+
+    def test_a_game_laid_out_another_way_is_updated_by_hand(self):
+        game = self.game()
+        self.release({"CMakeLists.txt": numbered("cmake", l2="theirs")})
+        git_in(game, self.env, "mv", "src/rmp", "engine")
+        git_in(game, self.env, "commit", "-q", "-m", "my own layout")
+        self.refused(game, "not laid out as rmp makes one -- no src/rmp/", "rmp new ../new_game")
+
+    def test_changes_not_committed_are_refused(self):
+        game = self.game()
+        self.release({"CMakeLists.txt": numbered("cmake", l2="theirs")})
+        (game / "src/main.cpp").write_text("// half done\n")
+        self.refused(game, "not committed", "src/main.cpp")
+        self.assertEqual((game / "src/main.cpp").read_text(), "// half done\n")
+
+    def test_a_file_in_the_way_git_does_not_track_is_left_alone(self):
+        game = self.game()
+        (game / "include/rmp/ecs.h").write_text("mine, and never added\n")
+        self.release({"include/rmp/ecs.h": "theirs\n", "CMakeLists.txt": numbered("cmake", l2="x")})
+        self.refused(game, "git could not put the update on the game", "include/rmp/ecs.h")
+        self.assertEqual((game / "include/rmp/ecs.h").read_text(), "mine, and never added\n")
+
+    def test_a_game_with_nothing_to_go_back_to_is_refused(self):
+        self.release({"CMakeLists.txt": numbered("cmake", l2="theirs")})
+        game = self.game()
+        rmp.remove_tree(game / ".git")
+        self.assertIn("no commit to update", self.update(game, code=1))
+        git_in(game, self.env, "init", "-q")
+        self.assertIn("no commit to update", self.update(game, code=1))
+
+    def test_outside_a_game_it_names_rmp_upgrade(self):
+        self.assertIn("rmp upgrade", self.update(self.tmp, code=1))
+        self.assertIn("rmp upgrade", self.update(self.fw, code=1))
+
+    def test_a_game_newer_than_the_framework_is_refused(self):
+        self.release({"CMakeLists.txt": numbered("cmake", l2="theirs")})
+        game = self.game()
+        git_in(self.fw, self.env, "reset", "-q", "--hard", self.v1)
+        self.refused(game, f"newer than {self.v1[:7]}", "rmp upgrade first")
+
+    def test_a_setting_the_framework_dropped_is_the_games_to_change(self):
+        game = self.game()
+        self.change(game, {rmp.TOML: "[project]\nold_key = 1\n"})
+        v2 = self.release({"CMakeLists.txt": numbered("cmake", l2="theirs")})
+        out = self.update(game, code=1)
+        self.assertIn("old_key is new_key now", out)
+        self.assertIn(f"this game's {rmp.TOML} is not one the new framework takes", out)
+        self.assertEqual(rmp.recorded_commit(game), v2)
+        self.assertEqual(self.status(game)["CMakeLists.txt"], "M")
+
+    def test_a_framework_whose_new_makes_no_game_is_said(self):
+        game = self.game()
+        self.release({"tools/rmp.py": "import sys; sys.exit('no game today')\n"})
+        self.refused(game, "made no game to compare with", "no game today")
+
+    # --- a game that does not say where it came from ------------------------
+
+    def test_a_game_with_no_record_is_placed_by_its_files(self):
+        v2 = self.release({"CMakeLists.txt": numbered("cmake", l2="v2"),
+                           "src/rmp/app/clock.cpp": numbered("clock", l2="v2")})
+        game = self.game(at=None)
+        self.change(game, {"src/rmp/app/app.cpp": numbered("app.cpp", l20="mine")})
+        self.release({"CMakeLists.txt": numbered("cmake", l2="v3")})
+        v4 = self.release({"src/rmp/app/app.cpp": numbered("app.cpp", l3="v4")})
+        out = self.update(game)
+        self.assertIn(f"closest to rmp {v2[:7]}", out)
+        self.assertEqual((game / "CMakeLists.txt").read_text(), numbered("cmake", l2="v3"))
+        self.assertEqual((game / "src/rmp/app/app.cpp").read_text(),
+                         numbered("app.cpp", l3="v4", l20="mine"))
+        self.assertEqual(rmp.recorded_commit(game), v4)
+
+    def test_of_two_commits_as_close_the_older_is_the_base(self):
+        """Game made at v2, which differs from v1 in the one file the game
+        changed too: both are as close. From v1 git sees both sides make v2's
+        change; from a commit too new it would take that change for one the
+        game undid."""
+        self.release({"CMakeLists.txt": numbered("cmake", l2="v2")})
+        game = self.game(at=None)
+        self.change(game, {"CMakeLists.txt": numbered("cmake", l2="v2", l28="mine")})
+        self.release({"CMakeLists.txt": numbered("cmake", l2="v2", l15="v3")})
+        self.assertIn(f"closest to rmp {self.v1[:7]}", self.update(game))
+        self.assertEqual((game / "CMakeLists.txt").read_text(),
+                         numbered("cmake", l2="v2", l15="v3", l28="mine"))
+
+    def test_a_record_the_framework_does_not_have_is_not_trusted(self):
+        game = self.game()
+        (game / rmp.MADE_FROM).write_text(rmp.made_from_text("a" * 40))
+        git_in(game, self.env, "commit", "-q", "-a", "-m", "from a fork")
+        self.release({"CMakeLists.txt": numbered("cmake", l2="theirs")})
+        out = self.update(game)
+        self.assertIn("names aaaaaaa, which this framework does not have", out)
+        self.assertIn(f"closest to rmp {self.v1[:7]}", out)
+
+    def test_a_game_like_no_commit_is_updated_by_hand(self):
+        game = self.game(at=None)
+        given = [p for p in git_in(game, self.env, "ls-files").split()
+                 if not rmp.is_yours(p) and p != "thirdparty/raylib-ios"]
+        self.change(game, {path: "all mine\n" for path in given[:len(given) * 3 // 4]})
+        self.release({"CMakeLists.txt": numbered("cmake", l2="theirs")})
+        self.refused(game, "no commit of this framework looks like", "rmp new ../new_game")
+
+    # --- whose is what ------------------------------------------------------
+
+    def test_yours_is_what_the_games_readme_says_is_yours(self):
+        said = re.findall(r"(?m)^    (\S+)  ", rmp.game_readme("demo").split("What is yours:")[1])
+        self.assertGreater(len(said), 5)
+        for path in said:
+            with self.subTest(path=path):
+                self.assertTrue(rmp.is_yours(path + ("x" if path.endswith("/") else "")))
+        for path in ("src/rmp/app/app.cpp", "include/rmp/app.h", "tests/perf/perf_rmp.cpp",
+                     "CMakeLists.txt", "tools/rmp.py", "src", "game.cmake.txt", "resource/x"):
+            with self.subTest(path=path):
+                self.assertFalse(rmp.is_yours(path))
+        # And of what a new game gets, only these few are templates to change.
+        entries = rmp.tracked(REPO)
+        self.assertEqual({p.split("/")[0] for p in rmp.new_game_paths(entries) if rmp.is_yours(p)},
+                         {"README.md", rmp.TOML, "game.cmake", "src", "resources", "branding",
+                          "tests"})
+
+
+class UpdateRealGameTest(unittest.TestCase):
+    """The same with the framework itself: a game its own `rmp new` made, two
+    releases ago, updated by its own `rmp update` -- and it is then the game
+    `rmp new` makes today, in all that is not the game's own."""
+
+    def test_an_updated_game_is_a_new_one(self):
+        if shutil.which("git") is None:
+            self.skipTest("git not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            env = git_identity(tmp)
+            fw = tmp / "framework"
+            entries = rmp.tracked(REPO)
+            for mode, _sha, path in entries:      # this working tree, not the last commit
+                if mode != "160000" and (REPO / path).is_file():
+                    (fw / path).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(REPO / path, fw / path)
+            pin = next(sha for _m, sha, path in entries if path == rmp.GITLINKS[0])
+            (fw / rmp.GITLINKS[0]).mkdir(parents=True, exist_ok=True)
+            git_in(fw, env, "init", "-q", "-b", "main")
+            git_in(fw, env, "add", "-A")
+            git_in(fw, env, "update-index", "--add", "--cacheinfo",
+                   f"160000,{pin},{rmp.GITLINKS[0]}")
+            git_in(fw, env, "commit", "-q", "-m", "one")
+
+            def run(where, *argv):
+                got = subprocess.run([sys.executable, str(fw / "tools" / "rmp.py"), *argv],
+                                     cwd=where, capture_output=True, text=True,
+                                     env=dict(os.environ, **env))
+                self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+                return got.stdout
+
+            def append(path, text):
+                path.write_text(path.read_text() + text)
+
+            run(tmp, "new", "old")
+            git_in(tmp / "old", env, "commit", "-q", "-m", "New game")
+            self.assertEqual(rmp.recorded_commit(tmp / "old"), git_in(fw, env, "rev-parse", "HEAD"))
+            append(fw / "include/rmp/audio.h", "// louder\n")
+            append(fw / "LICENSE", "\nmore\n")
+            (fw / "src/rmp/audio/new.cpp").write_text("// new\n")
+            (fw / "cmake/degraded.cmake").rename(fw / "cmake/tcc_degraded.cmake")
+            text = (fw / "tools/rmp.py").read_text()
+            (fw / "tools/rmp.py").write_text(text.replace('"cmake/degraded.cmake"',
+                                                          '"cmake/tcc_degraded.cmake"'))
+            append(fw / "src/main.cpp", "// the demo game moves on\n")
+            git_in(fw, env, "add", "-A", "--", "include", "LICENSE", "src", "cmake", "tools")
+            git_in(fw, env, "commit", "-q", "-m", "two")
+
+            out = run(tmp / "old", "update")
+            self.assertIn("updated  rmp ", out)
+            run(tmp, "new", "today")
+            index = {name: {path: (mode, sha) for mode, sha, path in rmp.tracked(tmp / name)
+                            if not rmp.is_yours(path)} for name in ("old", "today")}
+            self.assertEqual(index["old"], index["today"])
+            self.assertNotIn("moves on", (tmp / "old/src/main.cpp").read_text())
+
+
+class GlobalCommandsTest(unittest.TestCase):
+    """new, install, upgrade and update are run by the rmp they are typed into,
+    never handed to the game's copy that a framework rmp hands everything else
+    to."""
+
+    def test_they_are_four_and_need_no_project(self):
+        self.assertEqual(rmp.GLOBAL_COMMANDS, ("new", "install", "upgrade", "update"))
         for name in rmp.GLOBAL_COMMANDS:
             with self.subTest(command=name):
                 self.assertFalse(rmp.COMMANDS[name].needs_project)
