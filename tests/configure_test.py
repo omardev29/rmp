@@ -6111,7 +6111,17 @@ class WarningsOnOurCodeTest(unittest.TestCase):
         made = re.findall(r"^\s*add_(?:executable|library)\((\$\{\w+\}|\w+)(?![^)\n]*\bIMPORTED\b)",
                           self.CMAKE, re.M)
         self.assertGreaterEqual(len(made), 8, made)
-        for target in sorted(set(made)):
+        # A library made of a vendored source alone -- Flecs, cmake/flecs.cmake
+        # -- is a dependency's, and is held to the dependencies' rule instead:
+        # its warnings are not shown (-w, /w).
+        vendored = re.findall(r"^\s*add_library\((\w+)\b[^)\n]*\bthirdparty/[^)\n]*\)",
+                              self.CMAKE, re.M)
+        self.assertIn("flecs", vendored)
+        for target in vendored:
+            with self.subTest(dependency=target):
+                self.assertRegex(self.CMAKE, rf"target_compile_options\({target} PRIVATE "
+                                             r"\"\$<IF:\$<C_COMPILER_ID:MSVC>,/w,-w>\"\)")
+        for target in sorted(set(made) - set(vendored)):
             with self.subTest(target=target):
                 self.assertTrue(f"rmp_apply_warnings({target})" in self.CMAKE,
                                 f"{target} is built from our sources and has no rmp_apply_warnings()")
@@ -10360,7 +10370,7 @@ class DocumentedTreeTest(unittest.TestCase):
                "input.h": ["rmp::input"], "ui.h": ["rmp::ui"], "assets.h": ["rmp::assets"],
                "tilemap.h": ["rmp::Tilemap"], "audio.h": ["rmp::audio"], "save.h": ["rmp::save"],
                "random.h": ["rmp::random"], "ads.h": ["rmp::ads"],
-               "text.h": ["rmp::lang"], "dialogue.h": ["rmp::Dialogue"],
+               "text.h": ["rmp::lang"], "dialogue.h": ["rmp::Dialogue"], "ecs.h": ["rmp::ecs"],
                "math.h": [], "config.h": []}  # math and config are not modules with a row
 
     def test_the_readme_namespace_table_names_every_module(self):
@@ -11606,8 +11616,12 @@ class ConfigureProjectNameTest(unittest.TestCase):
         for path in (REPO / "CMakeLists.txt", REPO / "thirdparty" / "raylib" / "src" / "CMakeLists.txt",
                      REPO / "thirdparty" / "raymob" / "CMakeLists.txt",
                      *sorted((REPO / "cmake").glob("*.cmake"))):
+            # A comment defines nothing: cmake/user.cmake shows an
+            # add_library() of the game's own in its comments.
+            code = "\n".join(line for line in path.read_text().splitlines()
+                              if not line.lstrip().startswith("#"))
             for m in re.finditer(r"\b(?:add_executable|add_library|add_custom_target)\(\s*([A-Za-z_][A-Za-z0-9_]*)\b",
-                                 path.read_text()):
+                                 code):
                 defined.add(m.group(1))
         self.assertGreater(len(defined), 5)
         self.assertEqual(defined - cfgmod.RESERVED_NAMES, set(),

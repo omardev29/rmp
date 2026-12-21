@@ -90,6 +90,9 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       ├── cjson_impl.c      #   compiles cJSON once, as C
 │       ├── json_internal.h   #   cJSON owned, and read in the "C" locale (saves and LDtk)
 │       ├── number_internal.h #   numbers as text in the "C" locale, the shortest that reads back
+│       ├── ecs/              #   rmp::ecs -- a crowd outside the object model
+│       │   ├── ecs.cpp       #     instanced sprites, the grid, move_box()
+│       │   ├── ecs_internal.h #    the tests' way to the one-by-one drawing
 │       ├── dialogue/         #   rmp::Dialogue -- Yarn Spinner 3, ported to C++
 │       │   ├── yarn.h        #     the tree, the program, the machine
 │       │   ├── yarn_parse.cpp #    .yarn -> the tree, a line at a time
@@ -137,6 +140,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       ├── save.h            #   rmp::Value and rmp::save -- saving the game
 │       ├── text.h            #   rmp::Text and rmp::lang -- the game in more than one language
 │       ├── dialogue.h        #   rmp::Dialogue -- conversations written in Yarn
+│       ├── ecs.h             #   rmp::ecs -- instanced sprites, a grid, move_box(), for a game's own ECS
 │       ├── random.h          #   rmp::random -- seeded, reproducible
 │       ├── ads.h             #   rmp::ads -- interstitial and rewarded ads; no-ops off Android
 │       ├── math.h            #   vectors, rectangles, colours (raymath, raylib-cpp)
