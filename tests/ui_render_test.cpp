@@ -1832,6 +1832,30 @@ void instanced_sprites_keep_the_order() {
           "raylib, a batch, raylib, a batch, draw_rects(), raylib: drawn in that order");
 }
 
+// A batch keeps two buffers and draws from each in turn, and makes both again
+// when the crowd outgrows them (they start at 256 sprites): five frames of
+// one batch, the third past that, are each the frame drawn by hand.
+void a_batch_draws_frame_after_frame() {
+    const rmp::Texture sheet = distinct_sheet();
+    const Texture2D &t = sheet;
+    rmp::ecs::SpriteBatch batch;
+    for (const int count : { 3, 40, 400, 400, 5 }) {
+        batch.clear();
+        std::vector<SpriteInstance> crowd;
+        for (int i = 0; i < count; ++i) {
+            crowd.push_back({ .position = { static_cast<float>((i * 7 + count) % WIDTH),
+                                            static_cast<float>(i * 5 % HEIGHT) },
+                              .size = { 9, 6 } });
+            batch.add(crowd.back());
+        }
+        const auto drawn = ecs_picture([&] { batch.draw(t); });
+        const auto by_hand = ecs_picture([&] { sprites_by_hand(t, crowd); });
+        const std::string name = "ecs-frames-" + std::to_string(count);
+        check(identical(drawn, by_hand, name),
+              name + ": one batch, frame after frame, is the same pixels");
+    }
+}
+
 // The draw calls rlgl counts (rlGetRenderStats(), our patch): a crowd is one,
 // whatever its size; what raylib gathered before it is drawn first.
 void a_crowd_is_one_draw_call() {
@@ -1981,6 +2005,7 @@ int main() {
     rlgl_counts_what_it_draws();
     instanced_sprites_are_raylibs();
     instanced_sprites_keep_the_order();
+    a_batch_draws_frame_after_frame();
     a_crowd_is_one_draw_call();
     a_crowd_with_nothing_draws_nothing();
 

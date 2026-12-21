@@ -1045,7 +1045,10 @@ here so that nobody "fixes" one back.
   when a desktop build opens a window on one (nothing waiting for vsync), and
   on raylib's software renderer when it has none or the only OpenGL is a
   software one (llvmpipe, SwiftShader...), saying which and why;
-  `RMP_PERF_RENDERER=gpu|software` chooses. A report, never a gate. `rmp test
+  `RMP_PERF_RENDERER=gpu|software` chooses. Every program draws in a window
+  of one size that nobody can resize, and a WARNING names the cases where they
+  did not (Omar, 2026-12-21): a tiling window manager stretched the
+  framework's and left raylib's. A report, never a gate. `rmp test
   perf bench` puts raylib 6.2 as released beside them, with and without
   collisions: downloaded once into `build/perf-upstream/`, pinned by its
   sha256 (`UPSTREAM_SHA256`; a download that is not it is never extracted)

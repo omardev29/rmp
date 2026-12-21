@@ -4485,8 +4485,10 @@ class TestWindowOnlyUnderTheSmokeTest(unittest.TestCase):
     the smoke test may: a player whose environment happens to hold it gets the
     window the .toml asked for. What it may hold is pinned in
     tests/stretch_test.cpp; this holds open_window() to asking only under
-    RAY_TEST_MAX_FRAMES, before InitWindow(), with what it read, and to a
-    boot that fails -- not one at the design size -- on a value it cannot read."""
+    RAY_TEST_MAX_FRAMES, before InitWindow(), with what it read, to a window
+    nobody can resize then -- a tiling window manager made it another size, and
+    `rmp test perf` compared two -- and to a boot that fails -- not one at the
+    design size -- on a value it cannot read."""
 
     @staticmethod
     def problems(app: str) -> list[str]:
@@ -4505,6 +4507,11 @@ class TestWindowOnlyUnderTheSmokeTest(unittest.TestCase):
             out.append("RAY_TEST_WINDOW is read after the window opened")
         if "test_window.refused = wanted.refused;" not in body:
             out.append("a RAY_TEST_WINDOW it cannot read does not fail the boot")
+        flags = body.find("SetConfigFlags(")
+        if "const unsigned resizable = wanted.size ? 0U : FLAG_WINDOW_RESIZABLE;" not in body \
+                or not 0 <= body.find("resizable = ") < flags < opened or \
+                "FLAG_WINDOW_RESIZABLE" in body[flags:]:
+            out.append("a window manager may stretch the window RAY_TEST_WINDOW asked for")
         ready = app.index("void after_ready() {")
         ready = app[ready:app.index("\n}\n", ready)]
         if "if (test_window.refused) return;" not in ready or \
@@ -4524,6 +4531,8 @@ class TestWindowOnlyUnderTheSmokeTest(unittest.TestCase):
                 ("InitWindow(size.width, size.height, RMP_WINDOW_TITLE);",
                  "InitWindow(RMP_WINDOW_WIDTH, RMP_WINDOW_HEIGHT, RMP_WINDOW_TITLE);"),
                 ("test_window.refused = wanted.refused;", ""),
+                ("wanted.size ? 0U : FLAG_WINDOW_RESIZABLE", "FLAG_WINDOW_RESIZABLE"),
+                (": resizable);", ": FLAG_WINDOW_RESIZABLE);"),
                 ("if (test_window.refused) return;", "")):
             with self.subTest(removed=old):
                 self.assertIn(old, app)

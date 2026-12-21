@@ -236,8 +236,10 @@ int main(void) {
     qsort(times, (size_t)timed, sizeof(double), compare_double);
     double sum = 0;
     for (int i = 0; i < timed; ++i) sum += times[i];
-    printf("PERF_DONE case=%s n=%d frames=%d median_ms=%.5f mean_ms=%.5f\n", which, n,
-           timed, timed > 0 ? times[timed / 2] : 0.0, timed > 0 ? sum / timed : 0.0);
+    /* The window as it is: see perf_rmp.cpp. */
+    printf("PERF_DONE case=%s n=%d frames=%d median_ms=%.5f mean_ms=%.5f window=%dx%d\n",
+           which, n, timed, timed > 0 ? times[timed / 2] : 0.0,
+           timed > 0 ? sum / timed : 0.0, GetRenderWidth(), GetRenderHeight());
     fflush(stdout);
     UnloadTexture(bunny);
     CloseWindow();

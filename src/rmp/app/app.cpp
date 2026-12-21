@@ -518,10 +518,6 @@ void end_stop() {
 void open_window() {
     if (window.opened) return;
     window.opened = true;
-    // [window] vsync: wait for the screen's refresh. raylib's default is not
-    // to, and then a desktop game draws as fast as the GPU allows.
-    SetConfigFlags(RMP_WINDOW_VSYNC != 0 ? FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT
-                                         : FLAG_WINDOW_RESIZABLE);
 #if !defined(PLATFORM_WEB) && !defined(__EMSCRIPTEN__) && !defined(PLATFORM_IOS)
     // [window] fps. BEFORE InitWindow, because raylib's DRM backend reads the
     // target to choose the display mode -- 144 asks for a 144 Hz mode -- and
@@ -554,6 +550,14 @@ void open_window() {
     test_window.refused = wanted.refused;
     const rmp::scenes::detail::WindowSize size = wanted.size.value_or(
         rmp::scenes::detail::WindowSize{ RMP_WINDOW_WIDTH, RMP_WINDOW_HEIGHT });
+    // A window somebody can resize, but for the size RAY_TEST_WINDOW asked for:
+    // that one is the test's, and a tiling window manager stretches a window
+    // that can be resized over the screen -- `rmp test perf` measured the
+    // framework at 1916x1008 beside plain raylib at 1280x720.
+    const unsigned resizable = wanted.size ? 0U : FLAG_WINDOW_RESIZABLE;
+    // [window] vsync: wait for the screen's refresh. raylib's default is not
+    // to, and then a desktop game draws as fast as the GPU allows.
+    SetConfigFlags(RMP_WINDOW_VSYNC != 0 ? resizable | FLAG_VSYNC_HINT : resizable);
     InitWindow(size.width, size.height, RMP_WINDOW_TITLE);
     // A texture, a font or a sheet loaded before this line has no picture,
     // and window_opened() names it: one made at namespace scope, or in the

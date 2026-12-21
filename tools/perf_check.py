@@ -307,6 +307,14 @@ def _median_ms(out: str) -> float:
     return float(m.group(1))
 
 
+def _window(out: str) -> str:
+    """The size of the window the program drew in, as it was at the end."""
+    m = re.search(r"PERF_DONE .*window=(\d+x\d+)", out)
+    if not m:
+        raise Refused(f"no window in: {out[-300:]}")
+    return m.group(1)
+
+
 def _instructions(program: Path, case_name: str, n: int, out_file: Path) -> int:
     env = _env(case_name, n, CALLGRIND_WARM, CALLGRIND_FRAMES)
     _play(program, env, ["valgrind", "--tool=callgrind", "--collect-atstart=no",
@@ -446,10 +454,40 @@ def detect_renderer(build: Path, skip_build: bool) -> Renderer:
     return Renderer(True, name)
 
 
+@dataclasses.dataclass(frozen=True)
+class Run:
+    ms: float  # the median frame
+    window: str  # WxH, the one it drew in
+
+
 def _wall(program: Path, case_name: str, n: int, frames: int,
-          window: tuple[int, int], extra: dict[str, str]) -> float:
-    return _median_ms(_play(program, {**_env(case_name, n, WALL_WARM, frames, window),
-                                      **extra}))
+          window: tuple[int, int], extra: dict[str, str]) -> Run:
+    out = _play(program, {**_env(case_name, n, WALL_WARM, frames, window), **extra})
+    return Run(_median_ms(out), _window(out))
+
+
+def _ms(runs: list[Run]) -> float:
+    return statistics.median(r.ms for r in runs)
+
+
+def two_windows(case: str, runs: dict[str, list[Run]]) -> str | None:
+    """Why the programs' times cannot be compared, when they drew in windows
+    of more than one size: more pixels is a slower frame that is nobody's
+    fault. The framework's window could be resized and raylib's not, and
+    under a tiling window manager (i3) the first had twice the pixels."""
+    sizes = {name: sorted({r.window for r in played}) for name, played in runs.items()}
+    if len({size for of in sizes.values() for size in of}) == 1:
+        return None
+    return f"{case}: " + ", ".join(f"{name} at {' and '.join(of)}" for name, of in sizes.items())
+
+
+def _said_two_windows(said: list[str]) -> None:
+    if not said:
+        return
+    print("\n  WARNING: not the same window, so not the same pixels, and these times do not "
+          "compare:")
+    for line in said:
+        print(f"    {line}")
 
 
 def frames_for(case: Case) -> int:
@@ -518,7 +556,7 @@ def report(groups: list[int], skip_build: bool) -> int:
     print("\n".join(["", "  The suite on this machine: the framework's frame beside plain "
                      "raylib's, each case", f"  played {REPORT_ROUNDS} times in turn, the "
                      "median frame of each run, the median of those.", *_where(r, window), ""]))
-    rows = []
+    rows, apart = [], []
     for case in chosen:
         mine, theirs = [], []
         for _ in range(REPORT_ROUNDS):
@@ -526,13 +564,15 @@ def report(groups: list[int], skip_build: bool) -> int:
                               extra))
             theirs.append(_wall(build / "perf_raylib", case.raylib[0], case.raylib[1],
                                 frames_for(case), window, extra))
-        rmp_ms, raylib_ms = statistics.median(mine), statistics.median(theirs)
+        rmp_ms, raylib_ms = _ms(mine), _ms(theirs)
+        apart.append(two_windows(case.name, {"rmp": mine, "raylib": theirs}))
         rows.append([case.name, what(case), ms_text(rmp_ms), number(fps(rmp_ms)),
                      ms_text(raylib_ms), number(fps(raylib_ms)), versus(rmp_ms, raylib_ms)])
         print(f"  ...       {case.name}", flush=True)
     print("")
     print("\n".join(table(["case", "what", "rmp ms", "FPS", "raylib ms", "FPS",
                            "rmp against raylib"], rows, {2, 3, 4, 5})))
+    _said_two_windows([a for a in apart if a])
     print("\n  A report, not a check: the budget is CI's (`rmp ci perf N`, the software "
           "renderer).")
     return 0
@@ -671,7 +711,7 @@ def bench(skip_build: bool) -> int:
                      "in turn, the median frame of each run, the median of those.",
                      *_where(r, window), ""]))
     by_name = {c.name: c for c in CASES}
-    rows = []
+    rows, apart = [], []
     for name in BENCH:
         case = by_name[name]
         released, ours, mine = [], [], []
@@ -682,7 +722,9 @@ def bench(skip_build: bool) -> int:
                               frames_for(case), window, extra))
             mine.append(_wall(build / "perf_rmp", case.play, case.n, frames_for(case), window,
                               extra))
-        up, our, rmp_ms = (statistics.median(v) for v in (released, ours, mine))
+        up, our, rmp_ms = _ms(released), _ms(ours), _ms(mine)
+        apart.append(two_windows(name, {f"raylib {UPSTREAM_VERSION}": released,
+                                        "raylib in rmp": ours, "rmp": mine}))
         rows.append([name, what(case), ms_text(up), ms_text(our), ms_text(rmp_ms),
                      number(fps(rmp_ms)), versus(rmp_ms, up), versus(rmp_ms, our)])
         print(f"  ...       {name}", flush=True)
@@ -690,6 +732,7 @@ def bench(skip_build: bool) -> int:
     print("\n".join(table(["case", "what", f"raylib {UPSTREAM_VERSION} ms", "raylib in rmp ms",
                            "rmp ms", "rmp FPS", f"rmp against {UPSTREAM_VERSION}",
                            "rmp against raylib in rmp"], rows, {2, 3, 4, 5})))
+    _said_two_windows([a for a in apart if a])
     print(f"\n  raylib {UPSTREAM_VERSION}: {tree}")
     return 0
 

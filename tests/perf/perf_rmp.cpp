@@ -362,8 +362,12 @@ private:
         for (const double t : _times) sum += t;
         const double median = _times.empty() ? 0 : _times[_times.size() / 2];
         const double mean = _times.empty() ? 0 : sum / static_cast<double>(_times.size());
-        std::printf("PERF_DONE case=%s n=%d frames=%d median_ms=%.5f mean_ms=%.5f\n",
-                    _case.c_str(), _n, static_cast<int>(_times.size()), median, mean);
+        // The window as it is and not as it was asked for: a window manager may
+        // have made it another size, and then its frames are other pixels.
+        std::printf("PERF_DONE case=%s n=%d frames=%d median_ms=%.5f mean_ms=%.5f "
+                    "window=%dx%d\n",
+                    _case.c_str(), _n, static_cast<int>(_times.size()), median, mean,
+                    GetRenderWidth(), GetRenderHeight());
         if (_case == "ecs_grid") std::printf("PERF_PAIRS %zu\n", _touching);
         std::fflush(stdout);
         rmp::app::quit();

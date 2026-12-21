@@ -258,10 +258,11 @@ fragile in its own ways (above).
 
 **The instanced sprite is `DrawTexturePro()`'s arithmetic, on the GPU.** The
 vertex shader resolves the source, the flips, the size and the turn in the
-same order as `DrawTexturePro()` (`rtextures.c`), and the corners are the
+same order as `DrawTexturePro()` (`rtextures.c`), and the two triangles are the
 batch's (top left, bottom left, bottom right; top left, bottom right, top
 right): counter-clockwise, which raylib's culling keeps, and the same
-diagonal. So an unrotated sprite is the same pixels, in a camera too; a
+diagonal. They are six indices over four corners, so the shader runs four
+times a sprite and not six. So an unrotated sprite is the same pixels, in a camera too; a
 turned one takes the GPU's sine.
 
 - **Breaks it:** another order of the arithmetic, another winding (culled:
