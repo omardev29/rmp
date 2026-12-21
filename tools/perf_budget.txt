@@ -39,6 +39,6 @@ scenes_2                    3659651      3069564   1.184  # measured at f0d3f3d
 scenes_8                    3696506      3069564   1.221  # measured at f0d3f3d
 churn_1000                  1607847      1251180   1.358  # measured at f0d3f3d
 churn_10000                13337739      9827880   1.444  # measured at f0d3f3d
-ecs_bunnymark_10000        66275862     65665514   1.176  # measured at d6be125
-ecs_bunnymark_100000      660046215    654034158   1.117  # measured at d6be125
-ecs_grid_10000             55708518     27989047   3.033  # measured at d6be125
+ecs_bunnymark_10000        66276141     65665514   1.031  # measured at 9e117d4
+ecs_bunnymark_100000      660046364    654034158   1.041  # measured at 9e117d4
+ecs_grid_10000             55708797     27989047   2.855  # measured at 9e117d4
