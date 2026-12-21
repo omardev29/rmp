@@ -540,14 +540,14 @@ def report(groups: list[int], skip_build: bool) -> int:
 # --- the comparison: `rmp test perf bench` (Omar, 2026-12-19) ---------------
 #
 # raylib 6.2 as released, raylib as the framework ships it (its patches for
-# speed), and the framework, on the same machine and renderer, with and
-# without collisions. raylib 6.2 is downloaded once, pinned by sha256, into
+# speed), and the framework -- its objects and rmp::ecs -- on the same machine
+# and renderer, each with and without collisions. raylib 6.2 is downloaded once, pinned by sha256, into
 # build/perf-upstream/, and built by its own CMake (a release, with link-time
 # optimisation); RMP_PERF_UPSTREAM names a copy already on this machine.
 
 BENCH = ("static_1000", "static_10000", "orbit_10000", "orbit_collide_1000",
          "orbit_collide_5000", "bunnymark_10000", "ecs_bunnymark_10000",
-         "ecs_bunnymark_100000")
+         "ecs_bunnymark_100000", "ecs_grid_10000")
 UPSTREAM_VERSION = "6.2"
 UPSTREAM_URL = f"https://github.com/raysan5/raylib/archive/refs/tags/{UPSTREAM_VERSION}.tar.gz"
 # The tarball's sha256, as Omar's machine read it on 2026-12-20 (`curl -sL

@@ -47,6 +47,20 @@ class CasesTest(unittest.TestCase):
             self.assertIn(f'_case == "{c.play}"', rmp, c.name)
             self.assertRegex(raylib, rf'strcmp\(which, "{c.raylib[0]}"\) == 0', c.name)
 
+    def test_the_bench_plays_both_models_with_and_without_collisions(self):
+        # `rmp test perf bench` sets the objects and rmp::ecs beside raylib,
+        # each with collisions and without: a name that is no case stops it
+        # half-way, and a half it leaves out is a comparison nobody sees.
+        by_name = {c.name: c for c in perf_check.CASES}
+        for name in perf_check.BENCH:
+            self.assertIn(name, by_name)
+        plays = {by_name[name].play for name in perf_check.BENCH}
+        colliding = {"orbit_collide", "ecs_grid"}
+        objects = {p for p in plays if not p.startswith("ecs_")}
+        for model in (objects, plays - objects):
+            self.assertTrue(model & colliding, f"{sorted(model)}: none with collisions")
+            self.assertTrue(model - colliding, f"{sorted(model)}: none without")
+
     def test_the_committed_budget_names_every_case(self):
         self.assertEqual(perf_check.check_file(), [])
 
