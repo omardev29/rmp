@@ -534,6 +534,26 @@ sanitize = ["address", "undefined"]
 memory = 64
 grow   = false
 
+# threads  Whether the game may start threads in the browser: Flecs's
+#          workers (set_threads()), std::thread, a job system of the game's.
+#          true compiles and links everything -- the game, raylib, Flecs --
+#          with Emscripten's -pthread and starts a pool of Web Workers before
+#          main(), as many as the browser says the machine has and at least 4.
+#          A game that starts more threads than the pool and waits for them in
+#          the same frame waits for ever: a Worker the pool did not make starts
+#          only once the frame has returned to the browser.
+#          THE PAGE THEN HAS TO BE SERVED CROSS-ORIGIN ISOLATED -- the headers
+#          Cross-Origin-Opener-Policy: same-origin and
+#          Cross-Origin-Embedder-Policy: require-corp -- or the browser gives
+#          it no SharedArrayBuffer and the game does not start. `rmp web` says
+#          how to serve it here (tools/web_serve.py sends them); itch.io sends
+#          them when "SharedArrayBuffer support" is ticked in the game's page;
+#          GitHub Pages cannot. false (the default) is one thread, served
+#          anywhere: a thread the game starts there fails to start. With
+#          grow = true too, Emscripten says at the link that JavaScript's
+#          reads of the memory get slower, and they do.
+threads = false
+
 # backend  What raylib talks to in the browser. THE COMPILER IS EMSCRIPTEN IN
 #          ALL THREE CASES — that is not what this chooses. It chooses whether
 #          there is a layer between raylib and the browser, and it is the same

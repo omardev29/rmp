@@ -27,6 +27,8 @@ on:
       - 'rmp.toml'
       - '.github/workflows/web-backends.yml'
       - 'tools/ci/web.sh'
+      - 'tools/web_serve.py'
+      - 'examples/ecs/02_flecs/**'
 
 permissions:
   contents: read
@@ -97,3 +99,50 @@ jobs:
       # the folder served and booted as ci.yml's web job boots its zip.
       - name: rmp ci web boot
         run: ./rmp ci web boot web
+
+  # [web] threads = true (Omar, 2026-12-21): the game and examples/ecs/02_flecs
+  # built with -pthread in the image, then started in Chromium served
+  # cross-origin isolated -- 02_flecs's Flecs starts four threads and waits
+  # for them every frame, so a page whose threads cannot start draws nothing.
+  threads:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: 'ghcr.io/omardev29/rmp-image-build@sha256:4c05cec094826da3ecf3915e0fb1a7e46e6a13892c2cd3e61889d58f214d2706'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: rmp ci web threads
+        run: ./rmp ci web threads
+
+      - name: Keep the build for the boot test
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: web-threads
+          path: |
+            build/web/*.html
+            build/web/*.js
+            build/web/*.wasm
+            build/web/*.data
+          retention-days: 3
+
+  threads-boot:
+    needs: threads
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: web-threads
+          path: web
+
+      - name: rmp ci web boot, the game and 02_flecs
+        run: ./rmp ci web boot web example_ecs_02_flecs.html

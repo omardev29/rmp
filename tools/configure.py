@@ -532,7 +532,7 @@ DEFAULTS: dict = {
     # (8192 under desktop OpenGL, 2048 under OpenGL ES); see the .toml.
     "raylib": {"disabled_modules": [],
                "batch": {"quads": 0, "buffers": 1, "draw_calls": 256}},
-"web": {"memory": 64, "grow": False, "backend": "glfw"},
+"web": {"memory": 64, "grow": False, "backend": "glfw", "threads": False},
     "input": {"deadzone": 0.2},
     "audio": {"master": 1.0, "music": 0.8, "sfx": 1.0},
     "save": {"portable": False, "encrypt": False, "version": 1},
@@ -1050,7 +1050,7 @@ def validate_dev_compiler(cfg: dict) -> None:
 
 
 def validate_web(cfg: dict) -> None:
-    """[web]: memory, growth and the backend."""
+    """[web]: memory, growth, the backend and threads."""
     web_memory = cfg["web"]["memory"]
     if not isinstance(web_memory, int) or web_memory < 16 or web_memory > 4096:
         raise ConfigError(
@@ -1072,6 +1072,9 @@ def validate_web(cfg: dict) -> None:
     one_of(cfg["web"]["backend"], WEB_BACKENDS, "[web] backend",
            "It names what raylib talks to, not what compiles the code — Emscripten "
            "compiles it either way.")
+    if not isinstance(cfg["web"]["threads"], bool):
+        raise ConfigError("[web] threads has to be true or false: whether the game may start "
+                          "threads in the browser (Emscripten's -pthread)")
 
 
 def validate_project(cfg: dict) -> None:
@@ -1996,9 +1999,10 @@ def _c_fonts(value: dict) -> str:
     return _c_string(";".join(f"{k}={v}" for k, v in value.items()))
 
 
-def user_cmake_says_something(root: Path | None = None) -> bool:
-    """Whether the game's cmake/user.cmake has a line that is not a comment."""
-    path = (root or REPO) / "cmake" / "user.cmake"
+def game_cmake_says_something(root: Path | None = None) -> bool:
+    """Whether the game's game.cmake, beside rmp.toml, has a line that is not a
+    comment."""
+    path = (root or REPO) / "game.cmake"
     if not path.is_file():
         return False
     return any(line.strip() and not line.strip().startswith("#")
@@ -2027,8 +2031,8 @@ def validate_targets(cfg: dict, strict_release: bool) -> None:
         warn("[raylib.batch] has no effect on iOS: it links the prebuilt raylib.xcframework "
              "from the pinned fork, whose batch is raylib's own.")
 
-    if "ios" in targets and user_cmake_says_something():
-        warn("cmake/user.cmake has commands, and iOS builds through the Xcode project "
+    if "ios" in targets and game_cmake_says_something():
+        warn("game.cmake has commands, and iOS builds through the Xcode project "
              "configure writes, which does not read it: what it adds is not in the iOS app.")
 
     # Strict only where being strict costs nobody anything. A Play application id
@@ -2351,6 +2355,7 @@ set(TEMPLATE_RRES_PASSWORD "{cmake_escape(cfg['resources']['rres_password'])}")
 set(TEMPLATE_WEB_TOTAL_MEMORY {total_memory})
 set(TEMPLATE_WEB_ALLOW_MEMORY_GROWTH {grow})
 set(TEMPLATE_WEB_BACKEND "{cfg["web"]["backend"]}")
+set(TEMPLATE_WEB_THREADS {"ON" if web["threads"] else "OFF"})
 set(TEMPLATE_WINDOWS_BACKEND "{cfg["windows"]["backend"]}")
 set(TEMPLATE_LINUX_BACKEND "{cfg["linux"]["backend"]}")
 set(TEMPLATE_LINUX_PROTOCOLS "{";".join(cfg["linux"]["protocol"])}")

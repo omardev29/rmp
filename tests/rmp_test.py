@@ -104,6 +104,55 @@ def fake_project(root: Path, framework=False, name="demo"):
     return root
 
 
+class WebServeTest(unittest.TestCase):
+    """tools/web_serve.py serves a web build cross-origin isolated -- the two
+    headers without which a threaded page has no SharedArrayBuffer -- and the
+    module as application/wasm, on 127.0.0.1."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("tools.web_serve",
+                                                      REPO / "tools" / "web_serve.py")
+        cls.tool = importlib.util.module_from_spec(spec)
+        sys.modules["tools.web_serve"] = cls.tool
+        spec.loader.exec_module(cls.tool)
+
+    def test_every_file_is_served_isolated_and_the_module_as_wasm(self):
+        import threading
+        import urllib.request
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "demo.html").write_text("<html></html>")
+            (Path(tmp) / "demo.wasm").write_bytes(b"\0asm\x01\0\0\0")
+            (Path(tmp) / "demo.worker.js").write_text("// w")
+            httpd = self.tool.server(Path(tmp), 0)
+            thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+            thread.start()
+            try:
+                self.assertEqual(httpd.server_address[0], "127.0.0.1")
+                port = httpd.server_address[1]
+                for name, kind in (("demo.html", "text/html"), ("demo.wasm", "application/wasm"),
+                                   ("demo.worker.js", "text/javascript")):
+                    with self.subTest(file=name):
+                        with urllib.request.urlopen(f"http://127.0.0.1:{port}/{name}") as got:
+                            self.assertEqual(got.headers["Cross-Origin-Opener-Policy"], "same-origin")
+                            self.assertEqual(got.headers["Cross-Origin-Embedder-Policy"],
+                                             "require-corp")
+                            self.assertEqual(got.headers["Content-Type"].split(";")[0], kind)
+                            self.assertEqual(got.headers["Cache-Control"], "no-store")
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+
+    def test_a_folder_that_is_not_there_is_said(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(self.tool.main(["/nonexistent/build/web"]), 1)
+        self.assertIn("build the web first", err.getvalue())
+
+    def test_a_game_gets_it(self):
+        self.assertEqual(rmp.classify("tools/web_serve.py")[0], "include")
+
+
 class HelpTest(unittest.TestCase):
     """Every command has a page, and every page is true."""
 
@@ -948,6 +997,44 @@ class CommandSequenceTest(unittest.TestCase):
             self.assertEqual([c for c, _ in rec.calls if "--print-name" not in " ".join(c)],
                              [["cmake", "--preset", "web"], ["cmake", "--build", "--preset", "web"]])
             self.assertIn("build/web/demo.html", out.getvalue())
+
+    def test_web_says_how_to_serve_it_and_what_threads_need(self):
+        for threads in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                game = fake_project(Path(tmp) / "g")
+                if threads:
+                    with open(game / rmp.TOML, "a") as f:
+                        f.write("\n[web]\nthreads = true\n")
+                saved = os.environ.get("EMSDK")
+                os.environ["EMSDK"] = tmp
+                try:
+                    with windows(False), recording(self.NAME), quiet() as out:
+                        self.assertEqual(rmp.main(["web"], cwd=game), 0)
+                finally:
+                    if saved is None:
+                        os.environ.pop("EMSDK", None)
+                    else:
+                        os.environ["EMSDK"] = saved
+                with self.subTest(threads=threads):
+                    self.assertIn("tools/web_serve.py build/web", out.getvalue())
+                    self.assertNotIn("http.server", out.getvalue())
+                    self.assertEqual("cross-origin isolated" in out.getvalue(), threads)
+                    self.assertIs(rmp.web_threads(game), threads)
+
+    def test_a_threaded_web_build_ships_the_workers_script(self):
+        for toml, kinds in (("", ["html", "js", "wasm", "data"]),
+                            ("\n[web]\nthreads = false\n", ["html", "js", "wasm", "data"]),
+                            ("\n[web]\nthreads = true\n", ["html", "js", "wasm", "data", "worker.js"]),
+                            ('\n[web]\nthreads = "yes"\n', ["html", "js", "wasm", "data"])):
+            with tempfile.TemporaryDirectory() as tmp:
+                game = fake_project(Path(tmp) / "g")
+                with open(game / rmp.TOML, "a") as f:
+                    f.write(toml)
+                ctx = unittest.mock.Mock(root=game, name=lambda: "demo")
+                ctx.name = lambda: "demo"
+                with self.subTest(toml=toml):
+                    self.assertEqual([p.name for p in rmp.web_files(ctx)],
+                                     [f"demo.{k}" for k in kinds])
 
     def test_example_builds_in_its_own_folder(self):
         _, calls = self.run_cmd(["example", "games/01_pong"])

@@ -1613,8 +1613,29 @@ def cmd_web(ctx, args):
     ctx.run(["cmake", "--build", "--preset", "web"])
     name = ctx.name()
     print(f"build/web/{name}.html -- serve it, do not open the file directly:")
-    print(f"  {Path(ctx.python).name} -m http.server 8000 --directory build/web")
+    print(f"  {Path(ctx.python).name} tools/web_serve.py build/web")
+    if web_threads(ctx.root):
+        # [web] threads: without the two headers the browser gives the page
+        # no SharedArrayBuffer, and the game does not start.
+        print("  [web] threads: the page starts only served cross-origin isolated, as "
+              "web_serve.py serves it; on itch.io, tick \"SharedArrayBuffer support\" in the "
+              "game's page; GitHub Pages cannot")
     return OK
+
+
+def web_threads(root: Path) -> bool:
+    """[web] threads: the build starts threads, and ships the Web Worker
+    script Emscripten writes for them."""
+    return read_toml_quietly(root).get("web", {}).get("threads", False) is True
+
+
+def web_files(ctx: Ctx) -> list[Path]:
+    """What a web build ships: the page, its JavaScript, the module, the
+    preloaded resources -- and, with [web] threads, the Worker's script."""
+    name = ctx.name()
+    web = ctx.root / "build/web"
+    kinds = ["html", "js", "wasm", "data"] + (["worker.js"] if web_threads(ctx.root) else [])
+    return [web / f"{name}.{kind}" for kind in kinds]
 
 
 def gradle_flags(ctx: Ctx) -> list[str]:
@@ -1871,9 +1892,7 @@ def cmd_package(ctx, args):
     elif target == "web":
         no_args(rest)
         cmd_web(ctx, [])
-        name = ctx.name()
-        web = ctx.root / "build/web"
-        stage_and_zip(ctx, "web", [web / f"{name}.{ext}" for ext in ("html", "js", "wasm", "data")],
+        stage_and_zip(ctx, "web", web_files(ctx),
                       ctx.root / "cmake/generated/web/LICENSES.txt", ship_resources=False)
     else:
         no_args(rest)
@@ -2809,7 +2828,7 @@ INCLUDE = (
     "cmake/flecs.cmake", "cmake/game_resources.cmake", "cmake/game_tests.cmake",
     "cmake/linux_protocols.cmake",
     "cmake/sanitize.cmake",
-    "cmake/sanitizer_hooks.c", "cmake/sanitize_ignore.txt", "cmake/tcc.cmake", "cmake/user.cmake",
+    "cmake/sanitizer_hooks.c", "cmake/sanitize_ignore.txt", "cmake/tcc.cmake", "game.cmake",
     "cmake/tcc_fixup.c", "cmake/windows_clang_cl.cmake", "cmake/windows_cross.cmake",
     "cmake/toolchain-riscv64-linux.cmake", "cmake/web/",
     "include/", "ios/ANGLE-LICENSE.txt", "ios/README.md",
@@ -2823,6 +2842,7 @@ INCLUDE = (
     "tools/android_release_check.py", "tools/binary_check.py", "tools/build_noise.py",
     "tools/build_warnings.py",
     "tools/size_check.py", "tools/toml_check.py", "tools/vkms_display.py",
+    "tools/web_serve.py",
     "tools/ci/",
     "tools/rmp.py", "tools/text_tool.py", "tools/yarn_tool.py", "tools/ink_to_yarn.py", "tools/rmp_yarnc.cpp",
     "rmp", "rmp.ps1", "rmp.cmd",
@@ -4141,7 +4161,7 @@ COMMANDS = {
         "Build build/web/<name>.html with Emscripten; activate the emsdk first, "
         "so that EMSDK is set.",
         [("rmp web", "writes build/web/<name>.html"),
-         ("python3 -m http.server -d build/web", "then open localhost:8000/<name>.html")],
+         ("python3 tools/web_serve.py", "then open localhost:8000/<name>.html")],
         cmd_web),
     "package": Command(
         "package [desktop|windows|web|android]", "zip what a release ships, made here",
