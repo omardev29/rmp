@@ -211,6 +211,18 @@ def uleb(data: bytes, at: int) -> tuple[int, int]:
 def wasm_memory(data: bytes) -> tuple[int, int | None]:
     """(initial pages, maximum pages or None) of the module's one memory, be
     it defined in the module or imported."""
+    return memory_limits(data)[:2]
+
+
+def wasm_shared(data: bytes) -> bool:
+    """Whether the module's memory is shared: what -pthread makes it, so that
+    the threads Emscripten starts in Web Workers see the same heap."""
+    return memory_limits(data)[2]
+
+
+def memory_limits(data: bytes) -> tuple[int, int | None, bool]:
+    """(initial pages, maximum pages or None, shared) of the module's one
+    memory, be it defined in the module or imported."""
     if data[:4] != b"\0asm":
         raise NotReadable("not a WebAssembly module (no \\0asm)")
     at = 8
@@ -222,7 +234,7 @@ def wasm_memory(data: bytes) -> tuple[int, int | None]:
             count, i = uleb(body, 0)
             if count != 1:
                 raise NotReadable(f"{count} memories, where Emscripten makes one")
-            return limits(body, i)[:2]
+            return memory_of(body, i)
         if section == 2:  # import: memory may be imported
             count, i = uleb(body, 0)
             for _ in range(count):
@@ -235,12 +247,18 @@ def wasm_memory(data: bytes) -> tuple[int, int | None]:
                 elif kind == 1:    # table: a type and limits
                     _, _, i = limits(body, i + 1)
                 elif kind == 2:    # memory
-                    return limits(body, i)[:2]
+                    return memory_of(body, i)
                 elif kind == 3:    # global: a type and mutability
                     i += 2
                 else:
                     raise NotReadable(f"an import of kind {kind}")
     raise NotReadable("no memory section")
+
+
+def memory_of(body: bytes, at: int) -> tuple[int, int | None, bool]:
+    """A memory's limits at `at`: its flags' bit 1 says it is shared."""
+    initial, maximum, _ = limits(body, at)
+    return initial, maximum, bool(body[at] & 2)
 
 
 def limits(body: bytes, at: int):
@@ -281,6 +299,15 @@ def web_findings(cfg: dict, wasm: bytes, js: bytes) -> list[Finding]:
         out.append((fixed, "does not grow, as [web] grow says" if fixed else
                     f"[web] grow = false, and the module's memory may grow to "
                     f"{'any size' if maximum is None else f'{maximum} pages'}"))
+    # [web] threads: -pthread makes the memory shared, and nothing else does.
+    # The key is read with its default, as a .toml written before it says.
+    threads, shared = web.get("threads", False) is True, wasm_shared(wasm)
+    out.append((threads == shared, ("starts threads, its memory shared, as [web] threads says"
+                                    if threads else "one thread, its memory not shared, as "
+                                    "[web] threads says") if threads == shared else
+                f"[web] threads = {str(threads).lower()}, and the module's memory is "
+                f"{'' if shared else 'not '}shared: it was "
+                f"{'' if shared else 'not '}linked with -pthread"))
     return out
 
 

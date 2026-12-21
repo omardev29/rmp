@@ -993,10 +993,10 @@ class ReleaseHardeningTest(unittest.TestCase):
         source = Path(cls._tmp.name) / "src"
         shutil.copytree(REPO, source, symlinks=True, ignore=shutil.ignore_patterns(
             ".git", "build", ".zig-*", "generated", "project.yml"))
-        # And a game's cmake/user.cmake with something in it, read in the same
-        # configure (UserCmakeTest asks what reached the game and its tests).
+        # And a game's game.cmake with something in it, read in the same
+        # configure (GameCmakeTest asks what reached the game and its tests).
         (source / "user_probe.c").write_text("int user_probe(void) { return 1; }\n")
-        (source / "cmake" / "user.cmake").write_text(
+        (source / "game.cmake").write_text(
             'add_library(user_probe STATIC "${RMP_GAME_ROOT}/user_probe.c")\n'
             "rmp_game_link(user_probe)\n"
             "target_compile_definitions(${RMP_GAME_TARGET} PRIVATE RMP_USER_CMAKE_PROBE=1)\n")
@@ -1051,8 +1051,8 @@ class ReleaseHardeningTest(unittest.TestCase):
         self.assertIn("-D_GLIBCXX_ASSERTIONS", command)
         self.assertIn("-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST", command)
 
-    def test_the_games_user_cmake_reaches_the_game_and_its_tests(self):
-        """cmake/user.cmake (Omar, 2026-12-20), read last: rmp_game_link()
+    def test_the_games_game_cmake_reaches_the_game_and_its_tests(self):
+        """game.cmake (Omar, 2026-12-20 and 2026-12-21), read last: rmp_game_link()
         links the game and game_test, and RMP_GAME_TARGET is the game."""
         name = cfgmod.load_config()["project"]["name"]
         self.assertIn("libuser_probe.a", self.link_line(name))
@@ -1455,9 +1455,11 @@ class TomlCheckTest(unittest.TestCase):
             if not value:
                 return bytes(out)
 
-    def wasm(self, initial: int, maximum: int | None, imported: bool = False) -> bytes:
-        limits = (bytes([1]) + self.uleb(initial) + self.uleb(maximum) if maximum is not None
-                  else bytes([0]) + self.uleb(initial))
+    def wasm(self, initial: int, maximum: int | None, imported: bool = False,
+             shared: bool = False) -> bytes:
+        flags = (1 if maximum is not None else 0) | (2 if shared else 0)
+        limits = (bytes([flags]) + self.uleb(initial) + self.uleb(maximum) if maximum is not None
+                  else bytes([flags]) + self.uleb(initial))
         def section(sid: int, body: bytes) -> bytes:
             return bytes([sid]) + self.uleb(len(body)) + body
         def name(text: str) -> bytes:
@@ -1478,6 +1480,31 @@ class TomlCheckTest(unittest.TestCase):
         for bad in (b"\x7fELF", b"\0asm\x01\0\0\0", self.wasm(1024, 1024)[:-12]):
             with self.subTest(bad=bad[:12]), self.assertRaises(self.tool.NotReadable):
                 self.tool.wasm_memory(bad)
+
+    def test_the_shared_memory_is_read_where_it_is_declared(self):
+        for args, want in (((1024, 1024), False), ((1024, 1024, False, True), True),
+                           ((16, 32768, True), False), ((16, 32768, True, True), True)):
+            with self.subTest(args=args):
+                self.assertIs(self.tool.wasm_shared(self.wasm(*args)), want)
+                self.assertEqual(self.tool.wasm_memory(self.wasm(*args)), args[:2])
+
+    def test_the_web_threads_are_the_shared_memory(self):
+        # [web] threads makes the memory shared (-pthread), and nothing else
+        # does: each way round one finding, and an old .toml with no key is
+        # one thread.
+        for threads, shared, bad in ((True, True, 0), (True, False, 1), (False, True, 1),
+                                     (False, False, 0), (None, False, 0), (None, True, 1)):
+            with self.subTest(threads=threads, shared=shared):
+                cfg = self.cfg()
+                if threads is None:
+                    del cfg["web"]["threads"]
+                else:
+                    cfg["web"]["threads"] = threads
+                module = self.wasm(1024, 1024, False, shared) + self.tool.WEB_GLFW_WASM
+                wrong = self.failed(self.tool.web_findings(cfg, module, self.tool.WEB_GLFW_JS))
+                self.assertEqual(len(wrong), bad, wrong)
+                if bad:
+                    self.assertIn("[web] threads", wrong[0])
 
     def test_the_web_backend_memory_and_growth(self):
         glfw_js, glfw_wasm = self.tool.WEB_GLFW_JS, self.tool.WEB_GLFW_WASM
@@ -3808,6 +3835,53 @@ class ConfigureDialogueTest(unittest.TestCase):
         self.assertRegex(toml[toml.index("\n[dialogue]"):], r"\nbuild = \"auto\"\n")
 
 
+class ConfigureWebThreadsTest(unittest.TestCase):
+    """[web] threads (Omar, 2026-12-21): a switch, off by default, that builds
+    the whole web module with Emscripten's -pthread -- every wrong value
+    refused, the switch handed to CMake, and CMake putting -pthread on every
+    target, raylib's included, before raylib is added."""
+
+    def generated(self, threads) -> str:
+        captured = {}
+        original = cfgmod.write
+        cfgmod.write = lambda path, content: captured.__setitem__(Path(path).name, content)
+        self.addCleanup(setattr, cfgmod, "write", original)
+        with quiet():
+            cfgmod.gen_cmake(base_config(web={"threads": threads}))
+        return captured["project.cmake"]
+
+    def test_it_is_off_by_default_and_takes_a_switch(self):
+        self.assertIs(cfgmod.DEFAULTS["web"]["threads"], False)
+        self.assertRegex(toml_section("web"), r"(?m)^threads = false$")
+        for threads in (True, False):
+            with self.subTest(threads=threads), quiet():
+                cfgmod.validate(base_config(web={"threads": threads}), False)
+
+    def test_anything_but_a_switch_is_refused(self):
+        for bad in ("true", "yes", 1, 0, None, [], {}, 1.0):
+            with self.subTest(threads=bad):
+                with self.assertRaises(cfgmod.ConfigError) as caught, quiet():
+                    cfgmod.validate(base_config(web={"threads": bad}), False)
+                self.assertIn("[web] threads", str(caught.exception))
+                self.assertIn("true or false", str(caught.exception))
+
+    def test_cmake_is_told(self):
+        for threads, value in ((True, "ON"), (False, "OFF")):
+            with self.subTest(threads=threads):
+                self.assertIn(f"set(TEMPLATE_WEB_THREADS {value})", self.generated(threads))
+
+    def test_every_target_gets_pthread_before_raylib_is_added(self):
+        # wasm-ld refuses shared memory beside one object compiled without
+        # atomics, so -pthread is the whole tree's: raylib's subdirectory has
+        # to be added after the flags, or raylib alone is built without them.
+        text = (REPO / "CMakeLists.txt").read_text()
+        block = re.search(r"if\(EMSCRIPTEN AND TEMPLATE_WEB_THREADS\)\n(.*?)\nendif\(\)", text, re.S)
+        self.assertIsNotNone(block, "no [web] threads block in CMakeLists.txt")
+        self.assertIn("add_compile_options(-pthread)", block.group(1))
+        self.assertRegex(block.group(1), r"add_link_options\(-pthread \"-sPTHREAD_POOL_SIZE=[^\"]+\"\)")
+        self.assertLess(block.start(), text.index("add_subdirectory(thirdparty/raylib)"))
+
+
 class ConfigureEcsTest(unittest.TestCase):
     """[ecs] flecs (Omar, 2026-12-20): a switch, off by default, that compiles
     Flecs into the game -- every wrong value refused, and what it writes for
@@ -3935,65 +4009,69 @@ class ConfigureEcsTest(unittest.TestCase):
             self.assertIn("found=FALSE", run("OFF", "TRUE").stdout)
 
 
-class UserCmakeTest(unittest.TestCase):
-    """cmake/user.cmake (Omar, 2026-12-20): the game's own CMake, given to
+class GameCmakeTest(unittest.TestCase):
+    """game.cmake (Omar, 2026-12-20; at the project's root, beside rmp.toml,
+    2026-12-21): the game's own CMake, given to
     every game by rmp new with nothing in it but comments, read at the end of
     the game's build and of Android's, and named by configure when iOS -- an
     Xcode project -- would leave it out. What it does to a real configure is
     ReleaseHardeningTest's, which configures a tree with one."""
 
     def test_the_frameworks_copy_says_nothing_and_says_how(self):
-        text = (REPO / "cmake" / "user.cmake").read_text()
+        text = (REPO / "game.cmake").read_text()
         commands = [line for line in text.splitlines()
                     if line.strip() and not line.strip().startswith("#")]
         self.assertEqual(commands, [], "the framework's own build reads nothing from it")
-        for name in ("rmp_game_link(", "${RMP_GAME_TARGET}", "${RMP_GAME_ROOT}", "FetchContent"):
+        for name in ("rmp_game_link(", "${RMP_GAME_TARGET}", "${RMP_GAME_ROOT}", "FetchContent",
+                     "nlohmann_json::nlohmann_json", "EnTT::EnTT", "fmt::fmt", "URL_HASH"):
             self.assertIn(name, text)
-        self.assertFalse(cfgmod.user_cmake_says_something())
+        self.assertFalse(cfgmod.game_cmake_says_something())
+        # Where the game's own files are, not among the framework's: nothing
+        # is left at the old place.
+        self.assertFalse((REPO / "cmake" / "user.cmake").exists())
         # rmp new gives it to every game (INCLUDE in tools/rmp.py).
-        self.assertIn('"cmake/user.cmake"', (REPO / "tools" / "rmp.py").read_text())
+        self.assertIn('"game.cmake"', (REPO / "tools" / "rmp.py").read_text())
 
     def test_it_is_read_last_with_what_it_is_given(self):
         for path, target in (("CMakeLists.txt", '"${CMAKE_PROJECT_NAME}"'),
                              ("raymob/app/src/main/cpp/CMakeLists.txt", '"${APP_LIB_NAME}"')):
             with self.subTest(path=path):
                 text = (REPO / path).read_text()
-                read = text.index("/cmake/user.cmake\")\n")
+                read = text.index("/game.cmake\")\n")
                 self.assertGreater(read, text.index(f"set(RMP_GAME_TARGET {target})"))
                 self.assertGreater(read, text.index("function(rmp_game_link)"))
                 self.assertGreater(read, text.index("set(RMP_GAME_ROOT "))
                 # Last: after the game's target and its tests, and after Flecs.
                 self.assertEqual(text[read:].count("target_link_libraries"), 0)
         root = (REPO / "CMakeLists.txt").read_text()
-        read = root.index("/cmake/user.cmake\")\n")
+        read = root.index("/game.cmake\")\n")
         self.assertGreater(read, root.index('rmp_add_game("${CMAKE_PROJECT_NAME}"'))
         self.assertGreater(read, root.index("cmake/game_tests.cmake"))
 
     def test_what_counts_as_saying_something(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self.assertFalse(cfgmod.user_cmake_says_something(root))  # no file
-            (root / "cmake").mkdir()
-            user = root / "cmake" / "user.cmake"
+            self.assertFalse(cfgmod.game_cmake_says_something(root))  # no file
+            user = root / "game.cmake"
             for text, says in (("", False), ("\n\n", False), ("# a comment\n   # another\n", False),
                                ("rmp_game_link(m)\n", True),
                                ("# links it\n  find_package(SQLite3)\n", True)):
                 with self.subTest(text=text):
                     user.write_text(text)
-                    self.assertIs(cfgmod.user_cmake_says_something(root), says)
+                    self.assertIs(cfgmod.game_cmake_says_something(root), says)
 
     def test_ios_says_it_leaves_the_file_out(self):
-        original = cfgmod.user_cmake_says_something
-        self.addCleanup(setattr, cfgmod, "user_cmake_says_something", original)
+        original = cfgmod.game_cmake_says_something
+        self.addCleanup(setattr, cfgmod, "game_cmake_says_something", original)
         for says, enabled, warned in ((True, ["ios"], True), (False, ["ios"], False),
                                       (True, ["linux-x64-glibc"], False)):
             with self.subTest(says=says, enabled=enabled):
-                cfgmod.user_cmake_says_something = lambda root=None, says=says: says
+                cfgmod.game_cmake_says_something = lambda root=None, says=says: says
                 cfg = base_config(targets={"enabled": enabled, "disabled": []})
                 cfgmod._warnings.clear()
                 with quiet():
                     cfgmod.validate(cfg, False)
-                found = [w for w in cfgmod._warnings if "cmake/user.cmake" in w]
+                found = [w for w in cfgmod._warnings if "game.cmake" in w]
                 self.assertEqual(bool(found), warned, cfgmod._warnings)
 
 
@@ -11197,6 +11275,7 @@ class ConfigureEveryRejectionFiresTest(unittest.TestCase):
         "[linux] protocol":           ("linux", ("protocol",), "x11"),
         "[web] memory":               ("web", ("memory",), 8),
         "[web] grow":                 ("web", ("grow",), "true"),
+        "[web] threads":              ("web", ("threads",), "yes"),
         "[project] name":             ("project", ("name",), "9lives"),
         "[window] title":             ("window", ("title",), "two\nlines"),
         "[window] title is empty":    ("window", ("title",), "  "),
@@ -11616,8 +11695,8 @@ class ConfigureProjectNameTest(unittest.TestCase):
         for path in (REPO / "CMakeLists.txt", REPO / "thirdparty" / "raylib" / "src" / "CMakeLists.txt",
                      REPO / "thirdparty" / "raymob" / "CMakeLists.txt",
                      *sorted((REPO / "cmake").glob("*.cmake"))):
-            # A comment defines nothing: cmake/user.cmake shows an
-            # add_library() of the game's own in its comments.
+            # A comment defines nothing: a file may show an add_library() in
+            # its comments, as game.cmake does.
             code = "\n".join(line for line in path.read_text().splitlines()
                               if not line.lstrip().startswith("#"))
             for m in re.finditer(r"\b(?:add_executable|add_library|add_custom_target)\(\s*([A-Za-z_][A-Za-z0-9_]*)\b",
@@ -14331,8 +14410,94 @@ class WebBackendJobTest(unittest.TestCase):
         finally:
             box.close()
         self.assertEqual(code, 0, out)
-        self.assertIn("python3 -m http.server 8000 --directory web", calls)
+        self.assertIn("python3 tools/web_serve.py web --port 8000", calls)
         self.assertIn("node .github/scripts/web_boot_test.js http://localhost:8000/demo.html", calls)
+
+    def test_the_pages_named_are_booted_after_the_game(self):
+        box = CiSandbox({"python3": 'case "$1 $2" in "tools/configure.py --print-name") echo demo ;; esac',
+                         "npm": "", "npx": "",
+                         "node": 'case "$2" in *second.html) exit 1 ;; esac'})
+        try:
+            (box.root / "web").mkdir()
+            code, out = box.run("tools/ci/web.sh", "boot", "web", "first.html", "second.html")
+            calls = box.calls()
+        finally:
+            box.close()
+        boots = [c for c in calls if c.startswith("node ")]
+        self.assertEqual([b.rsplit("/", 1)[1] for b in boots],
+                         ["demo.html", "first.html", "second.html"])
+        # One that does not boot fails the job, after every page was tried.
+        self.assertEqual(code, 1, out)
+        self.assertIn("did not boot and draw", out)
+
+    # `rmp ci web threads`: what it reads back from the build. The compile
+    # database's commands, one per part of the module; the module's checks
+    # (toml_check, build_noise) stand in as passing.
+    THREADS_PYTHON = ('case "$1" in\n'
+                      '  tools/rmp.py) [ "$2" = --mode ] && echo "${MODE:-framework}"; exit 0 ;;\n'
+                      '  tools/configure.py) [ "$2" = --print-name ] && echo demo; exit 0 ;;\n'
+                      '  tools/toml_check.py|tools/build_noise.py) exit 0 ;;\n'
+                      'esac\n'
+                      'exec ' + sys.executable + ' "$@"')
+    PARTS = ("thirdparty/raylib/src/rcore.c", "thirdparty/flecs/flecs.c", "src/rmp/app/app.cpp",
+             "src/main.cpp", "examples/ecs/02_flecs/src/main.cpp")
+
+    def threads_job(self, without: str = "", workers: str = "demo example_ecs_02_flecs",
+                    mode: str = "framework"):
+        entries = [{"file": f"/work/{part}",
+                    "command": f"em++ {'' if part == without else '-pthread '}-c /work/{part}"}
+                   for part in self.PARTS]
+        cmake = ('case "$1" in\n'
+                 '  --preset) grep -n "^threads" rmp.toml > threads-seen.txt; '
+                 'echo "-- === WEB THREADS: -pthread ===" ;;\n'
+                 '  --build) mkdir -p build/web; printf "%s" "$ENTRIES" > build/web/compile_commands.json; '
+                 'for w in $WORKERS; do echo w > "build/web/$w.worker.js"; done ;;\n'
+                 'esac')
+        box = CiSandbox({"python3": self.THREADS_PYTHON, "cmake": cmake})
+        try:
+            (box.root / "rmp.toml").write_text(self.TOML)
+            code, out = box.run("tools/ci/web.sh", "threads",
+                                env={"ENTRIES": json.dumps(entries), "WORKERS": workers,
+                                     "MODE": mode})
+            seen_file = box.root / "threads-seen.txt"
+            seen = seen_file.read_text() if seen_file.exists() else ""
+            return code, out, seen, (box.root / "rmp.toml").read_text(), box.calls()
+        finally:
+            box.close()
+
+    def test_threads_are_asked_for_while_it_builds_and_the_toml_comes_back(self):
+        code, out, seen, toml, calls = self.threads_job()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(seen.split(":", 1)[1].strip(), "threads = true")
+        self.assertEqual(toml, self.TOML)
+        self.assertIn("cmake --preset web -DRMP_BUILD_EXAMPLES=ON", calls)
+        self.assertIn("cmake --build build/web --target demo example_ecs_02_flecs", calls)
+        self.assertIn("python3 tools/toml_check.py web build/web/demo.wasm", calls)
+        for part in self.PARTS:
+            self.assertIn(f"ok    {part}", out)
+
+    def test_a_part_compiled_without_pthread_fails(self):
+        for part in self.PARTS:
+            with self.subTest(part=part):
+                code, out, _, toml, _ = self.threads_job(without=part)
+                self.assertEqual(code, 1, out)
+                self.assertIn(f"FAIL  {part}", out)
+                self.assertIn("compiled without -pthread", out)
+                self.assertEqual(toml, self.TOML)
+
+    def test_a_game_runs_none_of_it(self):
+        # web-backends.yml is the framework's, and 02_flecs too.
+        code, out, seen, toml, calls = self.threads_job(mode="game")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(seen, "")
+        self.assertEqual(toml, self.TOML)
+        self.assertFalse([c for c in calls if c.startswith("cmake")], calls)
+
+    def test_a_page_without_its_worker_fails(self):
+        code, out, _, toml, _ = self.threads_job(workers="demo")
+        self.assertEqual(code, 1, out)
+        self.assertIn("no build/web/example_ecs_02_flecs.worker.js", out)
+        self.assertEqual(toml, self.TOML)
 
     def test_the_toml_comes_back_after_a_failed_build(self):
         code, out, toml, calls = self.job("emscripten")
@@ -17145,6 +17310,33 @@ class WebJobTest(unittest.TestCase):
         code, out, _ = self.run_build(env={"EXTRA": "../../tools/ci/lib.sh"})
         self.assertEqual(code, 1, out)
         self.assertIn("rmp package web differs from the zip CI ships", out)
+
+    def test_a_threaded_build_ships_the_workers_script(self):
+        # [web] threads read as true: the Worker's script is one of the files.
+        threaded = dict(self.STUBS)
+        threaded["python3"] = ('case "$1 $2" in "tools/configure.py --print-name") echo demo ;; '
+                               '"- threads") echo true ;; esac')
+        threaded["cmake"] = self.STUBS["cmake"].replace(
+            "done; fi", 'done; if [ -n "$WORKER" ]; then echo w > build/web/demo.worker.js; fi; fi')
+        for tool in ("zip", "unzip", "diff"):
+            if shutil.which(tool) is None:
+                self.skipTest(f"no {tool} here")
+        for worker, code_wanted in (("1", 0), ("", 1)):
+            box = CiSandbox(threaded)
+            try:
+                code, out = box.run("tools/ci/web.sh", "build",
+                                    env={"WORKER": worker, "EXTRA": "demo.worker.js" if worker else ""})
+                shipped = (subprocess.run(["unzip", "-l", str(box.root / "web-build.zip")],
+                                          capture_output=True, text=True).stdout
+                           if (box.root / "web-build.zip").exists() else "")
+            finally:
+                box.close()
+            with self.subTest(worker=bool(worker)):
+                self.assertEqual(code, code_wanted, out)
+                if worker:
+                    self.assertIn("demo.worker.js", shipped)
+                else:
+                    self.assertIn("build/web/demo.worker.js is missing or empty", out)
 
 
 def rmp_tool_include(path: str) -> str:

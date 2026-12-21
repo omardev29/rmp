@@ -11,6 +11,7 @@
  * ------------------------------------------------------------------------- */
 
 #include <raylib.h>
+#include <rlgl.h>
 
 #if defined(__has_include) && __has_include(<valgrind/callgrind.h>)
 #include <valgrind/callgrind.h>
@@ -107,6 +108,7 @@ int main(void) {
        renderer raylib names when the window opens (`rmp test perf` looking for
        a GPU); nothing is logged in the frames measured either way. */
     const char *info = getenv("PERF_LOG_INFO");
+    const char *picture = getenv("PERF_PICTURE");
     SetTraceLogLevel(info != NULL && info[0] == '1' ? LOG_INFO : LOG_WARNING);
     InitWindow(width, height, "perf_raylib");
     Texture2D bunny = LoadTexture(RMP_PERF_RESOURCES "bunny.png");
@@ -220,6 +222,14 @@ int main(void) {
             }
         }
         EndMode2D();
+        /* PERF_PICTURE: the last measured frame's pixels, raw RGBA, for the
+           check that rmp::ecs's cases draw what this one does. */
+        if (picture != NULL && frame == warm + frames - 1) {
+            rlDrawRenderBatchActive();
+            Image shot = LoadImageFromScreen();
+            ExportImage(shot, picture);
+            UnloadImage(shot);
+        }
         EndDrawing();
     }
 

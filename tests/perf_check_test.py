@@ -47,6 +47,20 @@ class CasesTest(unittest.TestCase):
             self.assertIn(f'_case == "{c.play}"', rmp, c.name)
             self.assertRegex(raylib, rf'strcmp\(which, "{c.raylib[0]}"\) == 0', c.name)
 
+    def test_the_bench_plays_both_models_with_and_without_collisions(self):
+        # `rmp test perf bench` sets the objects and rmp::ecs beside raylib,
+        # each with collisions and without: a name that is no case stops it
+        # half-way, and a half it leaves out is a comparison nobody sees.
+        by_name = {c.name: c for c in perf_check.CASES}
+        for name in perf_check.BENCH:
+            self.assertIn(name, by_name)
+        plays = {by_name[name].play for name in perf_check.BENCH}
+        colliding = {"orbit_collide", "ecs_grid"}
+        objects = {p for p in plays if not p.startswith("ecs_")}
+        for model in (objects, plays - objects):
+            self.assertTrue(model & colliding, f"{sorted(model)}: none with collisions")
+            self.assertTrue(model - colliding, f"{sorted(model)}: none without")
+
     def test_the_committed_budget_names_every_case(self):
         self.assertEqual(perf_check.check_file(), [])
 
@@ -371,6 +385,56 @@ class ReportTest(unittest.TestCase):
         with redirect_stdout(out):
             self.assertEqual(perf_check.main(["report", "bench", "0"]), 1)
         self.assertIn("takes no group", out.getvalue())
+
+
+class SamePictureTest(unittest.TestCase):
+    """An rmp::ecs case draws, byte for byte, the frame plain raylib's program
+    draws, or the perf job fails: one drawn in another space counted other
+    pixels, and its instructions and its time measured two other pictures."""
+
+    def play(self, pictures: dict):
+        def fake(program, env, wrap=None):
+            data = pictures.get(env["PERF_CASE"])
+            if data is not None:
+                Path(env["PERF_PICTURE"]).write_bytes(data)
+            return "PERF_DONE"
+        return mock.patch.object(perf_check, "_play", side_effect=fake)
+
+    def case(self, name="ecs_bunnymark_10000"):
+        return next(c for c in perf_check.CASES if c.name == name)
+
+    def test_the_same_frame_passes(self):
+        frame = bytes(range(256)) * 4
+        with self.play({"bunnymark": frame, "ecs_bunnymark": frame}) as played:
+            self.assertIsNone(perf_check.same_picture(self.case(), Path("build/perf")))
+        envs = [call.args[1] for call in played.call_args_list]
+        self.assertEqual([(e["PERF_CASE"], e["PERF_N"]) for e in envs],
+                         [("bunnymark", "10000"), ("ecs_bunnymark", "10000")])
+        self.assertTrue(all(e["PERF_WARM"] == str(perf_check.CALLGRIND_WARM) and
+                            e["PERF_FRAMES"] == str(perf_check.CALLGRIND_FRAMES) for e in envs))
+
+    def test_a_pixel_that_differs_is_said(self):
+        frame = bytes(1024)
+        other = bytearray(frame)
+        other[4 * 7 + 1] = 9
+        with self.play({"moving": frame, "ecs_grid": bytes(other)}):
+            said = perf_check.same_picture(self.case("ecs_grid_10000"), Path("build/perf"))
+        self.assertIn("1 of 256 pixels differ from plain raylib's moving 10000", said)
+
+    def test_no_picture_or_another_size_is_said(self):
+        with self.play({"bunnymark": bytes(16)}):
+            self.assertIn("perf_rmp ecs_bunnymark wrote no picture",
+                          perf_check.same_picture(self.case(), Path("build/perf")))
+        with self.play({"bunnymark": bytes(16), "ecs_bunnymark": bytes(8)}):
+            self.assertIn("16 and 8 bytes", perf_check.same_picture(self.case(), Path("build/perf")))
+
+    def test_every_ecs_case_is_held_to_it_and_no_other(self):
+        # The objects draw through the scene, at fractions of a pixel: only
+        # the arrays are written to draw raylib's picture exactly.
+        source = (ROOT / "tools" / "perf_check.py").read_text()
+        self.assertIn('if case.play.startswith("ecs_"):\n            differs = same_picture(case, build)',
+                      source)
+        self.assertTrue([c for c in perf_check.CASES if c.play.startswith("ecs_")])
 
 
 class UpstreamTest(unittest.TestCase):

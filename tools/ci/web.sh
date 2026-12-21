@@ -6,12 +6,21 @@
 #                       (web-build.zip), make the same zip with `rmp package
 #                       web`, and hold the .wasm to its size budget and to
 #                       rmp.toml
-#   rmp ci web boot [ZIP | DIR]
+#   rmp ci web boot [ZIP | DIR] [PAGE...]
 #                       where Node is, outside the image: unpack what `build`
 #                       zipped (or take a folder of what a build left), serve
-#                       it, and boot it in headless Chromium -- Playwright's,
-#                       pinned by the committed package-lock.json -- until the
-#                       canvas holds a frame that was drawn
+#                       it cross-origin isolated (tools/web_serve.py), and
+#                       boot it in headless Chromium -- Playwright's, pinned by
+#                       the committed package-lock.json -- until the canvas
+#                       holds a frame that was drawn: the game's page, then
+#                       each PAGE named (example_ecs_02_flecs.html).
+#   rmp ci web threads  in the build image: build with [web] threads = true --
+#                       the game and examples/ecs/02_flecs, whose Flecs starts
+#                       four threads -- and prove it reached the build: raylib,
+#                       Flecs and the game compiled with -pthread, the module's
+#                       memory shared (tools/toml_check.py), the Worker's
+#                       script written. rmp.toml is put back after it, as for
+#                       `backend`, and build/web is what `boot` plays.
 #   rmp ci web backend BACKEND
 #                       in the build image: build with [web] backend = BACKEND
 #                       (glfw or emscripten) and prove the choice reached the
@@ -34,12 +43,12 @@ cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ci_trap
 
 usage() {
-  echo "usage: rmp ci web build | boot [ZIP | DIR] | backend BACKEND"
+  echo "usage: rmp ci web build | boot [ZIP | DIR] [PAGE...] | backend BACKEND | threads"
   exit 2
 }
 
 build() {
-  local name files f
+  local name files f threads
   name=$(ci_project_name)
 
   ci_stage "Configure"
@@ -53,6 +62,12 @@ build() {
 
   ci_stage "The web files exist and are not empty"
   files=("$name.html" "$name.js" "$name.wasm" "$name.data")
+  # [web] threads: Emscripten writes the Web Worker's script beside them, and
+  # a threaded page without it starts no thread.
+  threads=$(web_setting threads false)
+  if [ "$threads" = true ]; then
+    files+=("$name.worker.js")
+  fi
   for f in "${files[@]}"; do
     [ -s "build/web/$f" ] || ci_fail "build/web/$f is missing or empty"
     echo "ok: $f ($(wc -c < "build/web/$f" | tr -d ' ') bytes)"
@@ -97,8 +112,14 @@ build() {
 }
 
 boot() {
-  local zip=${1:-web-build.zip} name dir server status=0
+  local zip=${1:-web-build.zip} name dir server status=0 page
+  local -a pages
   name=$(ci_project_name)
+  pages=("$name.html")
+  if [ "$#" -gt 1 ]; then
+    shift
+    pages+=("$@")
+  fi
   dir="$CI_DIR/web-boot"
   mkdir -p "$CI_DIR"    # the server's log goes there, whatever is served
   if [ -d "$zip" ]; then
@@ -120,11 +141,17 @@ boot() {
   npm ci < /dev/null
   npx playwright install chromium --with-deps < /dev/null
 
+  # Cross-origin isolated, as a threaded build needs and a page with one
+  # thread does not mind: the server a developer starts too (`rmp web` says
+  # so), so the one the boot proves is theirs.
   ci_stage "Boot and render (headless Chromium)"
-  python3 -m http.server 8000 --directory "$dir" > "$CI_DIR/web-server.log" 2>&1 &
+  python3 tools/web_serve.py "$dir" --port 8000 > "$CI_DIR/web-server.log" 2>&1 &
   server=$!
   sleep 3
-  node .github/scripts/web_boot_test.js "http://localhost:8000/$name.html" < /dev/null || status=$?
+  for page in "${pages[@]}"; do
+    echo "== $page"
+    node .github/scripts/web_boot_test.js "http://localhost:8000/$page" < /dev/null || status=$?
+  done
   kill "$server" 2> /dev/null || echo "the server had already stopped: $(cat "$CI_DIR/web-server.log")"
   # A failed render is much easier to read with the frame in front of you
   # than from a ratio in a log line: the test leaves it in /tmp, and a copy
@@ -133,6 +160,46 @@ boot() {
     cp /tmp/web_canvas.png "$CI_DIR/web_canvas.png"
   fi
   [ "$status" -eq 0 ] || ci_fail "the game did not boot and draw in headless Chromium (status $status)"
+}
+
+# A value of rmp.toml's [web], or DEFAULT where the key is not there (the
+# default configure.py's DEFAULTS gives it): true or false for a switch, the
+# text otherwise. Read into a variable first, so that a file it cannot read
+# stops the job (set -e) instead of answering "" to a test.
+web_setting() {
+  python3 - "$1" "$2" <<'PY'
+import sys, tomllib
+with open("rmp.toml", "rb") as f:
+    value = tomllib.load(f).get("web", {}).get(sys.argv[1], sys.argv[2])
+print(str(value).lower() if isinstance(value, bool) else value)
+PY
+}
+
+# [web] KEY = VALUE in rmp.toml, VALUE as TOML writes it ("glfw", true): the
+# line that is there is replaced, or the key is added to the section.
+set_web_key() {
+  python3 - "$1" "$2" <<'PY'
+import pathlib, re, sys
+key, value = sys.argv[1], sys.argv[2]
+p = pathlib.Path("rmp.toml")
+lines = p.read_text().splitlines()
+section, where, start = None, None, None
+for i, line in enumerate(lines):
+    stripped = line.strip()
+    if stripped.startswith("[") and "]" in stripped:
+        section = stripped[1:stripped.index("]")]
+        if section == "web":
+            start = i
+    elif section == "web" and re.match(rf"^{key}\s*=", stripped):
+        where = i
+if where is not None:
+    lines[where] = f"{key} = {value}"
+elif start is not None:
+    lines.insert(start + 1, f"{key} = {value}")
+else:
+    raise SystemExit("FAIL: no [web] section in rmp.toml -- did it change shape?")
+p.write_text("\n".join(lines) + "\n")
+PY
 }
 
 # [web] backend: the define raylib's rcore.c must be compiled with, and
@@ -178,24 +245,7 @@ backend() {
   TOML_KEPT=$(mktemp)
   cp rmp.toml "$TOML_KEPT"
   trap 'code=$?; put_back_toml; ci_finish "$code"' EXIT
-  python3 - "$want" <<'PY'
-import pathlib, re, sys
-want = sys.argv[1]
-p = pathlib.Path("rmp.toml")
-lines = p.read_text().splitlines()
-section = None
-changed = False
-for i, line in enumerate(lines):
-    stripped = line.strip()
-    if stripped.startswith("[") and "]" in stripped:
-        section = stripped[1:stripped.index("]")]
-    elif section == "web" and re.match(r"^backend\s*=", stripped):
-        lines[i] = f'backend = "{want}"'
-        changed = True
-if not changed:
-    raise SystemExit("FAIL: no [web] backend line to set -- did rmp.toml change shape?")
-p.write_text("\n".join(lines) + "\n")
-PY
+  set_web_key backend "\"$want\""
   python3 tools/configure.py --check
 
   ci_stage "Configure"
@@ -254,8 +304,82 @@ PY
     "$(wc -c < "build/web/$name.html")"
 }
 
+# The framework's checkout, not a game's: what tools/rmp.py --mode says, as apple.sh asks.
+is_framework() {
+  [ "$(python3 tools/rmp.py --mode)" = framework ]
+}
+
+# [web] threads = true, and what it has to change in the build: -pthread on
+# raylib, Flecs, the framework, the game and the example (one object without
+# it and wasm-ld refuses the shared memory -- or, compiled apart, the module
+# has no threads to start), the module's memory shared, the Worker's script.
+threads() {
+  # The framework's alone, as web-backends.yml is: it plays
+  # examples/ecs/02_flecs, which a game has not got.
+  is_framework || return 0
+  local name page asked
+  name=$(ci_project_name)
+
+  if [ -f /etc/rmp-image-build.json ]; then
+    ci_stage "Build image manifest"
+    cat /etc/rmp-image-build.json
+  fi
+
+  ci_stage "Ask for threads"
+  TOML_KEPT=$(mktemp)
+  cp rmp.toml "$TOML_KEPT"
+  trap 'code=$?; put_back_toml; ci_finish "$code"' EXIT
+  set_web_key threads true
+  python3 tools/configure.py --check
+  asked=$(web_setting threads false)
+  [ "$asked" = true ] || ci_fail "[web] threads is not true in rmp.toml after setting it"
+
+  ci_stage "Configure"
+  mkdir -p "$CI_DIR"
+  cmake --preset web -DRMP_BUILD_EXAMPLES=ON 2>&1 | tee "$CI_DIR/web-configure.log"
+  grep "WEB THREADS" "$CI_DIR/web-configure.log" || ci_fail "no WEB THREADS line in the configure output"
+
+  ci_stage "Build the game and examples/ecs/02_flecs"
+  cmake --build build/web --target "$name" example_ecs_02_flecs 2>&1 | tee build-web.log
+  python3 tools/build_noise.py check build-web.log
+
+  # What each was compiled with, read off the command line the preset's
+  # compile_commands.json recorded: the half a CMake message cannot fake.
+  ci_stage "Compiled with -pthread"
+  [ -f build/web/compile_commands.json ] || ci_fail "no build/web/compile_commands.json"
+  python3 - build/web/compile_commands.json <<'PY' || ci_fail "a part of the module was compiled without -pthread"
+import json, sys
+want = {"thirdparty/raylib/src/rcore.c": "raylib", "thirdparty/flecs/flecs.c": "Flecs",
+        "src/rmp/app/app.cpp": "the framework", "src/main.cpp": "the game",
+        "examples/ecs/02_flecs/src/main.cpp": "the example"}
+found = {}
+for entry in json.load(open(sys.argv[1])):
+    command = entry.get("command") or " ".join(entry["arguments"])
+    for path in want:
+        if entry["file"].replace("\\", "/").endswith("/" + path):
+            found[path] = found.get(path, True) and "-pthread" in command.split()
+bad = 0
+for path, who in want.items():
+    if path not in found:
+        print(f"  FAIL  {path} ({who}) is not in compile_commands.json")
+        bad += 1
+    else:
+        print(f"  {'ok  ' if found[path] else 'FAIL'}  {path} ({who})")
+        bad += not found[path]
+sys.exit(1 if bad else 0)
+PY
+
+  ci_stage "The module is what [web] threads says"
+  python3 tools/toml_check.py web "build/web/$name.wasm"
+  for page in "$name" example_ecs_02_flecs; do
+    [ -s "build/web/$page.worker.js" ] || ci_fail "no build/web/$page.worker.js: a threaded page starts no thread without it"
+    echo "  ok    build/web/$page.worker.js ($(wc -c < "build/web/$page.worker.js" | tr -d ' ') bytes)"
+  done
+}
+
 case "${1:-}" in
   build) shift; build "$@" ;;
+  threads) shift; threads "$@" ;;
   backend) shift; backend "$@" ;;
   boot) shift; boot "$@" ;;
   *) usage ;;

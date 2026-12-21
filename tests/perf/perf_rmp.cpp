@@ -31,6 +31,8 @@
 #include <rmp/object.h>
 #include <rmp/scene.h>
 
+#include <rlgl.h> // rlDrawRenderBatchActive(), before PERF_PICTURE reads the frame
+
 #if __has_include(<valgrind/callgrind.h>)
 #include <valgrind/callgrind.h>
 #endif
@@ -64,6 +66,10 @@ std::optional<std::string> env(std::string_view name) {
     if (value == nullptr) return std::nullopt;
     return std::string(value);
 }
+
+// What DrawTexture() is handed, an int cut toward zero, as perf_raylib.c
+// casts it.
+float whole(float x) { return static_cast<float>(static_cast<int>(x)); }
 
 // A whole number from the environment, or the fallback for one that is not.
 int env_int(std::string_view name, int fallback) {
@@ -212,12 +218,14 @@ public:
         } else if (_case == "bunnymark") {
             for (int i = 0; i < _n; ++i) bunny(rng);
         } else if (_case == "ecs_bunnymark") {
+            background = BLACK; // what perf_raylib.c clears to
             for (int i = 0; i < _n; ++i) {
                 _at.push_back(
                     { rng.next(0, WORLD_WIDTH), rng.next(0, WORLD_HEIGHT / 2) });
                 _speed.push_back({ rng.next(-250, 250), rng.next(-250, 250) });
             }
         } else if (_case == "ecs_grid") {
+            background = BLACK;
             for (int i = 0; i < _n; ++i) {
                 _at.push_back({ rng.next(0, WORLD_WIDTH), rng.next(0, WORLD_HEIGHT) });
                 _speed.push_back({ rng.next(-120, 120), rng.next(-120, 120) });
@@ -247,18 +255,45 @@ public:
         if (++_frame > _warm + _frames) finish();
     }
 
+    // The same picture perf_raylib.c draws: in the world, under the scene's
+    // camera -- a scene's own _draw() is in screen space, and the crowd drawn
+    // there was a 320x180 corner of the world at two and a half times the
+    // size, more pixels early and fewer later than raylib's, so its
+    // instructions (frames 10 to 30) and its time (30 to 270) measured two
+    // other pictures -- and each one where raylib puts it: a bunny's corner at
+    // its centre less half its size, as DrawTexture is given it; a square
+    // turned about its centre, as DrawRectanglePro's origin says.
     void _draw() override {
+        if (_case != "ecs_bunnymark" && _case != "ecs_grid") return;
+        _batch.clear();
         if (_case == "ecs_bunnymark") {
-            _batch.clear();
-            for (const Vector2 &at : _at) _batch.add({ .position = at });
-            _batch.draw(_bunny);
-        } else if (_case == "ecs_grid") {
-            _batch.clear();
+            const Vector2 half{ static_cast<float>(_bunny.raw().width) / 2,
+                                static_cast<float>(_bunny.raw().height) / 2 };
+            for (const Vector2 &at : _at)
+                _batch.add(
+                    { .position = { whole(at.x - half.x), whole(at.y - half.y) } });
+        } else {
             for (std::size_t i = 0; i < _at.size(); ++i)
                 _batch.add({ .position = _at[i],
                              .size = { 8, 8 },
+                             .origin = { 4, 4 },
                              .tint = colour_of(static_cast<int>(i)) });
+        }
+        BeginMode2D(camera.raylib());
+        if (_case == "ecs_bunnymark") {
+            _batch.draw(_bunny);
+        } else {
             _batch.draw();
+        }
+        EndMode2D();
+        // PERF_PICTURE: the last measured frame's pixels, raw RGBA, beside
+        // perf_raylib.c's (tools/perf_check.py --same-picture).
+        if (const std::optional<std::string> picture = env("PERF_PICTURE");
+            picture && _frame == _warm + _frames) {
+            rlDrawRenderBatchActive();
+            const Image shot = LoadImageFromScreen();
+            ExportImage(shot, picture->c_str());
+            UnloadImage(shot);
         }
     }
 
@@ -277,21 +312,25 @@ private:
     }
 
     // ecs_*: the bunnies or squares in two arrays, moved and bounced in one
-    // loop -- gravity for the bunnies, as Gravity gives the objects.
+    // loop as perf_raylib.c moves its own -- gravity for the bunnies, and a
+    // turn back where half the thing would leave the world, moving out.
     void move_arrays(float delta) {
         const bool falls = _case == "ecs_bunnymark";
+        const Vector2 half = falls
+            ? Vector2{ static_cast<float>(_bunny.raw().width) / 2,
+                       static_cast<float>(_bunny.raw().height) / 2 }
+            : Vector2{ 4, 4 };
         for (std::size_t i = 0; i < _at.size(); ++i) {
             if (falls) _speed[i].y += 500 * delta;
             _at[i].x += _speed[i].x * delta;
             _at[i].y += _speed[i].y * delta;
-            if (_at[i].x < 0 || _at[i].x > WORLD_WIDTH) {
-                _at[i].x = std::clamp(_at[i].x, 0.0f, WORLD_WIDTH);
-                _speed[i].x = -_speed[i].x;
-            }
-            if (_at[i].y < 0 || _at[i].y > WORLD_HEIGHT) {
-                _at[i].y = std::clamp(_at[i].y, 0.0f, WORLD_HEIGHT);
-                _speed[i].y = -_speed[i].y;
-            }
+            Vector2 &v = _speed[i];
+            if ((_at[i].x - half.x < 0 && v.x < 0) ||
+                (_at[i].x + half.x > WORLD_WIDTH && v.x > 0))
+                v.x = -v.x;
+            if ((_at[i].y - half.y < 0 && v.y < 0) ||
+                (_at[i].y + half.y > WORLD_HEIGHT && v.y > 0))
+                v.y = -v.y;
         }
     }
 

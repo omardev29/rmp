@@ -12,9 +12,10 @@
 // one count its neighbours, spread over four workers; the units that touch
 // bounce apart. A crowded unit glows. Space adds five hundred more.
 //
-// On the web it runs on one thread. The web has none of its own --
-// Emscripten's need a page served cross-origin isolated, which itch.io and
-// most hosts are not -- and Flecs stops the game when it cannot start one.
+// On the web it has its four threads when the game asks for them -- [web]
+// threads = true, which compiles it with Emscripten's -pthread, and a page
+// served cross-origin isolated -- and one otherwise: there a thread cannot
+// start, and Flecs stops the game when one does not.
 //
 // Flecs is compiled into a game whose rmp.toml says [ecs] flecs = true; an
 // example gets it by including <flecs.h>. Run it: `rmp example 02_flecs`.
@@ -50,7 +51,7 @@ struct Neighbours {
 
 constexpr int START = 1500;
 constexpr int MORE = 500;
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
 constexpr int THREADS = 1;
 #else
 constexpr int THREADS = 4;

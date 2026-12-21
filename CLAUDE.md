@@ -1076,19 +1076,44 @@ here so that nobody "fixes" one back.
   flecs.dev explorer reads in a desktop's debug build alone
   (`FLECS_DEBUG_ADDONS`); a game that includes it without asking is stopped
   at configure with the lines to write. EnTT is the docs', through
-  `cmake/user.cmake`. `examples/ecs/` holds both ways: arrays of the STL
+  `game.cmake`. `examples/ecs/` holds both ways: arrays of the STL
   (`01_crowd`) and Flecs on four threads (`02_flecs`), played by e2e scripts.
-  On the web Flecs has one thread: Emscripten's threads need a page served
-  cross-origin isolated, which itch.io and most hosts are not, and Flecs
-  stops the game when `set_threads()` past 1 cannot start one -- so
-  `02_flecs` asks for one there (the docs' browser job found it aborting).
-- **`cmake/user.cmake` is the game's own CMake** (Omar, 2026-12-20). `rmp
-  new` gives it with nothing but comments, and the framework never writes it
-  again; `CMakeLists.txt` and raymob's CMake read it last, after the game,
-  its tests and Flecs exist, with `rmp_game_link()` (the game, `game_test`
-  and Android's library at once), `RMP_GAME_TARGET` and `RMP_GAME_ROOT`. The
-  iOS project does not read it, and `configure.py` says so when it has
-  commands and iOS is enabled (`UserCmakeTest`).
+  On the web Flecs has threads where the game asks for them (`[web]
+  threads`, next): without them a thread cannot start, and Flecs stops the
+  game when `set_threads()` past 1 does not get one -- the docs' browser job
+  found `02_flecs` aborting -- so `02_flecs` asks for one thread on a web
+  build compiled without `-pthread` (`__EMSCRIPTEN_PTHREADS__`).
+- **`[web] threads` lets a web game start threads** (Omar, 2026-12-21):
+  false by default; true compiles and links the whole web tree -- raylib,
+  Flecs, the framework, the game -- with Emscripten's `-pthread`, set before
+  raylib is added (wasm-ld refuses shared memory beside one object without
+  atomics), and starts a pool of `Math.max(navigator.hardwareConcurrency, 4)`
+  Web Workers before `main()`: a Worker made later starts only once the
+  frame returns to the browser, so a thread the frame waits for would never
+  come. The build ships Emscripten's `<name>.worker.js` beside the page
+  (`web.sh build`, `rmp package web`), the module's memory is shared
+  (`toml_check.py` reads it), and the page starts only served cross-origin
+  isolated -- `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp`, without which there is no
+  SharedArrayBuffer: `tools/web_serve.py` is the server `rmp web` names and
+  the web boot plays through, itch.io sends them when "SharedArrayBuffer
+  support" is ticked, GitHub Pages cannot, so the docs' site plays the
+  framework's examples on one thread. `web-backends.yml`'s `threads` jobs
+  build the game and `02_flecs` with it and play both in Chromium
+  (`rmp ci web threads`, `WebBackendJobTest`). With `grow = true` beside it,
+  Emscripten says at each link that JavaScript's reads of the memory get
+  slower, and that is true, so it is left to say so.
+- **`game.cmake` is the game's own CMake** (Omar, 2026-12-20), at the
+  project's root beside `rmp.toml`, where it reads as the game's and not the
+  framework's (Omar, 2026-12-21: it was `cmake/user.cmake`). `rmp new` gives
+  it with nothing but comments -- examples of FetchContent (nlohmann/json,
+  EnTT, fmt, Box2D, each pinned), `find_package` and a library of the
+  game's own -- and the framework never writes it again; `CMakeLists.txt`
+  and raymob's CMake read it last, after the game, its tests and Flecs
+  exist, with `rmp_game_link()` (the game, `game_test` and Android's library
+  at once), `RMP_GAME_TARGET` and `RMP_GAME_ROOT`. The iOS project does not
+  read it, and `configure.py` says so when it has commands and iOS is
+  enabled (`GameCmakeTest`).
 - **What is fast because it is fragile is written down where it lives**
   (Omar, 2026-12-17). `src/rmp/CLAUDE.md` names every optimisation of the
   framework that a plausible edit breaks -- the collision pass's pair filter

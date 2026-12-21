@@ -52,6 +52,7 @@ import statistics
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -540,14 +541,14 @@ def report(groups: list[int], skip_build: bool) -> int:
 # --- the comparison: `rmp test perf bench` (Omar, 2026-12-19) ---------------
 #
 # raylib 6.2 as released, raylib as the framework ships it (its patches for
-# speed), and the framework, on the same machine and renderer, with and
-# without collisions. raylib 6.2 is downloaded once, pinned by sha256, into
+# speed), and the framework -- its objects and rmp::ecs -- on the same machine
+# and renderer, each with and without collisions. raylib 6.2 is downloaded once, pinned by sha256, into
 # build/perf-upstream/, and built by its own CMake (a release, with link-time
 # optimisation); RMP_PERF_UPSTREAM names a copy already on this machine.
 
 BENCH = ("static_1000", "static_10000", "orbit_10000", "orbit_collide_1000",
          "orbit_collide_5000", "bunnymark_10000", "ecs_bunnymark_10000",
-         "ecs_bunnymark_100000")
+         "ecs_bunnymark_100000", "ecs_grid_10000")
 UPSTREAM_VERSION = "6.2"
 UPSTREAM_URL = f"https://github.com/raysan5/raylib/archive/refs/tags/{UPSTREAM_VERSION}.tar.gz"
 # The tarball's sha256, as Omar's machine read it on 2026-12-20 (`curl -sL
@@ -721,6 +722,36 @@ def machine(cpuinfo: Path = Path("/proc/cpuinfo")) -> str:
     return f"{models[0]}, {len(models)} processors"
 
 
+def same_picture(case: Case, build: Path, work: Path | None = None) -> str | None:
+    """Why the framework's frame of an rmp::ecs case is not the one plain
+    raylib's program draws, or None when it is, byte for byte. Those cases
+    draw what perf_raylib.c draws, so that the two count the same pixels: one
+    drawn in the scene's screen space showed a corner of the world at two and
+    a half times the size, and its instructions (frames 10 to 30) and its time
+    (frames 30 to 270) were two other pictures than raylib's -- 1.40 times
+    raylib's instructions and 0.79 times its time. The last measured frame of
+    both, read as raw RGBA (PERF_PICTURE)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        place = Path(work or tmp)
+        shots = []
+        for program, name, n in ((build / "perf_raylib", case.raylib[0], case.raylib[1]),
+                                 (build / "perf_rmp", case.play, case.n)):
+            shot = place / f"{program.name}-{name}.raw"
+            _play(program, {**_env(name, n, CALLGRIND_WARM, CALLGRIND_FRAMES),
+                            "PERF_PICTURE": str(shot)})
+            if not shot.is_file():
+                return f"{program.name} {name} wrote no picture (PERF_PICTURE)"
+            shots.append(shot.read_bytes())
+    raylib, ours = shots
+    if len(raylib) != len(ours):
+        return f"the pictures are {len(raylib)} and {len(ours)} bytes"
+    differ = sum(1 for i in range(0, len(ours), 4) if raylib[i:i + 4] != ours[i:i + 4])
+    if differ:
+        return (f"{differ} of {len(ours) // 4} pixels differ from plain raylib's "
+                f"{case.raylib[0]} {case.raylib[1]}: the two count other pixels")
+    return None
+
+
 def run(groups: list[int], build: Path, skip_build: bool, summary: Path | None) -> int:
     problems = check_file()
     if problems:
@@ -748,6 +779,12 @@ def run(groups: list[int], build: Path, skip_build: bool, summary: Path | None) 
     sha = commit()
     rows, failed = [], False
     for case in chosen:
+        if case.play.startswith("ecs_"):
+            differs = same_picture(case, build)
+            print(f"PERF_PICTURE {case.name} " + (differs or "the same as plain raylib's"))
+            if differs is not None:
+                print(f"FAIL: {case.name}: {differs}")
+                failed = True
         new = measure(case, build, with_ir)
         new.commit = sha
         old = budget[case.name]

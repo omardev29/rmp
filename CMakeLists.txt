@@ -293,6 +293,23 @@ elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN AND TEMPLATE_LINUX_BACKEND STREQUAL
   message(STATUS "=== LINUX BACKEND: RGFW ===")
 endif()
 
+# [web] threads (Omar, 2026-12-21): the game may start threads in the
+# browser -- Flecs's workers, std::thread. Emscripten's -pthread goes on EVERY
+# object of the module, raylib, Flecs, the framework and the game alike,
+# because wasm-ld refuses shared memory beside one object compiled without
+# atomics: so it is the whole tree's, and set here, before raylib is added.
+# The pool is the Web Workers made before main(), as many as the browser says
+# the machine has and at least 4 (examples/ecs/02_flecs starts 4): a Worker
+# made later starts only once the frame has returned to the browser, so a
+# thread the frame waits for would never come. The page is then served
+# cross-origin isolated, or the browser gives it no SharedArrayBuffer
+# (tools/web_serve.py, `rmp web`).
+if(EMSCRIPTEN AND TEMPLATE_WEB_THREADS)
+  add_compile_options(-pthread)
+  add_link_options(-pthread "-sPTHREAD_POOL_SIZE=Math.max(navigator.hardwareConcurrency,4)")
+  message(STATUS "=== WEB THREADS: -pthread, and a pool of Web Workers ===")
+endif()
+
 # [web] backend. The web preset asks for PLATFORM=Web, which means "build for the
 # browser"; this turns that into WHICH of raylib's three web backends does it.
 #
@@ -1749,7 +1766,8 @@ else()
   )
 endif()
 
-# --- the game's own CMake: cmake/user.cmake (Omar, 2026-12-20) ---------------
+# --- the game's own CMake: game.cmake, beside rmp.toml (Omar, 2026-12-20 and
+# 2026-12-21) ---------------------------------------------------------------------
 # Read last, once the game and game_test exist, so that it can do anything
 # CMake does to them. RMP_GAME_TARGET, RMP_GAME_ROOT and rmp_game_link() are
 # what it is given; raymob's CMake gives Android's build the same three.
@@ -1761,6 +1779,6 @@ function(rmp_game_link)
     target_link_libraries(game_test PRIVATE ${ARGN})
   endif()
 endfunction()
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/user.cmake")
-  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/user.cmake")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/game.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/game.cmake")
 endif()
