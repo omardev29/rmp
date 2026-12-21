@@ -885,8 +885,7 @@ Moved move_box(const Tilemap &map, Rectangle box, Vector2 delta) {
                 const float mid = (lo + hi) / 2;
                 coordinate = from + (increment * mid);
                 // `coordinate` is a reference into moved.box: every step moves
-                // what solid_in() reads, and cppcheck does not follow the alias.
-                // cppcheck-suppress knownConditionTrueFalse ; it changes with coordinate
+                // what solid_in() reads.
                 if (map.solid_in(moved.box))
                     hi = mid;
                 else
