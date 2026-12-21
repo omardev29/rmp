@@ -1078,6 +1078,10 @@ here so that nobody "fixes" one back.
   at configure with the lines to write. EnTT is the docs', through
   `cmake/user.cmake`. `examples/ecs/` holds both ways: arrays of the STL
   (`01_crowd`) and Flecs on four threads (`02_flecs`), played by e2e scripts.
+  On the web Flecs has one thread: Emscripten's threads need a page served
+  cross-origin isolated, which itch.io and most hosts are not, and Flecs
+  stops the game when `set_threads()` past 1 cannot start one -- so
+  `02_flecs` asks for one there (the docs' browser job found it aborting).
 - **`cmake/user.cmake` is the game's own CMake** (Omar, 2026-12-20). `rmp
   new` gives it with nothing but comments, and the framework never writes it
   again; `CMakeLists.txt` and raymob's CMake read it last, after the game,

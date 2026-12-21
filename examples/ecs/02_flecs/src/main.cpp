@@ -12,6 +12,10 @@
 // one count its neighbours, spread over four workers; the units that touch
 // bounce apart. A crowded unit glows. Space adds five hundred more.
 //
+// On the web it runs on one thread. The web has none of its own --
+// Emscripten's need a page served cross-origin isolated, which itch.io and
+// most hosts are not -- and Flecs stops the game when it cannot start one.
+//
 // Flecs is compiled into a game whose rmp.toml says [ecs] flecs = true; an
 // example gets it by including <flecs.h>. Run it: `rmp example 02_flecs`.
 // ---------------------------------------------------------------------------
@@ -46,7 +50,11 @@ struct Neighbours {
 
 constexpr int START = 1500;
 constexpr int MORE = 500;
+#if defined(__EMSCRIPTEN__)
+constexpr int THREADS = 1;
+#else
 constexpr int THREADS = 4;
+#endif
 constexpr float SIZE = 5;
 constexpr float SPEED = 50;
 constexpr float SIGHT = 10; // how far a unit counts its neighbours
