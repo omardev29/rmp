@@ -120,6 +120,8 @@ detail::BatchBuffers &shared_buffers() {
     return buffers;
 }
 
+// WARNING (src/rmp/CLAUDE.md, "rmp::ecs"): the same arithmetic in the same
+// order as DrawTexturePro(), or the pixels differ; ui_render_test holds it.
 // What the vertex shader does is DrawTexturePro()'s arithmetic, written the
 // same way: a source of no width and height is the whole texture, a negative
 // width flips, a negative height flips by moving the source's top, a
@@ -657,8 +659,9 @@ void find_pairs(detail::GridData &g) {
             for (std::uint32_t j = i + 1; j < g.starts[c + 1]; ++j) {
                 const std::uint32_t a = std::min(g.items[i], g.items[j]);
                 const std::uint32_t b = std::max(g.items[i], g.items[j]);
-                // Once, by the first cell the two share: the corner of their
-                // spans' overlap.
+                // WARNING (src/rmp/CLAUDE.md, "rmp::ecs"): once, by the first
+                // cell the two share -- the corner of their spans' overlap -- or
+                // a pair comes out twice and the order is not the loop's.
                 const detail::CellSpan &sa = g.spans[a];
                 const detail::CellSpan &sb = g.spans[b];
                 if (cx != std::max(sa.x0, sb.x0) || cy != std::max(sa.y0, sb.y0))
@@ -670,6 +673,8 @@ void find_pairs(detail::GridData &g) {
     order_pairs(g);
 }
 
+// CRITICAL (src/rmp/CLAUDE.md, "rmp::ecs"): nothing here writes to the grid.
+// rmp/ecs.h promises any number of threads may query one grid at once.
 // The boxes a query reaches, each once, sorted: through the cells it covers,
 // or every box when there are none. It reads the grid and writes only `out`,
 // so any number of threads may query one grid at once (rmp/ecs.h): a box that
@@ -784,6 +789,7 @@ void Grid::query(Vector2 point, std::vector<std::uint32_t> &out) const {
 // ---------------------------------------------------------------------------
 // Moving against the map: move_through_map() and push_out() in
 // src/rmp/scene/object.cpp, which say why each step is there, on a box.
+// WARNING (src/rmp/CLAUDE.md, "rmp::ecs"): change the two together.
 // ---------------------------------------------------------------------------
 
 namespace {
