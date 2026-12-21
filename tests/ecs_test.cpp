@@ -478,9 +478,11 @@ TEST_SUITE("ecs: grid") {
         // area's share, never in each cell it sits in.
         std::vector<Rectangle> boxes;
         boxes.reserve(201);
-        for (int i = 0; i < 200; ++i)
+        for (int i = 0; i < 200; ++i) {
             const int row = i / 20;
-            boxes.push_back({ static_cast<float>(i % 20) * 10, static_cast<float>(row * 10), 4, 4 });
+            boxes.push_back(
+                { static_cast<float>(i % 20) * 10, static_cast<float>(row * 10), 4, 4 });
+        }
         boxes.push_back({ -5, -5, 500, 500 }); // 200: over every cell there is
         rmp::ecs::Grid grid;
         grid.build(boxes);
