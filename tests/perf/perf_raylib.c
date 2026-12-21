@@ -238,6 +238,7 @@ int main(void) {
     for (int i = 0; i < timed; ++i) sum += times[i];
     printf("PERF_DONE case=%s n=%d frames=%d median_ms=%.5f mean_ms=%.5f\n", which, n,
            timed, timed > 0 ? times[timed / 2] : 0.0, timed > 0 ? sum / timed : 0.0);
+    printf("PERF_WINDOW %dx%d\n", GetScreenWidth(), GetScreenHeight());
     fflush(stdout);
     UnloadTexture(bunny);
     CloseWindow();

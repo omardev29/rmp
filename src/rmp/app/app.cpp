@@ -520,8 +520,11 @@ void open_window() {
     window.opened = true;
     // [window] vsync: wait for the screen's refresh. raylib's default is not
     // to, and then a desktop game draws as fast as the GPU allows.
-    SetConfigFlags(RMP_WINDOW_VSYNC != 0 ? FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT
-                                         : FLAG_WINDOW_RESIZABLE);
+    // RMP_PROBE_FIXED_WINDOW, this experiment's: a window nobody can resize, as
+    // plain raylib's is, which a tiling window manager leaves at its size.
+    const unsigned resizable =
+        std::getenv("RMP_PROBE_FIXED_WINDOW") != nullptr ? 0U : FLAG_WINDOW_RESIZABLE;
+    SetConfigFlags(RMP_WINDOW_VSYNC != 0 ? resizable | FLAG_VSYNC_HINT : resizable);
 #if !defined(PLATFORM_WEB) && !defined(__EMSCRIPTEN__) && !defined(PLATFORM_IOS)
     // [window] fps. BEFORE InitWindow, because raylib's DRM backend reads the
     // target to choose the display mode -- 144 asks for a 144 Hz mode -- and

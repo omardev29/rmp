@@ -364,6 +364,7 @@ private:
         const double mean = _times.empty() ? 0 : sum / static_cast<double>(_times.size());
         std::printf("PERF_DONE case=%s n=%d frames=%d median_ms=%.5f mean_ms=%.5f\n",
                     _case.c_str(), _n, static_cast<int>(_times.size()), median, mean);
+        std::printf("PERF_WINDOW %dx%d\n", GetScreenWidth(), GetScreenHeight());
         if (_case == "ecs_grid") std::printf("PERF_PAIRS %zu\n", _touching);
         std::fflush(stdout);
         rmp::app::quit();
