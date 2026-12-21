@@ -78,6 +78,7 @@ public:
         rmp::input::action("more", KEY_SPACE, GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
         _world.set_threads(THREADS);
 
+        // doc-region: systems
         // Each unit moves itself: its own data only, so any thread may.
         _world.system<Position, Velocity>("Move").multi_threaded().each(
             [](flecs::iter &it, std::size_t, Position &p, Velocity &v) {
@@ -97,6 +98,7 @@ public:
                     seen);
                 n.count = static_cast<int>(seen.size()) - 1; // not itself
             });
+        // doc-region-end: systems
         _units = _world.query<const Position>();
         _drawn = _world.query<const Position, const Neighbours>();
         add(START);

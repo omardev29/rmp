@@ -32,7 +32,7 @@ static const float STEP = 1.0f / 60.0f;
 
 /* The most objects and frames a case may ask for: the storage is fixed, so no
  * size read from the environment ever reaches an allocation. */
-enum { MAX_OBJECTS = 20000, MAX_THINGS = MAX_OBJECTS * 2 + 64, MAX_FRAMES = 4096 };
+enum { MAX_OBJECTS = 100000, MAX_THINGS = MAX_OBJECTS * 2 + 64, MAX_FRAMES = 4096 };
 
 typedef struct {
     Vector2 position;
