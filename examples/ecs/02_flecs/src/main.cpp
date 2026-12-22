@@ -8,9 +8,10 @@
 // once), one draw call for the whole swarm (rmp::ecs::SpriteBatch), and the
 // window, the input and the frame around it.
 //
-// Each frame: the grid of where the units are; Flecs moves them and lets each
-// one count its neighbours, spread over four workers; the units that touch
-// bounce apart. A crowded unit glows. Space adds five hundred more.
+// Each frame: Flecs moves the units, puts where they are now in the grid and
+// lets each one count its neighbours, the first and the last spread over four
+// workers; then the units that touch bounce apart. A crowded unit glows. Space
+// adds five hundred more.
 //
 // On the web it has its four threads when the game asks for them -- [web]
 // threads = true, which compiles it with Emscripten's -pthread, and a page
@@ -101,6 +102,21 @@ public:
                 bounce(p.at.x, v.v.x, WIDTH - SIZE);
                 bounce(p.at.y, v.v.y, HEIGHT - SIZE);
             });
+        // The grid of where every unit is NOW: after Move, or two that meet in
+        // this frame are not found until the next one. Not multi_threaded():
+        // Flecs waits for every worker before it and lets them go after it.
+        _world.system<const Position>("Index").run([this](flecs::iter &it) {
+            _boxes.clear();
+            _entities.clear();
+            while (it.next()) {
+                const auto position = it.field<const Position>(0);
+                for (const std::size_t i : it) {
+                    _boxes.push_back({ position[i].at.x, position[i].at.y, SIZE, SIZE });
+                    _entities.push_back(it.entity(i));
+                }
+            }
+            _grid.build(_boxes);
+        });
         // Each unit counts who is near: the grid is read by every worker at
         // once, each into a vector of its own -- thread_local is one a thread.
         _world.system<const Position, Neighbours>("Perceive")
@@ -113,7 +129,6 @@ public:
                 n.count = static_cast<int>(seen.size()) - 1; // not itself
             });
         // doc-region-end: systems
-        _units = _world.query<const Position>();
         _drawn = _world.query<const Position, const Neighbours>();
 #endif
         add(START);
@@ -121,10 +136,10 @@ public:
 
     void _update(float delta) override {
         if (rmp::input::just_pressed("more")) add(MORE);
-        index(); // where every unit is now
-        // Move, then Perceive on that grid, on four threads. A delta of 0 --
+        // Move, Index, Perceive, in the order they were made. A delta of 0 --
         // a game's first frame -- would make Flecs read a clock of its own.
-        if (delta > 0) _world.progress(delta);
+        if (delta <= 0) return;
+        _world.progress(delta);
         bounce_touching(); // the pairs of the same grid, on this thread
     }
 
@@ -140,8 +155,8 @@ public:
         EndMode2D();
 
         rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT });
-        rmp::ui::text(TextFormat("%d units on %d threads",
-                                 static_cast<int>(_entities.size()), THREADS));
+        rmp::ui::text(
+            TextFormat("%d units on %d threads", _world.count<Position>(), THREADS));
         rmp::ui::end();
     }
 
@@ -157,22 +172,11 @@ private:
         }
     }
 
-    // The grid of where every unit is, and which entity each box is.
-    void index() {
-        _boxes.clear();
-        _entities.clear();
-        _units.each([this](flecs::entity e, const Position &p) {
-            _boxes.push_back({ p.at.x, p.at.y, SIZE, SIZE });
-            _entities.push_back(e);
-        });
-        _grid.build(_boxes);
-    }
-
     // Two that run into each other swap their velocities.
     void bounce_touching() {
         for (const rmp::ecs::Pair &pair : _grid.pairs()) {
-            Velocity &a = _entities[pair.a].get_mut<Velocity>();
-            Velocity &b = _entities[pair.b].get_mut<Velocity>();
+            Velocity &a = _world.entity(_entities[pair.a]).get_mut<Velocity>();
+            Velocity &b = _world.entity(_entities[pair.b]).get_mut<Velocity>();
             const Rectangle &box_a = _boxes[pair.a];
             const Rectangle &box_b = _boxes[pair.b];
             if (closing({ box_a.x, box_a.y }, { box_b.x, box_b.y }, a.v, b.v))
@@ -181,11 +185,10 @@ private:
     }
 
     flecs::world _world;
-    flecs::query<const Position> _units;
     flecs::query<const Position, const Neighbours> _drawn;
 
-    std::vector<Rectangle> _boxes;
-    std::vector<flecs::entity> _entities;
+    std::vector<Rectangle> _boxes; // the grid's, in its order
+    std::vector<flecs::entity_t> _entities; // which entity each box is
     rmp::ecs::Grid _grid;
     rmp::ecs::SpriteBatch _batch;
 };

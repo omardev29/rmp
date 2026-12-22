@@ -355,6 +355,23 @@ TEST_SUITE("ecs: grid") {
         CHECK(grid.pairs().size() == 10);
     }
 
+    // examples/ecs/02_flecs built its grid before the move: a tick late.
+    TEST_CASE("a grid is of where the boxes were when it was built") {
+        constexpr float TICK = 1.0f / 60;
+        std::vector<Rectangle> boxes{ { 100, 50, 5, 5 }, { 106, 50, 5, 5 } };
+        rmp::ecs::Grid before;
+        before.build(boxes);
+        boxes[0].x += 50 * TICK; // towards each other, 50 pixels a second each
+        boxes[1].x -= 50 * TICK;
+        CHECK(CheckCollisionRecs(boxes[0], boxes[1]));
+        CHECK(before.pairs().empty());
+        rmp::ecs::Grid after;
+        after.build(boxes);
+        REQUIRE(after.pairs().size() == 1);
+        CHECK(after.pairs()[0].a == 0);
+        CHECK(after.pairs()[0].b == 1);
+    }
+
     TEST_CASE("layers in a crowd: the grid's pairs are the plain loop's") {
         Lcg lcg{ 7 };
         const std::vector<Rectangle> boxes = scattered(lcg, 2500, 1500, 25);
