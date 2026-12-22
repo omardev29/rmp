@@ -1,0 +1,48 @@
+# examples/input/02_events, played: _input() on a hero, on cards that take the
+# click from what is under them, and on the scene that gets the rest; and the
+# screen that binds the next thing pressed. See tests/e2e/script.h.
+
+# --- the hero is told of the jump, and of its end ---------------------------
+
+# Space held is a high jump; let go early, a short one. In the air it is no
+# second jump.
+1 press KEY_SPACE
+12 shot jumping
+30 release KEY_SPACE
+32 tap KEY_SPACE
+80 press KEY_SPACE
+83 release KEY_SPACE
+92 shot short_jump
+
+# --- a click is the front card's, or the table's ----------------------------
+
+# Where the second card lies over the first, only the second turns; then the
+# first, where it is alone; then the table, twice.
+140 click 380 180
+142 click 290 170
+144 click 700 60
+146 click 60 200
+148 shot cards
+
+# --- the next thing pressed is the new key ----------------------------------
+
+149 expect scene TableScene
+150 tap KEY_K
+150 expect scene NewKeyScene
+# The release of K is told to the screen that K opened, and is no new key.
+156 expect scene NewKeyScene
+157 shot new_key
+160 tap KEY_J
+160 expect scene TableScene
+163 tap KEY_SPACE
+170 tap KEY_J
+178 shot jumps_with_j
+
+# On the gamepad the hint is the gamepad's; a button of it is the new key.
+240 tap GAMEPAD_BUTTON_MIDDLE_RIGHT
+240 expect scene NewKeyScene
+244 tap GAMEPAD_BUTTON_LEFT_FACE_UP
+244 expect scene TableScene
+248 tap GAMEPAD_BUTTON_LEFT_FACE_UP
+256 shot jumps_with_the_pad
+256 end
