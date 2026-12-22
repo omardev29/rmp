@@ -3960,6 +3960,34 @@ class ConfigureEcsTest(unittest.TestCase):
         self.assertIn('include("${USER_ROOT_DIR}/cmake/generated/project.cmake")', raymob)
         self.assertIn("rmp_flecs_library", (REPO / "cmake" / "game_tests.cmake").read_text())
 
+    def test_its_statistics_are_atomic_under_thread_sanitizer_and_nowhere_else(self):
+        """FLECS_ACCURATE_COUNTERS costs an atomic a count: only the build that
+        would report the plain ones as races has it."""
+        if shutil.which("cmake") is None:
+            if IN_BUILD_IMAGE:
+                raise AssertionError("the build image has cmake; this cannot skip there")
+            self.skipTest("cmake")
+        for applied, wanted in (("thread;undefined", True), ("address;undefined", False),
+                                ("", False)):
+            with self.subTest(sanitize=applied), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "thirdparty" / "flecs").mkdir(parents=True)
+                (root / "thirdparty" / "flecs" / "flecs.c").write_text("int f(void);\n")
+                (root / "CMakeLists.txt").write_text(
+                    "cmake_minimum_required(VERSION 3.25)\nproject(ask C)\n"
+                    f'include("{(REPO / "cmake" / "flecs.cmake").as_posix()}")\n'
+                    "set(TEMPLATE_FLECS_ADDONS FLECS_CPP)\n"
+                    f'set(RMP_SANITIZE_APPLIED "{applied}")\n'
+                    'rmp_flecs_library("${CMAKE_CURRENT_SOURCE_DIR}")\n'
+                    "get_target_property(_defines flecs INTERFACE_COMPILE_DEFINITIONS)\n"
+                    'message(STATUS "defines=${_defines}")\n')
+                got = subprocess.run(["cmake", "-S", tmp, "-B", str(root / "b")],
+                                     capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                self.assertEqual(got.returncode, 0, got.stderr)
+                defines = re.search(r"defines=(\S*)", got.stdout).group(1).split(";")
+                self.assertIn("FLECS_CPP", defines)
+                self.assertEqual("FLECS_ACCURATE_COUNTERS" in defines, wanted, defines)
+
     def test_a_game_that_includes_flecs_without_asking_is_stopped_by_cmake(self):
         """CMake stops the game whose code includes <flecs.h> while rmp.toml
         leaves Flecs out, with the lines to write -- not the linker, twenty
@@ -6943,11 +6971,11 @@ class ConfigureSanitizeTest(unittest.TestCase):
 
 
 
-def lsan_suppressions(source: str) -> list[str]:
+def lsan_suppressions(source: str, runtime: str = "lsan") -> list[str]:
     """The lines __lsan_default_suppressions() returns, from the C source:
     its adjacent string literals joined, the way the compiler joins them."""
-    body = source[source.index("__lsan_default_suppressions(void) {"):]
-    body = body[:body.index("\n}")]
+    body = source[source.index(f"__{runtime}_default_suppressions(void) {{"):]
+    body = re.sub(r"/\*.*?\*/", "", body[:body.index("\n}")], flags=re.S)
     literal = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', body))
     return [line for line in literal.encode().decode("unicode_escape").split("\n") if line]
 
@@ -6980,6 +7008,24 @@ def suppression_problems(lines: list[str], paths: list[str], names: list[str]) -
             if literal.search(candidate):
                 problems.append(f"{line!r} matches {candidate}, which is ours")
                 break
+    return problems
+
+
+def tsan_suppression_problems(lines: list[str], vendored: str, ours: str) -> list[str]:
+    """What is wrong with a list of ThreadSanitizer suppressions: each has to
+    be `race_top:` and the whole name of a function a vendored library defines
+    and we do not. TSan matches a pattern anywhere in the name, and `race:`
+    against every frame of both stacks, the game's own system included."""
+    problems = []
+    for line in lines:
+        kind, _, name = line.partition(":")
+        if kind != "race_top" or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{7,}", name):
+            problems.append(f"{line!r} is not race_top:<a function's whole name>")
+            continue
+        if not re.search(rf"^[^\n;#]*\b{name}\([^;{{}}]*\)\s*\{{", vendored, re.M):
+            problems.append(f"{line!r} names no function of a vendored library")
+        if name in ours:
+            problems.append(f"{line!r} matches a name of ours")
     return problems
 
 
@@ -7019,6 +7065,27 @@ class SanitizerSuppressionsTest(unittest.TestCase):
                   '    return "leak:libX11.so\\n"   /* run A */\n'
                   '           "leak:libGLX_mesa.so\\n";\n}\n')
         self.assertEqual(lsan_suppressions(source), ["leak:libX11.so", "leak:libGLX_mesa.so"])
+
+    def test_a_race_is_suppressed_in_a_vendored_function_alone(self):
+        vendored = (REPO / "thirdparty" / "flecs" / "flecs.c").read_text()
+        ours = "\n".join((REPO / p).read_text(errors="replace") for p in our_paths()
+                         if p.startswith(("src/", "include/", "examples/", "tests/"))
+                         and p.endswith((".c", ".cpp", ".h")))
+        lines = lsan_suppressions(self.HOOKS, "tsan")
+        self.assertEqual(lines, ["race_top:flecs_worker",
+                                 "race_top:flecs_query_cache_iter_init"])
+        self.assertEqual(tsan_suppression_problems(lines, vendored, ours), [])
+        body = self.HOOKS[self.HOOKS.index("__tsan_default_suppressions(void) {"):]
+        for line in lines:
+            self.assertRegex(body[body.index(line):].split("\n")[0], r"/\* .+ \*/")
+        for bad, said in (("race:flecs_worker", "not race_top:"),
+                          ("race_top:flecs_*", "not race_top:"),
+                          ("race_top:flecs", "not race_top:"),
+                          ("race_top:flecs_no_such_thing", "names no function"),
+                          ("race_top:race_on_purpose", "matches a name of ours"),
+                          ("called_from_lib:libflecs.so", "not race_top:")):
+            with self.subTest(line=bad):
+                self.assertIn(said, "\n".join(tsan_suppression_problems([bad], vendored, ours)))
 
     def test_every_suppression_says_which_run_found_it(self):
         body = self.HOOKS[self.HOOKS.index("__lsan_default_suppressions(void) {"):]

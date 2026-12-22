@@ -1301,6 +1301,12 @@ here so that nobody "fixes" one back.
   TSan on GitHub's kernels, so the run is under `setarch -R`, and its job in
   `deep.yml` alone runs its container with `--security-opt
   seccomp=unconfined`, which lets that personality() call through.
+  Flecs races with itself there: under TSan alone its statistics are counted
+  atomically (`FLECS_ACCURATE_COUNTERS`, `cmake/flecs.cmake`), and the two
+  races left are suppressed by the function that touches the memory
+  (`race_top:`, `cmake/sanitizer_hooks.c`), each with its reason, so a race in
+  a system of the game is still reported; a suppression names a function of a
+  vendored library, never one of ours (Omar, 2026-12-22).
   `tests/race_canary.cpp` is the probe that it reports a race in our code
   (`tests/sanitize_test.cpp`) -- a program of its own: a thread in
   `sanitizer_canary` made its LeakSanitizer probe miss its leak at half the
