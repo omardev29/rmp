@@ -6,7 +6,7 @@
 # clones the framework into %LOCALAPPDATA%\rmp (with git, without the file
 # contents of old commits) and runs `rmp.cmd install`, which writes a .cmd
 # shim into %LOCALAPPDATA%\Programs\rmp and adds that folder to your user
-# PATH. Run again, it updates the clone with `rmp.cmd update` instead. It
+# PATH. Run again, it updates the clone with `rmp.cmd upgrade` instead. It
 # needs git and a Python 3.11+ and stops, saying how to get them, without
 # either; it never installs anything. What a build still needs -- CMake,
 # Ninja, a C++ compiler -- is listed at the end with the winget command.
@@ -63,7 +63,18 @@
     $rmp = Join-Path $dest 'rmp.cmd'
     if (Test-Path -LiteralPath (Join-Path $dest '.git')) {
         Write-Host "rmp: updating the framework in $dest"
-        & $rmp update
+        # `rmp upgrade` was `rmp update` until 2026-12-21, and the clone can be
+        # older than this script. Asked in the clone itself: inside a game, rmp
+        # hands a command it does not know to the game's own copy.
+        $verb = 'upgrade'
+        Push-Location -LiteralPath $dest
+        try {
+            & $rmp upgrade --help *> $null
+            if ($LASTEXITCODE -ne 0) { $verb = 'update' }
+        } finally {
+            Pop-Location
+        }
+        & $rmp $verb
         if ($LASTEXITCODE -ne 0) {
             throw "rmp was not updated: $dest could not be (see above). Fix it, or move it away and run this again."
         }

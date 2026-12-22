@@ -815,10 +815,30 @@ here so that nobody "fixes" one back.
   A game gets `tests/game/` (doctest, built with its `src/` into
   `game_test`, `rmp test unit`), and the framework runs the same folder
   against the demo game, so doctest ships with every game.
-  **`new`, `install` and `update` are global commands** (`GLOBAL_COMMANDS`):
-  they act on the framework that ships the `rmp` being run and are never
-  handed to a game's copy, which refuses `install` and `update` -- a game
-  keeps the framework it was made with.
+  **`new`, `install`, `upgrade` and `update` are global commands**
+  (`GLOBAL_COMMANDS`): they are the framework's that ships the `rmp` being
+  run and are never handed to a game's copy, which refuses them.
+- **`rmp upgrade` moves the framework, and `rmp update` a game to it** (Omar,
+  2026-12-21; until then `rmp update` was what `upgrade` is, and a game kept
+  the framework it was made with). `rmp update`, inside a game, brings the
+  framework's part of it to the commit of the framework on PATH, and what is
+  the game's -- `YOURS` in `tools/rmp.py`, held to the README `rmp new` writes:
+  `rmp.toml`, `game.cmake`, `src/` and `include/` but `rmp/` in each,
+  `resources/`, `branding/`, `tests/game/` -- it never touches. It is a
+  three-way merge, and git's: the game `rmp new` made at the commit the game
+  came from and the one it makes now are both made again, their difference is
+  a commit, and `git cherry-pick --no-commit` puts it on the game. So a
+  conflict is git's too, and each file in one is named with why; past
+  `MANY_CONFLICTS` of them, or in a game not laid out as `rmp new` lays one
+  out (`LAYOUT`), nothing changes and it says how to update by hand
+  (`rmp update force` leaves the conflicts in the files). It wants a game
+  whose changes are committed and commits nothing: `git reset --hard` undoes
+  it. The commit a game came from is in its `thirdparty/rmp/COMMIT`, written
+  by `rmp new` and `rmp update`; a game from before that file is placed by its
+  files, at the oldest commit as close as any, because a base too old costs a
+  conflict and one too new loses a change in silence (`UpdateTest`,
+  `UpdateRealGameTest`). The installers call `rmp upgrade`, or `rmp update` in
+  a clone older than that name.
 - **`rmp` dies with a traceback when a program it starts prints bytes that
   are not UTF-8** (Omar, 2026-11-20): the one exception to "a sentence, never
   a traceback" (R7). `subprocess.run(text=True)` decodes strictly, so a git
@@ -1025,7 +1045,10 @@ here so that nobody "fixes" one back.
   when a desktop build opens a window on one (nothing waiting for vsync), and
   on raylib's software renderer when it has none or the only OpenGL is a
   software one (llvmpipe, SwiftShader...), saying which and why;
-  `RMP_PERF_RENDERER=gpu|software` chooses. A report, never a gate. `rmp test
+  `RMP_PERF_RENDERER=gpu|software` chooses. Every program draws in a window
+  of one size that nobody can resize, and a WARNING names the cases where they
+  did not (Omar, 2026-12-21): a tiling window manager stretched the
+  framework's and left raylib's. A report, never a gate. `rmp test
   perf bench` puts raylib 6.2 as released beside them, with and without
   collisions: downloaded once into `build/perf-upstream/`, pinned by its
   sha256 (`UPSTREAM_SHA256`; a download that is not it is never extracted)
@@ -1278,6 +1301,12 @@ here so that nobody "fixes" one back.
   TSan on GitHub's kernels, so the run is under `setarch -R`, and its job in
   `deep.yml` alone runs its container with `--security-opt
   seccomp=unconfined`, which lets that personality() call through.
+  Flecs races with itself there: under TSan alone its statistics are counted
+  atomically (`FLECS_ACCURATE_COUNTERS`, `cmake/flecs.cmake`), and the two
+  races left are suppressed by the function that touches the memory
+  (`race_top:`, `cmake/sanitizer_hooks.c`), each with its reason, so a race in
+  a system of the game is still reported; a suppression names a function of a
+  vendored library, never one of ours (Omar, 2026-12-22).
   `tests/race_canary.cpp` is the probe that it reports a race in our code
   (`tests/sanitize_test.cpp`) -- a program of its own: a thread in
   `sanitizer_canary` made its LeakSanitizer probe miss its leak at half the

@@ -30,6 +30,12 @@ function(rmp_flecs_library ROOT)
       target_link_libraries(flecs PUBLIC "$<$<CONFIG:Debug>:ws2_32>")
     endif()
   endif()
+  # Under ThreadSanitizer its statistics are counted atomically, Flecs's own
+  # switch: with plain ints, fifteen of its eighteen reports were those (Omar,
+  # 2026-12-22; cmake/sanitizer_hooks.c has the rest). No other build pays.
+  if("thread" IN_LIST RMP_SANITIZE_APPLIED)
+    target_compile_definitions(flecs PUBLIC FLECS_ACCURATE_COUNTERS)
+  endif()
   target_compile_options(flecs PRIVATE "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
   # Its default OS layer runs worker threads when a game asks for them.
   set(THREADS_PREFER_PTHREAD_FLAG ON)

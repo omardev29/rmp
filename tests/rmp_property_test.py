@@ -24,7 +24,7 @@ and with the rules CLAUDE.md states as rules: rmp never runs sudo unless
 before running anything; `rmp push` does not push over a CI run in flight.
 And the safety rules of the commands that write somebody's history, each a
 model of its checks over what git answers: `rmp deploy` tags only what can
-ship, `rmp update` only ever fast-forwards, the first `rmp push` of a branch
+ship, `rmp upgrade` only ever fast-forwards, the first `rmp push` of a branch
 sets its upstream.
 
 Then the manifest `rmp new` copies from: classify() is the longest pattern
@@ -689,8 +689,8 @@ def update_answers(argv):
     return st.tuples(st.sampled_from([0, 0, 0, 1]), SHORT)
 
 
-class UpdateTest(unittest.TestCase):
-    """`rmp update` moves the framework's own clone forward, and nothing
+class UpgradeTest(unittest.TestCase):
+    """`rmp upgrade` moves the framework's own clone forward, and nothing
     else: it fast-forwards main from origin's main exactly when the clone is
     the framework's, on main, with an origin, nothing of its own changed,
     the fetch worked and HEAD is an ancestor of what came -- and it never
@@ -702,7 +702,7 @@ class UpdateTest(unittest.TestCase):
         spec["env"].pop("SUDO_USER", None)
         spec["installed"] |= {"git"}
         machine = Machine(data, spec, answers=update_answers)
-        code, out, err = run_main(machine, ["update"])
+        code, out, err = run_main(machine, ["upgrade"])
         top = answered(machine, "--show-toplevel")
         branch = answered(machine, "symbolic-ref")
         remotes = answered(machine, str(FRAMEWORK), "remote")
@@ -801,7 +801,10 @@ class ManifestCopyTest(unittest.TestCase):
             executable = rmp.copy_manifest(source, target, entries)
             copied = sorted(p.relative_to(target).as_posix() for p in target.rglob("*")
                             if p.is_file())
-            want = sorted(set(rmp.new_game_paths(entries)) - {"README.md", rmp.GITLINKS[0]})
+            # What rmp new writes itself is not copied: the README, the record
+            # of the commit the game was made from, and the submodule.
+            written = {"README.md", rmp.MADE_FROM, rmp.GITLINKS[0]}
+            want = sorted(set(rmp.new_game_paths(entries)) - written)
             self.assertEqual(copied, want)
             for path, mode in files:
                 if rmp.classify(path)[0] == "framework":

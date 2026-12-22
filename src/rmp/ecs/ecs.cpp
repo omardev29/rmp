@@ -52,9 +52,10 @@ namespace rmp::ecs {
 
 namespace detail {
 
-// A batch's GPU side: a buffer of the six corners of a quad, and two buffers
-// of instances used in turn -- the GPU may still be reading the last frame's
-// while this one's is written -- each with the vertex array that reads it.
+// A batch's GPU side: a quad's four corners and the six indices that make its
+// two triangles, and two buffers of instances used in turn -- the GPU may
+// still be reading the last frame's while this one's is written -- each with
+// the vertex array that reads it.
 struct BatchBuffers {
     struct Ring {
         unsigned vao = 0;
@@ -62,6 +63,7 @@ struct BatchBuffers {
         std::size_t capacity = 0; // in sprites
     };
     unsigned corners = 0;
+    unsigned indices = 0;
     std::array<Ring, 2> rings{};
     std::size_t next = 0;
 
@@ -80,6 +82,7 @@ struct BatchBuffers {
             if (ring.vbo != 0) rlUnloadVertexBuffer(ring.vbo);
         }
         if (corners != 0) rlUnloadVertexBuffer(corners);
+        if (indices != 0) rlUnloadVertexBuffer(indices);
     }
 };
 
@@ -87,11 +90,14 @@ struct BatchBuffers {
 
 namespace {
 
-// The corners of one quad, as raylib's batch splits it: top left, bottom
-// left, bottom right, then top left, bottom right, top right. Counter-
-// clockwise on the screen, which raylib's culling keeps, and the same
-// diagonal, so a sprite's two triangles cover what DrawTexturePro()'s cover.
-constexpr std::array<float, 12> CORNERS{ 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0 };
+// The corners of one quad: top left, bottom left, bottom right, top right.
+// Four and not six: the vertex shader runs once a corner and not once an
+// index, a third less of its work a sprite.
+constexpr std::array<float, 8> CORNERS{ 0, 0, 0, 1, 1, 1, 1, 0 };
+// Its two triangles, as raylib's batch splits it: counter-clockwise on the
+// screen, which raylib's culling keeps, and the same diagonal, so they cover
+// what DrawTexturePro()'s cover. 16 bits, what rlgl draws indices as.
+constexpr std::array<std::uint16_t, 6> INDICES{ 0, 1, 2, 0, 2, 3 };
 
 // The most sprites one draw call takes: 48 MiB of instances, far inside what
 // an int counts in bytes. A bigger span is drawn in calls of this many.
@@ -231,12 +237,19 @@ bool ready() {
     return true;
 }
 
-// The corner buffer, and a ring's array of attributes over it and its
-// instance buffer. The vertex array has to be bound while the attributes are
-// set: that is what it records.
-void point_attributes(unsigned vao, unsigned corners, unsigned vbo) {
+// A ring's array of attributes over the corners and its instance buffer, and
+// the indices. The vertex array has to be bound while they are set: that is
+// what it records, the index buffer too, so that one is made the first time
+// here, where an array is bound, and is not unbound before the array is.
+void point_attributes(detail::BatchBuffers &buffers, unsigned vao, unsigned vbo) {
     rlEnableVertexArray(vao);
-    rlEnableVertexBuffer(corners);
+    if (buffers.indices == 0) {
+        buffers.indices = rlLoadVertexBufferElement(
+            INDICES.data(), static_cast<int>(sizeof(INDICES)), false);
+    } else {
+        rlEnableVertexBufferElement(buffers.indices);
+    }
+    rlEnableVertexBuffer(buffers.corners);
     rlSetVertexAttribute(0, 2, RL_FLOAT, false, 0, 0);
     rlEnableVertexAttribute(0);
     rlEnableVertexBuffer(vbo);
@@ -276,7 +289,7 @@ detail::BatchBuffers::Ring &upload(detail::BatchBuffers &buffers,
         ring.vbo =
             rlLoadVertexBuffer(nullptr, static_cast<int>(ring.capacity) * STRIDE, true);
         ring.vao = rlLoadVertexArray();
-        point_attributes(ring.vao, buffers.corners, ring.vbo);
+        point_attributes(buffers, ring.vao, ring.vbo);
     }
     rlUpdateVertexBuffer(ring.vbo, sprites.data(), bytes, 0);
     return ring;
@@ -308,7 +321,8 @@ void draw_instanced(detail::BatchBuffers &buffers,
             sprites.subspan(from, std::min(MOST_A_CALL, sprites.size() - from));
         const detail::BatchBuffers::Ring &ring = upload(buffers, part);
         rlEnableVertexArray(ring.vao);
-        rlDrawVertexArrayInstanced(0, 6, static_cast<int>(part.size()));
+        rlDrawVertexArrayElementsInstanced(0, static_cast<int>(INDICES.size()), nullptr,
+                                           static_cast<int>(part.size()));
     }
     rlDisableVertexArray();
     rlDisableTexture();

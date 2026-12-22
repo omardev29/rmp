@@ -343,14 +343,16 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(lines, ["  case       ms", "  ------  -----", "  a         1.5",
                                  "  longer  12.25"])
 
-    def run_report(self, gpu):
+    def run_report(self, gpu, stretched=False):
         renderer = perf_check.Renderer(True, "NVIDIA X") if gpu else \
             perf_check.Renderer(False, perf_check.RLSW, "no display here")
         built, played = [], []
 
         def wall(program, case_name, n, frames, window, extra):
             played.append((program.name, case_name, n, window, extra))
-            return 2.0 if program.name == "perf_rmp" else 1.6
+            ours = program.name == "perf_rmp"
+            return perf_check.Run(2.0 if ours else 1.6, "1916x1008" if ours and stretched
+                                  else f"{window[0]}x{window[1]}")
 
         out = io.StringIO()
         with mock.patch.object(perf_check, "detect_renderer", return_value=renderer), \
@@ -371,6 +373,13 @@ class ReportTest(unittest.TestCase):
         self.assertIn("static_1 ", out)
         self.assertIn("A report, not a check", out)
 
+    def test_two_windows_are_said_and_one_is_not(self):
+        out, _, _ = self.run_report(gpu=True)
+        self.assertNotIn("WARNING", out)
+        out, _, _ = self.run_report(gpu=True, stretched=True)
+        self.assertIn("WARNING: not the same window", out)
+        self.assertIn("static_1: rmp at 1916x1008, raylib at 1280x720\n", out)
+
     def test_without_one_it_plays_the_software_renderer_and_says_why(self):
         out, built, played = self.run_report(gpu=False)
         self.assertIn("raylib's software renderer (rlsw): no display here", out)
@@ -385,6 +394,42 @@ class ReportTest(unittest.TestCase):
         with redirect_stdout(out):
             self.assertEqual(perf_check.main(["report", "bench", "0"]), 1)
         self.assertIn("takes no group", out.getvalue())
+
+
+class SameWindowTest(unittest.TestCase):
+    """`rmp test perf` compares frames of one size, or says it did not. The
+    framework's window could be resized and plain raylib's could not, so a
+    tiling window manager stretched one of the two: the framework's frames
+    were of twice the pixels and its times nobody's fault."""
+
+    def test_each_run_says_the_window_it_drew_in(self):
+        out = "x\nPERF_DONE case=static n=1 frames=9 median_ms=1.50000 mean_ms=1.6 window=640x360\n"
+        with mock.patch.object(perf_check, "_play", return_value=out):
+            got = perf_check._wall(Path("perf_rmp"), "static", 1, 9, (640, 360), {})
+        self.assertEqual(got, perf_check.Run(1.5, "640x360"))
+        with self.assertRaises(perf_check.Refused):
+            perf_check._window("PERF_DONE case=static median_ms=1.50000 mean_ms=1.6")
+
+    def test_one_size_everywhere_compares(self):
+        run = perf_check.Run
+        self.assertIsNone(perf_check.two_windows(
+            "c", {"rmp": [run(1, "8x4"), run(2, "8x4")], "raylib": [run(1, "8x4")]}))
+        # A screen smaller than the window asked for: both alike, so they do.
+        self.assertIsNone(perf_check.two_windows("c", {"rmp": [run(1, "7x4")],
+                                                       "raylib": [run(1, "7x4")]}))
+
+    def test_another_size_in_one_run_of_one_program_is_said(self):
+        run = perf_check.Run
+        self.assertEqual(perf_check.two_windows(
+            "c", {"rmp": [run(1, "8x4"), run(1, "9x4")], "raylib": [run(1, "8x4")]}),
+            "c: rmp at 8x4 and 9x4, raylib at 8x4")
+
+    def test_both_programs_say_the_window_as_it_is(self):
+        for name in ("perf_rmp.cpp", "perf_raylib.c"):
+            source = (ROOT / "tests" / "perf" / name).read_text()
+            with self.subTest(program=name):
+                self.assertRegex(source, r"window=%dx%d\\n")
+                self.assertIn("GetRenderWidth(), GetRenderHeight());", source)
 
 
 class SamePictureTest(unittest.TestCase):
