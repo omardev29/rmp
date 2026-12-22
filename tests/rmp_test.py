@@ -6658,9 +6658,11 @@ if "sync = true" in ci.read_text():
 '''
 
 
-def numbered(name: str, **lines: str) -> str:
-    """Thirty lines of text, some of them given: l7="..." is line 7."""
-    return "".join(lines.get(f"l{i}", f"{name} line {i}") + "\n" for i in range(1, 31))
+def numbered(name: str, **lines: str | None) -> str:
+    """Thirty lines of text, some of them given: l7="..." is line 7, and
+    l7=None is no line there."""
+    given = (lines.get(f"l{i}", f"{name} line {i}") for i in range(1, 31))
+    return "".join(line + "\n" for line in given if line is not None)
 
 
 class UpdateTest(unittest.TestCase):
@@ -6846,44 +6848,151 @@ class UpdateTest(unittest.TestCase):
 
     # --- conflicts ------------------------------------------------------------
 
-    def test_a_conflict_is_named_and_marked_and_the_rest_is_updated(self):
+    def test_one_conflict_and_nothing_is_updated(self):
+        """Omar, 2026-12-22: the file is named, with the lines of each side."""
         game = self.game()
-        self.change(game, {"CMakeLists.txt": numbered("cmake", l5="mine", l25="mine")})
-        v2 = self.release({"CMakeLists.txt": numbered("cmake", l5="theirs", l25="theirs"),
-                           "src/rmp/app/app.cpp": numbered("app.cpp", l3="a fix")})
+        self.change(game, {"CMakeLists.txt": numbered("cmake", l5="mine", l6="mine too",
+                                                      l25="mine")})
+        self.release({"CMakeLists.txt": numbered("cmake", l2="fine", l5="theirs", l6="t\nt\nt",
+                                                 l25="theirs"),
+                      "src/rmp/app/app.cpp": numbered("app.cpp", l3="a fix"),
+                      "include/rmp/ecs.h": "new\n"})
         out = self.update(game, code=1)
-        self.assertRegex(out, r"conflict CMakeLists\.txt\n +both changed it: 2 places marked <<<<<<<")
-        self.assertIn("1 file(s) conflict", out)
-        self.assertIn("git reset --hard", out)
-        self.assertEqual(self.status(game)["CMakeLists.txt"], "UU")
-        text = (game / "CMakeLists.txt").read_text()
-        self.assertIn("mine\n=======\ntheirs\n>>>>>>> ", text)
-        self.assertIn(f"(Update rmp to {v2[:7]})", text)
-        self.assertEqual((game / "src/rmp/app/app.cpp").read_text(), numbered("app.cpp", l3="a fix"))
-        self.assertEqual(rmp.recorded_commit(game), v2)
-        # Settled, it commits like any merge, and the next update starts there.
-        (game / "CMakeLists.txt").write_text(numbered("cmake", l5="both", l25="both"))
-        git_in(game, self.env, "commit", "-q", "-a", "-m", "Update rmp")
-        self.assertIn("up to date", self.update(game))
+        self.assertIn("  conflict CMakeLists.txt\n"
+                      "             both changed it\n"
+                      "             your lines 5-6, the framework's lines 5-8\n"
+                      "             your line 25, the framework's line 27\n", out)
+        self.assertIn("conflict in 1 file(s), above. Nothing was updated: the game is as it was", out)
+        self.assertIn("rmp update force", out)
+        self.assertIn("rmp new ../new_game", out)
+        for mine in rmp.YOURS:
+            self.assertIn(mine, out)
+        self.assertUntouched(game)
+        self.assertEqual(rmp.recorded_commit(game), self.v1)
+        self.assertFalse((game / "include/rmp/ecs.h").exists())
+        self.assertEqual((game / "src/rmp/app/app.cpp").read_text(), numbered("app.cpp"))
+
+    def test_forced_a_conflict_is_marked_and_the_rest_is_updated(self):
+        for word in ("force", "--force"):
+            with self.subTest(word=word):
+                game = self.game(f"forced{word}", at=self.v1)
+                self.change(game, {"CMakeLists.txt": numbered("cmake", l5="mine", l25="mine")})
+                v2 = self.release({"CMakeLists.txt": numbered("cmake", l5="theirs", l25="theirs"),
+                                   "src/rmp/app/app.cpp": numbered("app.cpp", l3="a fix")})
+                out = self.update(game, word, code=1)
+                self.assertIn("  conflict CMakeLists.txt\n"
+                              "             both changed it\n"
+                              "             marked in lines 5-9: your line 5, the framework's line 5\n"
+                              "             marked in lines 29-33: your line 25, the framework's "
+                              "line 25\n", out)
+                self.assertIn("1 file(s) conflict", out)
+                self.assertIn("git reset --hard", out)
+                self.assertEqual(self.status(game)["CMakeLists.txt"], "UU")
+                text = (game / "CMakeLists.txt").read_text()
+                for at, mark in ((5, "<<<<<<< HEAD"), (9, ">>>>>>> "), (29, "<<<<<<< HEAD"),
+                                 (33, ">>>>>>> ")):
+                    self.assertTrue(text.split("\n")[at - 1].startswith(mark), (at, mark))
+                self.assertIn(f"(Update rmp to {v2[:7]})", text)
+                self.assertEqual((game / "src/rmp/app/app.cpp").read_text(),
+                                 numbered("app.cpp", l3="a fix"))
+                self.assertEqual(rmp.recorded_commit(game), v2)
+                # Settled, it commits like any merge, and the next update starts there.
+                (game / "CMakeLists.txt").write_text(numbered("cmake", l5="both", l25="both"))
+                git_in(game, self.env, "commit", "-q", "-a", "-m", "Update rmp")
+                self.assertIn("up to date", self.update(game))
+                self.release({"CMakeLists.txt": numbered("cmake"),
+                              "src/rmp/app/app.cpp": numbered("app.cpp")})
+                self.v1 = git_in(self.fw, self.env, "rev-parse", "HEAD")
+
+    def test_forced_with_no_conflict_is_an_update(self):
+        game = self.game()
+        self.release({"CMakeLists.txt": numbered("cmake", l2="theirs")})
+        self.assertIn("updated  rmp", self.update(game, "force"))
+        self.assertEqual((game / "CMakeLists.txt").read_text(), numbered("cmake", l2="theirs"))
 
     def test_the_other_ways_two_changes_meet_are_each_said(self):
         game = self.game()
-        self.change(game, {"cmake/tcc.cmake": numbered("tcc", l5="mine"),
-                           "include/rmp/ecs.h": "mine\n", "thirdparty/raylib/logo.bin": b"\0mine\0"})
-        self.release({"cmake/tcc.cmake": None, "include/rmp/ecs.h": "theirs\n",
-                      "thirdparty/raylib/logo.bin": b"\0theirs\0"})
+        self.change(game, {"cmake/tcc.cmake": numbered("tcc", l5="mine", l9="mine", l10="mine"),
+                           "include/rmp/ecs.h": "same\nmine\n",
+                           "thirdparty/raylib/logo.bin": b"\0mine\0",
+                           "CMakeLists.txt": numbered("cmake", l5=None),
+                           "cmake/degraded.cmake": numbered("degraded", l7="mine")})
+        self.release({"cmake/tcc.cmake": None, "include/rmp/ecs.h": "same\ntheirs\nand more\n",
+                      "thirdparty/raylib/logo.bin": b"\0theirs\0",
+                      "CMakeLists.txt": numbered("cmake", l5="theirs"),
+                      "cmake/degraded.cmake": numbered("degraded", l7=None)})
+        said = (r"conflict CMakeLists\.txt\n +both changed it\n +(marked in lines \d+-\d+: )?"
+                r"what you removed after your line 4, the framework's line 5\n",
+                r"conflict cmake/degraded\.cmake\n +both changed it\n +(marked in lines \d+-\d+: )?"
+                r"your line 7, which the framework removed\n",
+                r"conflict cmake/tcc\.cmake\n +you changed it, and the framework no longer has it\n"
+                r" +your line 5\n +your lines 9-10\n",
+                r"conflict include/rmp/ecs\.h\n +both have it now, and they differ\n"
+                r" +(marked in lines \d+-\d+: )?your line 2, the framework's lines 2-3\n",
+                r"conflict thirdparty/raylib/logo\.bin\n +both changed it, and it is not text to "
+                r"merge(: yours is there)?\n")
         out = self.update(game, code=1)
-        self.assertRegex(out, r"conflict cmake/tcc\.cmake\n +you changed it, and the framework no "
-                              r"longer has it")
-        self.assertRegex(out, r"conflict include/rmp/ecs\.h\n +both have it now, and they differ: "
-                              r"1 place marked")
-        self.assertRegex(out, r"conflict thirdparty/raylib/logo\.bin\n +both changed it, and it is "
-                              r"not text to merge: yours is there")
-        self.assertEqual((game / "cmake/tcc.cmake").read_text(), numbered("tcc", l5="mine"))
+        for line in said:
+            self.assertRegex(out, line)
+        self.assertNotIn("marked in lines", out)
+        self.assertUntouched(game)
+        out = self.update(game, "force", code=1)
+        for line in said:
+            self.assertRegex(out, line)
+        self.assertEqual(out.count("marked in lines"), 3)
+        self.assertIn("not text to merge: yours is there", out)
+        self.assertEqual((game / "cmake/tcc.cmake").read_text(),
+                         numbered("tcc", l5="mine", l9="mine", l10="mine"))
         self.assertEqual((game / "thirdparty/raylib/logo.bin").read_bytes(), b"\0mine\0")
         git_in(game, self.env, "reset", "-q", "--hard")
         self.assertUntouched(game)
-        self.assertEqual((game / "include/rmp/ecs.h").read_text(), "mine\n")
+        self.assertEqual((game / "include/rmp/ecs.h").read_text(), "same\nmine\n")
+
+    def test_the_lines_are_the_files_own_whatever_is_in_them(self):
+        """A heading underlined with the mark git puts between two sides, Windows'
+        line ends, bytes that are no UTF-8, and a user's own way of marking."""
+        base = [b"Title", b"=======", b"text"] + [b"}"] * 20 + [b"last"]
+        mine, theirs = list(base), list(base)
+        mine[0:3] = [b"Mine", b"=======", b"my text \xff"]
+        theirs[0:3] = [b"Theirs", b"=======", b"their text", b"more"]
+        mine[12], theirs[13] = b"  mine();", b"  theirs();"     # among braces all alike
+        self.release({"cmake/notes.md": b"\r\n".join(base) + b"\r\n"})
+        for style in ("merge", "diff3"):
+            with self.subTest(style=style):
+                game = self.game(style)
+                self.change(game, {"cmake/notes.md": b"\r\n".join(mine) + b"\r\n"})
+                git_in(game, self.env, "config", "merge.conflictStyle", style)
+                before = git_in(self.fw, self.env, "rev-parse", "HEAD")
+                self.release({"cmake/notes.md": b"\r\n".join(theirs) + b"\r\n"})
+                out = self.update(game, code=1)
+                self.assertRegex(out, r"both changed it\n +your lines? 1(-3)?, the framework's line")
+                for at, until in re.findall(r"your lines? (\d+)(?:-(\d+))?, the", out):
+                    self.assertLessEqual(int(until or at), len(mine))
+                git_in(self.fw, self.env, "reset", "-q", "--hard", before)
+
+    def test_a_place_that_reads_like_another_is_not_taken_for_it(self):
+        def places(yours, base, theirs):
+            with tempfile.TemporaryDirectory() as tmp:
+                for name, lines in (("yours", yours), ("base", base), ("theirs", theirs)):
+                    (Path(tmp) / name).write_text("".join(f"{line}\n" for line in lines))
+                marked = subprocess.run(
+                    ["git", "merge-file", "-p", "-L", "HEAD", "-L", "old", "-L",
+                     "abc1234 (Update rmp to x)", "yours", "base", "theirs"], cwd=tmp,
+                    capture_output=True).stdout
+            yours, theirs = ([line.encode() for line in side] for side in (yours, theirs))
+            return [(mine, its) for _at, _until, mine, its in
+                    rmp.marked_places(yours, theirs, rmp.text_lines(marked))]
+
+        base = [f"line {i}" for i in range(1, 31)]
+        # Your line 5 reads like your line 15, and ten lines the framework put
+        # above it move the marks to line 15.
+        yours, theirs = list(base), ["new"] * 10 + base
+        yours[4] = yours[14] = "}"
+        theirs[14] = "theirs"
+        self.assertEqual(places(yours, base, theirs), [((5, 1), (15, 1))])
+        # A line of = of your own beside the one git writes between the two.
+        self.assertEqual(places([*base, "======="], base, ["=======", "}", *base, "}"]),
+                         [((31, 1), (33, 1))])
 
     def test_what_the_game_removed_stays_removed(self):
         game = self.game()
@@ -6898,31 +7007,144 @@ class UpdateTest(unittest.TestCase):
         self.assertFalse((game / "cmake/tcc.cmake").exists())
         self.assertEqual(sorted(self.status(game)), ["cmake/degraded.cmake", rmp.MADE_FROM])
 
-    def test_too_many_conflicts_change_nothing_and_say_how_by_hand(self):
+    # --- what git does not track ----------------------------------------------
+
+    def hidden(self, game: Path, files: dict, *ignored: str) -> None:
+        """Files of the game's folder that its git does not track, and ignores."""
+        for path, text in files.items():
+            (game / path).parent.mkdir(parents=True, exist_ok=True)
+            (game / path).write_text(text)
+        (game / ".git" / "info" / "exclude").write_text("\n".join(ignored) + "\n")
+
+    def assertInTheWay(self, game: Path, files: dict, *says: str) -> None:
+        """Refused, forced or not, and undone: not a byte of `files` moves."""
+        for args in ((), ("force",)):
+            with self.subTest(args=args):
+                out = self.update(game, *args, code=1)
+                for text in says:
+                    self.assertIn(text, out)
+                self.assertIn("Nothing was updated: the game is as it was", out)
+                self.assertIn("never written over, not even with force", out)
+                self.assertUntouched(game)
+                git_in(game, self.env, "reset", "-q", "--hard")     # as the user would
+                for path, text in files.items():
+                    self.assertEqual((game / path).read_text(), text)
+
+    def test_an_ignored_file_where_the_framework_adds_one(self):
+        """git takes an ignored file for nobody's: the cherry-pick wrote over it,
+        the update said 0, and git reset --hard removed what was left."""
         game = self.game()
-        files = {"CMakeLists.txt": "cmake", "cmake/tcc.cmake": "tcc", "raymob/build.gradle": "gradle"}
-        self.change(game, {path: numbered(name, l5="mine") for path, name in files.items()})
-        self.release({**{path: numbered(name, l5="theirs") for path, name in files.items()},
-                      "include/rmp/ecs.h": "new\n"})
-        with unittest.mock.patch.object(rmp, "MANY_CONFLICTS", 2):
-            out = self.update(game, code=1)
-            for path in files:
-                self.assertIn(f"  conflict {path}\n", out)
-            self.assertIn("3 files conflict", out)
-            self.assertIn("The game is as it was", out)
-            self.assertIn("rmp new ../new_game", out)
-            for mine in rmp.YOURS:
-                self.assertIn(mine, out)
-            self.assertIn("rmp update force", out)
-            self.assertUntouched(game)
-            self.assertFalse((game / "include/rmp/ecs.h").exists())
-            out = self.update(game, "force", code=1)
-        self.assertEqual({self.status(game)[path] for path in files}, {"UU"})
-        self.assertIn("3 file(s) conflict", out)
-        # And exactly as many as it takes is not too many.
+        mine = {"include/rmp/ecs.h": "one\nmine\nthree\n"}
+        self.hidden(game, mine, "include/rmp/ecs.h")
+        self.release({"include/rmp/ecs.h": "one\ntheirs\nand theirs\nthree\n",
+                      "CMakeLists.txt": numbered("cmake", l2="x")})
+        self.assertInTheWay(game, mine, "  conflict include/rmp/ecs.h\n"
+                            "             git does not track it, and the framework has one of its "
+                            "own\n             your line 2, the framework's lines 2-3\n")
+        # Moved away, the update is one like any other.
+        (game / "include/rmp/ecs.h").unlink()
+        self.update(game)
+        self.assertIn("theirs", (game / "include/rmp/ecs.h").read_text())
+
+    def test_a_file_in_the_way_that_is_not_ignored_is_the_same(self):
+        game = self.game()
+        mine = {"include/rmp/ecs.h": "mine, and never added\n"}
+        (game / "include/rmp/ecs.h").write_text(mine["include/rmp/ecs.h"])
+        self.release({"include/rmp/ecs.h": "theirs\n", "CMakeLists.txt": numbered("cmake", l2="x")})
+        for args in ((), ("force",)):
+            out = self.update(game, *args, code=1)
+            self.assertIn("your line 1, the framework's line 1", out)
+            self.assertEqual(self.status(game), {"include/rmp/ecs.h": "??"})
+            self.assertEqual((game / "include/rmp/ecs.h").read_text(), mine["include/rmp/ecs.h"])
+
+    def test_a_file_the_game_took_out_of_git_and_kept(self):
+        """It was gone after the update itself: written over, and then removed
+        with what the game had removed."""
+        game = self.game()
+        self.change(game, {"cmake/tcc.cmake": None})
+        mine = {"cmake/tcc.cmake": numbered("tcc", l7="mine")}
+        self.hidden(game, mine, "tcc.cmake")
+        self.release({"cmake/tcc.cmake": numbered("tcc", l5="theirs")})
+        self.assertInTheWay(game, mine, "conflict cmake/tcc.cmake", "your line 5, the framework's "
+                            "line 5\n             your line 7, the framework's line 7\n")
+
+    def test_a_folder_where_a_file_comes_and_a_file_where_a_folder_does(self):
+        game = self.game()
+        mine = {"tools/extra/deep/notes": "mine\n", "tools/more": "mine\n"}
+        self.hidden(game, mine, "/tools/extra/", "/tools/more")
+        self.release({"tools/extra": "a file\n", "tools/more/x.py": "x\n", "tools/more/y.py": "y\n"})
+        self.assertInTheWay(game, mine, "  conflict tools/extra\n             a folder with files git "
+                            "does not track, where the framework has a file\n",
+                            "  conflict tools/more\n             git does not track it, and the "
+                            "framework has a folder there, for tools/more/x.py\n", "in 2 file(s)")
+
+    def test_a_folder_the_framework_turns_into_a_file(self):
+        game = self.game()
+        mine = {"cmake/kept/notes": "mine\n"}
+        self.release({"cmake/kept/a.cmake": "a\n"})
+        self.update(game)
+        git_in(game, self.env, "commit", "-q", "-m", "Update rmp")
+        self.hidden(game, mine, "notes")
+        self.release({"cmake/kept/a.cmake": None})
+        (self.fw / "cmake/kept").rmdir()
+        self.release({"cmake/kept": "a file now\n"})
+        self.assertInTheWay(game, mine, "conflict cmake/kept\n")
+
+    def test_an_ignored_file_where_the_record_goes(self):
+        game = self.game(at=None)
+        mine = {rmp.MADE_FROM: "my notes\n"}
+        self.hidden(game, mine, "/" + rmp.MADE_FROM)
+        self.release({"CMakeLists.txt": numbered("cmake", l5="theirs")})
+        self.assertInTheWay(game, mine, f"conflict {rmp.MADE_FROM}", "rmp update writes it")
+
+    @unittest.skipIf(os.name == "nt", "a link needs a right Windows does not give")
+    def test_a_link_is_not_followed(self):
+        game = self.game()
+        (self.tmp / "elsewhere.h").write_text("mine\n")
+        self.hidden(game, {}, "ecs.h")
+        (game / "include/rmp/ecs.h").symlink_to(self.tmp / "elsewhere.h")
+        self.release({"include/rmp/ecs.h": "theirs\n"})
+        self.assertInTheWay(game, {"include/rmp/ecs.h": "mine\n"}, "a link git does not track")
+        self.assertTrue((game / "include/rmp/ecs.h").is_symlink())
+
+    def test_what_is_in_nobodys_way_stops_nothing(self):
+        """A build, its caches, notes, and a file the framework removes too."""
+        game = self.game()
+        mine = {"build/debug/CMakeCache.txt": "cache\n", "tools/__pycache__/rmp.pyc": "cache\n",
+                "include/rmp/notes.txt": "mine\n", "cmake/tcc.cmake": "mine, out of git\n"}
+        self.change(game, {"cmake/tcc.cmake": None})
+        self.hidden(game, mine, "build/", "__pycache__/", "notes.txt", "tcc.cmake")
+        self.release({"include/rmp/ecs.h": "new\n", "cmake/tcc.cmake": None,
+                      "tools/configure.py": SMALL_CONFIGURE + "# a fix\n"})
+        self.assertIn("updated  rmp", self.update(game))
         git_in(game, self.env, "reset", "-q", "--hard")
-        with unittest.mock.patch.object(rmp, "MANY_CONFLICTS", 3):
-            self.assertIn("3 file(s) conflict", self.update(game, code=1))
+        for path, text in mine.items():
+            self.assertEqual((game / path).read_text(), text)
+
+    def test_both_kinds_are_named_at_once(self):
+        game = self.game()
+        self.change(game, {"CMakeLists.txt": numbered("cmake", l5="mine")})
+        mine = {"include/rmp/ecs.h": "mine\n"}
+        self.hidden(game, mine, "ecs.h")
+        self.release({"CMakeLists.txt": numbered("cmake", l5="theirs"),
+                      "include/rmp/ecs.h": "theirs\n"})
+        self.assertInTheWay(game, mine, "conflict CMakeLists.txt", "your line 5, the framework's "
+                            "line 5", "conflict include/rmp/ecs.h", "in 2 file(s)")
+
+    def test_changes_git_was_told_not_to_look_at_are_not_undone(self):
+        for flag in ("--assume-unchanged", "--skip-worktree"):
+            with self.subTest(flag=flag):
+                game = self.game(flag)
+                self.change(game, {"CMakeLists.txt": numbered("cmake", l5="mine")})
+                self.release({"CMakeLists.txt": numbered("cmake", l5=f"theirs {flag}")})
+                git_in(game, self.env, "update-index", flag, "src/main.cpp", "game.cmake")
+                self.assertIn("your line 5", self.update(game, code=1))    # neither changed
+                (game / "src/main.cpp").write_text("my hidden change\n")
+                out = self.update(game, code=1)
+                self.assertIn("told not to look at", out)
+                self.assertIn("  src/main.cpp\n", out)
+                self.assertNotIn("game.cmake", out)
+                self.assertEqual((game / "src/main.cpp").read_text(), "my hidden change\n")
 
     # --- refused, with nothing changed --------------------------------------
 
@@ -6946,13 +7168,6 @@ class UpdateTest(unittest.TestCase):
         (game / "src/main.cpp").write_text("// half done\n")
         self.refused(game, "not committed", "src/main.cpp")
         self.assertEqual((game / "src/main.cpp").read_text(), "// half done\n")
-
-    def test_a_file_in_the_way_git_does_not_track_is_left_alone(self):
-        game = self.game()
-        (game / "include/rmp/ecs.h").write_text("mine, and never added\n")
-        self.release({"include/rmp/ecs.h": "theirs\n", "CMakeLists.txt": numbered("cmake", l2="x")})
-        self.refused(game, "git could not put the update on the game", "include/rmp/ecs.h")
-        self.assertEqual((game / "include/rmp/ecs.h").read_text(), "mine, and never added\n")
 
     def test_a_game_with_nothing_to_go_back_to_is_refused(self):
         self.release({"CMakeLists.txt": numbered("cmake", l2="theirs")})

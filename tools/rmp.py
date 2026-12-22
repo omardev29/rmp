@@ -3651,13 +3651,13 @@ def cmd_upgrade(_ctx, args):
 # sides. What differs between them, less what is the game's (YOURS), becomes
 # one commit in the game's repository, and `git cherry-pick --no-commit` puts
 # it on the game: a file only the framework changed is taken, one only the
-# game changed is kept, one both changed is merged, and a conflict is one like
-# any other -- git status, git mergetool and git reset all know it.
-
-# Files in conflict past which an update is refused, and undone, unless it is
-# forced: settling that many by hand is more work than moving the game's own
-# files into a new game.
-MANY_CONFLICTS = 20
+# game changed is kept and one both changed is merged.
+#
+# One conflict, and nothing changes (Omar, 2026-12-22): each file in one is
+# named, with its lines on both sides, and the game is put back as it was.
+# `force` leaves the conflicts in the files, each one git's like any other --
+# git status, git mergetool and git reset all know it. What git does not track
+# is never written over, force or not: git reset has no copy to bring back.
 
 # Without these a game is not laid out as rmp new lays one out, and there is
 # nothing to merge into.
@@ -3766,12 +3766,171 @@ def index_of(game: Path) -> dict[str, tuple[str, str]]:
             if path != MADE_FROM and not is_yours(path)}
 
 
+def hidden_changes(root: Path) -> list[str]:
+    """The files of the game's repository that changed and that git was told
+    not to look at (update-index --assume-unchanged, --skip-worktree): git
+    status leaves them out, and undoing an update would undo them."""
+    top = Path(git_must(root, "rev-parse", "--show-toplevel").strip())
+    flagged = [entry[2:] for entry in
+               git_must(root, "ls-files", "-v", "-z", "--full-name", "--", ":/").split("\0")
+               if entry and (entry[0].islower() or entry[0] == "S")]
+    if not flagged:
+        return []
+    index = root / git_must(root, "rev-parse", "--git-path", "index").strip()
+    with tempfile.TemporaryDirectory(prefix="rmp-update-") as tmp:
+        own = {"GIT_INDEX_FILE": str(shutil.copy2(index, Path(tmp) / "index"))}
+        for flag in ("--no-assume-unchanged", "--no-skip-worktree"):
+            git_must(top, "update-index", flag, "-z", "--stdin", feed="\0".join(flagged) + "\0",
+                     **own)
+        changed = git_must(top, "diff", "--name-only", "-z", **own).split("\0")
+    # One that is not there at all is a sparse checkout's, and has nothing to lose.
+    return [path for path in changed if path and os.path.lexists(top / path)]
+
+
+def in_the_way(root: Path, path: str, game: dict[str, tuple[str, str]]) -> str | None:
+    """What stands where the framework brings `path` and git does not track: a
+    file, a link, a folder with such files in it, or a file where the path needs
+    a folder. git counts the ignored ones as nobody's, and writes over them
+    without a word."""
+    parts = path.split("/")
+    for i in range(1, len(parts) + 1):
+        here = "/".join(parts[:i])
+        if here in game or not os.path.lexists(root / here):
+            return None
+        if (root / here).is_symlink() or not (root / here).is_dir():
+            return here
+    return here if git_must(root, "ls-files", "--others", "-z", "--", here) else None
+
+
+def text_lines(data: bytes) -> list[bytes] | None:
+    """The lines git counts, or None for what it does not take for text."""
+    if b"\0" in data[:8000]:
+        return None
+    lines = [line.rstrip(b"\r") for line in data.split(b"\n")]
+    return lines[:-1] if lines[-1] == b"" else lines
+
+
+def blob_lines(folder: Path, sha: str) -> list[bytes] | None:
+    got = subprocess.run(["git", "-C", str(folder), "cat-file", "blob", sha],
+                         capture_output=True, stdin=subprocess.DEVNULL)
+    return text_lines(got.stdout) if got.returncode == 0 else None
+
+
+def hunks(old: list[bytes], new: list[bytes]) -> list[tuple[int, int, int, int]]:
+    """(line, how many, line, how many) of each place the two differ, git's
+    way: with none of them on a side, the line before it."""
+    with tempfile.TemporaryDirectory(prefix="rmp-update-") as tmp:
+        for name, lines in (("old", old), ("new", new)):
+            (Path(tmp) / name).write_bytes(b"".join(line + b"\n" for line in lines))
+        out = subprocess.run(["git", "diff", "--no-index", "--text", "--no-ext-diff",
+                              "--no-textconv", "--no-color", "--inter-hunk-context=0", "-U0",
+                              "--", "old", "new"], cwd=tmp, capture_output=True,
+                             stdin=subprocess.DEVNULL).stdout
+    return [(int(a), int(b or 1), int(c), int(d or 1)) for a, b, c, d in
+            re.findall(rb"(?m)^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", out)]
+
+
+def old_line(changes: list[tuple[int, int, int, int]], line: int) -> int:
+    """The line of the old text that `line` of the new one is, or is put before."""
+    shift = 0
+    for a, b, c, d in changes:
+        if line < (c if d else c + 1):
+            break
+        if line < c + d:
+            return a if b else a + 1
+        shift += b - d
+    return line + shift
+
+
+def nearest(text: list[bytes], part: list[bytes], line: int) -> int | None:
+    """The first line of `part` in `text`: of the places it is at, the one
+    closest to `line`."""
+    if not part:
+        return line
+    places = [i + 1 for i in range(len(text) - len(part) + 1) if text[i:i + len(part)] == part]
+    return min(places, key=lambda at: abs(at - line), default=None)
+
+
+def marked_places(yours: list[bytes], theirs: list[bytes], marked: list[bytes]):
+    """Each conflict git marked in a file: (its first line there, its last,
+    (line, how many) of yours, (line, how many) of the framework's)."""
+    out = []
+    from_yours, from_theirs = hunks(yours, marked), hunks(theirs, marked)
+    first = None
+    for i, line in enumerate(marked):
+        if first is None and line.startswith(b"<<<<<<< HEAD"):
+            first = i
+        elif first is not None and line.startswith(b">>>>>>> ") and b"(Update rmp to " in line:
+            block = marked[first + 1:i]
+            mine_at, its_at = old_line(from_yours, first + 1), old_line(from_theirs, first + 1)
+            # The line of = between the two sides, and not one of a heading in
+            # either: the one that leaves on each side what that side's file has,
+            # nearest to where the two files say this is.
+            best = None
+            for middle in (k for k, inside in enumerate(block) if inside == b"======="):
+                mine = block[:middle]
+                base = next((k for k, inside in enumerate(mine)
+                             if inside.startswith(b"||||||| ")), len(mine))
+                mine, other = mine[:base], block[middle + 1:]
+                at = nearest(yours, mine, mine_at)
+                its = nearest(theirs, other, its_at)
+                if at is not None and its is not None:
+                    off = abs(at - mine_at) + abs(its - its_at)
+                    if best is None or off < best[0]:
+                        best = (off, (at, len(mine)), (its, len(other)))
+            if best is not None:
+                out.append((first + 1, i + 1, *best[1:]))
+            first = None
+    return out
+
+
+def span(line: int, count: int) -> str:
+    return f"line {line}" if count == 1 else f"lines {line}-{line + count - 1}"
+
+
+def two_sides(yours: tuple[int, int], theirs: tuple[int, int]) -> str:
+    """Where one place is in each of the two files; a side with no lines of its
+    own there is one that removed them."""
+    (line, count), (its, how_many) = yours, theirs
+    mine = f"your {span(line, count)}" if count else \
+        "what you removed " + (f"after your line {line - 1}" if line > 1 else "at the top")
+    return mine + (f", the framework's {span(its, how_many)}" if how_many
+                   else ", which the framework removed")
+
+
+def side_by_side(yours: list[bytes], theirs: list[bytes]) -> list[str]:
+    """Each place two whole files differ, as two_sides() says it."""
+    return [two_sides((a if b else a + 1, b), (c if d else c + 1, d))
+            for a, b, c, d in hunks(yours, theirs)]
+
+
+def not_tracked(root: Path, found: str, path: str, made: Path, sha: str) -> list[str]:
+    """What in_the_way() found, said: why it is in the way, and on which lines."""
+    where = root / found
+    if found != path:
+        return [f"git does not track it, and the framework has a folder there, for {path}"]
+    if where.is_symlink():
+        return ["a link git does not track, where the framework has a file"]
+    if where.is_dir():
+        return ["a folder with files git does not track, where the framework has a file"]
+    try:
+        yours = text_lines(where.read_bytes())
+    except OSError as error:
+        return [f"git does not track it, and it cannot be read: {error.strerror}"]
+    theirs = blob_lines(made, sha)
+    said = "git does not track it, and the framework has one of its own"
+    if yours is None or theirs is None:
+        return [f"{said}: not text, so there are no lines to compare"]
+    return [said, *side_by_side(yours, theirs)] if yours != theirs else [f"{said}, the same as yours"]
+
+
 def framework_change(root: Path, games: list[Path], game: dict[str, tuple[str, str]],
-                     after: str) -> tuple[str, list[str]]:
+                     after: str) -> tuple[str, list[str], dict[str, list[str]]]:
     """The commit, now in the game's repository, that takes the framework part
-    from the first of `games` to the second; and what it leaves out, folders
-    the game removed whole. Only the files that changed are in it, so that is
-    all git has to bring over."""
+    from the first of `games` to the second; what it leaves out, folders the
+    game removed whole; and what it cannot bring, because something git does
+    not track is there: {that: what to say of it}. Only the files that changed
+    are in it, so that is all git has to bring over."""
     old, new = (index_of(made) for made in games)
     # game.cmake is the game's, and it is given once: to a game made before
     # there was one.
@@ -3788,6 +3947,15 @@ def framework_change(root: Path, games: list[Path], game: dict[str, tuple[str, s
             left_out.add(gone[0])
         else:
             changed.add(path)
+    in_way: dict[str, list[str]] = {}
+    for path in sorted(changed & new.keys()):
+        mode, sha = new[path]
+        found = in_the_way(root, path, game) if mode != "160000" else None
+        if found is not None:
+            changed.discard(path)
+            in_way.setdefault(found, not_tracked(root, found, path, games[1], sha))
+    if in_the_way(root, MADE_FROM, game):
+        in_way[MADE_FROM] = ["git does not track it, and rmp update writes it"]
     prefix = git_must(root, "rev-parse", "--show-prefix").strip()
     who = {f"GIT_{role}_{what}": value for role in ("AUTHOR", "COMMITTER")
            for what, value in (("NAME", "rmp"), ("EMAIL", "rmp@localhost"))}
@@ -3806,39 +3974,52 @@ def framework_change(root: Path, games: list[Path], game: dict[str, tuple[str, s
     tree = git_must(root, "rev-parse", f"{commits[1]}^{{tree}}").strip()
     commit = git_must(root, "commit-tree", tree, "-p", commits[0], "-m",
                      f"Update rmp to {after[:7]}", **who).strip()
-    return commit, sorted(left_out)
+    return commit, sorted(left_out), in_way
 
 
-def unmerged(root: Path) -> dict[str, set[str]]:
-    """{path: which of 1 (the framework's old), 2 (the game's) and 3 (the
-    framework's new) there are} of every file git could not merge."""
-    out: dict[str, set[str]] = {}
+def unmerged(root: Path) -> dict[str, dict[str, str]]:
+    """{path: {which of 1 (the framework's old), 2 (the game's) and 3 (the
+    framework's new) there are: the sha of it}} of every file git could not
+    merge."""
+    out: dict[str, dict[str, str]] = {}
     for entry in git_must(root, "ls-files", "-u", "-z").split("\0"):
         if entry:
             meta, path = entry.split("\t", 1)
-            out.setdefault(path, set()).add(meta.split()[2])
+            _mode, sha, stage = meta.split()
+            out.setdefault(path, {})[stage] = sha
     return out
 
 
-def conflict_line(root: Path, path: str, stages: set[str]) -> str:
-    if stages == {"1", "2"}:
-        return f"{path}\n             you changed it, and the framework no longer has it"
+def conflict_said(root: Path, path: str, stages: dict[str, str], kept: bool) -> list[str]:
+    """Why a file is in conflict and on which lines: of each side's file, and,
+    when the conflict is `kept`, of the one git marked."""
     if len(stages) == 1:
-        return f"{path}\n             moved by the framework, by you or by both: see git status"
-    try:
-        marks = sum(1 for line in (root / path).read_text(encoding="utf-8",
-                                                           errors="replace").splitlines()
-                    if line.startswith("<<<<<<< "))
-    except OSError:
-        marks = 0
-    if not marks:
-        return f"{path}\n             both changed it, and it is not text to merge: yours is there"
+        return ["moved by the framework, by you or by both"]
+    sides = {stage: blob_lines(root, sha) for stage, sha in stages.items()}
+    if stages.keys() == {"1", "2"}:
+        said = "you changed it, and the framework no longer has it"
+        if sides["1"] is None or sides["2"] is None:
+            return [said]
+        return [said] + [f"your {span(c, d)}" if d else f"what you removed after your line {c}"
+                         for _a, _b, c, d in hunks(sides["1"], sides["2"])]
     who = "both have it now, and they differ" if "1" not in stages else "both changed it"
-    return f"{path}\n             {who}: {marks} place{'s' if marks > 1 else ''} marked <<<<<<<"
+    try:
+        marked = text_lines((root / path).read_bytes())
+    except OSError:
+        marked = None
+    if marked is None or sides["2"] is None or sides["3"] is None:
+        return [f"{who}, and it is not text to merge" + (": yours is there" if kept else "")]
+    places = marked_places(sides["2"], sides["3"], marked)
+    if not places:
+        return [f"{who}, and git merged none of it" + (": yours is there" if kept else "")]
+    return [who] + [(f"marked in lines {at}-{until}: " if kept else "") + two_sides(yours, theirs)
+                    for at, until, yours, theirs in places]
 
 
 def cmd_update(ctx, args):
-    force = one_of(args, ("force",), "") == "force"
+    # --force is what everybody types first.
+    force = one_of(["force" if word == "--force" else word for word in args], ("force",), "") \
+        == "force"
     framework = this_framework("rmp update")
     if ctx is None:
         raise Refused(f"rmp update brings a game to this framework, and there is no game here "
@@ -3861,6 +4042,13 @@ def cmd_update(ctx, args):
     if dirty:
         raise Refused("the game has changes that are not committed, and an update would mix with "
                       f"them:\n{dirty}\nCommit them, or git stash, and update after.")
+    hidden = hidden_changes(root)
+    if hidden:
+        raise Refused("the game has changes that git was told not to look at, and undoing an "
+                      "update would undo them:\n  " + "\n  ".join(hidden)
+                      + "\nLet git see each one, and commit it or git stash it:\n"
+                      "  git update-index --no-assume-unchanged FILE\n"
+                      "  git update-index --no-skip-worktree FILE")
 
     game = tree_of(root)
     lost = [piece for piece in LAYOUT if piece not in game.keys() | folders_of(game)]
@@ -3885,29 +4073,43 @@ def cmd_update(ctx, args):
                       f"{tilde(framework)}. rmp upgrade first.")
 
     with made_again(framework, [before, after]) as games:
-        commit, left_out = framework_change(root, games, game, after)
-    picked = git_run(root, "cherry-pick", "--no-commit", commit)
+        commit, left_out, in_way = framework_change(root, games, game, after)
+    # Without rerere, which would put an old answer where a conflict is to be read.
+    picked = git_run(root, "-c", "rerere.enabled=false", "cherry-pick", "--no-commit", commit)
     conflicts = unmerged(root)
     if picked.returncode != 0 and not conflicts:
         git_run(root, "reset", "--hard", "--quiet", "HEAD")
         raise Refused("git could not put the update on the game, which is as it was:\n"
                       + (picked.stderr or picked.stdout).strip())
     # A file the game removed stays removed, as a folder does.
-    for path in [p for p, stages in conflicts.items() if stages == {"1", "3"}]:
+    for path in [p for p, stages in conflicts.items() if stages.keys() == {"1", "3"}]:
         git_must(root, "rm", "--quiet", "--cached", "--", path)
         (root / path).unlink(missing_ok=True)
         del conflicts[path]
         left_out.append(path)
-    if len(conflicts) > MANY_CONFLICTS and not force:
+    kept = force and not in_way
+    said = {**{path: conflict_said(root, path, stages, kept) for path, stages in conflicts.items()},
+            **in_way}
+    in_conflict = "\n".join(f"  conflict {path}" + "".join(f"\n             {line}" for line in lines)
+                            for path, lines in sorted(said.items()))
+    if said and not kept:
         git_must(root, "reset", "--hard", "--quiet", "HEAD")
-        print("\n".join(f"  conflict {path}" for path in sorted(conflicts)))
-        raise Refused(f"rmp {before[:7]} -> {after[:7]} changes too much of what this game changed "
-                      f"too: {len(conflicts)} files conflict, above. The game is as it was.\n"
-                      f"{by_hand()}\nOr settle them one by one in this game: rmp update force")
+        print(in_conflict)
+        ways = []
+        if in_way:
+            ways.append("What git does not track is never written over, not even with force: "
+                        "nothing could bring it back.\nMove it away, or git add -f it and commit, "
+                        "and update again.")
+        if conflicts:
+            ways.append("To settle the conflicts in this game, each marked in its file:\n"
+                        f"  rmp update force\nToo many of them? {by_hand()}")
+        raise Refused(f"rmp {before[:7]} -> {after[:7]} and this game conflict in {len(said)} "
+                      "file(s), above. Nothing was updated: the game is as it was.\n"
+                      + "\n".join(ways))
 
     (root / MADE_FROM).parent.mkdir(parents=True, exist_ok=True)
     (root / MADE_FROM).write_text(made_from_text(after), encoding="utf-8")
-    git_must(root, "add", "--", MADE_FROM)
+    git_must(root, "add", "--force", "--", MADE_FROM)
     changed = [line for line in git_must(root, "diff", "--cached", "--name-only", "-z",
                                         "HEAD").split("\0") if line]
     print(f"  updated  rmp {before[:7]} -> {after[:7]}: {len(changed)} file(s)")
@@ -3915,8 +4117,7 @@ def cmd_update(ctx, args):
         print(f"  left out {path}, which this game removed")
     undo = "  git reset --hard       undoes the whole update"
     if conflicts:
-        for path in sorted(conflicts):
-            print(f"  conflict {conflict_line(root, path, conflicts[path])}")
+        print(in_conflict)
         raise Refused(f"{len(conflicts)} file(s) conflict, above; the rest is updated. Settle each "
                       "one and git add it, or git rm it, then:\n"
                       f'  rmp test\n  git commit -m "Update rmp to {after[:7]}"\n{undo}')
@@ -4655,13 +4856,15 @@ COMMANDS = {
         "cmake/, tools/, the CI and the projects of each platform -- to the framework this "
         "rmp comes from, merging what the game changed there. What is yours is not touched: "
         f"{TOML}, game.cmake, the rest of src/ and include/, resources/, branding/ and "
-        "tests/game/. A file both changed in the same place is a conflict: the command "
-        "names it and git marks it. When too many conflict, or the game is not laid out as "
-        "rmp makes one, nothing changes and it says how to update by hand; force leaves the "
-        "conflicts in the files anyway. Nothing is committed: the update is staged, in a "
-        "game whose own changes have to be committed first.",
+        "tests/game/. A file both changed in the same place is a conflict, and with one of "
+        "them nothing is updated: each is named, with its lines in your file and in the "
+        "framework's. force, or --force, updates the rest and leaves the conflicts marked in "
+        "the files. A file of yours that git does not track is never written over. Nothing "
+        "is committed: the update is staged, in a game whose own changes have to be "
+        "committed first.",
         [("rmp upgrade", "first: the framework itself"),
          ("rmp update", "then, inside the game"),
+         ("rmp update force", "with the conflicts it named left in the files"),
          ("git reset --hard", "undoes it, before you commit")],
         cmd_update, needs_project=False),
     "doctor": Command(

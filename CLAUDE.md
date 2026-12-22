@@ -847,11 +847,19 @@ here so that nobody "fixes" one back.
   `resources/`, `branding/`, `tests/game/` -- it never touches. It is a
   three-way merge, and git's: the game `rmp new` made at the commit the game
   came from and the one it makes now are both made again, their difference is
-  a commit, and `git cherry-pick --no-commit` puts it on the game. So a
-  conflict is git's too, and each file in one is named with why; past
-  `MANY_CONFLICTS` of them, or in a game not laid out as `rmp new` lays one
-  out (`LAYOUT`), nothing changes and it says how to update by hand
-  (`rmp update force` leaves the conflicts in the files). It wants a game
+  a commit, and `git cherry-pick --no-commit` puts it on the game. **One
+  conflict, and nothing is updated** (Omar, 2026-12-22; it was more than
+  twenty): each file in one is named, with why and with its lines in the
+  player's file and in the framework's (`marked_places()`), and the game is as
+  it was. `rmp update force`, or `--force`, updates the rest and leaves the
+  conflicts marked in the files. **What git does not track is never written
+  over, forced or not**: git takes an ignored file for nobody's and replaces it
+  without a word, and `git reset --hard` has no copy to bring back, so
+  `in_the_way()` looks before the cherry-pick -- an ignored file, a folder or a
+  link where a file comes, a file where a folder does -- and what is in nobody's
+  way, a build, stops nothing. Changes hidden from git (`--assume-unchanged`)
+  are refused like any that is not committed. A game not laid out as `rmp new`
+  lays one out (`LAYOUT`) is updated by hand, and it says how. It wants a game
   whose changes are committed and commits nothing: `git reset --hard` undoes
   it. The commit a game came from is in its `thirdparty/rmp/COMMIT`, written
   by `rmp new` and `rmp update`; a game from before that file is placed by its
