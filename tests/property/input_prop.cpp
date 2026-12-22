@@ -16,12 +16,30 @@
 //   - reading by device is the device state, edges included, and never routed;
 //   - the pointer is a finite number of pixels, its delta the difference, and
 //     through a scene's camera in world units;
-//   - an action nobody defined reads false and 0, and is said once per name.
+//   - an action nobody defined reads false and 0, and is said once per name;
+//   - what _input() is told of a frame, one change at a time, is what
+//     just_pressed() and just_released() say of it -- taps shorter than the
+//     frame included -- and takes the devices from one frame to the next;
+//   - each of those is heard once by every object that listens and then by the
+//     scene, front to back, until somebody consumes it.
 //
 // A counterexample one of these finds becomes a named case in
 // tests/input_test.cpp; the commit that added them says what each was seen
 // red on.
 //
+// covers: rmp::Object::_input(const input::Event &)
+// covers: rmp::Scene::_input(const input::Event &)
+// covers: rmp::input::Event::consume() const
+// covers: rmp::input::Event::just_pressed() const
+// covers: rmp::input::Event::just_pressed(::GamepadButton) const
+// covers: rmp::input::Event::just_pressed(::KeyboardKey) const
+// covers: rmp::input::Event::just_pressed(::MouseButton) const
+// covers: rmp::input::Event::just_pressed(std::string_view) const
+// covers: rmp::input::Event::just_released(::GamepadButton) const
+// covers: rmp::input::Event::just_released(::KeyboardKey) const
+// covers: rmp::input::Event::just_released(::MouseButton) const
+// covers: rmp::input::Event::just_released(std::string_view) const
+// covers: rmp::input::Event::wheel() const
 // covers: rmp::input::action [template]
 // covers: rmp::input::axis()
 // covers: rmp::input::axis(std::string_view, std::string_view)
@@ -29,6 +47,7 @@
 // covers: rmp::input::consumed_keyboard()
 // covers: rmp::input::consumed_pointer()
 // covers: rmp::input::deadzone()
+// covers: rmp::input::just_pressed()
 // covers: rmp::input::just_pressed(::GamepadButton)
 // covers: rmp::input::just_pressed(::KeyboardKey)
 // covers: rmp::input::just_pressed(::MouseButton)
@@ -49,17 +68,21 @@
 // covers: rmp::input::pressed(std::string_view)
 // covers: rmp::input::set_deadzone(float)
 // covers: rmp::input::stick(::GamepadAxis, int)
+// covers: rmp::input::using_gamepad()
 // covers: rmp::input::vector()
 // covers: rmp::input::vector(std::string_view, std::string_view, std::string_view, std::string_view)
+// covers: rmp::input::wheel()
 // ---------------------------------------------------------------------------
 
 #include "check.h"
 #include "gen.h"
 
+#include "../../src/rmp/input/input_internal.h"
 #include "../../src/rmp/internal.h"
 #include "../../src/rmp/scene/scene_internal.h"
 
 #include <rmp/input.h>
+#include <rmp/object.h>
 #include <rmp/scene.h>
 #include <rmp/ui.h>
 
@@ -68,11 +91,15 @@
 #include <raylib.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -261,6 +288,72 @@ struct OneScene {
     OneScene &operator=(const OneScene &) = delete;
     OneScene(OneScene &&) = delete;
     OneScene &operator=(OneScene &&) = delete;
+};
+
+// What raylib counted between two frames, on top of what is down now: keys that
+// went down, clicks, a turn of the wheel, and what is no key at all.
+void draw_between_frames(DeviceState &state) {
+    state.queued = *rc::gen::weightedElement<int>(
+        { { 3, 0 }, { 3, 1 }, { 2, 3 }, { 1, 16 }, { 1, 99 }, { 1, -5 } });
+    for (std::int16_t &key : state.queue)
+        key = static_cast<std::int16_t>(*rc::gen::weightedElement<int>({ { 4, KEY_SPACE },
+                                                                         { 4, KEY_A },
+                                                                         { 2, KEY_W },
+                                                                         { 1, 0 },
+                                                                         { 1, -1 },
+                                                                         { 1, 511 },
+                                                                         { 1, 512 } }));
+    for (std::uint8_t &clicks : state.clicks)
+        clicks = static_cast<std::uint8_t>(
+            *rc::gen::weightedElement<int>({ { 6, 0 }, { 2, 1 }, { 1, 2 } }));
+    state.wheel = *rc::gen::weightedOneOf<float>(
+        { { 3, rc::gen::just(0.0f) }, { 1, rmp::test::gen::hostile_float() } });
+}
+
+// A binding whose edges an event tells. The far half of a trigger is the one
+// that is not: at rest it reads -1, and that is nothing happening.
+Binding draw_told_binding() {
+    const Binding b = draw_binding();
+    const bool trigger = b.device == Device::PAD_AXIS &&
+        (b.code == GAMEPAD_AXIS_LEFT_TRIGGER || b.code == GAMEPAD_AXIS_RIGHT_TRIGGER);
+    return trigger && b.sign < 0 ? rmp::input::detail::to_binding(KEY_A) : b;
+}
+
+// Who heard what: the objects by the order they were spawned in, the scene as
+// -1. `consumer` keeps what it hears. The dot says "file state".
+struct {
+    std::vector<int> heard;
+    int consumer = -2;
+} hall;
+
+void hear(const int who, const rmp::input::Event &event) {
+    hall.heard.push_back(who);
+    if (who == hall.consumer) event.consume();
+}
+
+class Listener : public rmp::Object {
+public:
+    int who = 0;
+    void _input(const rmp::input::Event &event) override {
+        rmp::Object::_input(event);
+        hear(who, event);
+    }
+};
+
+class Hall : public rmp::Scene {
+public:
+    void _input(const rmp::input::Event &event) override {
+        rmp::Scene::_input(event);
+        hear(-1, event);
+    }
+};
+
+// The edges of one thing, as the events of a frame tell them and as the frame
+// does.
+struct Edges {
+    bool down = false;
+    bool up = false;
+    bool operator==(const Edges &) const = default;
 };
 
 float length(const Vector2 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
@@ -473,6 +566,203 @@ TEST_SUITE("property: input") {
             RC_ASSERT(b.device == Device::PAD_AXIS);
             RC_ASSERT(b.code == static_cast<int>(which));
             RC_ASSERT(b.sign == (sign < 0 ? -1 : 1));
+        });
+    }
+
+    TEST_CASE("an event is a difference between two frames") {
+        rmp::test::check(
+            "what _input() is told is what just_pressed() and just_released() say", [] {
+                const Devices devices;
+                rmp::input::set_deadzone(*dead_zone());
+                const std::vector<std::string> names{ "one", "two", "three" };
+                for (const std::string &name : names) {
+                    std::vector<Binding> bindings;
+                    const auto count = *rc::gen::inRange<std::size_t>(1, 5);
+                    bindings.reserve(count);
+                    while (bindings.size() < count)
+                        bindings.push_back(draw_told_binding());
+                    define(name, bindings);
+                }
+                frame();
+                DeviceState last = fake.devices;
+                const int frames = *rc::gen::inRange(1, 5);
+                for (int f = 0; f < frames; ++f) {
+                    fake.devices = draw_devices();
+                    // A frame like the one before but for what is between them,
+                    // as often as not: the taps a state cannot show.
+                    if (*rc::gen::arbitrary<bool>()) fake.devices = last;
+                    draw_between_frames(fake.devices);
+                    frame();
+                    std::vector<Edges> told(names.size());
+                    std::array<Edges, DeviceState::KEYS> keys{};
+                    std::array<Edges, 7> buttons{};
+                    std::array<Edges, DeviceState::PAD_BUTTONS> pad{};
+                    std::array<int, DeviceState::KEYS> presses{};
+                    DeviceState reached = last;
+                    std::optional<Binding> first;
+                    float wheel = 0;
+                    for (std::size_t i = 0; i < rmp::input::detail::Delivery::count();
+                         ++i) {
+                        const rmp::input::detail::Delivery turn(i);
+                        const rmp::input::Event &event = turn.event();
+                        RC_ASSERT(!turn.kept());
+                        RC_ASSERT(!turn.consumed());
+                        for (std::size_t n = 0; n < names.size(); ++n) {
+                            told[n].down = told[n].down || event.just_pressed(names[n]);
+                            told[n].up = told[n].up || event.just_released(names[n]);
+                        }
+                        int changed = event.wheel() != 0 ? 1 : 0;
+                        const auto what = event.just_pressed();
+                        const auto tell = [&](const auto which, auto &edges, auto &state,
+                                              const Device device) {
+                            for (std::size_t c = 0; c < edges.size(); ++c) {
+                                // Of five hundred keys, the ones it can be.
+                                const bool said = what && what->device == device &&
+                                    std::cmp_equal(what->code, c);
+                                if (!said && !state[c]) continue;
+                                // Any number the enum has room for is one of its values.
+                                // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+                                const auto code = static_cast<decltype(which)>(c);
+                                const bool down = event.just_pressed(code);
+                                const bool up = event.just_released(code);
+                                RC_ASSERT(down == said);
+                                RC_ASSERT(!(down && up));
+                                if (!down && !up) continue;
+                                ++changed;
+                                // Never a press of what is down.
+                                RC_ASSERT(state[c] == up);
+                                state[c] = down;
+                                edges[c].down = edges[c].down || down;
+                                edges[c].up = edges[c].up || up;
+                            }
+                        };
+                        tell(KEY_NULL, keys, reached.keys, Device::KEY);
+                        tell(MOUSE_BUTTON_LEFT, buttons, reached.mouse, Device::MOUSE);
+                        tell(GAMEPAD_BUTTON_UNKNOWN, pad, reached.pad,
+                             Device::PAD_BUTTON);
+                        RC_ASSERT(changed <= 1);
+                        if (what && !first) first = what;
+                        if (what && what->device == Device::KEY)
+                            ++presses[static_cast<std::size_t>(what->code)];
+                        wheel += event.wheel();
+                        if (*rc::gen::arbitrary<bool>()) {
+                            event.consume();
+                            RC_ASSERT(turn.consumed());
+                        }
+                    }
+                    for (std::size_t n = 0; n < names.size(); ++n) {
+                        RC_ASSERT(told[n] ==
+                                  (Edges{ rmp::input::just_pressed(names[n]),
+                                          rmp::input::just_released(names[n]) }));
+                    }
+                    const auto agrees = [](const auto which, const auto &edges) {
+                        for (std::size_t c = 0; c < edges.size(); ++c) {
+                            // Any number the enum has room for is one of its values.
+                            // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+                            const auto code = static_cast<decltype(which)>(c);
+                            RC_ASSERT(edges[c] ==
+                                      (Edges{ rmp::input::just_pressed(code),
+                                              rmp::input::just_released(code) }));
+                        }
+                    };
+                    agrees(KEY_NULL, keys);
+                    agrees(MOUSE_BUTTON_LEFT, buttons);
+                    agrees(GAMEPAD_BUTTON_UNKNOWN, pad);
+                    // One after another, they are the whole way from one frame
+                    // to the next; and every press raylib queued is in it.
+                    RC_ASSERT(reached.keys == fake.devices.keys);
+                    RC_ASSERT(reached.pad == fake.devices.pad);
+                    const int queued =
+                        std::clamp(fake.devices.queued, 0, DeviceState::QUEUE);
+                    std::array<int, DeviceState::KEYS> counted{};
+                    for (int i = 0; i < queued; ++i) {
+                        const int key = fake.devices.queue[static_cast<std::size_t>(i)];
+                        if (key > 0 && key < DeviceState::KEYS)
+                            ++counted[static_cast<std::size_t>(key)];
+                    }
+                    for (std::size_t k = 0; k < counted.size(); ++k)
+                        RC_ASSERT(presses[k] >= counted[k]);
+                    RC_ASSERT(first == rmp::input::just_pressed());
+                    RC_ASSERT(wheel == rmp::input::wheel());
+                    RC_ASSERT(std::isfinite(wheel));
+                    last = fake.devices;
+                    last.queued = 0;
+                    last.clicks = {};
+                    last.wheel = 0;
+                }
+            });
+
+        rmp::test::check(
+            "a press is heard front to back, once each, until somebody consumes it", [] {
+                const Devices devices;
+                rmp::scenes::detail::start(std::make_unique<Hall>());
+                const std::vector<int> layers =
+                    *rc::gen::container<std::vector<int>>(rc::gen::inRange(-2, 3));
+                std::vector<int> order;
+                for (std::size_t i = 0; i < layers.size(); ++i) {
+                    if (*rc::gen::arbitrary<bool>()) rmp::Scene::current().spawn();
+                    rmp::Scene::current().spawn<Listener>({ .layer = layers[i] }).who =
+                        static_cast<int>(i);
+                    order.insert(order.begin(), static_cast<int>(i));
+                }
+                std::ranges::stable_sort(order, [&layers](const int a, const int b) {
+                    return layers[static_cast<std::size_t>(a)] >
+                        layers[static_cast<std::size_t>(b)];
+                });
+                order.push_back(-1);
+                frame();
+                for (int f = 0; f < 3; ++f) {
+                    fake.devices = draw_devices();
+                    draw_between_frames(fake.devices);
+                    hall.heard.clear();
+                    hall.consumer =
+                        *rc::gen::inRange(-2, static_cast<int>(layers.size()));
+                    frame();
+                    std::vector<int> expected;
+                    for (std::size_t n = 0; n < rmp::input::detail::Delivery::count();
+                         ++n) {
+                        for (const int who : order) {
+                            expected.push_back(who);
+                            if (who == hall.consumer) break;
+                        }
+                    }
+                    rmp::scenes::detail::update(0.0f);
+                    RC_ASSERT(hall.heard == expected);
+                }
+                rmp::scenes::detail::shutdown();
+            });
+
+        rmp::test::check("using_gamepad() is whatever moved last", [] {
+            const Devices devices;
+            frame();
+            bool gamepad = false;
+            const std::vector<int> moves =
+                *rc::gen::container<std::vector<int>>(rc::gen::element(0, 1, 2, 3, 4, 5));
+            for (const int move : moves) {
+                fake.devices.wheel = 0;
+                switch (move) {
+                    case 0:
+                        fake.devices.keys[KEY_A] = !fake.devices.keys[KEY_A];
+                        break;
+                    case 1:
+                        fake.devices.mouse[1] = !fake.devices.mouse[1];
+                        break;
+                    case 2:
+                        fake.devices.wheel = 1;
+                        break;
+                    case 3:
+                        fake.devices.pad[7] = !fake.devices.pad[7];
+                        break;
+                    case 4:
+                        fake.devices.axes[2] = fake.devices.axes[2] == 0 ? 1.0f : 0.0f;
+                        break;
+                    default: // nothing
+                        break;
+                }
+                if (move < 5) gamepad = move >= 3;
+                frame();
+                RC_ASSERT(rmp::input::using_gamepad() == gamepad);
+            }
         });
     }
 

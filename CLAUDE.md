@@ -215,7 +215,7 @@ here so that nobody "fixes" one back.
 | Constants: every `constexpr`; a `const` at namespace, class or `static` scope | `CONSTANT_CASE` | `MAX_SPAWNED`, `DeviceState::KEYS` |
 | Functions, methods, variables, parameters, public fields, namespaces | `snake_case` | `current_theme()`, `min_height` |
 | Private and protected data members | `_snake_case` | `_slot`, `_generation` |
-| The hooks we call on your type -- these eight, no other method | `_snake_case` | `_ready` `_update` `_late_update` `_draw` `_collision` `_end` `_suspend` `_resume` |
+| The hooks we call on your type -- these nine, no other method | `_snake_case` | `_ready` `_input` `_update` `_late_update` `_draw` `_collision` `_end` `_suspend` `_resume` |
 | Functions you hand us | `on_snake_case` | `on_click`, `on_ready` |
 | File-scope mutable state in `src/` and `tests/` | a struct per concern, read as `concern.field` | `context.started`, `pointer.down` |
 | File-scope mutable state in `examples/` | `snake_case` | `player` (`examples/assets/01_loading`) |
@@ -232,7 +232,7 @@ here so that nobody "fixes" one back.
   `other.trade(nullptr)`, `object.take_force()`. The one `x._name` is a hook
   call: `a._collision(b)`.
 - **A leading underscore on a METHOD means "the framework calls this".** Only
-  the eight hooks wear it (clang-tidy lists them), so a private field never
+  the nine hooks wear it (clang-tidy lists them), so a private field never
   takes a hook's name: Object's callbacks are `_click_handler`,
   `_drag_handler`, `_collision_handler`. `_name` is legal as a member and
   reserved at global scope -- which is why the entry-point hooks are `on_*`,
@@ -634,6 +634,26 @@ here so that nobody "fixes" one back.
   `rmp text check` holds the tables to `[lang] languages`. A font per language
   in `[lang] fonts`. The window's title is not translated. Right-to-left and
   complex shaping are out.
+- **A scene and an object are told what is pressed: `_input(event)`** (Omar,
+  2026-12-22). One call for each key, button, half of a stick or turn of the
+  wheel, before the frame's `_update()`, and none in a frame where nothing
+  happened; the mouse moving is not one, and what is held stays in `_update()`
+  (`vector()`, `pressed()`). There is no `_unhandled_input()`: `rmp::ui` keeps
+  what is its own first, then the top scene hears it, then the scenes below
+  while `input_below` lets it through; `event.consume()` stops it. (Within a
+  scene its objects hear it before it does, the one drawn last first: the pull
+  request's choice, not one Omar was asked about.) **The state is the one truth**: an event
+  is a difference between two samples of the devices (`input_internal.h`), so
+  `_input()` and `just_pressed()` say the same, which a property holds. On top
+  of the state go two things raylib is patched to say -- the keys it queued and
+  how many times a mouse button went down -- so a tap shorter than a frame is
+  heard, by `just_pressed()` in `_update()` and by `rmp::ui` too; a line of
+  those lost in a bump loses short taps again and nothing else. A queue of
+  every event in every backend was measured and refused: more of raylib to
+  carry, and a second truth. A gamepad has no such count, and iOS links a
+  prebuilt raylib: there a tap that is over before the frame looks is still
+  lost. A type with no `_input()` costs nothing: `spawn<T>()` knows when it
+  compiles (`rmp::detail::HEARS_INPUT`).
 - **Dialogue is Yarn Spinner 3, in .yarn files, compiled by the framework's own
   C++** (Omar, 2026-11-01 and 2026-11-06). `rmp/dialogue.h`: a port of the
   official compiler and machine (MIT), held to Yarn Spinner's own test cases

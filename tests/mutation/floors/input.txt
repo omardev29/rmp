@@ -4,6 +4,7 @@
 kind     cxx
 sources  src/rmp/input/input.cpp
 tests    unit_test -sf=*input_test.cpp
+tests    unit_test -sf=*input_event_test.cpp
 # Any device state, dead zone and binding, against a model of an action's frames.
 tests    property_test -ts=*input
 floor    70

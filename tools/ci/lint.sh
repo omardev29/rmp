@@ -413,8 +413,10 @@ lint_ui_render() {
   ci_stage "UI render tests (GL, xvfb)"
   local -x RMP_REQUIRE_SANITIZERS=1
   cmake --preset debug -DBUILD_UI_TESTS=ON > /dev/null
-  cmake --build --preset debug --target ui_render_test
+  cmake --build --preset debug --target ui_render_test input_tap_test
   xvfb-run -a ./build/debug/ui_render_test
+  # Keys and clicks that begin and end between two frames, through the X server.
+  xvfb-run -a ./build/debug/input_tap_test
 }
 
 # A game's own tests: tests/game/, built with its src/ into game_test and

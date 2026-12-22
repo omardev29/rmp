@@ -49,6 +49,9 @@ namespace rmp {
 
 class Object;
 class Scene;
+namespace input {
+class Event; // rmp/input.h: what _input() is handed
+} // namespace input
 
 // ---------------------------------------------------------------------------
 // Shapes
@@ -539,6 +542,15 @@ template <class B> const BehaviorOps &ops_for() {
     return OPS;
 }
 
+// Does T have an _input() of its own? What spawn<T>() asks once, when it
+// compiles, so that a key pressed costs nothing for ten thousand coins that do
+// not listen. &T::_input is a member of Base only while nobody overrides it; one
+// that cannot be named from here, because it is private, is one of T's.
+template <class T, class Base>
+inline constexpr bool HEARS_INPUT = !requires {
+    requires std::is_same_v<decltype(&T::_input), void (Base::*)(const input::Event &)>;
+};
+
 // Takes the behavior -- a shared_ptr<void> because that is what carries B's
 // deleter without a `delete` of ours -- and returns a non-owning pointer to
 // it. `type` is type_id<B>(). Defined in src/rmp/behavior/behavior.cpp.
@@ -731,6 +743,10 @@ public:
     // -- from an object's or a behavior's _update -- or after it, from a
     // _collision, it is the frame after.
     virtual void _update(float delta) { (void)delta; }
+    // A key, a button or the wheel: once each, before the frame's _update(), and
+    // not at all when nothing happens. rmp/input.h, "Being told", says who
+    // hears it first and what event.consume() does.
+    virtual void _input(const input::Event &event) { (void)event; }
     virtual void _draw() {} // the sprite and the shape draw themselves
     virtual void _end() {} // on destruction: drop loot, tell somebody
 
@@ -990,6 +1006,10 @@ template <class B> B &Object::add(B value) {
         "correct where the object ended up (rmp::behavior::GridSnap is the "
         "one in the catalogue). _ready, _draw, _collision and _end are "
         "optional and detected the same way.");
+    static_assert(
+        !requires(B &b, Object &o, const input::Event &e) { b._input(o, e); },
+        "a behavior has no _input(): scenes and objects do. Ask "
+        "rmp::input::just_pressed(\"jump\") in the behavior's _update.");
     static_assert(
         !std::is_polymorphic_v<B>,
         "a behavior must not have virtual functions: a struct with them "

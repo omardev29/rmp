@@ -11,7 +11,7 @@
 #   R1  no `g_` names            file state is a struct per concern: `frame.open`
 #   R2  no `kName` constants     constants are CONSTANT_CASE: `MAX_SPAWNED`
 #   R3  no `name_.x` / `name_->x`  an underscore never touches a dot or an arrow
-#   R4  no `x._name` / `x->_name`  except a call to one of the eight hooks
+#   R4  no `x._name` / `x->_name`  except a call to one of the nine hooks
 #   R5  every #define we write starts with RMP_   (a vendored library's own
 #       knobs, set in the file that configures it, are listed below by file)
 #   R6  no constant named like somebody else's macro: `PI` is raylib's, `MIN`
@@ -70,7 +70,7 @@ RULES = {
 
 # The hooks the framework calls on your type. Calling one on another object
 # (`a._collision(b)`, `behavior->_update(o, delta)`) is the one `._` allowed.
-HOOKS = {"_ready", "_update", "_late_update", "_draw", "_collision", "_end",
+HOOKS = {"_ready", "_input", "_update", "_late_update", "_draw", "_collision", "_end",
          "_suspend", "_resume"}
 
 # The two exceptions of R3 and R8: cute_tiled names a struct field `class_` (C++ cannot

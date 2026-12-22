@@ -27,6 +27,10 @@
 //
 // The argument type says which of the two you asked for, and you can see it at
 // the call site without going to look anything up.
+//
+// A scene or an object can also be TOLD, instead of asking every frame: its
+// _input() is called with an Event when something is pressed or let go, and
+// not at all when nothing is. Event, below, says who hears it.
 // ---------------------------------------------------------------------------
 
 #include <raylib.h>
@@ -35,23 +39,32 @@
 #include <array>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <string_view>
 
 namespace rmp::input {
-
-namespace detail {
 
 // Where a binding comes from. One byte, because an action holds several and
 // they are copied around by value.
 enum class Device : uint8_t { KEY, MOUSE, PAD_BUTTON, PAD_AXIS };
 
+// One key, one button or one half of a stick: what action() binds, and what
+// just_pressed() says was pressed. `code` is raylib's own number for it, so a
+// game that lets the player choose the keys keeps these three in its save.
 struct Binding {
-    Device device = Device::KEY;
-    int16_t code = 0;
+    Device device = Device::KEY; // which of the four `code` is a number of
+    int16_t code = 0; // raylib's KeyboardKey, MouseButton, GamepadButton or GamepadAxis
     // Only for PAD_AXIS: which half of the stick counts. A stick reads -1..+1
     // and an action is a boolean, so "left" is the negative half of X.
     int8_t sign = 0;
+
+    friend bool operator==(const Binding &, const Binding &) = default;
 };
+
+namespace detail {
+
+using input::Binding;
+using input::Device;
 
 // One overload per raylib enum. This is the whole dispatch: there is no runtime
 // tagging and no way to pass a MouseButton where a key was meant, because the
@@ -81,9 +94,9 @@ void define(std::string_view name, std::initializer_list<Binding> bindings);
 //
 // `sign` is -1 or +1 and says which way counts. Anything else is clamped to
 // those two, because a stick has two halves and there is no third thing to mean.
-constexpr detail::Binding stick(::GamepadAxis axis, int sign) {
-    return detail::Binding{ detail::Device::PAD_AXIS, static_cast<int16_t>(axis),
-                            static_cast<int8_t>(sign < 0 ? -1 : 1) };
+constexpr Binding stick(::GamepadAxis axis, int sign) {
+    return Binding{ Device::PAD_AXIS, static_cast<int16_t>(axis),
+                    static_cast<int8_t>(sign < 0 ? -1 : 1) };
 }
 
 // Define an action. At least one binding — an action with none is a mistake the
@@ -119,6 +132,11 @@ void action(std::string_view name, First first, Rest... rest) {
 // just_pressed("jump"), and Space let go while W is still down no
 // just_released.
 //
+// A tap shorter than a frame is a tap all the same: just_pressed() and
+// just_released() both say so, in the one frame it all happened in, and
+// pressed() is already false. (On a gamepad, and on iOS, what is over before
+// the frame looks was never seen.)
+//
 // An action nobody has defined answers false and says so once, rather than
 // every frame for the rest of the run.
 // ---------------------------------------------------------------------------
@@ -138,6 +156,21 @@ bool just_pressed(::GamepadButton button);
 bool just_released(::KeyboardKey key);
 bool just_released(::MouseButton button);
 bool just_released(::GamepadButton button);
+
+// Whatever was pressed this frame, or nothing: a key, a mouse button, a gamepad
+// button or a stick pushed past its dead zone. Routed like an action, so the
+// click on a "Cancel" button is not the answer. The two screens it is for:
+//
+//     if (rmp::input::just_pressed()) start();       // "press any key"
+//
+//     if (const auto chosen = rmp::input::just_pressed())
+//         rmp::input::action("jump", *chosen);       // "press the new key"
+std::optional<Binding> just_pressed();
+
+// Is the player on the gamepad? True once a button or a stick of it moves, and
+// false again at the first key, click, turn of the wheel or move of the mouse:
+// which of the two pictures to draw beside "Jump".
+bool using_gamepad();
 
 // The raw position of an analogue axis, -1..+1, with the dead zone applied. A
 // stick that reports past its end reads its end, and one that reports
@@ -202,6 +235,90 @@ Vector2 pointer_delta(); // how far it moved since the last frame, in pixels
 bool pointer_down();
 bool pointer_pressed();
 bool pointer_released();
+// How far the wheel turned this frame, in notches: up is positive, 0 is not at
+// all, and a touchpad gives fractions. 0 too while something above has the
+// pointer, so a list that scrolls does not zoom the camera with it; raylib's
+// GetMouseWheelMove() is the one that never asks.
+//
+//     camera.zoom *= 1 + 0.1f * rmp::input::wheel();
+float wheel();
+
+// ---------------------------------------------------------------------------
+// Being told: _input()
+//
+// A scene and an object have a hook that is called when something happens, and
+// only then:
+//
+//     void _input(const rmp::input::Event &event) override {
+//         if (event.just_pressed("jump") && on_floor) velocity.y = -600;
+//     }
+//
+// One call for each key, button, half of a stick or turn of the wheel, before
+// the frame's _update(), in the order the keys went down. What is held --
+// walking, aiming -- is not an event: that is vector() and pressed(), in
+// _update(). Nor is the mouse moving.
+//
+// WHO HEARS IT, from the front of the screen to the back: rmp::ui first, which
+// keeps a press on one of its controls, or typed into a text field, and then
+// nobody else hears that press or its release; the objects of the top scene,
+// the one drawn last first; that scene; and, only while it has input_below, the
+// scenes below in the same order. consume() stops it where it is. A scene that
+// is not being updated hears nothing.
+//
+// It says the same as the functions above do in _update(), and either is a
+// fine place for a jump: a press seen here is a just_pressed() there. A game
+// with no scenes (RMP_ENTRY_POINT) has only those.
+// ---------------------------------------------------------------------------
+
+namespace detail {
+class Delivery;
+} // namespace detail
+
+// One press or one release. It is good for the call it came in, and cannot be
+// copied out of it.
+class Event {
+public:
+    ~Event() = default;
+    Event(const Event &) = delete;
+    Event &operator=(const Event &) = delete;
+
+    // Did this one start the action, or end it? As just_pressed("jump") says
+    // it: Space going down while W holds the same jump starts nothing.
+    [[nodiscard]] bool just_pressed(std::string_view name) const;
+    [[nodiscard]] bool just_released(std::string_view name) const;
+
+    // Is it this key or this button, going down or coming up?
+    [[nodiscard]] bool just_pressed(::KeyboardKey key) const;
+    [[nodiscard]] bool just_pressed(::MouseButton button) const;
+    [[nodiscard]] bool just_pressed(::GamepadButton button) const;
+    [[nodiscard]] bool just_released(::KeyboardKey key) const;
+    [[nodiscard]] bool just_released(::MouseButton button) const;
+    [[nodiscard]] bool just_released(::GamepadButton button) const;
+
+    // What went down, whatever it is, or nothing when this is a release or the
+    // wheel: just_pressed() above, for "press any key" and "press the new key".
+    [[nodiscard]] std::optional<Binding> just_pressed() const;
+
+    // How far the wheel turned, up positive, or 0 when this is not the wheel.
+    [[nodiscard]] float wheel() const { return _wheel; }
+
+    // Nobody after this one hears it: the card on top takes the click, and the
+    // one under it never knows. It is about _input() alone -- on_click and what
+    // _update() asks answer as they always do.
+    void consume() const { _consumed = true; }
+
+private:
+    friend class detail::Delivery; // src/rmp/input/input_internal.h
+    Event(const Binding &what, bool down, float wheel)
+        : _what(what), _wheel(wheel), _down(down) {}
+
+    [[nodiscard]] bool was_consumed() const { return _consumed; }
+
+    Binding _what;
+    float _wheel = 0;
+    bool _down = false;
+    mutable bool _consumed = false;
+};
 
 // ---------------------------------------------------------------------------
 // Escape hatches
@@ -250,6 +367,16 @@ struct DeviceState {
     std::array<bool, PAD_BUTTONS> pad{};
     std::array<float, AXES> axes{};
     Vector2 pointer = { 0, 0 };
+
+    // What happened since the sample before, emptied before each one: how far
+    // the wheel turned, the keys that went down, in order, and how many times
+    // each mouse button did. What is down now cannot show a press that is
+    // already over; these can.
+    static constexpr int QUEUE = 16;
+    float wheel = 0;
+    std::array<int16_t, QUEUE> queue{};
+    int queued = 0;
+    std::array<uint8_t, MOUSE_BUTTONS> clicks{};
 };
 
 // The provider. Replace it and there is no raylib underneath any more, which is

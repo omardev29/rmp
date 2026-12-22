@@ -1550,9 +1550,10 @@ if(BUILD_TESTS)
   # was written, built and reported green while never having been in the binary.
   file(GLOB UNIT_TEST_SOURCES CONFIGURE_DEPENDS
        "${CMAKE_CURRENT_SOURCE_DIR}/tests/*_test.cpp")
-  # The two UI tests with a main() of their own, built under BUILD_UI_TESTS.
+  # The three tests with a main() of their own, built under BUILD_UI_TESTS.
   list(REMOVE_ITEM UNIT_TEST_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_layout_test.cpp"
-       "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_render_test.cpp")
+       "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_render_test.cpp"
+       "${CMAKE_CURRENT_SOURCE_DIR}/tests/input_tap_test.cpp")
 endif()
 # A game made with `rmp new` has tests/smoke_test.h and no tests, and its copy
 # of CMakePresets.json still has the `lint` preset, which asks for them: with
@@ -1581,12 +1582,12 @@ if(BUILD_TESTS AND UNIT_TEST_SOURCES)
     set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/tests/rlsw_sample.c"
       PROPERTIES COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
   endif()
-  # SYSTEM for doctest, so its 9 000 lines of macros are not ours to fix.
   # Flecs on several threads, tests/flecs_test.cpp: our patches to it.
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/flecs_test.cpp")
     rmp_flecs_library("${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(unit_test PRIVATE flecs)
   endif()
+  # SYSTEM for doctest, so its 9 000 lines of macros are not ours to fix.
   target_include_directories(unit_test SYSTEM PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/doctest"
   )
@@ -1698,6 +1699,24 @@ if(BUILD_UI_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_render_test.c
   rmp_link_framework(ui_render_test)
   rmp_apply_compile_flags(ui_render_test)
   rmp_apply_warnings(ui_render_test)
+endif()
+
+# And the keys and the mouse of a real window: taps that begin and end between
+# two frames, sent through the X server (tests/x11_hand.c).
+if(BUILD_UI_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/input_tap_test.cpp")
+  add_executable(input_tap_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/input_tap_test.cpp"
+                                "${CMAKE_CURRENT_SOURCE_DIR}/tests/x11_hand.c")
+  set_property(TARGET input_tap_test PROPERTY CXX_STANDARD 20)
+  rmp_link_framework(input_tap_test)
+  rmp_apply_compile_flags(input_tap_test)
+  rmp_apply_warnings(input_tap_test)
+  if(UNIX AND NOT APPLE)
+    find_package(X11 QUIET)
+    if(X11_FOUND)
+      target_compile_definitions(input_tap_test PRIVATE RMP_TEST_X11=1)
+      target_link_libraries(input_tap_test PRIVATE ${X11_X11_LIB})
+    endif()
+  endif()
 endif()
 
 # Remove the generated pack (e.g. to fall back to loose files in dev).

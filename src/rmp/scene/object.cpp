@@ -31,6 +31,7 @@
 #include <rmp/scene.h>
 
 #include "../assets/animation_internal.h"
+#include "../input/input_internal.h"
 #include "../internal.h"
 #include "object_internal.h"
 #include "../tilemap/tilemap_internal.h" // smallest_cell, for the steps through the map
@@ -42,6 +43,7 @@
 #include <cstdlib>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -70,6 +72,8 @@ struct Cell {
 struct SceneObjects {
     const Scene *scene = nullptr;
     std::vector<unsigned> indices;
+    // Of those, the ones whose type has an _input(): all that a key costs.
+    std::vector<unsigned> listeners;
 };
 
 // A few distinct layer masks and a small set of players cover the common case.
@@ -122,6 +126,8 @@ struct {
     std::vector<unsigned> pending_free;
     // Scratch, reused every draw pass so the sort does not allocate every frame.
     std::vector<Object *> draw_order;
+    // And the listeners', in the same order, while one of them hears.
+    std::vector<Object *> hearing;
     // Every point at which the framework knows the world may have changed shape
     // or moved. See world_version() in object_internal.h for what reads it.
     unsigned world_version = 1;
@@ -140,7 +146,7 @@ std::vector<unsigned> *indices_for(const Scene *scene) {
 
 std::vector<unsigned> &indices_for_or_add(const Scene *scene) {
     if (std::vector<unsigned> *found = indices_for(scene)) return *found;
-    pool.by_scene.push_back(SceneObjects{ scene, {} });
+    pool.by_scene.push_back(SceneObjects{ .scene = scene });
     return pool.by_scene.back().indices;
 }
 
@@ -506,7 +512,8 @@ void Object::destroy() {
 // Scene's half
 // ---------------------------------------------------------------------------
 
-Object &Scene::detail_spawn(std::unique_ptr<Object> owned, const ObjectOptions &options) {
+Object &Scene::detail_spawn(std::unique_ptr<Object> owned, const ObjectOptions &options,
+                            const bool hears) {
     Object *made = owned.get(); // non-owning; the slot below takes `owned`
     // Past a Spawner's max_alive, inside its on_spawn: inert (issue #92). The
     // caller gets an object to write to; nothing is added, drawn or readied.
@@ -544,6 +551,9 @@ Object &Scene::detail_spawn(std::unique_ptr<Object> owned, const ObjectOptions &
     take_options(*made, options);
 
     indices_for_or_add(this).push_back(index);
+    if (hears)
+        std::ranges::find(pool.by_scene, this, &SceneObjects::scene)
+            ->listeners.push_back(index);
     objects::detail::bump_world_version();
     made->_ready();
     // The object as the scene keeps it, read again: _ready() may have spawned
@@ -911,7 +921,47 @@ struct MagnetScope {
     }
 };
 
+// The order a scene is drawn in, back to front: by layer, and by creation in one.
+void sort_by_layer(std::vector<Object *> &list) {
+    // Stable, so that objects on the same layer keep creation order. That is
+    // the documented tie-break and it is the one that makes a scene look the
+    // same twice.
+    //
+    // WARNING -- OPTIMISED, see src/rmp/CLAUDE.md ("The draw order"): the list
+    // is built in creation order, so when no layer is out of order it already
+    // IS what the stable sort would give, and the sort is skipped. That holds
+    // only while `by_layer` is the sort's one comparison and the list is built
+    // in creation order: a second key, or another order of building, has to
+    // take the check out too. "the draw order is the stable sort by layer"
+    // (scene_test.cpp) holds it.
+    const auto by_layer = [](const Object *a, const Object *b) {
+        return a->layer < b->layer;
+    };
+    if (!std::ranges::is_sorted(list, by_layer)) std::ranges::stable_sort(list, by_layer);
+}
+
 } // namespace
+
+bool has_listeners(const Scene &scene) {
+    const auto entry = std::ranges::find(pool.by_scene, &scene, &SceneObjects::scene);
+    return entry != pool.by_scene.end() && !entry->listeners.empty();
+}
+
+void input(const Scene &scene, const rmp::input::detail::Delivery &turn) {
+    const auto entry = std::ranges::find(pool.by_scene, &scene, &SceneObjects::scene);
+    if (entry == pool.by_scene.end() || entry->listeners.empty()) return;
+    // A list of its own, because _input() is the game's code and may spawn. The
+    // objects stay where they are until collect(), at the end of the frame.
+    pool.hearing.clear();
+    for (const unsigned index : entry->listeners)
+        pool.hearing.push_back(pool.slots[index].object.get());
+    sort_by_layer(pool.hearing);
+    // The one drawn last is in front of the others.
+    for (const auto &object : std::views::reverse(pool.hearing)) {
+        if (object->alive()) object->_input(turn.event());
+        if (turn.consumed()) return;
+    }
+}
 
 void update(const Scene &scene, float delta) {
     const std::vector<unsigned> *start = indices_for(&scene);
@@ -1164,22 +1214,7 @@ const std::vector<Object *> &draw_order(const Scene &scene) {
         if (object->alive() && object->visible) pool.draw_order.push_back(object);
     }
 
-    // Stable, so that objects on the same layer keep creation order. That is
-    // the documented tie-break and it is the one that makes a scene look the
-    // same twice.
-    //
-    // WARNING -- OPTIMISED, see src/rmp/CLAUDE.md ("The draw order"): the list
-    // is built in creation order, so when no layer is out of order it already
-    // IS what the stable sort would give, and the sort is skipped. That holds
-    // only while `by_layer` is the sort's one comparison and the list is built
-    // in creation order: a second key, or another order of building, has to
-    // take the check out too. "the draw order is the stable sort by layer"
-    // (scene_test.cpp) holds it.
-    const auto by_layer = [](const Object *a, const Object *b) {
-        return a->layer < b->layer;
-    };
-    if (!std::ranges::is_sorted(pool.draw_order, by_layer))
-        std::ranges::stable_sort(pool.draw_order, by_layer);
+    sort_by_layer(pool.draw_order);
     return pool.draw_order;
 }
 
@@ -1345,11 +1380,12 @@ void collect() {
     // rather than per destruction, because a wave of bullets dying together is
     // the normal case and one pass is cheaper than fifty erases.
     for (SceneObjects &entry : pool.by_scene) {
-        const auto gone = std::ranges::remove_if(entry.indices, [](unsigned index) {
+        const auto freed = [](unsigned index) {
             const Cell *slot = slot_at(index);
             return slot == nullptr || !slot->occupied;
-        });
-        entry.indices.erase(gone.begin(), gone.end());
+        };
+        std::erase_if(entry.indices, freed);
+        std::erase_if(entry.listeners, freed);
     }
     bump_world_version();
 }
@@ -1381,6 +1417,7 @@ void reset_for_tests() {
     pool.by_scene.clear();
     pool.pending_free.clear();
     pool.draw_order.clear();
+    pool.hearing.clear();
     pool.free_slots.clear();
     pool.slots.clear();
     bump_world_version();

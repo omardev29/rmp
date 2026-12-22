@@ -8,6 +8,7 @@
 // ===========================================================================
 
 #include "internal.h"
+#include "../input/input_internal.h"
 #include "../internal.h"
 #include "../scene/scene_internal.h" // running(): whose frame this is, RMP_GAME's or the runner's
 #include "../text/text_internal.h" // the language's font, when the UI starts
@@ -1387,10 +1388,20 @@ Clay_Dimensions measure_piece(Clay_StringSlice text, std::uint16_t font_id, floa
     return measure_text(ui_font(size, font_id), text, size);
 }
 
+namespace {
+struct {
+    unsigned int presses = 0; // of the left button, as raylib counts them
+} clicked;
+} // namespace
+
 void pointer_from_raylib(Clay_Vector2 &position, bool &down) {
     const Vector2 p = GetMousePosition();
     position = Clay_Vector2{ p.x, p.y };
-    down = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    // A click that was over before this frame looked is held for the frame, and
+    // comes up in the next: a button sees a press and a release of any other.
+    const unsigned int presses = rmp::input::detail::mouse_press_count(MOUSE_BUTTON_LEFT);
+    down = IsMouseButtonDown(MOUSE_BUTTON_LEFT) || presses > clicked.presses;
+    clicked.presses = presses;
 }
 
 // Down/Up on the keyboard, the d-pad, or the left stick pushed far enough to
@@ -1400,8 +1411,13 @@ void pointer_from_raylib(Clay_Vector2 &position, bool &down) {
 // gamepad -- everything else works from the NavState it fills in. What the
 // keys and the pad mean is nav_from_keys() and nav_from_pad(), in internal.h.
 void nav_from_raylib(NavState &out) {
-    const auto down = [](int key) { return IsKeyDown(key); };
-    const auto pressed = [](int key) { return IsKeyPressed(key); };
+    // Or tapped since the last frame, and already up: held for this one.
+    const auto down = [](int key) {
+        return IsKeyDown(key) || rmp::input::detail::key_went_down(key);
+    };
+    const auto pressed = [](int key) {
+        return IsKeyPressed(key) || rmp::input::detail::key_went_down(key);
+    };
     const auto pad = [](int &x, int &y, bool &submit, bool &cancel) {
         if (!IsGamepadAvailable(0)) return;
         nav_from_pad([](int button) { return IsGamepadButtonDown(0, button); },
@@ -1422,7 +1438,8 @@ void typed_from_raylib(Typed &out) {
     while ((c = GetCharPressed()) != 0) {
         if (out.count < MAX_TYPED) out.codepoints[static_cast<size_t>(out.count++)] = c;
     }
-    if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE))
+    if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE) ||
+        rmp::input::detail::key_went_down(KEY_BACKSPACE))
         out.backspaces = 1;
 }
 
