@@ -73,10 +73,11 @@ RULES = {
 HOOKS = {"_ready", "_update", "_late_update", "_draw", "_collision", "_end",
          "_suspend", "_resume"}
 
-# R3's single exception: cute_tiled names a struct field `class_` (C++ cannot
-# have `class`), and tilemap.cpp reads `layer->class_.ptr`. It is not ours to
-# rename.
-FOREIGN_TRAILING = {"class_"}
+# The two exceptions of R3 and R8: cute_tiled names a struct field `class_` (C++ cannot
+# have `class`), and tilemap.cpp reads `layer->class_.ptr`; Flecs names every
+# function of its OS API with one, and tests/flecs_test.cpp stands in for its
+# `ecs_os_api.cond_wait_`. Neither is ours to rename.
+FOREIGN_TRAILING = {"class_", "cond_wait_"}
 
 # R5: a vendored library is configured by #defining ITS names, in the one file
 # that compiles it. Listed by file, so the same name anywhere else still fails.

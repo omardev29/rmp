@@ -1091,7 +1091,7 @@ here so that nobody "fixes" one back.
   calls). The object model stays what the framework is for (Omar, 2026-12-18,
   above); this is the way out of it for the games that need one.
   **Flecs is in the framework, compiled only into the game that asks**:
-  `thirdparty/flecs` (4.2.0, unmodified, pinned, MIT) is built by
+  `thirdparty/flecs` (4.2.0, MIT, patched: below) is built by
   `cmake/flecs.cmake` into a game whose `.toml` says `[ecs] flecs = true` --
   on every target, raymob's and the iOS project's builds included -- and into
   an example whose code includes `<flecs.h>`; its core addons always
@@ -1099,7 +1099,14 @@ here so that nobody "fixes" one back.
   flecs.dev explorer reads in a desktop's debug build alone
   (`FLECS_DEBUG_ADDONS`); a game that includes it without asking is stopped
   at configure with the lines to write. EnTT is the docs', through
-  `game.cmake`. `examples/ecs/` holds both ways: arrays of the STL
+  `game.cmake`. **Our copy of Flecs is patched where its threads were wrong**
+  (Omar, 2026-12-22; `thirdparty/flecs/PATCHES.md`): a `multi_threaded()`
+  system with `order_by()` had every worker sort the same table and crashed, a
+  worker that woke with nobody calling it ran a frame twice, and two data races
+  were ThreadSanitizer's to report. The main thread sorts and keeps a query's
+  books now, and every wait asks why it woke; `tests/flecs_test.cpp` holds two,
+  four and seven threads to what one makes of the same world.
+  `examples/ecs/` holds both ways: arrays of the STL
   (`01_crowd`) and Flecs on four threads (`02_flecs`), played by e2e scripts.
   On the web Flecs has threads where the game asks for them (`[web]
   threads`, next): without them a thread cannot start, and Flecs stops the
@@ -1301,12 +1308,11 @@ here so that nobody "fixes" one back.
   TSan on GitHub's kernels, so the run is under `setarch -R`, and its job in
   `deep.yml` alone runs its container with `--security-opt
   seccomp=unconfined`, which lets that personality() call through.
-  Flecs races with itself there: under TSan alone its statistics are counted
-  atomically (`FLECS_ACCURATE_COUNTERS`, `cmake/flecs.cmake`), and the two
-  races left are suppressed by the function that touches the memory
-  (`race_top:`, `cmake/sanitizer_hooks.c`), each with its reason, so a race in
-  a system of the game is still reported; a suppression names a function of a
-  vendored library, never one of ours (Omar, 2026-12-22).
+  Flecs's statistics are counted atomically there, and there alone
+  (`FLECS_ACCURATE_COUNTERS`, `cmake/flecs.cmake`); its other races are fixed
+  in it (above), so nothing is suppressed. A suppression that ever comes names,
+  with `race_top:`, a function of a vendored library, never one of ours
+  (Omar, 2026-12-22).
   `tests/race_canary.cpp` is the probe that it reports a race in our code
   (`tests/sanitize_test.cpp`) -- a program of its own: a thread in
   `sanitizer_canary` made its LeakSanitizer probe miss its leak at half the

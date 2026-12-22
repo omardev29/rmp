@@ -2049,6 +2049,10 @@ typedef struct ecs_query_cache_allocators_t {
 } ecs_query_cache_allocators_t;
 
 /** Query that is automatically matched against tables */
+/* PATCHED (rmp): set on a system's iterator on every thread but the main one.
+ * They all walk the same tables, so one of them keeps the books. */
+#define EcsIterOtherWorker (1u << 30u)
+
 struct ecs_query_cache_t {
     /* Uncached query used to populate the cache */
     ecs_query_t *query;
@@ -2090,6 +2094,7 @@ struct ecs_query_cache_t {
     int32_t parent_table_count;
     int32_t match_count;             /* How often have tables been (un)matched */
     int32_t prev_match_count;        /* Track if sorting is needed */
+    bool on_workers;                 /* PATCHED (rmp): sorted, and being walked by every worker */
     
     ecs_entity_t entity;             /* Entity associated with query */
 
@@ -4124,6 +4129,8 @@ struct ecs_world_t {
     ecs_os_mutex_t sync_mutex;       /* Mutex for job_cond */
     int32_t workers_running;         /* Number of threads running */
     int32_t workers_waiting;         /* Number of workers waiting on sync */
+    int32_t workers_round;           /* PATCHED (rmp): one more each time the workers are let go */
+    bool workers_quit;               /* PATCHED (rmp): both under sync_mutex */
     ecs_pipeline_state_t* pq;        /* Pointer to the pipeline for the workers to execute */
     bool workers_use_task_api;       /* Workers are short-lived tasks, not long-running threads */
 
@@ -63526,6 +63533,7 @@ static bool flecs_pipeline_build(
     bool immediate = false;
     bool first = true;
 
+    bool after_sorted = false; /* PATCHED (rmp) */
     /* Iterate systems in pipeline, add ops for running / merging */
     while (ecs_query_next(&it)) {
         EcsPoly *poly = flecs_pipeline_term_system(&it);
@@ -63558,6 +63566,16 @@ static bool flecs_pipeline_build(
                     needs_merge = true;
                     immediate = sys->immediate;
                 }
+
+                /* PATCHED (rmp): a sorted walk has a turn of its own. The main
+                 * thread sorts after what the systems before it wrote, and it
+                 * gives an entity to another worker than they do. */
+                bool sorted = multi_threaded && flecs_query_impl(q)->cache &&
+                    flecs_query_impl(q)->cache->order_by_callback;
+                if (sorted || after_sorted) {
+                    needs_merge = true;
+                }
+                after_sorted = sorted;
             }
 
             if (immediate) {
@@ -63815,6 +63833,28 @@ int32_t flecs_run_pipeline_ops(
     return i - 1;
 }
 
+/* PATCHED (rmp): the main thread alone sorts the queries the workers are about
+ * to walk and marks them seen, which each worker did for itself, at once. */
+static void flecs_pipeline_on_workers(
+    ecs_world_t *world,
+    const ecs_pipeline_state_t *pq,
+    int32_t from,
+    int32_t to,
+    bool on_workers)
+{
+    ecs_system_t **systems = ecs_vec_first_t(&pq->systems, ecs_system_t*);
+    for (; from < to; from ++) {
+        ecs_query_impl_t *impl = flecs_query_impl(systems[from]->query);
+        if (impl->cache) {
+            if (on_workers) {
+                flecs_query_cache_sort_tables(world, impl);
+                impl->cache->prev_match_count = impl->cache->match_count;
+            }
+            impl->cache->on_workers = on_workers;
+        }
+    }
+}
+
 void flecs_run_pipeline(
     ecs_world_t *world,
     ecs_pipeline_state_t *pq,
@@ -63852,6 +63892,11 @@ void flecs_run_pipeline(
 
         pq->immediate = immediate;
 
+        int32_t from = pq->cur_i, to = pq->cur_op->offset + pq->cur_op->count;
+        if (op_multi_threaded) { /* PATCHED (rmp) */
+            flecs_pipeline_on_workers(world, pq, from, to, true);
+        }
+
         if (!immediate) {
             ecs_readonly_begin(world, multi_threaded);
         } else {
@@ -63881,6 +63926,7 @@ void flecs_run_pipeline(
 
         if (op_multi_threaded) {
             flecs_wait_for_sync(world);
+            flecs_pipeline_on_workers(world, pq, from, to, false); /* PATCHED (rmp) */
         }
 
         if (!immediate) {
@@ -64235,13 +64281,25 @@ void FlecsPipelineImport(
 
 #ifdef FLECS_PIPELINE
 
+/* PATCHED (rmp): wait until the main thread lets the workers go, a wake-up
+ * nobody asked for included; false when they are to quit. Under sync_mutex. */
+static bool flecs_wait_for_round(
+    ecs_world_t* world)
+{
+    int32_t round = world->workers_round;
+    while (world->workers_round == round) {
+        ecs_os_cond_wait(world->worker_cond, world->sync_mutex);
+    }
+    return !world->workers_quit;
+}
+
 /* Synchronize workers */
-static void flecs_sync_worker(
+static bool flecs_sync_worker(
     ecs_world_t* world)
 {
     int32_t stage_count = ecs_get_stage_count(world);
     if (stage_count <= 1) {
-        return;
+        return false;
     }
 
     /* Signal that thread is waiting */
@@ -64252,8 +64310,9 @@ static void flecs_sync_worker(
     }
 
     /* Wait until main thread signals that thread can continue */
-    ecs_os_cond_wait(world->worker_cond, world->sync_mutex);
+    bool go = flecs_wait_for_round(world); /* PATCHED (rmp) */
     ecs_os_mutex_unlock(world->sync_mutex);
+    return go;
 }
 
 /* Worker thread */
@@ -64270,14 +64329,12 @@ static void* flecs_worker(void *arg) {
      * workers are ready */
     ecs_os_mutex_lock(world->sync_mutex);
     world->workers_running ++;
+    ecs_os_cond_signal(world->sync_cond); /* PATCHED (rmp): the main thread waits for it */
 
-    if (!(world->flags & EcsWorldQuitWorkers)) {
-        ecs_os_cond_wait(world->worker_cond, world->sync_mutex);
-    }
-
+    bool go = flecs_wait_for_round(world); /* PATCHED (rmp) */
     ecs_os_mutex_unlock(world->sync_mutex);
 
-    while (!(world->flags & EcsWorldQuitWorkers)) {
+    while (go) {
         ecs_entity_t old_scope = ecs_set_scope((ecs_world_t*)stage, 0);
 
         ecs_dbg_3("worker %d: run", stage->id);
@@ -64286,7 +64343,7 @@ static void* flecs_worker(void *arg) {
 
         ecs_set_scope((ecs_world_t*)stage, old_scope);
 
-        flecs_sync_worker(world);
+        go = flecs_sync_worker(world);
     }
 
     ecs_dbg_2("worker %d: finalizing", stage->id);
@@ -64351,15 +64408,12 @@ static void flecs_wait_for_workers(
         return;
     }
 
-    bool wait = true;
-    do {
-        ecs_os_mutex_lock(world->sync_mutex);
-        if (world->workers_running == (stage_count - 1)) {
-            wait = false;
-        }
-
-        ecs_os_mutex_unlock(world->sync_mutex);
-    } while (wait);
+    /* PATCHED (rmp): asleep, and not asking again and again */
+    ecs_os_mutex_lock(world->sync_mutex);
+    while (world->workers_running != (stage_count - 1)) {
+        ecs_os_cond_wait(world->sync_cond, world->sync_mutex);
+    }
+    ecs_os_mutex_unlock(world->sync_mutex);
 }
 
 /* Wait until all threads are waiting on sync point */
@@ -64374,7 +64428,7 @@ void flecs_wait_for_sync(
     ecs_dbg_3("#[bold]pipeline: waiting for worker sync");
 
     ecs_os_mutex_lock(world->sync_mutex);
-    if (world->workers_waiting != (stage_count - 1)) {
+    while (world->workers_waiting != (stage_count - 1)) { /* PATCHED (rmp) */
         ecs_os_cond_wait(world->sync_cond, world->sync_mutex);
     }
 
@@ -64399,6 +64453,7 @@ void flecs_signal_workers(
 
     ecs_dbg_3("#[bold]pipeline: signal workers");
     ecs_os_mutex_lock(world->sync_mutex);
+    world->workers_round ++; /* PATCHED (rmp) */
     ecs_os_cond_broadcast(world->worker_cond);
     ecs_os_mutex_unlock(world->sync_mutex);
 }
@@ -64429,7 +64484,9 @@ void flecs_join_worker_threads(
     flecs_wait_for_workers(world);
 
     /* Signal threads should quit */
-    world->flags |= EcsWorldQuitWorkers;
+    ecs_os_mutex_lock(world->sync_mutex);
+    world->workers_quit = true; /* PATCHED (rmp) */
+    ecs_os_mutex_unlock(world->sync_mutex);
     flecs_signal_workers(world);
 
     /* Join all threads with main */
@@ -64444,7 +64501,7 @@ void flecs_join_worker_threads(
         stage->thread = 0;
     }
 
-    world->flags &= ~EcsWorldQuitWorkers;
+    world->workers_quit = false; /* PATCHED (rmp) */
     ecs_assert(world->workers_running == 0, ECS_INTERNAL_ERROR, NULL);
 }
 
@@ -76734,6 +76791,7 @@ ecs_entity_t flecs_run_system(
 #endif
 
     if (stage_count > 1 && system_data->multi_threaded) {
+        if (stage_index) qit.flags |= EcsIterOtherWorker; /* PATCHED (rmp) */
         wit = ecs_worker_iter(it, stage_index, stage_count);
         it = &wit;
     }
@@ -77911,13 +77969,17 @@ void flecs_query_cache_iter_init(
     /* If query uses order_by, iterate the array with ordered table slices. */
     if (cache->order_by_callback) {
         /* Check if query needs sorting. */
-        flecs_query_cache_sort_tables(it->world, impl);
+        if (!cache->on_workers) { /* PATCHED (rmp) */
+            flecs_query_cache_sort_tables(it->world, impl);
+        }
         qit->tables = &cache->table_slices;
         qit->all_tables = qit->tables;
         qit->group = NULL;
     }
 
-    cache->prev_match_count = cache->match_count;
+    if (!cache->on_workers) { /* PATCHED (rmp) */
+        cache->prev_match_count = cache->match_count;
+    }
 }
 
 /* Find next match in cache. This function is called for non-trivial caches and
@@ -77965,7 +78027,8 @@ static ecs_query_cache_match_t* flecs_query_cache_next(
         ecs_table_t *table = qm->base.table;
         if (!ecs_table_count(table)) {
             if (!(always_match_empty || (it->flags & EcsIterMatchEmptyTables))) {
-                if (ctx->query->pub.flags & EcsQueryHasChangeDetection) {
+                if ((ctx->query->pub.flags & EcsQueryHasChangeDetection) &&
+                    !(it->flags & EcsIterOtherWorker)) { /* PATCHED (rmp) */
                     ecs_query_impl_t *impl = flecs_query_impl(it->query);
                     flecs_query_sync_match_monitor(impl, qm);
 
@@ -85024,7 +85087,7 @@ static void flecs_query_change_detection(
     ecs_query_impl_t *impl)
 {
     /* Change detection */
-    if (!(it->flags & EcsIterSkip)) {
+    if (!(it->flags & (EcsIterSkip|EcsIterOtherWorker))) { /* PATCHED (rmp) */
         /* Mark table columns that are written to dirty */
         flecs_query_mark_fields_dirty(impl, it);
         if (qit->elem) {
@@ -85399,10 +85462,11 @@ bool ecs_query_next(
 
     /* Done iterating */
 #ifdef FLECS_CACHED_QUERIES
-    if (impl->pub.write_fields & impl->pub.fixed_fields) {
+    bool books = !(it->flags & EcsIterOtherWorker); /* PATCHED (rmp) */
+    if (books && (impl->pub.write_fields & impl->pub.fixed_fields)) {
         flecs_query_mark_fixed_fields_dirty(impl, it);
     }
-    if (ctx.query->monitor) {
+    if (books && ctx.query->monitor) {
         flecs_query_update_fixed_monitor(
             ECS_CONST_CAST(ecs_query_impl_t*, ctx.query));
     }
@@ -92279,7 +92343,7 @@ static int flecs_add_member_to_struct(
             "the base of other structs", name);
         ecs_vec_init_if_t(&s->members, ecs_member_t);
         ecs_member_t *elem = ecs_vec_append_t(NULL, &s->members, ecs_member_t);
-        elem->name = NULL;
+        ecs_os_zeromem(elem); /* PATCHED (rmp) */
         flecs_set_struct_member(elem, member_entity, &m, unit);
         count ++;
     }

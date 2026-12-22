@@ -7067,17 +7067,17 @@ class SanitizerSuppressionsTest(unittest.TestCase):
         self.assertEqual(lsan_suppressions(source), ["leak:libX11.so", "leak:libGLX_mesa.so"])
 
     def test_a_race_is_suppressed_in_a_vendored_function_alone(self):
+        """None is, today; the check of one that comes is held to the mistakes
+        it is for."""
         vendored = (REPO / "thirdparty" / "flecs" / "flecs.c").read_text()
         ours = "\n".join((REPO / p).read_text(errors="replace") for p in our_paths()
                          if p.startswith(("src/", "include/", "examples/", "tests/"))
                          and p.endswith((".c", ".cpp", ".h")))
         lines = lsan_suppressions(self.HOOKS, "tsan")
-        self.assertEqual(lines, ["race_top:flecs_worker",
-                                 "race_top:flecs_query_cache_iter_init"])
+        self.assertEqual(lines, [])
         self.assertEqual(tsan_suppression_problems(lines, vendored, ours), [])
-        body = self.HOOKS[self.HOOKS.index("__tsan_default_suppressions(void) {"):]
-        for line in lines:
-            self.assertRegex(body[body.index(line):].split("\n")[0], r"/\* .+ \*/")
+        self.assertEqual(tsan_suppression_problems(["race_top:flecs_query_cache_iter_init"],
+                                                   vendored, ours), [])
         for bad, said in (("race:flecs_worker", "not race_top:"),
                           ("race_top:flecs_*", "not race_top:"),
                           ("race_top:flecs", "not race_top:"),
@@ -7086,6 +7086,27 @@ class SanitizerSuppressionsTest(unittest.TestCase):
                           ("called_from_lib:libflecs.so", "not race_top:")):
             with self.subTest(line=bad):
                 self.assertIn(said, "\n".join(tsan_suppression_problems([bad], vendored, ours)))
+
+    def test_every_patch_of_flecs_is_written_down_where_it_is(self):
+        """thirdparty/flecs/PATCHES.md names the line of each PATCHED mark in
+        flecs.c, and each mark is under a line it names: the record that says
+        what to do again when Flecs is bumped."""
+        def problems(source, record):
+            marks = [n for n, line in enumerate(source.splitlines(), 1)
+                     if "PATCHED (rmp)" in line]
+            named = [int(n) for row in re.findall(r"^\| ([\d, ]+) \|", record, re.M)
+                     for n in row.split(",")]
+            return ([f"line {n} is named and has no mark" for n in named
+                     if not any(abs(n - m) <= 3 for m in marks)] +
+                    [f"the mark at line {m} is in no row" for m in marks
+                     if not any(abs(n - m) <= 12 for n in named)])
+        flecs = REPO / "thirdparty" / "flecs"
+        source, record = (flecs / "flecs.c").read_text(), (flecs / "PATCHES.md").read_text()
+        self.assertGreater(source.count("PATCHED (rmp)"), 15)
+        self.assertEqual(problems(source, record), [])
+        self.assertTrue(problems("\n" * 40 + source, record))
+        self.assertTrue(problems(source, re.sub(r"^\| 2097.*\n", "", record, flags=re.M)))
+        self.assertTrue(problems(source.replace("PATCHED (rmp)", "", 1), record))
 
     def test_every_suppression_says_which_run_found_it(self):
         body = self.HOOKS[self.HOOKS.index("__lsan_default_suppressions(void) {"):]
@@ -10201,7 +10222,7 @@ class LicenceGuardTest(unittest.TestCase):
         rows = ldb.load_rows(REPO)
         marked = {r["name"] for r in rows if r["modified"] in ("yes", "subset")}
         self.assertEqual(marked, {"raylib", "clay", "cute_tiled", "raylib-cpp", "raymob", "rlsw",
-                                  "RGFW", "tinyobj_loader_c", "yarnspinner"})
+                                  "RGFW", "tinyobj_loader_c", "yarnspinner", "flecs"})
         for r in rows:
             if r["modified"] in ("yes", "subset"):
                 with self.subTest(component=r["name"]):

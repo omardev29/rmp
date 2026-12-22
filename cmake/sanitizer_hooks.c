@@ -56,21 +56,15 @@ const char *__lsan_default_suppressions(void) {
     return "";
 }
 
-/* ThreadSanitizer suppressions: two races inside Flecs, between its own
- * threads, seen in examples/ecs/02_flecs under rmp ci nightly tsan's settings
- * (Omar, 2026-12-22). race_top and never race: the function has to be the one
- * that touches the memory, so a race in a system of the game, which Flecs
- * calls, is still reported -- `race:` would match it by the Flecs functions
- * further up its stack. Never a function of ours: tests/configure_test.py.
- * A worker that starts looks at the world's flags once more after it let go
- * of the mutex, to see whether to quit; and every worker that walks one query
- * writes the same number into the query's prev_match_count.
- * Flecs's statistics, the other fifteen reports, are counted atomically in
- * this build instead (cmake/flecs.cmake). */
+/* ThreadSanitizer suppressions: none (Omar, 2026-12-22). The two there were
+ * for a day covered races inside Flecs, which are fixed in it instead
+ * (thirdparty/flecs/PATCHES.md). One that ever comes names the function that
+ * touches the memory, `race_top:` and never `race:` -- that would match it
+ * further up the stack, and with it a race in a system of the game -- and is a
+ * vendored library's, never ours: tests/configure_test.py. */
 const char *__tsan_default_suppressions(void);
 const char *__tsan_default_suppressions(void) {
-    return "race_top:flecs_worker\n"                 /* a starting worker, the world's flags */
-           "race_top:flecs_query_cache_iter_init\n"; /* prev_match_count, one value */
+    return "";
 }
 
 /* NOLINTEND(bugprone-reserved-identifier, readability-identifier-naming) */

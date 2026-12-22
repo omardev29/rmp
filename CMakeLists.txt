@@ -1582,6 +1582,11 @@ if(BUILD_TESTS AND UNIT_TEST_SOURCES)
       PROPERTIES COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
   endif()
   # SYSTEM for doctest, so its 9 000 lines of macros are not ours to fix.
+  # Flecs on several threads, tests/flecs_test.cpp: our patches to it.
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/flecs_test.cpp")
+    rmp_flecs_library("${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(unit_test PRIVATE flecs)
+  endif()
   target_include_directories(unit_test SYSTEM PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/doctest"
   )
