@@ -1,0 +1,4 @@
+#!/bin/bash
+# esb.sh FILE OPTIONS...: ESBMC 8.9 with the framework's include paths and the few models it lacks
+T=${STUDY:?where the study was unpacked}/tree/thirdparty
+exec ${STUDY:?where the study was unpacked}/esbmc89 --idirafter ${STUDY:?where the study was unpacked}/brew/prefix/llvm@22/22.1.8/lib/clang/22/include --std c++20 -I ${STUDY:?where the study was unpacked}/es/rmpom --include-file ${STUDY:?where the study was unpacked}/es/rmpom/rmp_om.h -I ${STUDY:?where the study was unpacked}/tree/include -I ${STUDY:?where the study was unpacked}/tree/src -I ${STUDY:?where the study was unpacked}/tree/tests -I $T -I $T/raylib/src -I $T/clay -I $T/cJSON -I $T/cute_aseprite -I $T/cute_tiled -I $T/rres -I $T/flecs -I $T/raymob -D RMP_PRODUCTION_BUILD=0 -D PLATFORM_DESKTOP -D 'RMP_RESOURCES_PATH="r/"' "$@"

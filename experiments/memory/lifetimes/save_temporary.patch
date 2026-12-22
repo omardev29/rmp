@@ -1,0 +1,59 @@
+diff --git a/include/rmp/save.h b/include/rmp/save.h
+index d3e935b..dccdf98 100644
+--- a/include/rmp/save.h
++++ b/include/rmp/save.h
+@@ -139,10 +139,13 @@ public:
+     // number read from an old save, at a negative index, past the end of a
+     // list (size() appends one) -- goes nowhere and is said once: turning a
+     // number into an object behind your back would lose it.
+-    const Value &operator[](std::string_view key) const RMP_LIFETIMEBOUND;
+-    const Value &operator[](int index) const RMP_LIFETIMEBOUND;
+-    Ref operator[](std::string_view key) RMP_LIFETIMEBOUND;
+-    Ref operator[](int index) RMP_LIFETIMEBOUND;
++    const Value &operator[](std::string_view key) const & RMP_LIFETIMEBOUND;
++    const Value &operator[](int index) const & RMP_LIFETIMEBOUND;
++    Ref operator[](std::string_view key) & RMP_LIFETIMEBOUND;
++    Ref operator[](int index) & RMP_LIFETIMEBOUND;
++    // Of a temporary Value, a Value: load()["player"] is its own, and stays.
++    Value operator[](std::string_view key) &&;
++    Value operator[](int index) &&;
+ 
+     // Append. NONE becomes a list first; anything else that is not a list
+     // is left alone and said once.
+diff --git a/src/rmp/save/value.cpp b/src/rmp/save/value.cpp
+index 313b4e7..9018297 100644
+--- a/src/rmp/save/value.cpp
++++ b/src/rmp/save/value.cpp
+@@ -196,13 +196,13 @@ std::string_view Value::key(int index) const {
+     return _keys[wanted + low];
+ }
+ 
+-const Value &Value::operator[](std::string_view key) const {
++const Value &Value::operator[](std::string_view key) const & {
+     if (_type != Type::OBJECT) return none();
+     const std::size_t at = place(key);
+     return at < _keys.size() ? _items[at] : none();
+ }
+ 
+-const Value &Value::operator[](int index) const {
++const Value &Value::operator[](int index) const & {
+     if (_type != Type::LIST || index < 0 ||
+         std::cmp_greater_equal(index, _items.size())) {
+         return none();
+@@ -275,11 +275,14 @@ bool operator==(const Value &a, const Value &b) {
+ // Ref
+ // ---------------------------------------------------------------------------
+ 
+-Value::Ref Value::operator[](std::string_view key) {
++Value Value::operator[](std::string_view key) && { return std::as_const(*this)[key]; }
++Value Value::operator[](int index) && { return std::as_const(*this)[index]; }
++
++Value::Ref Value::operator[](std::string_view key) & {
+     return Ref(*this, Ref::Step{ .key = std::string(key), .index = 0, .is_key = true });
+ }
+ 
+-Value::Ref Value::operator[](int index) {
++Value::Ref Value::operator[](int index) & {
+     return Ref(*this, Ref::Step{ .key = {}, .index = index, .is_key = false });
+ }
+ 
