@@ -1266,6 +1266,55 @@ struct {
     Handle<Object> captured;
     Vector2 at{};
 } press;
+
+Placed point_at(const Vector2 at) {
+    Placed point;
+    point.kind = ShapeKind::CIRCLE;
+    point.centre = at;
+    point.radius = 0;
+    return point;
+}
+
+// The pointer went down: on what?
+void take_hold(const Scene &scene, const Vector2 at) {
+    // A new press holds nothing until it finds something, and clearing it
+    // HERE rather than only on release is what makes that true. A release can
+    // go missing -- the window loses focus mid-drag, the platform drops the up
+    // event, the UI takes the pointer for exactly that frame -- and the old
+    // capture then survived a press over empty space and fired on_click on the
+    // next release, on an object nobody had pressed.
+    press.captured = Handle<Object>();
+    // Topmost first: the last thing drawn is the first thing clicked, which is
+    // the order a player sees. draw_order() is layer then creation, so walking
+    // it backwards is exactly that.
+    const std::vector<Object *> &order = draw_order(scene);
+    for (std::size_t i = order.size(); i > 0; --i) {
+        const Object *object = order[i - 1];
+        if (!object->alive()) continue;
+        if (!Storage::has_pointer_callback(*object)) continue;
+        const Placed p = placed_of(*object);
+        if (p.kind == ShapeKind::NONE) continue;
+        Vector2 ignored{};
+        if (overlap(point_at(at), p, &ignored)) {
+            press.captured = object->handle();
+            press.at = at;
+            break;
+        }
+    }
+}
+
+// The pointer came up. A click is a press and a release on the same object,
+// which is what every UI on every platform means by one and what lets a player
+// change their mind by dragging off the thing before letting go.
+void let_go(const Vector2 at) {
+    const Ref<Object> captured = press.captured.get();
+    press.captured = Handle<Object>();
+    if (!captured) return;
+    const Placed p = placed_of(*captured);
+    Vector2 ignored{};
+    if (p.kind != ShapeKind::NONE && overlap(point_at(at), p, &ignored))
+        Storage::notify_click(*captured);
+}
 } // namespace
 
 void pointer(Scene &scene) {
@@ -1281,73 +1330,32 @@ void pointer(Scene &scene) {
     // pixels. Per scene, because each scene has its own camera.
     const Vector2 at = scene.camera.to_world(rmp::input::pointer_screen());
 
-    if (rmp::input::pointer_pressed()) {
-        // A new press holds nothing until it finds something, and clearing it
-        // HERE rather than only on release is what makes that true. A release
-        // can go missing -- the window loses focus mid-drag, the platform drops
-        // the up event, the UI takes the pointer for exactly that frame -- and
-        // the old capture then survived a press over empty space and fired
-        // on_click on the next release, on an object nobody had pressed.
-        press.captured = Handle<Object>();
-
-        // Topmost first: the last thing drawn is the first thing clicked, which
-        // is the order a player sees. draw_order() is layer then creation, so
-        // walking it backwards is exactly that.
-        const std::vector<Object *> &order = draw_order(scene);
-        for (std::size_t i = order.size(); i > 0; --i) {
-            const Object *object = order[i - 1];
-            if (!object->alive()) continue;
-            if (!Storage::has_pointer_callback(*object)) continue;
-            const Placed p = placed_of(*object);
-            if (p.kind == ShapeKind::NONE) continue;
-            Placed point;
-            point.kind = ShapeKind::CIRCLE;
-            point.centre = at;
-            point.radius = 0;
-            Vector2 ignored{};
-            if (overlap(point, p, &ignored)) {
-                press.captured = object->handle();
-                press.at = at;
-                break;
-            }
-        }
+    // A tap can begin and end inside one frame, and so can the end of one press
+    // and the start of the next: both edges are asked, and `down` says which of
+    // the two came last.
+    const bool down = rmp::input::pointer_down();
+    const bool pressed = rmp::input::pointer_pressed();
+    const bool released = rmp::input::pointer_released();
+    if (released && (down || !pressed)) let_go(at);
+    if (pressed) {
+        take_hold(scene, at);
+        if (!down) let_go(at);
         return;
     }
-
+    if (!down) return;
     const Ref<Object> captured = press.captured.get();
     if (!captured) return;
-
-    if (rmp::input::pointer_down()) {
-        // In WORLD units, like `at`, because what a drag is for is
-        // `self.position += moved`: in pixels, a camera zoomed to 2 moved the
-        // object twice as far as the finger and it slid out from under it.
-        // The difference of two points through the camera, and not the pixels
-        // divided by the zoom, so a rotated camera drags the right way too.
-        const Vector2 pixels = rmp::input::pointer_delta();
-        if (pixels.x != 0 || pixels.y != 0) {
-            const Vector2 screen = rmp::input::pointer_screen();
-            const Vector2 was = scene.camera.to_world(
-                Vector2{ screen.x - pixels.x, screen.y - pixels.y });
-            Storage::notify_drag(*captured, Vector2{ at.x - was.x, at.y - was.y });
-        }
-        return;
-    }
-
-    if (rmp::input::pointer_released()) {
-        // A click is a press and a release on the same object, which is what
-        // every UI on every platform means by one and what lets a player change
-        // their mind by dragging off the thing before letting go.
-        const Placed p = placed_of(*captured);
-        Placed point;
-        point.kind = ShapeKind::CIRCLE;
-        point.centre = at;
-        point.radius = 0;
-        Vector2 ignored{};
-        if (p.kind != ShapeKind::NONE && overlap(point, p, &ignored)) {
-            Storage::notify_click(*captured);
-        }
-        press.captured = Handle<Object>();
-    }
+    // In WORLD units, like `at`, because what a drag is for is
+    // `self.position += moved`: in pixels, a camera zoomed to 2 moved the
+    // object twice as far as the finger and it slid out from under it. The
+    // difference of two points through the camera, and not the pixels divided
+    // by the zoom, so a rotated camera drags the right way too.
+    const Vector2 pixels = rmp::input::pointer_delta();
+    if (pixels.x == 0 && pixels.y == 0) return;
+    const Vector2 screen = rmp::input::pointer_screen();
+    const Vector2 was =
+        scene.camera.to_world(Vector2{ screen.x - pixels.x, screen.y - pixels.y });
+    Storage::notify_drag(*captured, Vector2{ at.x - was.x, at.y - was.y });
 }
 
 void reset_pointer_for_tests() { press.captured = Handle<Object>(); }

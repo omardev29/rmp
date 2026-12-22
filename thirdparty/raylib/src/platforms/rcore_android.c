@@ -1312,10 +1312,15 @@ static int32_t AndroidInputCallback(struct android_app *app, AInputEvent *event)
             // NOTE: Android key action is 0 for down and 1 for up
             if (AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_DOWN)
             {
-                CORE.Input.Keyboard.currentKeyState[key] = 1;   // Key down
+                // PATCHED (rmp): queued while there is room, which nothing asked, and
+                // once a press: Android says "down" again and again for a key held
+                if ((CORE.Input.Keyboard.currentKeyState[key] == 0) && (CORE.Input.Keyboard.keyPressedQueueCount < MAX_KEY_PRESSED_QUEUE))
+                {
+                    CORE.Input.Keyboard.keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount] = key;
+                    CORE.Input.Keyboard.keyPressedQueueCount++;
+                }
 
-                CORE.Input.Keyboard.keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount] = key;
-                CORE.Input.Keyboard.keyPressedQueueCount++;
+                CORE.Input.Keyboard.currentKeyState[key] = 1;   // Key down
             }
             else if (AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_MULTIPLE) CORE.Input.Keyboard.keyRepeatInFrame[key] = 1;
             else CORE.Input.Keyboard.currentKeyState[key] = 0;  // Key up
@@ -1465,6 +1470,7 @@ static int32_t AndroidInputCallback(struct android_app *app, AInputEvent *event)
     // When all touchpoints are tapped and released really quickly, this event is generated
     if (flags == AMOTION_EVENT_ACTION_CANCEL) CORE.Input.Touch.pointCount = 0;
 
+    if (flags == AMOTION_EVENT_ACTION_DOWN) CORE.Input.Mouse.pressCount[MOUSE_BUTTON_LEFT]++;    // PATCHED (rmp)
     if (CORE.Input.Touch.pointCount > 0) CORE.Input.Touch.currentTouchState[MOUSE_BUTTON_LEFT] = 1;
     else CORE.Input.Touch.currentTouchState[MOUSE_BUTTON_LEFT] = 0;
 

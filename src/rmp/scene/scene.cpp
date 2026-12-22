@@ -12,6 +12,7 @@
 #include <rmp/scene.h>
 
 #include "object_internal.h"
+#include "../input/input_internal.h"
 #include "../internal.h"
 #include "scene_internal.h"
 #include "../tilemap/tilemap_internal.h"
@@ -22,6 +23,8 @@
 #include <rmp/ui.h>
 
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -41,6 +44,15 @@ struct Pending {
     int type = 0; // detail::type_id<T>(); 0 for POP
 };
 
+// Does a scene play with the keys the interface navigates with? A scene that
+// asks every frame in _update() says so every frame; one that waits to be told
+// says it when it is told, and that has to last until the next time.
+enum class Heard : std::uint8_t {
+    NOTHING_YET, // an object that listens is a player; a scene may be a menu
+    ASKED, // it asked an event about one of them
+    IGNORED, // one was pressed, and nobody in it asked: a game that is over
+};
+
 // The scene stack. The dot at every use says "file state" (not `scenes`,
 // which would hide the namespace).
 struct {
@@ -54,6 +66,9 @@ struct {
     // Whether each scene read the keys the interface navigates with in this
     // frame's update, by index: what its passes are told in the draw.
     std::vector<bool> playing;
+    // The same of its _input(), which runs only when something is pressed: what
+    // it asked the last time it could have, by index, one a scene of `items`.
+    std::vector<Heard> heard;
 } scene_stack;
 
 // Owning from the template in rmp/scene.h all the way down: nothing between
@@ -146,10 +161,12 @@ void end_top() {
     // rmp::Texture, and its destructor has to find its slot still there.
     rmp::objects::detail::release_scene(*scene_stack.items.back());
     scene_stack.items.pop_back();
+    scene_stack.heard.pop_back();
 }
 
 void enter(std::unique_ptr<Scene> next) {
     scene_stack.items.push_back(std::move(next));
+    scene_stack.heard.push_back(Heard::NOTHING_YET);
     scene_stack.items.back()->_ready();
 }
 
@@ -181,6 +198,39 @@ void resume_top() {
     if (!scene_stack.items.empty()) scene_stack.items.back()->_resume();
 }
 
+namespace {
+
+// The frame's presses and releases, each to whoever hears it, front to back:
+// a scene's objects, the scene, the one below while it is let through.
+void hand_out_input(const int lowest, const int top) {
+    rmp::input::detail::set_layer_input(true);
+    for (std::size_t n = 0; n < rmp::input::detail::Delivery::count(); ++n) {
+        const rmp::input::detail::Delivery turn(n);
+        if (turn.kept()) continue;
+        for (int i = top; i >= lowest && reachable_by_input(i) && !turn.consumed(); --i) {
+            const auto at = static_cast<std::size_t>(i);
+            Scene &scene = *scene_stack.items[at];
+            rmp::ui::detail::take_game_keys();
+            rmp::objects::detail::input(scene, turn);
+            if (!turn.consumed()) scene._input(turn.event());
+            if (rmp::ui::detail::take_game_keys())
+                scene_stack.heard[at] = Heard::ASKED;
+            else if (turn.presses_ui_key())
+                scene_stack.heard[at] = Heard::IGNORED;
+        }
+    }
+}
+
+// Did it, or its objects, read the keys the interface navigates with? Then it is
+// being played, and its HUD waits for Tab.
+bool plays_with_ui_keys(const Scene &scene, const Heard heard) {
+    if (rmp::ui::detail::take_game_keys()) return true;
+    if (heard == Heard::NOTHING_YET) return rmp::objects::detail::has_listeners(scene);
+    return heard == Heard::ASKED;
+}
+
+} // namespace
+
 void update(float delta) {
     if (scene_stack.items.empty()) return;
     const int lowest = lowest_participant([](const Scene &s) { return s.updates_below; });
@@ -190,6 +240,9 @@ void update(float delta) {
     // Nothing is drawn while the world moves: an interface described here is
     // a mistake rmp::ui reports.
     rmp::ui::detail::set_phase(rmp::ui::detail::Phase::UPDATE);
+    // What was pressed, before anything moves: what _input() decides, this
+    // frame's _update() already sees.
+    hand_out_input(lowest, top);
     // Bottom upwards: the world moves before whatever is layered on top of it
     // reacts to where the world ended up.
     for (int i = lowest; i <= top; ++i) {
@@ -220,9 +273,8 @@ void update(float delta) {
         // its follow. Anything reading camera.view() next frame -- the
         // default bounds, the pointer, Parallax -- sees the settled frame.
         scene.camera.detail_settle(delta);
-        // Did it, or its objects, read the keys the interface navigates
-        // with? Then it is being played, and its HUD waits for Tab.
-        scene_stack.playing[static_cast<size_t>(i)] = rmp::ui::detail::take_game_keys();
+        scene_stack.playing[static_cast<size_t>(i)] =
+            plays_with_ui_keys(scene, scene_stack.heard[static_cast<size_t>(i)]);
     }
     rmp::ui::detail::set_phase(rmp::ui::detail::Phase::FREE);
     rmp::input::detail::set_layer_input(true);

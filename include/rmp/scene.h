@@ -236,6 +236,16 @@ public:
     // above freezes. `delta` is seconds since the last frame.
     virtual void _update(float delta) { (void)delta; }
 
+    // A key, a button or the wheel: once each, before the frame's _update(), and
+    // not at all when nothing happens. After this scene's objects, which are in
+    // front of it, and before the scene below -- rmp/input.h, "Being told", says
+    // the whole order and what event.consume() does.
+    //
+    //     void _input(const rmp::input::Event &event) override {
+    //         if (event.just_pressed("pause")) push<PauseMenu>();
+    //     }
+    virtual void _input(const input::Event &event) { (void)event; }
+
     // Every frame, in SCREEN SPACE. The app closes the camera before calling
     // this, so rmp::ui inside it cannot drift with the view — a pause menu
     // stays where it is while the player moves. To draw in world coordinates,
@@ -314,7 +324,8 @@ public:
         // Owned from the first line: the scene's storage takes the unique_ptr,
         // and what the caller gets back is the reference into it that
         // detail_spawn() hands back -- never one taken from a local.
-        return static_cast<T &>(detail_spawn(std::make_unique<T>(), options));
+        return static_cast<T &>(detail_spawn(std::make_unique<T>(), options,
+                                             rmp::detail::HEARS_INPUT<T, Object>));
     }
 
     // Same as object.destroy(). Deferred: it stops updating and drawing at
@@ -418,7 +429,9 @@ private:
     static void detail_replace(std::unique_ptr<Scene> next, int type);
 
     // The non-template half of spawn(). TAKES OWNERSHIP of `owned`.
-    Object &detail_spawn(std::unique_ptr<Object> owned, const ObjectOptions &options);
+    // `hears`: the type has an _input() of its own.
+    Object &detail_spawn(std::unique_ptr<Object> owned, const ObjectOptions &options,
+                         bool hears);
 };
 
 } // namespace rmp

@@ -27,6 +27,9 @@ model of its checks over what git answers: `rmp deploy` tags only what can
 ship, `rmp upgrade` only ever fast-forwards, the first `rmp push` of a branch
 sets its upstream.
 
+And `rmp update` says on which lines a file of the game and the framework's
+conflict: the lines git put between its marks, wherever they are in each file.
+
 Then the manifest `rmp new` copies from: classify() is the longest pattern
 that matches, and a game gets exactly the INCLUDE paths -- no FRAMEWORK_ONLY
 one, whatever the framework tracks; the lines of the .toml it rewrites keep
@@ -747,6 +750,67 @@ PATHS = st.one_of(
 
 def matches(path: str, pattern: str) -> bool:
     return path == pattern or (pattern.endswith("/") and path.startswith(pattern))
+
+
+@st.composite
+def three_versions(draw):
+    """(base, yours, theirs), each a list of lines: the last two are the first
+    with lines changed, taken out and put in. Some lines are the only one like
+    them, and the others repeat, the = git writes between two sides among them."""
+    def line(name):
+        return draw(st.sampled_from([name, name, name, b"}", b"}", b"", b"======="]))
+    base = [line(b"base %d" % i) for i in range(draw(st.integers(0, 14)))]
+    sides = []
+    for side in (b"yours", b"theirs"):
+        lines = []
+        for i, old in enumerate([*base, None]):
+            for k in range(draw(st.sampled_from([0, 0, 0, 0, 0, 1, 3]))):
+                lines.append(line(b"%s %d.%d" % (side, i, k)))
+            if old is not None and draw(st.sampled_from([True, True, True, False])):
+                lines.append(old)
+        sides.append(lines)
+    return base, *sides
+
+
+class UpdateLinesTest(unittest.TestCase):
+    """`rmp update` names the lines of each conflict in the player's own file and
+    in the framework's (Omar, 2026-12-22): they have to be the ones."""
+
+    @settings(deadline=None)
+    @given(three_versions(), st.sampled_from(["", "--diff3", "--zdiff3"]))
+    def test_the_lines_are_what_git_put_between_its_marks(self, versions, style):
+        base, yours, theirs = versions
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, lines in (("yours", yours), ("base", base), ("theirs", theirs)):
+                (Path(tmp) / name).write_bytes(b"".join(line + b"\n" for line in lines))
+            merged = subprocess.run(["git", "merge-file", "-p", *([style] if style else []),
+                                     "-L", "HEAD", "-L", "old", "-L", "abc1234 (Update rmp to x)",
+                                     "yours", "base", "theirs"], cwd=tmp, capture_output=True)
+        self.assertGreaterEqual(merged.returncode, 0, merged.stderr)
+        marked = rmp.text_lines(merged.stdout)
+        places = rmp.marked_places(yours, theirs, marked)
+        starts = [i for i, line in enumerate(marked, 1) if line == b"<<<<<<< HEAD"]
+        ends = [i for i, line in enumerate(marked, 1) if line.startswith(b">>>>>>> ")]
+        self.assertEqual([(at, until) for at, until, _mine, _its in places],
+                         list(zip(starts, ends)))
+        last = {0: 1, 1: 1}
+        for at, until, *sides in places:
+            block = marked[at:until - 1]
+            for which, (text, (line, count)) in enumerate(zip((yours, theirs), sides)):
+                own = (b"yours ", b"theirs ")[which]
+                part = text[line - 1:line - 1 + count]
+                self.assertEqual(len(part), count)
+                # Each side's lines, whole, at its end of what is between the marks.
+                self.assertEqual(part, block[:count] if which == 0 else block[len(block) - count:])
+                self.assertGreaterEqual(line, last[which])
+                last[which] = line + count
+                # And there, not at another place that reads the same: the lines
+                # only this side has, each one of a kind, are above the place
+                # when they are above the marks, and below it when below.
+                above = [text.index(x) + 1 for x in marked[:at - 1] if x.startswith(own)]
+                below = [text.index(x) + 1 for x in marked[until:] if x.startswith(own)]
+                self.assertTrue(all(n < line for n in above), (above, line))
+                self.assertTrue(all(n >= line + count for n in below), (below, line, count))
 
 
 class ClassifyTest(unittest.TestCase):

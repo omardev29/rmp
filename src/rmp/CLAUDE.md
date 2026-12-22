@@ -165,6 +165,36 @@ after, where it used to copy it every frame: a `_draw()` that reaches
   and "a _draw that changes the world does not change the pass it is in"
   (`tests/object_test.cpp`).
 
+## Who hears a key (`scene/object.cpp`, `input()`; `input/input.cpp`)
+
+**A scene keeps a list of the objects that listen, and nobody else is asked.**
+`spawn<T>()` works out when it compiles whether T has an `_input()` of its own
+(`rmp::detail::HEARS_INPUT`, `rmp/object.h`) and hands it to `detail_spawn()`,
+which puts the slot in `SceneObjects::listeners`. Ten thousand coins and one
+player cost one call a key.
+
+- **Breaks it:** an object that enters a scene by any other door than
+  `spawn<T>()` with its real type (a factory that hands over a
+  `std::unique_ptr<Object>`, say) has to say whether it listens, or it is deaf
+  and nothing says so; a slot freed anywhere but `collect()` has to leave
+  `listeners` as it leaves `indices`.
+- **Held by:** "input: who listens", "an object may spawn, and destroy, from
+  inside" and "front to back" (`input_event_test.cpp`).
+
+**A frame in which nothing happened works nothing out.** `work_out_changes()`
+compares the two samples and returns; `just_pressed()` reads the two samples,
+as it always did, unless the list of changes hides an edge from them
+(`changes.hidden`: a tap, a stick from one end to the other), and only then
+walks the list.
+
+- **Breaks it:** a new field of `DeviceState` that `_input()` should tell and
+  the comparison does not read; a change recorded without `record()`, which is
+  what sets `hidden`; changes handed out in another order than "what went down,
+  then what came up", which is what makes the list agree with the two samples.
+- **Held by:** "an event is a difference between two frames"
+  (`property/input_prop.cpp`), which holds what `_input()` is told to what
+  `just_pressed()` and `just_released()` say, over any devices.
+
 ## Collectible's magnets (`scene/object.cpp`, `behavior/behavior.cpp`)
 
 Astra's (pull requests #102 and #104). Consecutive "plain" pickups -- an

@@ -579,7 +579,7 @@ EXAMPLE_ID_PREFIX = "com.example."
 # any extension.
 RESERVED_NAMES = {
     "rmp", "raylib", "raylib_static", "raymoblib", "rres_pack", "unit_test",
-    "ui_layout_test", "ui_render_test", "platformer_play", "input_play", "assembler", "rmp_yarnc",
+    "ui_layout_test", "ui_render_test", "input_tap_test", "platformer_play", "input_play", "assembler", "rmp_yarnc",
     "pack_resources", "unpack_resources", "game_test", "sanitizer_canary", "race_canary",
     "rmp_e2e_driver", "console_canary", "tcc_runtime", "tcc_fixup_lint", "flecs",
 }

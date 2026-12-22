@@ -215,7 +215,7 @@ here so that nobody "fixes" one back.
 | Constants: every `constexpr`; a `const` at namespace, class or `static` scope | `CONSTANT_CASE` | `MAX_SPAWNED`, `DeviceState::KEYS` |
 | Functions, methods, variables, parameters, public fields, namespaces | `snake_case` | `current_theme()`, `min_height` |
 | Private and protected data members | `_snake_case` | `_slot`, `_generation` |
-| The hooks we call on your type -- these eight, no other method | `_snake_case` | `_ready` `_update` `_late_update` `_draw` `_collision` `_end` `_suspend` `_resume` |
+| The hooks we call on your type -- these nine, no other method | `_snake_case` | `_ready` `_input` `_update` `_late_update` `_draw` `_collision` `_end` `_suspend` `_resume` |
 | Functions you hand us | `on_snake_case` | `on_click`, `on_ready` |
 | File-scope mutable state in `src/` and `tests/` | a struct per concern, read as `concern.field` | `context.started`, `pointer.down` |
 | File-scope mutable state in `examples/` | `snake_case` | `player` (`examples/assets/01_loading`) |
@@ -232,7 +232,7 @@ here so that nobody "fixes" one back.
   `other.trade(nullptr)`, `object.take_force()`. The one `x._name` is a hook
   call: `a._collision(b)`.
 - **A leading underscore on a METHOD means "the framework calls this".** Only
-  the eight hooks wear it (clang-tidy lists them), so a private field never
+  the nine hooks wear it (clang-tidy lists them), so a private field never
   takes a hook's name: Object's callbacks are `_click_handler`,
   `_drag_handler`, `_collision_handler`. `_name` is legal as a member and
   reserved at global scope -- which is why the entry-point hooks are `on_*`,
@@ -634,6 +634,26 @@ here so that nobody "fixes" one back.
   `rmp text check` holds the tables to `[lang] languages`. A font per language
   in `[lang] fonts`. The window's title is not translated. Right-to-left and
   complex shaping are out.
+- **A scene and an object are told what is pressed: `_input(event)`** (Omar,
+  2026-12-22). One call for each key, button, half of a stick or turn of the
+  wheel, before the frame's `_update()`, and none in a frame where nothing
+  happened; the mouse moving is not one, and what is held stays in `_update()`
+  (`vector()`, `pressed()`). There is no `_unhandled_input()`: `rmp::ui` keeps
+  what is its own first, then the top scene hears it, then the scenes below
+  while `input_below` lets it through; `event.consume()` stops it. (Within a
+  scene its objects hear it before it does, the one drawn last first: the pull
+  request's choice, not one Omar was asked about.) **The state is the one truth**: an event
+  is a difference between two samples of the devices (`input_internal.h`), so
+  `_input()` and `just_pressed()` say the same, which a property holds. On top
+  of the state go two things raylib is patched to say -- the keys it queued and
+  how many times a mouse button went down -- so a tap shorter than a frame is
+  heard, by `just_pressed()` in `_update()` and by `rmp::ui` too; a line of
+  those lost in a bump loses short taps again and nothing else. A queue of
+  every event in every backend was measured and refused: more of raylib to
+  carry, and a second truth. A gamepad has no such count, and iOS links a
+  prebuilt raylib: there a tap that is over before the frame looks is still
+  lost. A type with no `_input()` costs nothing: `spawn<T>()` knows when it
+  compiles (`rmp::detail::HEARS_INPUT`).
 - **Dialogue is Yarn Spinner 3, in .yarn files, compiled by the framework's own
   C++** (Omar, 2026-11-01 and 2026-11-06). `rmp/dialogue.h`: a port of the
   official compiler and machine (MIT), held to Yarn Spinner's own test cases
@@ -827,11 +847,19 @@ here so that nobody "fixes" one back.
   `resources/`, `branding/`, `tests/game/` -- it never touches. It is a
   three-way merge, and git's: the game `rmp new` made at the commit the game
   came from and the one it makes now are both made again, their difference is
-  a commit, and `git cherry-pick --no-commit` puts it on the game. So a
-  conflict is git's too, and each file in one is named with why; past
-  `MANY_CONFLICTS` of them, or in a game not laid out as `rmp new` lays one
-  out (`LAYOUT`), nothing changes and it says how to update by hand
-  (`rmp update force` leaves the conflicts in the files). It wants a game
+  a commit, and `git cherry-pick --no-commit` puts it on the game. **One
+  conflict, and nothing is updated** (Omar, 2026-12-22; it was more than
+  twenty): each file in one is named, with why and with its lines in the
+  player's file and in the framework's (`marked_places()`), and the game is as
+  it was. `rmp update force`, or `--force`, updates the rest and leaves the
+  conflicts marked in the files. **What git does not track is never written
+  over, forced or not**: git takes an ignored file for nobody's and replaces it
+  without a word, and `git reset --hard` has no copy to bring back, so
+  `in_the_way()` looks before the cherry-pick -- an ignored file, a folder or a
+  link where a file comes, a file where a folder does -- and what is in nobody's
+  way, a build, stops nothing. Changes hidden from git (`--assume-unchanged`)
+  are refused like any that is not committed. A game not laid out as `rmp new`
+  lays one out (`LAYOUT`) is updated by hand, and it says how. It wants a game
   whose changes are committed and commits nothing: `git reset --hard` undoes
   it. The commit a game came from is in its `thirdparty/rmp/COMMIT`, written
   by `rmp new` and `rmp update`; a game from before that file is placed by its
@@ -1091,7 +1119,7 @@ here so that nobody "fixes" one back.
   calls). The object model stays what the framework is for (Omar, 2026-12-18,
   above); this is the way out of it for the games that need one.
   **Flecs is in the framework, compiled only into the game that asks**:
-  `thirdparty/flecs` (4.2.0, unmodified, pinned, MIT) is built by
+  `thirdparty/flecs` (4.2.0, MIT, patched: below) is built by
   `cmake/flecs.cmake` into a game whose `.toml` says `[ecs] flecs = true` --
   on every target, raymob's and the iOS project's builds included -- and into
   an example whose code includes `<flecs.h>`; its core addons always
@@ -1099,7 +1127,14 @@ here so that nobody "fixes" one back.
   flecs.dev explorer reads in a desktop's debug build alone
   (`FLECS_DEBUG_ADDONS`); a game that includes it without asking is stopped
   at configure with the lines to write. EnTT is the docs', through
-  `game.cmake`. `examples/ecs/` holds both ways: arrays of the STL
+  `game.cmake`. **Our copy of Flecs is patched where its threads were wrong**
+  (Omar, 2026-12-22; `thirdparty/flecs/PATCHES.md`): a `multi_threaded()`
+  system with `order_by()` had every worker sort the same table and crashed, a
+  worker that woke with nobody calling it ran a frame twice, and two data races
+  were ThreadSanitizer's to report. The main thread sorts and keeps a query's
+  books now, and every wait asks why it woke; `tests/flecs_test.cpp` holds two,
+  four and seven threads to what one makes of the same world.
+  `examples/ecs/` holds both ways: arrays of the STL
   (`01_crowd`) and Flecs on four threads (`02_flecs`), played by e2e scripts.
   On the web Flecs has threads where the game asks for them (`[web]
   threads`, next): without them a thread cannot start, and Flecs stops the
@@ -1301,12 +1336,11 @@ here so that nobody "fixes" one back.
   TSan on GitHub's kernels, so the run is under `setarch -R`, and its job in
   `deep.yml` alone runs its container with `--security-opt
   seccomp=unconfined`, which lets that personality() call through.
-  Flecs races with itself there: under TSan alone its statistics are counted
-  atomically (`FLECS_ACCURATE_COUNTERS`, `cmake/flecs.cmake`), and the two
-  races left are suppressed by the function that touches the memory
-  (`race_top:`, `cmake/sanitizer_hooks.c`), each with its reason, so a race in
-  a system of the game is still reported; a suppression names a function of a
-  vendored library, never one of ours (Omar, 2026-12-22).
+  Flecs's statistics are counted atomically there, and there alone
+  (`FLECS_ACCURATE_COUNTERS`, `cmake/flecs.cmake`); its other races are fixed
+  in it (above), so nothing is suppressed. A suppression that ever comes names,
+  with `race_top:`, a function of a vendored library, never one of ours
+  (Omar, 2026-12-22).
   `tests/race_canary.cpp` is the probe that it reports a race in our code
   (`tests/sanitize_test.cpp`) -- a program of its own: a thread in
   `sanitizer_canary` made its LeakSanitizer probe miss its leak at half the

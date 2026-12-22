@@ -55,6 +55,8 @@ cmake --preset debug -DBUILD_UI_TESTS=ON && cmake --build --preset debug --targe
 ./build/debug/ui_layout_test           # layout at four resolutions, no window, no GPU
 cmake --build --preset debug --target ui_render_test
 ./build/debug/ui_render_test           # the UI on a real GPU: the blur and the scissors, read back
+cmake --build --preset debug --target input_tap_test
+./build/debug/input_tap_test           # taps shorter than a frame, sent through X11
 RAY_TEST_MAX_FRAMES=10 ./build/debug/ray_test    # expects RAY_TEST_SAVE_OK, RAY_TEST_BOOT_OK, RAY_TEST_RENDER_OK
 ```
 

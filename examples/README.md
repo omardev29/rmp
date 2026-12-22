@@ -36,6 +36,7 @@ what is ours.
 | | |
 |---|---|
 | [01_actions](input/01_actions/src/main.cpp) | Named actions with as many bindings as you like, eight-direction movement in one call, and the routing that stops a finger on a UI button from also firing the gun — which costs no code at all. |
+| [02_events](input/02_events/src/main.cpp) | `_input()`: a scene and its objects are told of each press and each release, front to back, and only when there is one. A jump that is short when the key is let go early, cards that `consume()` the click so the one under them does not turn too, a table that gets what nobody took, and "press the new key" in four lines. |
 
 ## [`ecs/`](ecs) — `rmp::ecs`
 

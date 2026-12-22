@@ -23,6 +23,9 @@ namespace rmp {
 
 class Object;
 class Scene;
+namespace input::detail {
+class Delivery;
+} // namespace input::detail
 struct RayQuery;
 struct RayHit;
 template <class T> class Ref;
@@ -90,6 +93,13 @@ Rectangle view_rect();
 void set_test_screen(float width, float height);
 
 void update(const Scene &scene, float delta);
+
+// One press, release or turn of the wheel, to the objects of the scene that
+// have an _input() of their own: the one drawn last first, until one consumes
+// it. An object spawned from inside hears the next one.
+void input(const Scene &scene, const rmp::input::detail::Delivery &turn);
+// Is there one? A scene with an object that listens is being played.
+bool has_listeners(const Scene &scene);
 
 #if defined(RMP_TEST_SCENE_WALKS)
 std::size_t scene_walks_for_tests();

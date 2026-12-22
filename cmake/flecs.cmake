@@ -31,8 +31,8 @@ function(rmp_flecs_library ROOT)
     endif()
   endif()
   # Under ThreadSanitizer its statistics are counted atomically, Flecs's own
-  # switch: with plain ints, fifteen of its eighteen reports were those (Omar,
-  # 2026-12-22; cmake/sanitizer_hooks.c has the rest). No other build pays.
+  # switch: with plain ints they are races of its own (Omar, 2026-12-22). No
+  # other build pays.
   if("thread" IN_LIST RMP_SANITIZE_APPLIED)
     target_compile_definitions(flecs PUBLIC FLECS_ACCURATE_COUNTERS)
   endif()

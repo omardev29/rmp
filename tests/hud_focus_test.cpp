@@ -892,3 +892,130 @@ TEST_SUITE("ui: HUD focus") {
         CHECK(size == 0);
     }
 }
+
+// ---------------------------------------------------------------------------
+// The same, for a game that waits to be told: _input() runs only when something
+// is pressed, and a quiet frame asks nothing.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+struct {
+    bool over = false; // the round ended: nobody listens to the player any more
+    int jumps = 0;
+} told_by_event;
+
+class Player : public rmp::Object {
+public:
+    void _input(const rmp::input::Event &event) override {
+        if (told_by_event.over) return;
+        if (event.just_pressed("jump")) ++told_by_event.jumps;
+    }
+};
+
+// A game whose player listens, and one whose scene does; each with the HUD.
+class Told : public Field {
+public:
+    void _ready() override { spawn<Player>(); }
+};
+class SceneTold : public Field {
+public:
+    void _input(const rmp::input::Event &event) override {
+        if (told_by_event.over) return;
+        if (event.just_pressed("jump")) ++told_by_event.jumps;
+    }
+};
+// A menu that listens too, for Escape: still a menu.
+class ToldMenu : public Field {
+public:
+    void _input(const rmp::input::Event &event) override {
+        if (event.just_pressed("pause")) ++game.pauses;
+    }
+};
+
+template <class T> void play_told() {
+    game = {};
+    told_by_event = {};
+    game.read = Read::NOTHING;
+    rmp::scenes::detail::start(std::make_unique<T>());
+    rmp::scenes::detail::apply_pending();
+    run_frames(3);
+}
+
+// Space, as both halves of the framework hear it: down for a frame, and up.
+void tap_space() {
+    feed.devices.keys[KEY_SPACE] = true;
+    press(SPACE);
+    feed.devices.keys[KEY_SPACE] = false;
+    run_frame();
+}
+
+} // namespace
+
+TEST_SUITE("ui: HUD focus, told by _input()") {
+    TEST_CASE_FIXTURE(HeadlessUi,
+                      "an object that listens is a player, before anything is pressed") {
+        play_told<Told>();
+        CHECK(game.playing);
+        CHECK(rmp::ui::focused().empty());
+        tap_space();
+        CHECK(told_by_event.jumps == 1);
+        CHECK(game.map == 0);
+        run_frames(5); // quiet, and still being played
+        CHECK(game.playing);
+        CHECK(rmp::ui::focused().empty());
+    }
+
+    TEST_CASE_FIXTURE(HeadlessUi, "a scene that listens is one from its first jump on") {
+        play_told<SceneTold>();
+        CHECK_FALSE(game.playing); // nothing says it is not a menu yet
+        tap_space();
+        // The very press that told: the game's, and not the button's too.
+        CHECK(told_by_event.jumps == 1);
+        CHECK(game.map == 0);
+        CHECK(game.playing);
+        CHECK(rmp::ui::focused().empty());
+        run_frames(5);
+        CHECK(game.playing);
+        // A key the interface does not navigate with says nothing about it.
+        feed.devices.keys[KEY_X] = true;
+        run_frame();
+        CHECK(game.playing);
+        CHECK(told_by_event.jumps == 1);
+    }
+
+    TEST_CASE_FIXTURE(HeadlessUi, "a menu that listens for Escape is a menu") {
+        play_told<ToldMenu>();
+        CHECK_FALSE(game.playing);
+        CHECK(rmp::ui::focused() == "Map");
+        feed.devices.keys[KEY_ESCAPE] = true;
+        run_frame();
+        feed.devices.keys[KEY_ESCAPE] = false;
+        run_frame();
+        CHECK(game.pauses > 0);
+        CHECK(rmp::ui::focused() == "Map");
+        tap_space();
+        CHECK(game.map == 1);
+    }
+
+    TEST_CASE_FIXTURE(HeadlessUi, "when the round is over the keys are the panel's") {
+        play_told<Told>();
+        tap_space();
+        REQUIRE(game.playing);
+        told_by_event.over = true;
+        run_frames(3);
+        CHECK(game.playing); // nothing has been pressed since
+        tap_space(); // nobody asked about it: the panel is a menu now
+        CHECK_FALSE(game.playing);
+        CHECK(told_by_event.jumps == 1);
+        CHECK(rmp::ui::focused() == "Map");
+        const int map = game.map;
+        tap_space();
+        CHECK(game.map == map + 1);
+        told_by_event.over = false; // another round
+        tap_space();
+        CHECK(game.playing);
+        CHECK(told_by_event.jumps == 2);
+        CHECK(rmp::ui::focused().empty());
+    }
+}

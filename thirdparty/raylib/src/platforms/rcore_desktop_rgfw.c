@@ -647,6 +647,7 @@ static void RGFW_cb_mousebuttonfunc(const RGFW_event *e)
     // pressed or released
     if (e->button.state){
         CORE.Input.Mouse.currentButtonState[btn - 1] = 1;
+        CORE.Input.Mouse.pressCount[btn - 1]++;    // PATCHED (rmp)
         CORE.Input.Touch.currentTouchState[btn - 1] = 1;
 
         // simulate touch with the mouse

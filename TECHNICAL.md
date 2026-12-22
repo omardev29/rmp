@@ -62,6 +62,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       ├── behaviors_talk.cpp #  ...Talker: a conversation an object starts
 │       ├── behavior_internal.h
 │       ├── input.cpp         #   rmp::input -- actions, the device seam, routing against the UI
+│       ├── input_internal.h  #   a frame's presses, handed out one by one to _input()
 │       ├── ui_internal.h     #   the UI's hooks the app, the scene stack and rmp::input call
 │       ├── random.cpp        #   rmp::random -- xoshiro128++, seeded once at start
 │       ├── ads.cpp           #   rmp::ads -- the one file that includes <admob.h>
@@ -154,6 +155,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── *_test.cpp            # doctest, no window: objects, collision, behaviors, scenes, input, assets, tilemap...
 │   ├── ui_layout_test.cpp    # layout and hit-testing with no window (-DBUILD_UI_TESTS=ON)
 │   ├── ui_render_test.cpp    # the UI on a real GPU: a hidden window, read back (-DBUILD_UI_TESTS=ON)
+│   ├── input_tap_test.cpp    # keys and clicks shorter than a frame, in a real window (X11)
 │   ├── platformer_play.cpp   # a bot that plays examples/games/07_platformer to the end (examples job)
 │   ├── e2e/                  # examples PLAYED from scripts, every shot compared with a golden PNG
 │   │   ├── driver.cpp        #   linked into e2e_<area>_<name>: the clock, the hands, the eyes
