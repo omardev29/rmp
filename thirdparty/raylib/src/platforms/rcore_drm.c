@@ -141,6 +141,7 @@ typedef struct {
     Vector2 eventWheelMove;             // Registers the event mouse wheel variation
     // NOTE: currentButtonState[] can't be written directly due to multithreading, app could miss the update
     char currentButtonStateEvdev[MAX_MOUSE_BUTTONS]; // Holds the new mouse state for the next polling event to grab
+    unsigned int pressCountEvdev[MAX_MOUSE_BUTTONS]; // PATCHED (rmp): presses, for the same polling to grab
     bool cursorRelative;                // Relative cursor mode
     int mouseFd;                        // File descriptor for the evdev mouse/touch/gestures
     bool mouseIsTouch;                  // Check if the current mouse device is actually a touchscreen
@@ -1123,6 +1124,7 @@ void PollInputEvents(void)
     {
         CORE.Input.Mouse.previousButtonState[i] = CORE.Input.Mouse.currentButtonState[i];
         CORE.Input.Mouse.currentButtonState[i] = platform.currentButtonStateEvdev[i];
+        CORE.Input.Mouse.pressCount[i] = platform.pressCountEvdev[i];    // PATCHED (rmp)
         CORE.Input.Touch.currentTouchState[i] = platform.currentButtonStateEvdev[i];
     }
 
@@ -1846,7 +1848,7 @@ static void ProcessKeyboard(void)
     }
 
     // Fill all read bytes (looking for keys)
-    for (int i = 0; i < bufferByteCount; i++)
+    for (int i = 0; (i < bufferByteCount) && (CORE.Input.Keyboard.keyPressedQueueCount < MAX_KEY_PRESSED_QUEUE); i++)    // PATCHED (rmp): 32 bytes, a queue of 16
     {
         // NOTE: If (key == 0x1b), depending on next key, it could be a special keymap code!
         // Up -> 1b 5b 41 / Left -> 1b 5b 44 / Right -> 1b 5b 43 / Down -> 1b 5b 42
@@ -1918,12 +1920,13 @@ static void ProcessKeyboard(void)
         }
         else
         {
+            // PATCHED (rmp): a byte past ASCII is no key, and was an index below 0
+            if (keysBuffer[i] <= 0) continue;
+
             // Translate lowercase a-z letters to A-Z
-            if ((keysBuffer[i] >= 97) && (keysBuffer[i] <= 122))
-            {
-                CORE.Input.Keyboard.currentKeyState[(int)keysBuffer[i] - 32] = 1;
-            }
-            else CORE.Input.Keyboard.currentKeyState[(int)keysBuffer[i]] = 1;
+            // PATCHED (rmp): in the queue too, which holds keys
+            if ((keysBuffer[i] >= 97) && (keysBuffer[i] <= 122)) keysBuffer[i] -= 32;
+            CORE.Input.Keyboard.currentKeyState[(int)keysBuffer[i]] = 1;
 
             CORE.Input.Keyboard.keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount] = keysBuffer[i];     // Add keys pressed into queue
             CORE.Input.Keyboard.keyPressedQueueCount++;
@@ -2496,6 +2499,10 @@ static void PollMouseEvents(void)
         // Button parsing
         if (event.type == EV_KEY)
         {
+            // PATCHED (rmp): BTN_LEFT to BTN_BACK are raylib's buttons, in its order
+            int pressed = (event.code == BTN_TOUCH)? MOUSE_BUTTON_LEFT : event.code - BTN_LEFT;
+            if ((event.value == 1) && (pressed >= 0) && (pressed <= MOUSE_BUTTON_BACK)) platform.pressCountEvdev[pressed]++;
+
             // Mouse button parsing
             if ((event.code == BTN_TOUCH) || (event.code == BTN_LEFT))
             {

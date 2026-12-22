@@ -356,6 +356,7 @@ typedef struct CoreData {
 
             char currentButtonState[MAX_MOUSE_BUTTONS]; // Registers current mouse button state
             char previousButtonState[MAX_MOUSE_BUTTONS]; // Registers previous mouse button state
+            unsigned int pressCount[MAX_MOUSE_BUTTONS]; // PATCHED (rmp): presses since the window opened
             Vector2 currentWheelMove;       // Registers current mouse wheel variation
             Vector2 previousWheelMove;      // Registers previous mouse wheel variation
 
@@ -4003,6 +4004,12 @@ int GetKeyPressed(void)
     return value;
 }
 
+// PATCHED (rmp): the key at that place of GetKeyPressed()'s queue, left in it
+int GetKeyPressedAt(int index)
+{
+    return ((index >= 0) && (index < CORE.Input.Keyboard.keyPressedQueueCount))? CORE.Input.Keyboard.keyPressedQueue[index] : 0;
+}
+
 // Get the last char pressed
 int GetCharPressed(void)
 {
@@ -4150,6 +4157,12 @@ float GetGamepadAxisMovement(int gamepad, int axis)
 // NOTE: Functions with a platform-specific implementation on rcore_<platform>.c
 //void SetMousePosition(int x, int y)
 //void SetMouseCursor(int cursor)
+
+// PATCHED (rmp): presses of a mouse button since the window opened
+unsigned int GetMouseButtonPressCount(int button)
+{
+    return ((button >= 0) && (button < MAX_MOUSE_BUTTONS))? CORE.Input.Mouse.pressCount[button] : 0;
+}
 
 // Check if mouse button has been pressed once
 bool IsMouseButtonPressed(int button)

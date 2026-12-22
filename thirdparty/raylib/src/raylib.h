@@ -1205,6 +1205,7 @@ RLAPI bool IsKeyDown(int key);                                // Check if key is
 RLAPI bool IsKeyReleased(int key);                            // Check if key has been released once
 RLAPI bool IsKeyUp(int key);                                  // Check if key is NOT being pressed
 RLAPI int GetKeyPressed(void);                                // Get key pressed (keycode), call it multiple times for keys queued, returns 0 when the queue is empty
+RLAPI int GetKeyPressedAt(int index);                         // PATCHED (rmp): the key at that place of the same queue, left in it; 0 past its end
 RLAPI int GetCharPressed(void);                               // Get char pressed (unicode), call it multiple times for chars queued, returns 0 when the queue is empty
 RLAPI const char *GetKeyName(int key);                        // Get name of a QWERTY key on the current keyboard layout (eg returns string 'q' for KEY_A on an AZERTY keyboard)
 RLAPI void SetExitKey(int key);                               // Set a custom key to exit program (default is ESC)
@@ -1224,6 +1225,7 @@ RLAPI void SetGamepadVibration(int gamepad, float leftMotor, float rightMotor, f
 
 // Input-related functions: mouse
 RLAPI bool IsMouseButtonPressed(int button);                  // Check if mouse button has been pressed once
+RLAPI unsigned int GetMouseButtonPressCount(int button);      // PATCHED (rmp): how many times it was pressed since the window opened, one between two frames too
 RLAPI bool IsMouseButtonDown(int button);                     // Check if mouse button is being pressed
 RLAPI bool IsMouseButtonReleased(int button);                 // Check if mouse button has been released once
 RLAPI bool IsMouseButtonUp(int button);                       // Check if mouse button is NOT being pressed

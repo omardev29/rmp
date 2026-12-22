@@ -13234,6 +13234,97 @@ class StaleGlfwErrorTest(unittest.TestCase):
         self.assertIn('ci_boot_check "$OUT"', start[:start.index("\n}\n")])
 
 
+class BackendsCountTheirPressesTest(unittest.TestCase):
+    """raylib keeps whether a button is down, once a frame, so a click that is
+    over before the next frame was never pressed. Our patches count the presses
+    where each backend hears them, and rmp::input reads the count beside the
+    keys raylib queues (thirdparty/raylib/PATCHES.md; Omar, 2026-12-22). A line
+    of them lost in a raylib bump loses short taps in silence, on that backend
+    alone: this reads every backend a game can choose, and a backend raylib adds
+    has to be said to be one or not. tests/input_tap_test.cpp plays the
+    desktop's two."""
+
+    PLATFORMS = REPO / "thirdparty" / "raylib" / "src" / "platforms"
+    # Where each counts a button, one entry a place.
+    COUNTED = {
+        "rcore_desktop_glfw.c": ["if (action == GLFW_PRESS) CORE.Input.Mouse.pressCount[button]++;"],
+        "rcore_desktop_rgfw.c": ["CORE.Input.Mouse.pressCount[btn - 1]++;"],
+        "rcore_desktop_win32.c": ["if (state == 1) CORE.Input.Mouse.pressCount[button]++;"],
+        "rcore_web.c": ["if (action == GLFW_PRESS) CORE.Input.Mouse.pressCount[button]++;"],
+        "rcore_web_emscripten.c": [
+            "CORE.Input.Mouse.pressCount[MOUSE_BUTTON_LEFT]++;\n            else if",
+            "CORE.Input.Mouse.pressCount[MOUSE_BUTTON_MIDDLE]++;",
+            "CORE.Input.Mouse.pressCount[MOUSE_BUTTON_RIGHT]++;",
+            "(eventType == EMSCRIPTEN_EVENT_TOUCHSTART) && (i == 0) && "
+            "touchEvent->touches[i].isChanged) CORE.Input.Mouse.pressCount[MOUSE_BUTTON_LEFT]++;"],
+        "rcore_android.c": ["if (flags == AMOTION_EVENT_ACTION_DOWN) "
+                            "CORE.Input.Mouse.pressCount[MOUSE_BUTTON_LEFT]++;"],
+        # Read one poll before it is said: counted apart, copied with the state.
+        "rcore_drm.c": ["platform.pressCountEvdev[pressed]++;",
+                        "CORE.Input.Mouse.pressCount[i] = platform.pressCountEvdev[i];"],
+    }
+    # Which of them a game cannot choose, and why.
+    NOT_CHOSEN = {
+        "rcore_desktop_sdl.c": "no [linux], [windows] or [web] backend names it",
+        "rcore_memory.c": "the headless one: it has no keys and no mouse",
+        "rcore_template.c": "raylib's own blank form for a new backend",
+    }
+
+    @classmethod
+    def problems(cls, sources: dict[str, str]) -> list[str]:
+        out = [f"{name}: is it a backend a game can choose? COUNTED or NOT_CHOSEN"
+               for name in sources if name not in cls.COUNTED and name not in cls.NOT_CHOSEN]
+        for name, places in cls.COUNTED.items():
+            code = sources.get(name, "")
+            out += [f"{name}: does not count a press: {place!r} is not there once"
+                    for place in places if code.count(place) != 1]
+            pushes = [m.start() for m in re.finditer(
+                r"keyPressedQueue\[CORE\.Input\.Keyboard\.keyPressedQueueCount\] =", code)]
+            if not pushes:
+                out.append(f"{name}: queues no key, so a short tap of one is lost")
+            for at in pushes:
+                room = re.search(r"keyPressedQueueCount < MAX_(KEY|CHAR)_PRESSED_QUEUE",
+                                 code[code.rfind("\n{\n", 0, at):at])
+                if room is None:
+                    out.append(f"{name}: queues a key without asking whether there is room")
+        return out
+
+    def sources(self) -> dict[str, str]:
+        return {path.name: path.read_text() for path in self.PLATFORMS.glob("rcore_*.c")}
+
+    def test_every_backend_a_game_can_choose_counts(self):
+        self.assertEqual(self.problems(self.sources()), [])
+
+    def test_the_backends_are_the_ones_the_toml_offers(self):
+        offered = {f"rcore_desktop_{b}.c" for b in cfgmod.WINDOWS_BACKENDS}
+        self.assertLessEqual(offered, set(self.COUNTED))
+        self.assertFalse(offered & set(self.NOT_CHOSEN))
+
+    def test_a_line_lost_is_seen(self):
+        for name, places in self.COUNTED.items():
+            for place in places:
+                with self.subTest(backend=name, place=place):
+                    sources = self.sources()
+                    sources[name] = sources[name].replace(place, "")
+                    self.assertTrue(any(name in p for p in self.problems(sources)))
+        sources = self.sources()
+        sources["rcore_android.c"] = sources["rcore_android.c"].replace(
+            "&& (CORE.Input.Keyboard.keyPressedQueueCount < MAX_KEY_PRESSED_QUEUE)", "")
+        self.assertIn("without asking", "\n".join(self.problems(sources)))
+        sources = self.sources() | {"rcore_new.c": ""}
+        self.assertIn("rcore_new.c: is it a backend", "\n".join(self.problems(sources)))
+
+    def test_the_two_readers_are_raylibs_to_call(self):
+        header = (REPO / "thirdparty" / "raylib" / "src" / "raylib.h").read_text()
+        source = (REPO / "thirdparty" / "raylib" / "src" / "rcore.c").read_text()
+        ours = (REPO / "src" / "rmp" / "input" / "input.cpp").read_text()
+        for name in ("GetKeyPressedAt(int index)", "GetMouseButtonPressCount(int button)"):
+            with self.subTest(function=name):
+                self.assertEqual(header.count(name), 1)
+                self.assertEqual(source.count(name), 1)
+                self.assertIn(name.split("(")[0] + "(", ours)
+
+
 class DrmCardProbeTest(unittest.TestCase):
     """raylib's DRM backend looks for its card line by line -- platform-gpu-card,
     card1, card0, card2 -- and each line asked for the card's DRM resources

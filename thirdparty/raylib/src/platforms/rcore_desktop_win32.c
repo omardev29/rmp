@@ -2258,6 +2258,13 @@ static void HandleKey(WPARAM wparam, LPARAM lparam, char state)
     {
         if (key != KEY_NULL)
         {
+            // PATCHED (rmp): a key that goes down is queued for GetKeyPressed()
+            if ((state == 1) && (CORE.Input.Keyboard.currentKeyState[key] == 0) && (CORE.Input.Keyboard.keyPressedQueueCount < MAX_KEY_PRESSED_QUEUE))
+            {
+                CORE.Input.Keyboard.keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount] = key;
+                CORE.Input.Keyboard.keyPressedQueueCount++;
+            }
+
             CORE.Input.Keyboard.currentKeyState[key] = state;
 
             if (((HIWORD(lparam) & KF_REPEAT) != 0) && (state == 1)) CORE.Input.Keyboard.keyRepeatInFrame[key] = 1;
@@ -2291,6 +2298,7 @@ static void HandleMouseButton(int button, char state)
     // Register current mouse button state
     CORE.Input.Mouse.currentButtonState[button] = state;
     CORE.Input.Touch.currentTouchState[button] = state;
+    if (state == 1) CORE.Input.Mouse.pressCount[button]++;    // PATCHED (rmp)
 
     if (state == 0)
     {

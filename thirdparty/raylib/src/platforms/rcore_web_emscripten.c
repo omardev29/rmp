@@ -1690,6 +1690,11 @@ static EM_BOOL EmscriptenMouseCallback(int eventType, const EmscriptenMouseEvent
             else if (mouseEvent->button == 1) CORE.Input.Mouse.currentButtonState[MOUSE_BUTTON_MIDDLE] = 1;
             else if (mouseEvent->button == 2) CORE.Input.Mouse.currentButtonState[MOUSE_BUTTON_RIGHT] = 1;
 
+            // PATCHED (rmp)
+            if (mouseEvent->button == 0) CORE.Input.Mouse.pressCount[MOUSE_BUTTON_LEFT]++;
+            else if (mouseEvent->button == 1) CORE.Input.Mouse.pressCount[MOUSE_BUTTON_MIDDLE]++;
+            else if (mouseEvent->button == 2) CORE.Input.Mouse.pressCount[MOUSE_BUTTON_RIGHT]++;
+
             //CORE.Input.Touch.currentTouchState[button] = action;
         } break;
         case EMSCRIPTEN_EVENT_MOUSEUP:
@@ -1859,6 +1864,7 @@ static EM_BOOL EmscriptenTouchCallback(int eventType, const EmscriptenTouchEvent
         CORE.Input.Touch.position[i].x *= ((float)GetScreenWidth()/(float)canvasWidth);
         CORE.Input.Touch.position[i].y *= ((float)GetScreenHeight()/(float)canvasHeight);
 
+        if ((eventType == EMSCRIPTEN_EVENT_TOUCHSTART) && (i == 0) && touchEvent->touches[i].isChanged) CORE.Input.Mouse.pressCount[MOUSE_BUTTON_LEFT]++;    // PATCHED (rmp)
         if (eventType == EMSCRIPTEN_EVENT_TOUCHSTART) CORE.Input.Touch.currentTouchState[i] = 1;
         else if (eventType == EMSCRIPTEN_EVENT_TOUCHEND) CORE.Input.Touch.currentTouchState[i] = 0;
     }
