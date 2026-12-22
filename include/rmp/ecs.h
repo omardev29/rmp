@@ -93,8 +93,12 @@ public:
     // Room for `count` more, at the end, to be written in place: a whole
     // column of a game's arrays copied in one loop, with no check a sprite.
     std::span<SpriteInstance> append(std::size_t count);
-    [[nodiscard]] std::span<SpriteInstance> sprites() { return _sprites; }
-    [[nodiscard]] std::span<const SpriteInstance> sprites() const { return _sprites; }
+    [[nodiscard]] std::span<SpriteInstance> sprites() RMP_LIFETIMEBOUND {
+        return _sprites;
+    }
+    [[nodiscard]] std::span<const SpriteInstance> sprites() const RMP_LIFETIMEBOUND {
+        return _sprites;
+    }
     [[nodiscard]] std::size_t size() const { return _sprites.size(); }
 
     // Every sprite, from `texture` (an rmp::Texture is one), in the order
@@ -172,7 +176,7 @@ public:
     // Every two boxes that overlap and may meet, each pair once, in order of
     // `a` and then `b` -- the same whatever the grid's cells -- valid until
     // the next build(). Found the first time it is asked after a build().
-    [[nodiscard]] std::span<const Pair> pairs();
+    [[nodiscard]] std::span<const Pair> pairs() RMP_LIFETIMEBOUND;
     // The boxes that overlap `area`, or have `point` inside them, in index
     // order, into `out`, which is emptied first. Layers are not read.
     void query(Rectangle area, std::vector<std::uint32_t> &out) const;

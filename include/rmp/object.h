@@ -128,7 +128,7 @@ struct Sprite {
     void play(std::string_view tag, bool loop = true);
     void stop();
     [[nodiscard]] bool finished() const;
-    [[nodiscard]] std::string_view playing() const;
+    [[nodiscard]] std::string_view playing() const RMP_LIFETIMEBOUND;
 
     // The escape hatch: drive the frames yourself.
     [[nodiscard]] int frame_index() const { return ours.frame; }
@@ -383,12 +383,12 @@ template <class T> T &stand_in() {
 // debug build there instead.) A type with no default constructor has no
 // stand-in, and that one mistake ends the program -- with the same message.
 // ---------------------------------------------------------------------------
-template <class T> class Ref {
+template <class T> class RMP_POINTER Ref {
 public:
     // Empty: refers to nothing, and is false.
     Ref() = default;
     // Refers to `target`, which stays whoever's it was.
-    explicit Ref(T &target) : _target(&target) {}
+    explicit Ref(T &target RMP_LIFETIMEBOUND) : _target(&target) {}
 
     // True when it refers to something.
     explicit operator bool() const { return _target != nullptr; }

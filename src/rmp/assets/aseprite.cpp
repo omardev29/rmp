@@ -109,7 +109,8 @@ std::uint32_t le32(std::span<const unsigned char> bytes, std::size_t at) {
 // that a chunk's reads add up to its size.
 class Cursor {
 public:
-    explicit Cursor(std::span<const unsigned char> bytes) : _bytes(bytes) {}
+    explicit Cursor(std::span<const unsigned char> bytes RMP_LIFETIMEBOUND)
+        : _bytes(bytes) {}
 
     unsigned u8() { return take(1) ? _bytes[_at - 1] : 0U; }
     unsigned u16() { return take(2) ? le16(_bytes, _at - 2) : 0U; }
@@ -168,7 +169,7 @@ private:
 // wrong, and harmlessly so only away from the end).
 class Bits {
 public:
-    Bits(std::span<const unsigned char> bytes, std::uint64_t limit)
+    Bits(std::span<const unsigned char> bytes RMP_LIFETIMEBOUND, std::uint64_t limit)
         : _bytes(bytes), _limit(limit) {}
 
     // The next `count` (at most 16) bits without taking them; zeros past the
@@ -412,7 +413,8 @@ struct Cel {
 
 class Walk {
 public:
-    Walk(std::span<const unsigned char> file, std::vector<unsigned char> &out)
+    Walk(std::span<const unsigned char> file RMP_LIFETIMEBOUND,
+         std::vector<unsigned char> &out RMP_LIFETIMEBOUND)
         : _file(file), _out(out) {}
 
     // The slices it read on the way: cute_aseprite never sees them (see the

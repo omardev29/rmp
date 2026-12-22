@@ -71,7 +71,8 @@ public:
 // A pack already in memory.
 class MemorySource final : public Source {
 public:
-    explicit MemorySource(std::span<const std::uint8_t> bytes) : _bytes(bytes) {}
+    explicit MemorySource(std::span<const std::uint8_t> bytes RMP_LIFETIMEBOUND)
+        : _bytes(bytes) {}
     [[nodiscard]] std::uint64_t size() override { return _bytes.size(); }
     [[nodiscard]] bool read(std::uint64_t offset, std::span<std::uint8_t> out) override;
 

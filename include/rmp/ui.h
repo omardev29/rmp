@@ -294,7 +294,7 @@ public:
     SoundName(const std::string &name) { keep(name); }
 
     // The name, as rmp::audio::play() takes it; valid while this SoundName is.
-    [[nodiscard]] std::string_view view() const { return _name; }
+    [[nodiscard]] std::string_view view() const RMP_LIFETIMEBOUND { return _name; }
     // True for "": silence, which turns off a sound set further out.
     [[nodiscard]] bool empty() const { return _name.empty(); }
     // True when it is that name: `sounds.click == "click"`.

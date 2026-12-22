@@ -61,7 +61,9 @@ public:
     // A text: it fills {name} as it is, never translated.
     TextArg(std::string_view name, std::string_view value) : _name(name), _text(value) {}
 
-    [[nodiscard]] std::string_view name() const { return _name; } // the {name} it fills
+    [[nodiscard]] std::string_view name() const RMP_LIFETIMEBOUND {
+        return _name;
+    } // the {name} it fills
     [[nodiscard]] bool numeric() const { return _numeric; } // a number, not a text
     [[nodiscard]] double number() const { return _number; } // the number; 0 for a text
     // The value as it is written into the text.
@@ -103,10 +105,12 @@ public:
          const TextOptions &options = {});
 
     // What the tables are looked up by: the text as the code wrote it.
-    [[nodiscard]] std::string_view key() const { return _key; }
-    [[nodiscard]] std::string_view context() const { return _context; }
+    [[nodiscard]] std::string_view key() const RMP_LIFETIMEBOUND { return _key; }
+    [[nodiscard]] std::string_view context() const RMP_LIFETIMEBOUND { return _context; }
     [[nodiscard]] bool translated() const { return _translate; }
-    [[nodiscard]] std::span<const TextArg> args() const { return _args; }
+    [[nodiscard]] std::span<const TextArg> args() const RMP_LIFETIMEBOUND {
+        return _args;
+    }
 
     // The text to show: translated into the current language, its plural form
     // chosen and its placeholders filled.

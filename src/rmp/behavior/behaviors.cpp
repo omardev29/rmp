@@ -162,7 +162,8 @@ using detail::seconds_of;
 
 // The action name a behavior was given, or the standard one when it was left
 // empty. Empty means "the defaults", and the defaults are what rmp::input ships.
-std::string_view or_default(std::string_view given, std::string_view fallback) {
+std::string_view or_default(std::string_view given RMP_LIFETIMEBOUND,
+                            std::string_view fallback RMP_LIFETIMEBOUND) {
     return given.empty() ? fallback : given;
 }
 

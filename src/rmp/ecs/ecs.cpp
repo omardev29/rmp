@@ -272,7 +272,7 @@ void point_attributes(detail::BatchBuffers &buffers, unsigned vao, unsigned vbo)
 // The next ring, able to hold `count` sprites, with them in it. A ring that
 // is too small is made again, twice what it has to hold, so a crowd that
 // grows a little each frame is not reloaded each frame.
-detail::BatchBuffers::Ring &upload(detail::BatchBuffers &buffers,
+detail::BatchBuffers::Ring &upload(detail::BatchBuffers &buffers RMP_LIFETIMEBOUND,
                                    std::span<const SpriteInstance> sprites) {
     if (buffers.corners == 0) {
         buffers.corners =

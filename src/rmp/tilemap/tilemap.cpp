@@ -91,7 +91,7 @@ cute_tiled_map_t *load_external_tileset(const char *source, const std::string_vi
 
 // The tileset a gid belongs to, or nullptr. The ranges never overlap: Tiled
 // hands out firstgid in order and each set claims tilecount of them.
-const Tileset *tileset_for(const MapData &data, int gid) {
+const Tileset *tileset_for(const MapData &data RMP_LIFETIMEBOUND, int gid) {
     for (const Tileset &set : data.tilesets) {
         if (gid >= set.first_gid && gid <= set.last_gid) return &set;
     }

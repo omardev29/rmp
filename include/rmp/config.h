@@ -34,3 +34,30 @@
 // ---------------------------------------------------------------------------
 
 #include <rmp/generated/config.h>
+
+// ---------------------------------------------------------------------------
+// Lifetimes, told to the compiler. Each one is empty where the compiler has no
+// such attribute, and none of them changes the code that is generated.
+// ---------------------------------------------------------------------------
+#ifdef __cplusplus
+
+// What is returned points into this parameter, or, after a member function's
+// parentheses, into the object it is called on.
+#if __has_cpp_attribute(clang::lifetimebound)
+#define RMP_LIFETIMEBOUND [[clang::lifetimebound]]
+#elif __has_cpp_attribute(msvc::lifetimebound)
+#define RMP_LIFETIMEBOUND [[msvc::lifetimebound]]
+#else
+#define RMP_LIFETIMEBOUND
+#endif
+
+// A type that owns what it hands out, and one that only points at it.
+#if __has_cpp_attribute(gsl::Owner)
+#define RMP_OWNER [[gsl::Owner]]
+#define RMP_POINTER [[gsl::Pointer]]
+#else
+#define RMP_OWNER
+#define RMP_POINTER
+#endif
+
+#endif // __cplusplus

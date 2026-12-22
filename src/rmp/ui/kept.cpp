@@ -74,7 +74,8 @@ detail::Extra extra_for(const Style &style, KeptState &state, detail::Edges &edg
     return x;
 }
 
-std::string_view name_of(std::string_view text, std::string_view id) {
+std::string_view name_of(std::string_view text RMP_LIFETIMEBOUND,
+                         std::string_view id RMP_LIFETIMEBOUND) {
     return id.empty() ? text : id;
 }
 
