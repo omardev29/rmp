@@ -13,7 +13,7 @@ CI checks is documentation that stays true.
 
 ```versions
 # key                     value
-build_image_digest        sha256:4c05cec094826da3ecf3915e0fb1a7e46e6a13892c2cd3e61889d58f214d2706
+build_image_digest        sha256:5d6660c5e0d20903771074570dc1bf854cf838b181a222638698ef453bd03406
 # The Alpine musl-x64-run starts the musl binary on: ghcr.io/omardev29/
 # rmp-image-run-alpine, built from alpine/ in the image repository (Alpine 3.20.10
 # by digest, Xvfb, Mesa, the X libraries GLFW opens), amd64 only. Pinned here
@@ -52,6 +52,7 @@ llvm                      18.1.3
 cppcheck                  2.13.0
 valgrind                  3.22.0
 mull                      0.34.1
+esbmc                     8.9
 hypothesis                6.168.5
 mutmut                    3.8.0
 pytest                    9.1.1
@@ -111,8 +112,8 @@ upx_sha256_win64          b471ebf1b7f20f4a89150264ed9a008a2a5bfd247f3c6d1184a75b
 zig                       0.16.0
 zig_sha256_x86_64         70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
 zig_sha256_aarch64        ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17
-clang_format              22.1.8
-clang_tidy                22.1.8
+clang_format              23.1.8
+clang_tidy                23.1.8
 # The build image's OWN toolchain. These are rows rather than prose because
 # /etc/rmp-image-build.json bakes the same numbers into the image, and a
 # number nobody compares is a number that drifts: the manifest section of
@@ -171,7 +172,8 @@ sha256_cjson              5dbda89922a5a3970a9a701341190ac805fc2a0c9ffe16a735cd6b
 | Xcode | 26.6 on `macos-26` | Selected explicitly with `xcode-select`, with a guard that fails if the pin is gone. |
 | Mesa (Windows render test) | mesa-dist-win 26.1.6 | GitHub release asset + sha256. Test-only; asserted absent from the release zip. |
 | Pillow (Windows icon) | 12.3.0 | PyPI wheel, `pip install --require-hashes` against the four win_amd64 hashes above, in the Windows jobs only (the image carries its own). Build-time only: it makes the `.ico`, and `tools/binary_check.py --require-icon` checks the `.exe` carries it. |
-| clang-format / clang-tidy | 22.1.8 | Installed from PyPI at the exact version in the block above, which the `lint` job reads out of this file. `tools/versions_check.sh` then compares the pin against the binary that is actually on PATH, so a local formatter that disagrees with CI is reported before it produces a diff. |
+| clang-format / clang-tidy | 23.1.8 | Installed from PyPI at the exact version in the block above, which the `lint` job reads out of this file. `tools/versions_check.sh` then compares the pin against the binary that is actually on PATH, so a local formatter that disagrees with CI is reported before it produces a diff. |
+| ESBMC | 8.9 | In the build image alone, its release zip by sha256 (Apache-2.0, with the solvers it links; no part of it is in anything we ship): `rmp test prove` runs the proofs of `tests/prove/` with it. |
 | butler (itch.io) | 15.24.0 | Downloaded from `broth.itch.zone` at that exact version. |
 | Playwright | see `package-lock.json` | `npm ci`; the Chromium build is keyed to the Playwright version. |
 | GitHub Actions | full commit SHAs | Every `uses:` in `.github/workflows/`, with the tag in a trailing comment. |
