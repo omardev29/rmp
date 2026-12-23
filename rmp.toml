@@ -460,6 +460,9 @@ strict   = false     # true: a framework warning aborts a DEBUG build
 # when you want the game's mistakes found where they happen instead of where
 # they crash. A compiler without the runtime builds without, and says so.
 sanitize = ["address", "undefined"]
+# true: a Debug build asks every raylib call what raylib itself does not, and says
+# the first time one is wrong. `rmp new` writes false.
+check_raylib = true
 #
 # WHAT strict DOES: the framework warns once about the mistakes it can see --
 # an action nobody defined, a pop() with nothing underneath, an animation tag
@@ -467,6 +470,24 @@ sanitize = ["address", "undefined"]
 # With strict = true the first one aborts, in the debugger, at the line that
 # said it. Debug builds only: release presets define NDEBUG and the check is
 # compiled out, so nothing you ship can ever carry it.
+#
+# WHAT check_raylib ASKS. raylib takes a call it cannot answer and says nothing:
+# what is wrong is that nothing is drawn, or something else is.
+#
+#   a window   LoadTexture(), LoadFont() and the rest, before InitWindow() or
+#              after CloseWindow()
+#   a frame    anything drawn outside of BeginDrawing() and EndDrawing() -- in
+#              a scene's _update(), say, instead of its _draw()
+#   a device   a sound or a music with no audio device open
+#   its pair   EndMode2D() with no BeginMode2D(), or another mode still open
+#   its life   a texture, a shader or a sound used after it was unloaded, or
+#              unloaded twice
+#
+# Each is said once a function, as every warning of the framework's is: in the
+# log, on the screen, and with strict = true by stopping there. It works with no
+# framework too, in a game that is raylib alone (tools/raylib_check.py). Debug
+# builds of the desktop and of a Linux console: a release, the web and the
+# phones call raylib directly.
 #
 # WHAT EACH linker CAN ACTUALLY DO, because "faster linker" is not the whole
 # story:

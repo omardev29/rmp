@@ -1194,6 +1194,10 @@ endif()
 # nothing else, which is the whole point of that example.
 include(cmake/game_resources.cmake)
 include(cmake/flecs.cmake)
+include(cmake/raylib_check.cmake)
+if(TARGET rmp)
+  rmp_check_raylib(rmp)
+endif()
 function(rmp_add_game NAME DIR)
   file(GLOB_RECURSE _game_sources CONFIGURE_DEPENDS
     "${DIR}/src/*.cpp"
@@ -1250,6 +1254,8 @@ function(rmp_add_game NAME DIR)
   else()
     rmp_game_flecs(${NAME} "${DIR}" "${CMAKE_CURRENT_SOURCE_DIR}" FALSE)
   endif()
+
+  rmp_check_raylib(${NAME})
 
   rmp_game_resources("${DIR}" _res _res_dir)
   target_compile_definitions(${NAME} PRIVATE RMP_RESOURCES_PATH="${_res}")

@@ -60,6 +60,7 @@ extern \"C\" void rmp_entry_point_is_declared_exactly_once() {}
   target_include_directories(game_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
   target_compile_definitions(game_test PRIVATE RMP_RESOURCES_PATH="${RESOURCES_PATH}")
   target_link_libraries(game_test PRIVATE rmp)
+  rmp_check_raylib(game_test)
   # The game's Flecs, when its .toml asks for it (cmake/flecs.cmake).
   if(TEMPLATE_ECS_FLECS)
     rmp_flecs_library("${CMAKE_CURRENT_SOURCE_DIR}")

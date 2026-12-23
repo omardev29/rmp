@@ -843,6 +843,22 @@ class ConfigureValidateTest(unittest.TestCase):
         finally:
             cfgmod.platform.system = original
 
+    def test_dev_check_raylib_is_a_bool_and_reaches_cmake(self):
+        """[dev] check_raylib: off unless it is asked for, and what cmake/raylib_check.cmake
+        reads. No header carries it: a release is the same with it and without."""
+        self.assertIs(cfgmod.DEFAULTS["dev"]["check_raylib"], False)
+        for bad in ("true", "yes", 1, 0, 1.0, None, [True], {"on": True}):
+            with self.subTest(check_raylib=bad):
+                self.assert_rejects(
+                    base_config(dev={"compiler": "clang", "linker": "auto", "check_raylib": bad}),
+                    "[dev] check_raylib")
+        for good, said in ((True, "ON"), (False, "OFF")):
+            with self.subTest(check_raylib=good), quiet():
+                cfgmod.validate(base_config(dev={"compiler": "clang", "linker": "auto",
+                                                 "check_raylib": good}), False)
+        self.assertIn('set(TEMPLATE_DEV_CHECK_RAYLIB {"ON" if cfg["dev"]["check_raylib"] else "OFF"})',
+                      (REPO / "tools" / "configure.py").read_text())
+
     def test_dev_strict_is_a_bool_and_reaches_the_header(self):
         """[dev] strict: the two values it can take, every type it cannot, and
         the generated macro that carries it -- because a setting that validates
@@ -11412,6 +11428,7 @@ class ConfigureEveryRejectionFiresTest(unittest.TestCase):
         "[icon] adaptive_background": ("icon", ("adaptive_background",), "blue"),
         "[resources] rres_password":  ("resources", ("rres_password",), ""),
         "[deploy] credits_note":      ("deploy", ("credits_note",), 5),
+        "[dev] check_raylib":         ("dev", ("check_raylib",), "yes"),
         'or "" to leave it unset':    ("deploy", ("itch", "user"), "not a slug!"),
         "[input] deadzone":           ("input", ("deadzone",), 0.99),
         "[ui] font":                  ("ui", ("font",), 12),
@@ -15181,6 +15198,13 @@ class NamingCheckTest(unittest.TestCase):
         self.assert_green("const char *c = layer->class_.ptr;")
 
     def test_a_local_runtime_constant_stays_snake_case(self):
+    def test_r6_an_attribute_after_a_methods_const_is_no_constant(self):
+        self.assert_green("struct S { const int &get() const RMP_LIFETIMEBOUND { return n; } int n; };",
+                          "struct S { const int &get() const &RMP_LIFETIMEBOUND; int n; };",
+                          "class RMP_POINTER View { int n; };",
+                          "void f(const int &a RMP_LIFETIMEBOUND, std::string_view b "
+                          "RMP_LIFETIMEBOUND_VIEW = \"\");")
+
         self.assert_green("void f(float w) { const float half = w / 2; (void)half; }")
 
     def test_the_vendored_macro_names_are_read(self):
@@ -15198,13 +15222,6 @@ class NamingCheckTest(unittest.TestCase):
 
     def test_the_whole_tree_is_clean(self):
         import subprocess
-    def test_r6_an_attribute_after_a_methods_const_is_no_constant(self):
-        self.assert_green("struct S { const int &get() const RMP_LIFETIMEBOUND { return n; } int n; };",
-                          "struct S { const int &get() const &RMP_LIFETIMEBOUND; int n; };",
-                          "class RMP_POINTER View { int n; };",
-                          "void f(const int &a RMP_LIFETIMEBOUND, std::string_view b "
-                          "RMP_LIFETIMEBOUND_VIEW = \"\");")
-
         got = subprocess.run(["bash", str(self.SCRIPT)], cwd=REPO,
                              capture_output=True, text=True)
         self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
@@ -16290,6 +16307,16 @@ class LintDebtTest(unittest.TestCase):
         out = self.out("src/rmp/a.cpp:3:5: warning: m [misc-const-correctness]")
         got, lowered = self.verdict(out, "misc-const-correctness src/rmp/a.cpp 2\n")
         self.assertIn("1 are left", got[0])
+    def test_the_framework_s_own_attributes_are_asked_about(self):
+        """Clang 23 names a function that has to say RMP_LIFETIMEBOUND, and one
+        that says it and is wrong: for src/rmp and what it includes."""
+        self.assertEqual(self.mod.lifetime_args(23, "src/rmp/save/value.cpp")[2:],
+                         ["--extra-arg=-Wlifetime-safety-suggestions",
+                          "--extra-arg=-Wlifetime-safety-validations"])
+        for other in ("src/main.cpp", "examples/ui/01_menu/src/main.cpp", "tests/save_test.cpp"):
+            with self.subTest(file=other):
+                self.assertEqual(self.mod.lifetime_args(23, other), self.mod.lifetime_args(23))
+
         self.assertEqual(lowered, {("misc-const-correctness", "src/rmp/a.cpp"): 1})
 
     def test_a_header_two_files_reach_counts_once(self):
@@ -16307,16 +16334,6 @@ class LintDebtTest(unittest.TestCase):
                      "misc-const-correctness src/rmp/a.cpp 1\nmisc-const-correctness src/rmp/a.cpp 1\n"):
             with self.subTest(text=text):
                 _, problems = self.mod.read_debt(text)
-    def test_the_framework_s_own_attributes_are_asked_about(self):
-        """Clang 23 names a function that has to say RMP_LIFETIMEBOUND, and one
-        that says it and is wrong: for src/rmp and what it includes."""
-        self.assertEqual(self.mod.lifetime_args(23, "src/rmp/save/value.cpp")[2:],
-                         ["--extra-arg=-Wlifetime-safety-suggestions",
-                          "--extra-arg=-Wlifetime-safety-validations"])
-        for other in ("src/main.cpp", "examples/ui/01_menu/src/main.cpp", "tests/save_test.cpp"):
-            with self.subTest(file=other):
-                self.assertEqual(self.mod.lifetime_args(23, other), self.mod.lifetime_args(23))
-
                 self.assertEqual(len(problems), 1, problems)
 
     def test_the_costliest_file_starts_first_and_none_is_lost(self):

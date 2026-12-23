@@ -320,6 +320,13 @@ void begin_run() {
 #if !defined(NDEBUG)
     rmp::detail::set_report_sink(rmp::ui::detail::show_report);
 #endif
+    // [dev] check_raylib: what raylib is asked wrong is a mistake of the game's like
+    // the framework's own, said, shown and -- with strict -- fatal like them. In C,
+    // which hands over a C string.
+#ifdef RMP_CHECK_RAYLIB
+    // NOLINTNEXTLINE(custom-rmp-raw-pointer)
+    rmp_raylib_report = [](const char *what) { RMP_REPORT_ONCE_KEYED(what, "%s", what); };
+#endif
     SmokeTest_Begin();
     guard_console(); // DRM/KMS: the terminal back however the game ends (console.cpp)
 #if defined(PLATFORM_IOS)
