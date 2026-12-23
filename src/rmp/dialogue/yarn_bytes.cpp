@@ -98,10 +98,12 @@ public:
         _at += n;
         return s;
     }
-    // A count, refused when the bytes left could not hold that many items.
+    // A count, refused when the bytes left could not hold that many items. A
+    // division, because n * smallest does not fit the web's and armv7's 32-bit
+    // size: what was left of it once it wrapped was small enough to pass.
     std::size_t count(std::size_t smallest) {
         const std::uint32_t n = u32();
-        if (!ok || static_cast<std::size_t>(n) * smallest > _b.size() - _at) {
+        if (!ok || n > (_b.size() - _at) / smallest) {
             ok = false;
             return 0;
         }

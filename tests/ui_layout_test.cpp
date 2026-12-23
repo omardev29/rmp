@@ -698,6 +698,16 @@ void run_slider_nav() {
     }
     check_near(quality, 0.0f, 0.001f, "and it stops at min instead of running past it");
 
+    // An idle game's gold, one by one: more steps than an int counts, or a long
+    // where it has 32 bits (Windows, the web, armv7).
+    fake_nav.state.x = 0;
+    float gold = 3.2e9f;
+    rmp::ui::begin();
+    rmp::ui::slider("Gold", gold, 0.0f, 4.0e9f, { .step = 1.0f });
+    rmp::ui::end();
+    check_near(gold, 3.2e9f, 256.0f,
+               "a slider of three thousand million steps keeps its value");
+
     fake_nav.state = rmp::ui::detail::NavState{};
 }
 

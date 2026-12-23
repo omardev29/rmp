@@ -333,9 +333,11 @@ endif()
 # and left out with a warning when this machine cannot build it
 # (cmake/linux_protocols.cmake). NOT applied to DRM or RGFW: DRM talks to the
 # kernel directly and has no compositor at all, and RGFW brings its own
-# windowing.
+# windowing. Nor to Memory, which opens no window: it draws into its own memory,
+# on a machine that may have none of these libraries -- or have them for 64 bits
+# alone, in the 32-bit build of `rmp test bits32`.
 if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN AND NOT ANDROID
-   AND NOT RMP_TARGET_DRM AND NOT PLATFORM STREQUAL "RGFW")
+   AND NOT RMP_TARGET_DRM AND NOT PLATFORM MATCHES "^(RGFW|Memory)$")
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/linux_protocols.cmake")
 endif()
 
@@ -909,10 +911,10 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
         "not report the probe's dangling pointer, so it is off ===")
     endif()
   endif()
-  list(JOIN RMP_LIFETIME_FLAGS " " _said)
-  message(STATUS "=== LIFETIMES: ${_said} ===")
 endif()
 if(RMP_LIFETIME_FLAGS)
+  list(JOIN RMP_LIFETIME_FLAGS " " _said)
+  message(STATUS "=== LIFETIMES: ${_said} ===")
 endif()
 
 function(rmp_apply_warnings target)

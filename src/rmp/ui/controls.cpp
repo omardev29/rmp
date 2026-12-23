@@ -323,11 +323,13 @@ bool detail::slider_with(std::string_view label, float &value, float min, float 
     }
 
     if (stepped) {
-        // std::lround, not (int)(x + 0.5f): the second rounds the wrong way for
-        // negative values, and a slider whose range crosses zero has them. The
-        // clamps below still put the result back inside [min, max].
+        // std::round, not (int)(x + 0.5f): the second rounds the wrong way for
+        // negative values, and a slider whose range crosses zero has them. Nor
+        // std::lround, whose long has 32 bits on Windows and the web: past
+        // 2^31 steps it answered anything. The clamps below still put the
+        // result back inside [min, max].
         const float steps = (value - min) / o.step;
-        value = min + static_cast<float>(std::lround(steps)) * o.step;
+        value = min + std::round(steps) * o.step;
     }
     if (value < min) value = min;
     if (value > max) value = max;
