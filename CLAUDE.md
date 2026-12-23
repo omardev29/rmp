@@ -34,28 +34,28 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
   where it ran -- the laptop or the pinned image -- what was seen red first, and
   what is not verified. A pull request is ready when its required checks are
   green, not before.
-- **What needs Omar, and nobody else** (narrowed by Omar, 2026-10-13, to what
-  only he may approve; `../next_architecture/08-plan.md` §1.4 says how it falls
-  on the plan's cards):
+- **What needs the repository's owner -- "the owner", in this file -- and nobody
+  else** (`../next_architecture/08-plan.md` §1.4 says how it falls on the plan's
+  cards):
   - **An API change**: any change to a public header under `include/`, a
     comment included, or to a key of the `.toml` -- a key or a default of
     `DEFAULTS` in `tools/configure.py`, a key of `rmp.toml`.
     The `api` job (`tools/api_change.py`) labels the pull request `api-change`
-    and fails until it also carries `api-approved`, which only Omar adds -- it
-    reads who added it. An agent never adds or removes `api-approved`; the pull
+    and fails until it also carries `api-approved`, which only the owner adds
+    -- it reads who added it. An agent never adds or removes `api-approved`; the pull
     request says why the API has to change. A header that
-    `../next_architecture/` designs word for word is a design he already
-    approved: it still carries `api-approved`, and his review is whether it
-    matches the section that designs it.
-  - **A decision this file calls his** -- "Omar, <date>", "by Omar's
-    decision". Changing one, or working around one, is his call.
+    `../next_architecture/` designs word for word is a design already
+    approved: it still carries `api-approved`, and the owner's review is
+    whether it matches the section that designs it.
+  - **A rule or a decision this file states**: every one of the standing rules
+    below. Changing one, or working around one, is the owner's call.
   - **A rule or a gate loosened, or one nobody specified**
     (`rules-approved`): this file, `.claude/` (the skills),
     `../next_architecture/`, `.clang-tidy`, `.clang-format`, every
     `tools/*_check.*` and `tools/lint*`, every list that only shrinks, and every
     test that enforces a rule rather than a behaviour -- whenever the change
     loosens or removes one, or adds or words one that no card of the plan
-    specifies. See "Rules are Omar's" below.
+    specifies. See "Rules are the owner's" below.
   - **What a target ships** (`target-approved`): a target added or removed;
     what is packaged, published or how (`_release.yml`, `_itch.yml`, the
     packaging steps); the release flags; a new dependency under `thirdparty/`,
@@ -70,16 +70,16 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
     module or header, a new layer, a change to how two parts talk, a new kind
     of file the project keeps. When in doubt, it is one. What
     `../next_architecture/` designs is decided; a design found wrong goes back
-    to him, through a pull request to the metarepo.
-  - **A release tag.** Only Omar tags a release.
+    to the owner, through a pull request to the metarepo.
+  - **A release tag.** Only the owner tags a release.
   - **Secrets and GitHub's settings**: secrets, tokens, repository variables,
     branch protection, rulesets, labels, Pages, a workflow's `permissions:`.
 
   Say what is needed in the pull request, and stop there. The labels above are
-  Omar's alone, like `api-approved`. An agent never adds or removes one. Until
+  the owner's alone, like `api-approved`. An agent never adds or removes one. Until
   the job that checks them exists (task H7 of `../next_architecture/08-plan.md`),
   the pull request names the label it needs in its first line and waits.
-- **What does not wait for him** (Omar, 2026-10-13): everything else merges
+- **What does not wait for the owner**: everything else merges
   when its required checks are green and **an agent that did not write it has
   reviewed it**. That includes what used to wait for a label:
   - a pull request of more than 40 files;
@@ -96,9 +96,10 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
     workflow is green on every architecture it builds, and the pull request
     that pins its digest and the versions of the tools it carries;
   - a list a card asks for in its pull request (the MSVC warnings left, say);
-  - generated music, which ships tagged `unreviewed` until Omar has listened;
+  - generated music, which ships tagged `unreviewed` until the owner has
+    listened;
   - the boot screenshots of the 3D examples and games, looked at by the
-    reviewer; Omar looks at them himself before he tags.
+    reviewer; the owner looks at them too before tagging.
 
   **The review** is a reading by a fresh agent that did not write the change --
   a subagent given only the card, the design sections and the diff, or the
@@ -111,7 +112,7 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
   for the required checks,
   which include `api` and H7's `approvals`, so a pull request that needs a
   label cannot merge without it. Auto-merge exists only once H7 has merged,
-  and never in the metarepo; until then, and there, Omar merges.
+  and never in the metarepo; until then, and there, the owner merges.
 - **Never push to `main`**, and never force-push a branch that is not yours.
 - **Never weaken a gate to get green.** A floor lowered, a list that only
   shrinks grown (`tools/lint_debt.txt`, `tools/pointer_ratchet.txt`,
@@ -120,11 +121,11 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
   a `NOLINT` or a suppression without its reason, a `continue-on-error`, an `||
   true` after a check: none of it is a fix. A gate that is wrong is fixed in
   the gate, with the test that shows it was wrong -- or the pull request says
-  why, and Omar decides.
-- **Rules are Omar's.** An agent never adds, changes or removes a rule --
-  here, in a skill, in `../next_architecture/`, or in a gate -- without his
-  approval (`rules-approved`, above), unless a card of the plan specifies it;
-  the plan is his, and that is where he approved it. That includes "small"
+  why, and the owner decides.
+- **Rules are the owner's.** An agent never adds, changes or removes a rule --
+  here, in a skill, in `../next_architecture/`, or in a gate -- without the
+  owner's approval (`rules-approved`, above), unless a card of the plan
+  specifies it; the plan is approved already. That includes "small"
   ones: a new ban, a stricter lint, an exception list, a sentence that tells
   the next agent what to avoid. **A bug is fixed in the code that has it,
   never by a rule that bans what the bug touched.** The case this exists for
@@ -132,15 +133,31 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
   An agent working in C++26 hit a bug with the standard library's modules,
   wrote a rule into its CLAUDE.md that banned every STL module, and rewrote the
   whole codebase to obey it. Nobody had asked, and nobody noticed for a long
-  time. A rule is a decision about the whole codebase, so it is Omar's. When a
+  time. A rule is a decision about the whole codebase, so it is the owner's. When a
   rule seems needed, the pull request proposes it, with the evidence, and
   stops.
 - **Decisions are written down where they bind.** Every architectural or
-  behavioural decision Omar takes goes into this file, with "Omar, <date>", in
-  the same pull request that implements it. A decision that lives only in a
-  pull request's thread is lost to the next agent.
-- **In the cloud, the metarepo is checked out with this repository**
-  (Omar, 2026-10-12). On Omar's machine this repository sits inside it, so
+  behavioural decision the owner takes goes into this file, in the same pull
+  request that implements it: what holds, and why. A decision that lives only in
+  a pull request's thread is lost to the next agent.
+- **NEVER WRITE WHO SET A RULE, OR WHEN.** No name and no date beside a rule or
+  a decision, anywhere: not in a comment, a docstring, a message a tool prints, a
+  test, a workflow, a `.toml`, a commit, a pull request, a page of the docs or
+  this file. It says nothing about the code to whoever reads the code. Write
+  what holds and why; git knows the rest.
+
+  ```
+  WRONG   # The vsync watch (Somebody, 2026-01-31): a game whose vsync nothing ...
+  WRONG   # PIE is on, by Somebody's decision of 2026-01-31.
+  RIGHT   # The vsync watch: a game whose vsync nothing ...
+  RIGHT   # PIE is on, at +5.5 %: without it ASLR moves everything but the code.
+  ```
+
+  A date belongs beside what was measured or seen -- a run, a size, a version --
+  and never beside who decided. A rule is the owner's because it is in this
+  file: it needs no signature.
+- **In the cloud, the metarepo is checked out with this repository.**
+  On the owner's machine this repository sits inside it, so
   the plan and `DECISIONS.md` are `../next_architecture/`, beside
   `../CLAUDE.md` and `../PROGRESS.md`. The cloud clones the repositories side
   by side (seen 2026-10-13), so there they are
@@ -169,7 +186,7 @@ which generates the CMake, Gradle and Xcode inputs so they cannot drift out of
 sync with it. The framework is compiled once into the `rmp` library; the game
 and every example link it.
 
-**Its name is rmp** (Omar, 2026-12-08): the repository is `omardev29/rmp`,
+**Its name is rmp**: the repository is `omardev29/rmp`,
 renamed from `raylib_multiplatform`, and the config file is `rmp.toml`,
 renamed from `raylib_multiplatform.toml`, with nothing that reads the old
 name -- a game made before the rename keeps the framework it was made with,
@@ -202,11 +219,11 @@ decide whether a feature enters, in this order:
 
 ## Naming
 
-Omar's rule, and checked rather than remembered: `readability-identifier-naming`
-in `.clang-tidy` over `src/`, `tests/` and `examples/`, `-Wshadow`, and
-`tools/naming_check.sh` for what clang-tidy cannot see -- a branch of `#if` for
-another platform, member access, macro names, retired names. The reasons are
-here so that nobody "fixes" one back.
+Checked rather than remembered: `readability-identifier-naming` in `.clang-tidy`
+over `src/`, `tests/` and `examples/`, `-Wshadow`, and `tools/naming_check.sh`
+for what clang-tidy cannot see -- a branch of `#if` for another platform, member
+access, macro names, retired names. The reasons are here so that nobody "fixes"
+one back.
 
 | What | Spelling | Example |
 |---|---|---|
@@ -272,9 +289,9 @@ here so that nobody "fixes" one back.
 - **A name in a comment is spelled like the code.** A rename renames the
   comments too.
 
-## Standing rules from Omar
+## Standing rules
 
-- **A 2D game pays nothing for 3D** (Omar, 2026-10-12). A Pong's release
+- **A 2D game pays nothing for 3D.** A Pong's release
   binary contains not one line of rmp3d, r3d, Jolt, the 3D physics, raylib's
   model loaders or a 3D shader, and weighs what it weighs today: a few hundred
   KB packed. A 3D game may weigh a gigabyte and use every renderer and physics
@@ -302,8 +319,8 @@ here so that nobody "fixes" one back.
     and must come out byte for byte the size of the same game without them.
 
   Until they exist, every pull request that touches 3D says how it kept this.
-- **A game that draws no menu pays nothing for the UI or the texts** (Omar,
-  2026-12-12). The app's frame and the scene stack reach Clay, the UI's
+- **A game that draws no menu pays nothing for the UI or the texts.**
+  The app's frame and the scene stack reach Clay, the UI's
   fonts, the blur and `rmp::lang` only through `rmp::ui::detail::frame_hooks`
   and `rmp::detail::text_hooks`, which the UI fills when it first starts, a
   notice is queued or a blur is asked for, and `rmp::lang` when a text is
@@ -316,18 +333,18 @@ here so that nobody "fixes" one back.
   menu went from 1 180 744 bytes to 902 120 in release (linux-x64-glibc, the
   image); Pong, `ui/01_menu` and the demo game grew about 8 KB, the hooks'
   `rmp::Callback`s.
-- **Every target runs 2D and 3D** (Omar, 2026-10-12). rmp3d, the framework's
+- **Every target runs 2D and 3D.** rmp3d, the framework's
   own 3D renderer, and the arcade 3D physics run on all of them: desktop, web,
   Android, iOS, DRM, the BSDs, and the universal `.run` down to its software
   binary. There is no 2D-only target. A target that cannot run them is a
   problem to solve, and **changing what a target ships, or dropping a target,
-  is Omar's decision** (`target-approved`).
-- **Two 3D renderers and two physics engines, one API** (Omar, 2026-10-12).
+  is the owner's decision** (`target-approved`).
+- **Two 3D renderers and two physics engines, one API.**
   - **rmp3d and the arcade physics are ours:** as simple and as light as they
     can be, with the features `../next_architecture/04-3d.md` and the arcade
     physics' design list and **not one more** (`09-arcade-physics.md`, which
-    task D2-arcade writes and Omar merges). Adding a feature or a touch of
-    realism to either is Omar's decision.
+    task D2-arcade writes and the owner merges). Adding a feature or a touch
+    of realism to either is the owner's decision.
   - **r3d (the renderer) and Jolt (the physics) are for realism**, and only on
     `linux-x64-glibc`, `windows-x64` and `macos`. `configure.py` refuses them
     with any other target enabled.
@@ -340,7 +357,7 @@ here so that nobody "fixes" one back.
     `.toml` stays on rmp3d and arcade. The tests that need r3d or Jolt build
     in a second tree.
 - **Example games and templates are data-driven, and their code is the simplest
-  there is** (Omar, 2026-10-12). The platformer (`examples/games/07_platformer`)
+  there is.** The platformer (`examples/games/07_platformer`)
   is the model: an enemy, a coin, a door or a moving platform is placed,
   linked and tuned in the editor (LDtk for 2D; Blender's custom properties for
   3D), and the code holds the behaviour, never the content.
@@ -350,8 +367,8 @@ here so that nobody "fixes" one back.
     entity type the editor offers has its factory, and every factory a type in
     the editor. Other numbers -- the UI's layout, a colour, an animation's
     timing -- are named constants.
-  - **The six 2D games that came before the rule are exempt, by name** (Omar,
-    2026-10-12): `01_pong` to `06_tetris` stay as they are. The rule holds the
+  - **The six 2D games that came before the rule are exempt, by name**:
+    `01_pong` to `06_tetris` stay as they are. The rule holds the
     platformer and every game and template added after it; the gate's list of
     the exempt only shrinks.
   - **The framework before raylib:** `rmp::input`, `rmp::assets`, sprites,
@@ -363,31 +380,31 @@ here so that nobody "fixes" one back.
   The first two points get a gate each (task H9); the third is the reviewer's,
   and the templates' code is the first thing a newcomer reads.
 
-- **Hot reload is JSON and textures, asked for explicitly** (Omar,
-  2026-10-31). `rmp::assets::load_value()` gives an `rmp::Value` that
+- **Hot reload is JSON and textures, asked for explicitly.**
+  `rmp::assets::load_value()` gives an `rmp::Value` that
   remembers its file, and a texture remembers its file too: `changed()` says,
   `reload()` reads it again in place, and nothing happens behind the game's
   back. Debug builds on the desktop only; everywhere else `changed()` is false.
   `src/rmp/app/watch.cpp` looks at the files at most every 0.25 s (size and time,
   the bytes only when one moved), so `changed()` can be asked every frame. No
   hot reload of code.
-- **The framework's themes have a look of their own** (Omar, 2026-10-31):
+- **The framework's themes have a look of their own**:
   `theme_dark()` and `theme_light()` give buttons a hover and press scale and a
   soft shadow, and panels -- an overlay's content too -- a shadow and an
   appearing fade and rise. Never a text shadow by default. `Theme::styles` is
   where it lives; `t.styles.button = {}` takes it away.
-- **tcc is the C compiler of a game's Debug build when it is installed**
-  (Omar, 2026-10-31): `[dev] c_compiler = "auto"` in what `rmp new` writes, on
+- **tcc is the C compiler of a game's Debug build when it is installed**:
+  `[dev] c_compiler = "auto"` in what `rmp new` writes, on
   x86-64 Linux, for the C of raylib and its libraries; the C++ keeps the
   platform compiler. The framework keeps `"same"`: its Debug is sanitized,
   and tcc has no sanitizers. The image carries tcc 0.9.28rc built at one commit.
-- **Windows is built from Linux too** (Omar, 2026-10-31): `rmp build windows`
+- **Windows is built from Linux too**: `rmp build windows`
   (MinGW-w64) and `rmp build windows clang-cl` (clang-cl, lld-link and
   Microsoft's CRT and SDK, which xwin downloads on the developer's machine
   once they accept Microsoft's licence -- never in the image, never in CI),
   and `rmp run windows` starts the .exe under Wine.
 - **A build degrades with a warning, and never dies, where what it makes is
-  still the game** (Omar, 2026-12-08), so that a Linux build still completes
+  still the game**, so that a Linux build still completes
   in 2040 on a toolchain nobody tested. A release hardening flag the
   toolchain refuses is left out and a `WARNING` names each one and what the
   binary does not have without it; a toolchain with no link-time
@@ -407,8 +424,8 @@ here so that nobody "fixes" one back.
   per target -- and names each target that degraded on the run's page
   (`tools/build_warnings.py`, `WarningsZipTest`). A compiler's warnings are
   not in it: only what the build left out.
-- **A dependency's warnings are not shown, unless they are errors** (Omar,
-  2026-12-08). Every target under `thirdparty/raylib` and `thirdparty/raymob`
+- **A dependency's warnings are not shown, unless they are errors.**
+  Every target under `thirdparty/raylib` and `thirdparty/raymob`
   compiles with `-w` (`/w`), and CMake runs every link through
   `tools/build_noise.py link` (`RMP_QUIET_DEPENDENCIES`, on by default; the
   BSD VMs, with no Python, link as before): a failed link prints all it said,
@@ -419,7 +436,7 @@ here so that nobody "fixes" one back.
   hidden. The Linux, Windows and web jobs keep their build's log and
   `build_noise.py check` fails a dependency's warning that reached it
   (`BuildNoiseTest`).
-- **What `rmp.toml` says is what ships, read out of it** (Omar, 2026-12-08).
+- **What `rmp.toml` says is what ships, read out of it.**
   Every job that ships a target runs `tools/toml_check.py` on what it ships:
   the backend raylib was built against (each known by the line it logs when
   it starts), a desktop Linux GLFW build's display protocols (the library GLFW
@@ -430,8 +447,8 @@ here so that nobody "fixes" one back.
   Info.plist. A red one is a bug in the step that dropped the setting, never
   in the `.toml`. `TomlCheckTest` holds every mark to the source that writes
   it and every release job to a step.
-- **`rmp doctor` says what this machine has and what it lacks** (Omar,
-  2026-12-08): what a build needs (Python, git, CMake, Ninja, a C++
+- **`rmp doctor` says what this machine has and what it lacks**:
+  what a build needs (Python, git, CMake, Ninja, a C++
   compiler, a Linux desktop's display headers) and what some commands or a
   faster build need (podman or docker, ccache, mold, lld, tcc, emsdk, the
   Android SDK, NDK and JDK, MinGW-w64, clang-cl, Wine, UPX, gh, clangd,
@@ -439,7 +456,7 @@ here so that nobody "fixes" one back.
   it is not, what it is for and this machine's command to install it. It
   installs nothing, and fails only when a build cannot run (`DoctorTest`).
 - **`[linux] protocol` names the display protocols a desktop Linux binary
-  speaks** (Omar, 2026-12-08), replacing `[linux] wayland`: `["x11"]` by
+  speaks**, replacing `[linux] wayland`: `["x11"]` by
   default, `["x11", "wayland"]` for both (GLFW picks at startup), `["wayland"]`
   for Wayland alone, which needs no X11 package to build.
   `cmake/linux_protocols.cmake` looks for each one the way GLFW will and
@@ -447,7 +464,7 @@ here so that nobody "fixes" one back.
   machine cannot build; with none left it stops and names the packages. RGFW
   takes `["x11"]` only. `wayland =` in an old `.toml` is refused with the
   sentence that says what to write instead (`RETIRED_KEYS`).
-- **A release does not need GitHub** (Omar, 2026-12-08). `[deploy]
+- **A release does not need GitHub.** `[deploy]
   destinations` says where one `rmp deploy VERSION` sends it, all of them in
   one run: `"github"` (the default) pushes the tag and CI builds every target,
   `"local"` makes it here, `"ssh"` makes it here and copies it to the game's
@@ -474,8 +491,8 @@ here so that nobody "fixes" one back.
   entries); `[ci] gitlab_paid_runners` (false by default) says whether the
   GitLab pipeline builds macos and ios on GitLab's paid macOS runners, and
   until it has Apple jobs, true says it does nothing.
-- **CI's logic lives in `tools/ci/`, and a workflow only says where it runs**
-  (Omar, 2026-12-09). A job is `rmp ci <job> ...` -- `tools/ci/<job>.sh`, the
+- **CI's logic lives in `tools/ci/`, and a workflow only says where it runs.**
+  A job is `rmp ci <job> ...` -- `tools/ci/<job>.sh`, the
   same script GitHub Actions, GitLab CI and a developer run (in the build
   image, for the Linux ones: `tools/dev_shell.sh ./rmp ci linux release
   linux-x64-glibc` is that job, here) -- and the YAML says the runner, the
@@ -488,7 +505,7 @@ here so that nobody "fixes" one back.
   in the VM; `alpine.sh`, which starts musl inside the Alpine run image), and
   so are `ci.yml`'s `config`, `lint` and `rmp_new` (`config.sh`, `lint.sh`,
   `rmp_new.sh`), its `tidy`, `examples`, `e2e`, `coverage`, `deep` and `docs`
-  (Omar, 2026-12-10: a script each, of the same name), the web and Android
+  (a script each, of the same name), the web and Android
   jobs (`web.sh build` and `boot`, `android.sh build` and `guard`, the upload
   key from the service's secrets), windows-x64 built with MinGW-w64 and
   started under Wine (`windows.sh mingw`, GitLab's), and a release's assets
@@ -528,8 +545,8 @@ here so that nobody "fixes" one back.
   in `tests/configure_test.py`; `job_steps()` and `game_view()`, the stages of
   `lint.sh` and what a game reaches of it, in `tests/rmp_test.py`), and a
   test that ran a step runs the script, with stand-ins, in a `CiSandbox`.
-- **GitLab runs the same jobs, chosen by the same `.toml`** (Omar,
-  2026-12-09). `.gitlab-ci.yml` is the framework's and every game's, the same
+- **GitLab runs the same jobs, chosen by the same `.toml`.**
+  `.gitlab-ci.yml` is the framework's and every game's, the same
   but for the rules `[ci] on_push` writes between its markers
   (`sync_gitlab_rules()`, as `ci.yml`'s triggers): a config job runs
   `configure.py --print-gitlab` in the build image and starts what it prints
@@ -541,20 +558,20 @@ here so that nobody "fixes" one back.
   image, `rmp ci web build`, `rmp ci android build` (the upload key in the
   project's masked CI/CD variables, GitHub's secrets' names) and
   windows-x64 built with MinGW-w64 and started under Wine (`rmp ci windows
-  mingw`; Omar, 2026-12-10) -- with every image by the digest
+  mingw`) -- with every image by the digest
   `FROZEN_VERSIONS.md` pins (`versions_check.sh` reads `.gitlab-ci.yml` too),
   and what GitHub uploads kept as artifacts. What GitLab cannot run, or not
   yet, is a job that says so and passes: DRM is built but not started (vkms
   is a kernel module a container cannot load), riscv64 is the cross build,
   the web is built and not booted (Playwright needs Node 20, which no pinned
   image carries), what a Windows release ships is built on Windows, the BSDs
-  need KVM GitLab's runners do not have (left for later, Omar, 2026-12-10),
+  need KVM GitLab's runners do not have (left for later),
   and Apple's jobs, scripts now (`rmp ci apple`), wait for GitLab's paid
   macOS runners to be wired (`GitlabPipelineTest`).
-  Firebase stays GitHub's alone (Omar, 2026-12-10). `"gitlab"` in `[deploy] destinations` stays refused
+  Firebase stays GitHub's alone. `"gitlab"` in `[deploy] destinations` stays refused
   until a release can be published from there.
-- **A BSD job fails, saying why, on a machine that cannot hold its VM**
-  (Omar, 2026-12-09). `rmp ci bsd prepare` asks the runner before the VM
+- **A BSD job fails, saying why, on a machine that cannot hold its VM.**
+  `rmp ci bsd prepare` asks the runner before the VM
   exists: the VM's 2 cores and 6 GiB and 1 core and 2 GiB beside them, 8 GiB
   free for its disk and builds, and KVM for a VM of the runner's own
   architecture (arm64's is translated whatever the runner has). Started
@@ -562,16 +579,16 @@ here so that nobody "fixes" one back.
   private repository died as "The runner has received a shutdown signal" -- or
   ran for hours past the timeout. The size is said there once and the
   workflow reads it from the step's outputs (`BsdJobTest`).
-- **`rmp package` makes here what a release ships** (Omar, 2026-10-31):
+- **`rmp package` makes here what a release ships**:
   desktop, windows, web and android (signed with the developer's upload key,
   from the four `ANDROID_KEY*` variables). The web and Android jobs run it and
   compare it with what they ship.
-- **The development container is the build image** (Omar, 2026-10-31):
+- **The development container is the build image**:
   `.devcontainer/devcontainer.json` is the pinned image plus a noVNC desktop,
   copied into every game by `rmp new`; `versions_check.sh` holds its digest to
   the workflows'.
-- **clangd checks the game's code and trusts the framework's** (Omar,
-  2026-11-21). One `.clangd`, copied into every game, reads the desktop debug
+- **clangd checks the game's code and trusts the framework's.**
+  One `.clangd`, copied into every game, reads the desktop debug
   build's database (`build/debug`) on every machine -- no NDK, no Android
   database, no script that rewrites it. In `include/rmp/`, `src/rmp/`,
   `thirdparty/`, `raymob/` and `ios/` it gives completion, hover and
@@ -582,38 +599,38 @@ here so that nobody "fixes" one back.
   carry (`IgnoreHeader`, `include/rmp/` and `thirdparty/`): a game gets raylib
   through `rmp/<module>.h`, and was told its rmp include was unused and
   raylib.h missing. `tests/game/` is in that database from the first build:
-  `game_test` is defined in every tree, out of `all` without `BUILD_TESTS`
-  (Omar, 2026-12-08). An error clangd shows "in included file" from a
+  `game_test` is defined in every tree, out of `all` without `BUILD_TESTS`.
+  An error clangd shows "in included file" from a
   framework header is the toolchain -- a clangd older than the compiler and
   its STL, or a gcc it may not ask -- and TECHNICAL.md says which clangd.
-- **A map draws what the camera shows, and nothing is baked** (Omar,
-  2026-10-31). `Scene` hands `Tilemap::draw(area)` its camera's view: LDtk's
+- **A map draws what the camera shows, and nothing is baked.**
+  `Scene` hands `Tilemap::draw(area)` its camera's view: LDtk's
   tiles through 16x16-cell chunks, a Tiled layer through its range of cells;
   solidity is one table folded from every source when the map is read. No
   render-texture baking. Measured on a 400x400 map: 87 ms a frame whole, 0.25 ms
   culled, the same pixels (`ui_render_test`).
 - **The behavior catalogue takes the game's common pieces, and the editor
-  configures them** (Omar, 2026-10-31): Area, Hitbox, Collectible, Shooter,
+  configures them**: Area, Hitbox, Collectible, Shooter,
   Orbit, Animator, Draggable, Patrol, Pathfind (and `rmp::find_path()`), Chase
   and StateMachine, with these rules: `object.enable<B>(false)` pauses a
   behavior's hooks but `_end`; an Area tells enter, stay, exit, inside and
   outside, and what it saw is published the moment the collision pass ends,
-  so a scene's `_update()` reads the last pass (Omar, 2026-12-12, #89);
+  so a scene's `_update()` reads the last pass (#89);
   a Spawner's positive `max_alive` is a strict bound, a wave too, and a
   spawn past it inside `on_spawn` comes back inert -- never added, drawn or
-  readied, `alive()` false, freed with the frame (Omar, 2026-12-12, #92); a Hitbox does the damage, and a Health's `hurt_by` does not count an
+  readied, `alive()` false, freed with the frame (#92); a Hitbox does the damage, and a Health's `hurt_by` does not count an
   object that has one; the behaviors a level designer places have
   `B::from(const MapObject &)` reading fixed field names, written above each in
   `rmp/behavior.h`.
 - **A window out of sight costs nothing, and pausing on focus is the game's
-  choice** (Omar, 2026-11-01). A minimized desktop window draws nothing and
+  choice.** A minimized desktop window draws nothing and
   sleeps between frames while the world, the music and the clock go on -- no
   `#if`: the web and the phones pause a hidden app themselves. `[window]
   pause_unfocused` (off by default) stops the scenes, the clock and the sound
   while the window has no focus, keeps the last picture, gives the top scene
   `_suspend()`/`_resume()`, and the first step back is 0.
-- **A desktop whose vsync nothing waits for gets a cap, said once** (Omar,
-  2026-12-11). `[window] vsync` with `fps = 0` trusted the driver to wait for
+- **A desktop whose vsync nothing waits for gets a cap, said once.**
+  `[window] vsync` with `fps = 0` trusted the driver to wait for
   the refresh; WSLg, a remote desktop and a driver set never to wait do not,
   and a game there drew hundreds of frames for each the screen showed -- a
   moving box flashed and tore into bands, while every frame read back was
@@ -624,7 +641,7 @@ here so that nobody "fixes" one back.
   `RMP_REPORT_ONCE`. Never under a fixed step, on the web, the phones or DRM,
   or on a screen whose rate nobody reports.
 - **Every text the framework draws is an `rmp::Text`, and a literal translates
-  itself** (Omar, 2026-11-01). `rmp/text.h`: the literal's words are its key in
+  itself.** `rmp/text.h`: the literal's words are its key in
   `resources/lang.tsv` (a column per language) and `resources/lang/<code>.tsv`
   (one per language), merged; a string made at runtime is shown as it is, and a
   value that changes goes in a `{placeholder}`; plurals are CLDR's, `|` between
@@ -634,15 +651,15 @@ here so that nobody "fixes" one back.
   `rmp text check` holds the tables to `[lang] languages`. A font per language
   in `[lang] fonts`. The window's title is not translated. Right-to-left and
   complex shaping are out.
-- **A scene and an object are told what is pressed: `_input(event)`** (Omar,
-  2026-12-22). One call for each key, button, half of a stick or turn of the
+- **A scene and an object are told what is pressed: `_input(event)`.**
+  One call for each key, button, half of a stick or turn of the
   wheel, before the frame's `_update()`, and none in a frame where nothing
   happened; the mouse moving is not one, and what is held stays in `_update()`
   (`vector()`, `pressed()`). There is no `_unhandled_input()`: `rmp::ui` keeps
   what is its own first, then the top scene hears it, then the scenes below
   while `input_below` lets it through; `event.consume()` stops it. (Within a
-  scene its objects hear it before it does, the one drawn last first: the pull
-  request's choice, not one Omar was asked about.) **The state is the one truth**: an event
+  scene its objects hear it before it does, the one drawn last first: how
+  it was written, and not a rule.) **The state is the one truth**: an event
   is a difference between two samples of the devices (`input_internal.h`), so
   `_input()` and `just_pressed()` say the same, which a property holds. On top
   of the state go two things raylib is patched to say -- the keys it queued and
@@ -655,7 +672,7 @@ here so that nobody "fixes" one back.
   lost. A type with no `_input()` costs nothing: `spawn<T>()` knows when it
   compiles (`rmp::detail::HEARS_INPUT`).
 - **Dialogue is Yarn Spinner 3, in .yarn files, compiled by the framework's own
-  C++** (Omar, 2026-11-01 and 2026-11-06). `rmp/dialogue.h`: a port of the
+  C++.** `rmp/dialogue.h`: a port of the
   official compiler and machine (MIT), held to Yarn Spinner's own test cases
   (`tests/dialogue/yarn/`; what does not pass yet is in
   `tests/dialogue/yarn_unsupported.txt`, a list that only shrinks). No dialogue
@@ -666,7 +683,7 @@ here so that nobody "fixes" one back.
   The presenters are rmp::ui widgets (DialogueBox, DialogueBubble,
   DialogueStage), and `rmp::behavior::Talker` starts a conversation.
 - **A game's Yarn talks to its C++ through typed calls, waits, bound
-  variables and two checks** (Omar, 2026-11-07). `on_function("has_item",
+  variables and two checks.** `on_function("has_item",
   [&](std::string item) -> bool {...})` and `on_command("walk", [&](std::string
   who, float speed) {...})` take their types from the lambda, and a call of the
   wrong count or kind is a mistake said once, never a call; a command's handler
@@ -683,7 +700,7 @@ here so that nobody "fixes" one back.
   in and bring the speaker forward, and `dialogue_line()`/`dialogue_choices()`
   are the pieces of a presenter of the game's own.
 - **Android's release hides what it does not export, and collects what
-  nobody reaches** (Omar, 2026-11-07). raymob links all of `src/` into one
+  nobody reaches.** raymob links all of `src/` into one
   shared library, and a shared library keeps every symbol it exports: with
   default visibility a game that never loads a dialogue carried the Yarn
   compiler, +25 % of each ABI. The release compiles the game and raylib with
@@ -693,13 +710,13 @@ here so that nobody "fixes" one back.
   callbacks), which keeps it exported. arm64-v8a went from 3091080 bytes to
   1108688, measured with the image's NDK r28.
 - **The first scene is made with the window open, and a load before it is
-  said** (Omar, 2026-11-08). `RMP_GAME` calls `open_window()` before it makes
+  said.** `RMP_GAME` calls `open_window()` before it makes
   the first scene, so a texture, a font or a sheet in a scene's members loads
   like one in `_ready()`. A texture, font or sheet asked for before the window
   opened (at namespace scope, in a global's constructor) has nothing to draw:
   `open_window()` names the first one through `RMP_REPORT_ONCE`, and a run that
   never opens a window -- every unit test -- never hears it.
-- **Things live in folders by what they are** (Omar, 2026-11-08). `src/rmp/`
+- **Things live in folders by what they are.** `src/rmp/`
   has a folder per module, named like its header (`app/`, `scene/`,
   `assets/`, `ui/`, `dialogue/`, ...), with only `internal.h`, which they all
   share, at the top; `include/rmp/` stays one header per module. A game's
@@ -709,8 +726,8 @@ here so that nobody "fixes" one back.
   in development, in the pack a release ships (`tools/rres_pack.c` runs
   inside `resources/` and stores each file under that path), on the web,
   Android and iOS; a map's tilesets and external levels are read from the
-  map's own folder. The examples keep the `resources/` they have for now
-  (Omar, 2026-11-08); `tests/` stays as it is.
+  map's own folder. The examples keep the `resources/` they have for now;
+  `tests/` stays as it is.
 - **`src/main.cpp` is a dozen lines and ends at `RMP_GAME(MainMenuScene);`**
   -- phase 4 did that, and it stays that way. The user's game lives in
   `src/scenes/` and `src/objects/`; new mechanics go to `examples/`, never here.
@@ -718,8 +735,8 @@ here so that nobody "fixes" one back.
   mini-project (`src/main.cpp`, `include/` when it has headers, `src/scenes/`
   when it has more than one scene, `resources/` when it brings art), built as
   a CMake target and **booted headless with a screenshot** by the `examples`
-  job. `rmp example <name|path>` builds and runs one. **Omar's machine must
-  not compile them constantly**: they are out of `rmp test` (about half a
+  job. `rmp example <name|path>` builds and runs one. **The owner's machine
+  must not compile them constantly**: they are out of `rmp test` (about half a
   minute warm); `rmp test examples` runs `tools/examples_build.sh`, the same
   script CI runs -- its `boot` half, then its `e2e` half, which CI runs side by
   side in the `examples` and `e2e` jobs.
@@ -740,7 +757,7 @@ here so that nobody "fixes" one back.
   `rmp::random` at seed 1 (`src/rmp/app/clock.cpp`), rmp::input AND the UI's
   navigation and pointer fed from the script, saves in a fresh folder, no sound
   device. A shot must match `tests/e2e/golden/<area>/<name>/<shot>.png`
-  **exactly** (Omar, 2026-10-11: a tolerance only for a shot that proves it
+  **exactly** (a tolerance only for a shot that proves it
   needs one, with the reason) -- enforced inside the pinned image, where
   `examples_build.sh` sets `RMP_E2E_COMPARE=1`; anywhere else it is reported. A
   failure is `E2E FAIL <line>: <reason>`, a non-zero exit, and
@@ -810,7 +827,7 @@ here so that nobody "fixes" one back.
   `include/rmp/` covered by a property (`// covers: <function>`) or in
   `tests/property/waivers.txt`, which only shrinks, and **no `throw` under
   `src/rmp/` or `include/rmp/`** -- RapidCheck's `RC_ASSERT` throws, and that
-  is allowed in its test binary and nowhere else (Omar, 2026-10-10). A push runs
+  is allowed in its test binary and nowhere else. A push runs
   the deterministic half (`rmp test property`; the `deep` job: those gates, the
   gcc-sanitized unit and layout tests, RapidCheck at a fixed seed, Hypothesis
   derandomized, every committed fuzz input replayed); `.github/workflows/deep.yml`
@@ -838,9 +855,9 @@ here so that nobody "fixes" one back.
   **`new`, `install`, `upgrade` and `update` are global commands**
   (`GLOBAL_COMMANDS`): they are the framework's that ships the `rmp` being
   run and are never handed to a game's copy, which refuses them.
-- **`rmp upgrade` moves the framework, and `rmp update` a game to it** (Omar,
-  2026-12-21; until then `rmp update` was what `upgrade` is, and a game kept
-  the framework it was made with). `rmp update`, inside a game, brings the
+- **`rmp upgrade` moves the framework, and `rmp update` a game to it**
+  (`rmp update` used to be what `upgrade` is, and a game kept the framework it
+  was made with). `rmp update`, inside a game, brings the
   framework's part of it to the commit of the framework on PATH, and what is
   the game's -- `YOURS` in `tools/rmp.py`, held to the README `rmp new` writes:
   `rmp.toml`, `game.cmake`, `src/` and `include/` but `rmp/` in each,
@@ -848,10 +865,9 @@ here so that nobody "fixes" one back.
   three-way merge, and git's: the game `rmp new` made at the commit the game
   came from and the one it makes now are both made again, their difference is
   a commit, and `git cherry-pick --no-commit` puts it on the game. **One
-  conflict, and nothing is updated** (Omar, 2026-12-22; it was more than
-  twenty): each file in one is named, with why and with its lines in the
-  player's file and in the framework's (`marked_places()`), and the game is as
-  it was. `rmp update force`, or `--force`, updates the rest and leaves the
+  conflict, and nothing is updated** (it used to take more than twenty): each
+  file in one is named, with why and with its lines in the player's file and in
+  the framework's (`marked_places()`), and the game is as it was. `rmp update force`, or `--force`, updates the rest and leaves the
   conflicts marked in the files. **What git does not track is never written
   over, forced or not**: git takes an ignored file for nobody's and replaces it
   without a word, and `git reset --hard` has no copy to bring back, so
@@ -868,7 +884,7 @@ here so that nobody "fixes" one back.
   `UpdateRealGameTest`). The installers call `rmp upgrade`, or `rmp update` in
   a clone older than that name.
 - **`rmp` dies with a traceback when a program it starts prints bytes that
-  are not UTF-8** (Omar, 2026-11-20): the one exception to "a sentence, never
+  are not UTF-8**: the one exception to "a sentence, never
   a traceback" (R7). `subprocess.run(text=True)` decodes strictly, so a git
   answering with a folder name that is not UTF-8 raises `UnicodeDecodeError`,
   and nobody reads that output with `surrogateescape` to spare it. The
@@ -876,11 +892,11 @@ here so that nobody "fixes" one back.
   strict decode can give, and never this case.
 - **Never put secrets in the TOML** — no keystores, no tokens, no passwords.
   Variables yes, secrets no. The PAT can write repo variables but not secrets.
-- **Commits are plain and in Omar's name.** No `Co-Authored-By`, no extra
-  trailers: the identity is already configured as his.
-- **Only interrupt him** for a serious problem, an architectural decision, or
-  something wrong with GitHub. Otherwise execute the whole plan.
-- **Write to Omar in Spanish.** Code, comments and docs are in English.
+- **Commits are plain and in the owner's name.** No `Co-Authored-By`, no extra
+  trailers: the identity is already configured.
+- **Only interrupt the owner** for a serious problem, an architectural decision,
+  or something wrong with GitHub. Otherwise execute the whole plan.
+- **Write to the owner in Spanish.** Code, comments and docs are in English.
 - The canary workflow must only ever run on `omardev29/rmp`.
 - **A new header has to be a part of the framework you can name.** `rmp::ui`,
   `rmp::assets`, `rmp::input` — a module the user can decide to use or not.
@@ -894,8 +910,7 @@ here so that nobody "fixes" one back.
   by value makes that impossible (`scene.h` needs `Object` and `Tilemap`), it
   includes it and says at the top why it could not be avoided. If two of ours
   need each other, one of them should not exist. **This is not a rule about
-  the STL or about third-party headers, and there never was one** -- Omar said
-  so on 2026-09-22 when the smart-pointer work asked: `<memory>`, `<vector>`,
+  the STL or about third-party headers, and there never was one**: `<memory>`, `<vector>`,
   `<string_view>`, `raylib.h`, `raymath.h`, use what the job needs. What the
   rule buys is that a header can grow without dragging the rest of the
   framework into every translation unit that touches it. Cost is still
@@ -986,7 +1001,7 @@ here so that nobody "fixes" one back.
   `NoDockerHubImageTest` reads every `image:`, `container:`, `uses: docker://`
   and `docker`/`podman` run/pull/create (a `$VAR` followed to where the file
   sets it), and an image from elsewhere needs an `ALLOWED` entry that says why.
-  **The canary's `future` jobs are exempt from both** (Omar, 2026-12-08): each
+  **The canary's `future` jobs are exempt from both**: each
   week they build the framework, a game `rmp new` makes and its tests in
   Fedora rawhide, Arch and Debian sid, on the newest Windows runner (Visual
   Studio's cl and clang-cl, LLVM's newest clang, MSYS2's newest gcc) and the
@@ -999,8 +1014,8 @@ here so that nobody "fixes" one back.
   seen years before a player's machine has it. And `future-python` runs the
   Python suites -- every stage of `rmp test` that is Python through and
   through, `config`, the campaign's gates and the Hypothesis properties -- on
-  every CPython from `rmp`'s floor (3.11) to the next one in pre-release
-  (Omar, 2026-12-12): in the pinned image, whose tools the suites call, with
+  every CPython from `rmp`'s floor (3.11) to the next one in pre-release:
+  in the pinned image, whose tools the suites call, with
   the CPython, PyYAML and Hypothesis uv fetches that week, and every
   DeprecationWarning an error (`rmp ci future python`). What they test is what those
   projects publish, so they install it at job time and pull the
@@ -1016,8 +1031,8 @@ here so that nobody "fixes" one back.
   the combination that cannot work. For every gate: prove it fails on the thing
   it was written for, not just that it passes today. A test you have not seen
   go red is not a test, it is a hope with a name.
-- **Every deterministic mistake must be catchable by a gate, not by memory.** This
-  is Omar's rule and it is the one that compounds. If a class of bug can be
+- **Every deterministic mistake must be catchable by a gate, not by memory.** Of
+  these rules it is the one that compounds. If a class of bug can be
   described precisely, something automated should reject it — a clang-tidy
   check, a validate() branch, a test, a grep in the lint job. The evidence is
   from this repository: `A && B || C` was written, fixed, and then **written
@@ -1030,7 +1045,7 @@ here so that nobody "fixes" one back.
   says SC2015 there, and nothing ran shellcheck over `tools/` until 2026-12-10;
   the lint job does now, over every script of `tools/` and `tools/ci/`). The
   same gate refuses, under pipefail, a pipe into a reader that stops early --
-  `head`, `grep -q`, `-m`, `-l` (Omar, 2026-12-10): `printf '%s\n' "$out" |
+  `head`, `grep -q`, `-m`, `-l`: `printf '%s\n' "$out" |
   grep -q X` answers no when grep finds X first and the writer dies of SIGPIPE
   with the rest, status 141 -- examples_build.sh's e2e verdict failed
   `ui/11_localization` 3 runs of 5 on GitHub's runner that way, with the mark
@@ -1040,7 +1055,7 @@ here so that nobody "fixes" one back.
   `[dev] compiler` would have made `mingw` unusable, and the configure tests
   found it the day they existed. A context window ends; a gate does not.
 - **The framework's cost over raylib has a budget too, and its instructions
-  decide** (Omar, 2026-12-17 and 2026-12-19). `tools/perf_check.py` plays 25 cases --
+  decide.** `tools/perf_check.py` plays 25 cases --
   static, moving and orbiting squares, three behaviors an object, a bunnymark,
   stacked scenes, objects made and destroyed every frame, and collisions on,
   from 1 to 10 000 objects, and outside the object model `rmp::ecs`'s
@@ -1053,20 +1068,19 @@ here so that nobody "fixes" one back.
   size budget's margins: 1.5 % in silence, 10 % with a warning, past that a
   failure, either way; the wall time is the framework's over raylib's on the
   same runner, the median of five played in turn, and it only warns, from
-  10 % over its line or under it (Omar, 2026-12-19: it failed at 25 % until
-  then). On a shared runner a process starts fast or about 1.6 times slower,
-  on either clock, with ASLR off and on one core, so the same instructions
+  10 % over its line or under it (it used to fail at 25 %). On a shared runner a
+  process starts fast or about 1.6 times slower, on either clock, with ASLR off and on one core, so the same instructions
   measured 1.18 and 1.60 times raylib's frame and every run had one to three
   groups red; the thread's clock and the fastest of five spread wider still
   (`ccr-efc98317-t8ebp2-x`). The log names each runner's processor
   (`PERF_MACHINE`). The instructions
   gate only in the pinned image; the perf job refuses to run without valgrind.
-  The budget is `rmp ci perf GROUP`'s alone (Omar, 2026-12-19): CI's `perf`
+  The budget is `rmp ci perf GROUP`'s alone: CI's `perf`
   job, a group a runner, eight side by side on every push and pull request,
   and a release waits for it; `perf-budget`, in `rmp test` and the lint job,
   holds the file to the cases. After a run, `gh run view RUN --log | python3
   tools/perf_check.py --update -` is the one commit, with the reason.
-  **And a game measures itself with the same tools** (Omar, 2026-12-19):
+  **And a game measures itself with the same tools**:
   `rmp test perf [GROUP...]` -- a game's copy carries `tests/perf/` and
   `tools/perf_check.py` -- reports the suite's frame times on this machine,
   the framework's beside plain raylib's, with frames a second: on its GPU
@@ -1075,7 +1089,7 @@ here so that nobody "fixes" one back.
   software one (llvmpipe, SwiftShader...), saying which and why;
   `RMP_PERF_RENDERER=gpu|software` chooses. Every program draws in a window
   of one size that nobody can resize, and a WARNING names the cases where they
-  did not (Omar, 2026-12-21): a tiling window manager stretched the
+  did not: a tiling window manager stretched the
   framework's and left raylib's. A report, never a gate. `rmp test
   perf bench` puts raylib 6.2 as released beside them, with and without
   collisions: downloaded once into `build/perf-upstream/`, pinned by its
@@ -1087,7 +1101,7 @@ here so that nobody "fixes" one back.
   raylib named, and whether vsync or `[window] fps` held it back: the
   framework writes each frame's time to the file `RMP_PERF_FRAMES` names
   (the frame record, `src/rmp/internal.h`), and nothing when it names none.
-  `rmp run perf --verbose` (Omar, 2026-12-20) adds the OpenGL and the window
+  `rmp run perf --verbose` adds the OpenGL and the window
   raylib named, what each frame drew -- the draw calls, vertices and batches
   rlgl counts where it calls OpenGL, a patch of ours (`rlGetRenderStats()`,
   `thirdparty/raylib/PATCHES.md`; 0 under OpenGL 1.1, the software renderer
@@ -1095,7 +1109,7 @@ here so that nobody "fixes" one back.
   fonts, shaders, sounds, music and images the resource table held at most and
   what they weigh (`resource_census()`), the objects and scenes, and the
   process's most memory and processor time (`os.wait4`: not on Windows, not
-  under sudo). And `[raylib.batch]` (Omar, 2026-12-20) sizes raylib's default
+  under sudo). And `[raylib.batch]` sizes raylib's default
   batch -- `quads` (0 is raylib's own: 8192 under desktop OpenGL, 2048 under
   ES), `buffers` and `draw_calls` -- through its `RL_DEFAULT_BATCH_*` defines,
   only those that differ; `configure.py` refuses, at the line, more than 16384
@@ -1104,7 +1118,7 @@ here so that nobody "fixes" one back.
   batch) and more than 1 048 576 quads in all its buffers, and says iOS does
   not take it.
 - **A crowd too big for `rmp::Object` leaves the object model through
-  `rmp::ecs`, and its ECS is the game's own** (Omar, 2026-12-20). `rmp/ecs.h`
+  `rmp::ecs`, and its ECS is the game's own.** `rmp/ecs.h`
   is not an entity-component system: `SpriteBatch`, `draw_sprites()` and
   `draw_rects()` draw a crowd in one instanced draw call where OpenGL 3.3 or
   ES 3.0 is, and through raylib one by one where not, with
@@ -1116,8 +1130,8 @@ here so that nobody "fixes" one back.
   Flecs and EnTT runs showed); `move_box()` is a solid object's move through
   the map on a box, at most 4096 steps a call, written down rather than swept
   (a move longer than 4096 half-steps can cross a thin wall, and is split into
-  calls). The object model stays what the framework is for (Omar, 2026-12-18,
-  above); this is the way out of it for the games that need one.
+  calls). The object model stays what the framework is for
+  (above); this is the way out of it for the games that need one.
   **Flecs is in the framework, compiled only into the game that asks**:
   `thirdparty/flecs` (4.2.0, MIT, patched: below) is built by
   `cmake/flecs.cmake` into a game whose `.toml` says `[ecs] flecs = true` --
@@ -1128,7 +1142,7 @@ here so that nobody "fixes" one back.
   (`FLECS_DEBUG_ADDONS`); a game that includes it without asking is stopped
   at configure with the lines to write. EnTT is the docs', through
   `game.cmake`. **Our copy of Flecs is patched where its threads were wrong**
-  (Omar, 2026-12-22; `thirdparty/flecs/PATCHES.md`): a `multi_threaded()`
+  (`thirdparty/flecs/PATCHES.md`): a `multi_threaded()`
   system with `order_by()` had every worker sort the same table and crashed, a
   worker that woke with nobody calling it ran a frame twice, and two data races
   were ThreadSanitizer's to report. The main thread sorts and keeps a query's
@@ -1141,7 +1155,7 @@ here so that nobody "fixes" one back.
   game when `set_threads()` past 1 does not get one -- the docs' browser job
   found `02_flecs` aborting -- so `02_flecs` asks for one thread on a web
   build compiled without `-pthread` (`__EMSCRIPTEN_PTHREADS__`).
-- **`[web] threads` lets a web game start threads** (Omar, 2026-12-21):
+- **`[web] threads` lets a web game start threads**:
   false by default; true compiles and links the whole web tree -- raylib,
   Flecs, the framework, the game -- with Emscripten's `-pthread`, set before
   raylib is added (wasm-ld refuses shared memory beside one object without
@@ -1161,9 +1175,9 @@ here so that nobody "fixes" one back.
   (`rmp ci web threads`, `WebBackendJobTest`). With `grow = true` beside it,
   Emscripten says at each link that JavaScript's reads of the memory get
   slower, and that is true, so it is left to say so.
-- **`game.cmake` is the game's own CMake** (Omar, 2026-12-20), at the
+- **`game.cmake` is the game's own CMake**, at the
   project's root beside `rmp.toml`, where it reads as the game's and not the
-  framework's (Omar, 2026-12-21: it was `cmake/user.cmake`). `rmp new` gives
+  framework's (it was `cmake/user.cmake`). `rmp new` gives
   it with nothing but comments -- examples of FetchContent (nlohmann/json,
   EnTT, fmt, Box2D, each pinned), `find_package` and a library of the
   game's own -- and the framework never writes it again; `CMakeLists.txt`
@@ -1172,8 +1186,8 @@ here so that nobody "fixes" one back.
   at once), `RMP_GAME_TARGET` and `RMP_GAME_ROOT`. The iOS project does not
   read it, and `configure.py` says so when it has commands and iOS is
   enabled (`GameCmakeTest`).
-- **What is fast because it is fragile is written down where it lives**
-  (Omar, 2026-12-17). `src/rmp/CLAUDE.md` names every optimisation of the
+- **What is fast because it is fragile is written down where it lives.**
+  `src/rmp/CLAUDE.md` names every optimisation of the
   framework that a plausible edit breaks -- the collision pass's pair filter
   and its counting sort, the pass that looks for no pair when no layer meets
   a mask, the index whose grid is built only when walked, the behavior walks'
@@ -1186,7 +1200,7 @@ here so that nobody "fixes" one back.
   `include/rmp/CLAUDE.md` sends a header's editor there first. An
   optimisation changes how much work is done, never what a game sees, and
   comes with a test against the plain way, seen red on a copy that breaks it.
-  And speed never changes the API or the object model (Omar, 2026-12-18):
+  And speed never changes the API or the object model:
   `rmp::Object` keeps its public fields, its virtual hooks and its
   behaviors, and no data-oriented storage or ECS goes behind them -- what
   gets faster is how much the framework does for the same calls.
@@ -1197,7 +1211,7 @@ here so that nobody "fixes" one back.
   release job, right after the binary is final. Within 1.5 % of its line,
   either way, passes in silence; past that it passes with a warning -- in the
   log and on the run's summary page -- that names the new number; past 10 % it
-  fails (Omar, 2026-10-11: failing at 1.5 % was too rigid). Over is a growth
+  fails (failing at 1.5 % was too rigid). Over is a growth
   nobody wrote down, under a stale line that would hide the next one.
   Every check prints its measured line in the file's own format, pass or fail;
   after a run, `gh run view <run> --log | python3 tools/size_check.py --update -`
@@ -1211,8 +1225,7 @@ here so that nobody "fixes" one back.
   under Xvfb) and linux-x64-glibc-drm (on vkms). Each of those jobs unzips the
   archive it ships and starts what is in it; `UpxDefaultIsWhatCiStartsTest`
   holds the default to the workflows, both ways.
-- **linux-riscv64-glibc is packed only when a game names it** (Omar,
-  2026-11-15, undoing his 2026-10-11 decision to pack it by default). UPX
+- **linux-riscv64-glibc is packed only when a game names it.** UPX
   5.2.0's riscv64 stub dies with SIGTRAP on every kernel before 6.3 -- RISE's
   boards run 5.10, and so do most RISC-V boards' vendor kernels:
   `memfd_create(MFD_EXEC)` is EINVAL there, and the riscv64 stub's own
@@ -1224,7 +1237,7 @@ here so that nobody "fixes" one back.
   `configure.py`), and a game whose players run 6.3 or later may name it in
   `[upx] enabled`, which `configure.py` says with a warning.
 - **linux-riscv64-glibc is built on RISC-V, and the cross build is its
-  fallback** (Omar, 2026-11-14 and 2026-11-15). `[ci] riscv64` names the
+  fallback.** `[ci] riscv64` names the
   board: `"rise"` (the framework's) a RISE runner (`ubuntu-24.04-riscv`, real
   hardware the RISE project lends to open source through its GitHub App),
   `"cloud-v"` a Cloud-V Milk-V Pioneer (`[self-hosted, milkv-pioneer]`,
@@ -1262,10 +1275,10 @@ here so that nobody "fixes" one back.
   clang-cl's runtime to the linker as the driver itself would
   (`_rmp_windows_clang_link`, `-###`), and gets the DLL copied beside every
   executable; both went unsanitized in silence until the canary's Windows
-  jobs showed it (Omar, 2026-12-08: `WindowsClangRuntimeTest`, `ClangClTest`).
-  The builds for Microsoft's ABI define `_CRT_SECURE_NO_WARNINGS` (Omar,
-  2026-12-08): `fopen` and `getenv` are what every other runtime has. And cl
-  compiles with `/utf-8` (Omar, 2026-12-09): without it cl reads a source and
+  jobs showed it (`WindowsClangRuntimeTest`, `ClangClTest`).
+  The builds for Microsoft's ABI define `_CRT_SECURE_NO_WARNINGS`:
+  `fopen` and `getenv` are what every other runtime has. And cl
+  compiles with `/utf-8`: without it cl reads a source and
   writes its literals in the machine's code page, and a `[window] title` with
   an accent reached the .exe as other bytes ("?" for a capital I with an
   acute, on a Western one). cl alone -- clang and clang-cl are UTF-8
@@ -1282,13 +1295,13 @@ here so that nobody "fixes" one back.
   when they cost 3 % or less of the unpacked binary, measured on the shipped
   build: FORTIFY_SOURCE, the stack protector, stack-clash protection and the
   library assertions went in at +2.0 % together. **PIE is the one exception**,
-  on by Omar's decision (2026-10-10) at +5.5 %: without it ASLR moves
+  on at +5.5 %: without it ASLR moves
   everything but the executable. Most of the cost is `.rela.dyn`, which DT_RELR
   would pack but only from glibc 2.36, and the floor is 2.28;
   `-DRMP_RELEASE_PIE=OFF` only to measure.
   `binary_check.py elf` reads RELRO, BIND_NOW and the NX stack off every Linux
   binary before UPX.
-- **No memory is lost, whoever lost it** (Omar, 2026-12-11). Every definite
+- **No memory is lost, whoever lost it.** Every definite
   or indirect leak in a game's process is fixed: in our code, in raylib, GLFW,
   RGFW, miniaudio, in any library raylib brings or the process loads. The one
   exception is a leak inside the OpenGL implementation or a GPU's driver (Mesa,
@@ -1301,7 +1314,7 @@ here so that nobody "fixes" one back.
   valgrind 3.22 over the unit tests and every example, headless and through
   GLFW and Mesa, found none of ours on 2026-12-11.
 - **`[dev] sanitize = ["valgrind"]` puts every Debug program rmp starts under
-  memcheck** (Omar, 2026-12-11). It is no flag of the compiler: CMake leaves
+  memcheck.** It is no flag of the compiler: CMake leaves
   the build as it is and defines `RMP_SANITIZE_VALGRIND` -- never
   `RMP_SANITIZE`, which says a sanitizer's runtime is linked, and
   `src/rmp/app/console.cpp` calls it. `rmp run`, the programs of `rmp test`,
@@ -1318,15 +1331,15 @@ here so that nobody "fixes" one back.
   boot under it, with the .toml put back however the run ends; the build
   image carries valgrind and `libc6-dbg`, whose symbols valgrind needs to
   start at all, and what memcheck finds is a finding of kind `valgrind`
-  (`tools/finding.py`). rr is listed by `rmp doctor` and is not in the image
-  (Omar, 2026-12-11): it needs the processor's counters, which GitHub's
+  (`tools/finding.py`). rr is listed by `rmp doctor` and is not in the image:
+  it needs the processor's counters, which GitHub's
   runners and WSL2 do not give. `rmp run rr` records the run with it into
-  `build/rr/` (Omar, 2026-12-12), debug unless `release` is said too, for
+  `build/rr/`, debug unless `release` is said too, for
   `rr replay build/rr/latest-trace` -- rmp has no replay command of its own; it is the
   developer's tool, never CI's, so `RunRrTest` stands in for it, and under
   rr the leak check is off: LeakSanitizer stops the process with ptrace,
   which rr holds. `rmp run release` plays the release. And `[dev] sanitize =
-  ["thread"]` is ThreadSanitizer (Omar, 2026-12-12), for the races between the
+  ["thread"]` is ThreadSanitizer, for the races between the
   game's thread and the audio thread miniaudio runs our callbacks on: never
   beside "address" or "valgrind", which keep the heap their own way; beside
   "undefined" fine; refused on Windows, which has no runtime for it. Each night
@@ -1339,8 +1352,7 @@ here so that nobody "fixes" one back.
   Flecs's statistics are counted atomically there, and there alone
   (`FLECS_ACCURATE_COUNTERS`, `cmake/flecs.cmake`); its other races are fixed
   in it (above), so nothing is suppressed. A suppression that ever comes names,
-  with `race_top:`, a function of a vendored library, never one of ours
-  (Omar, 2026-12-22).
+  with `race_top:`, a function of a vendored library, never one of ours.
   `tests/race_canary.cpp` is the probe that it reports a race in our code
   (`tests/sanitize_test.cpp`) -- a program of its own: a thread in
   `sanitizer_canary` made its LeakSanitizer probe miss its leak at half the
@@ -1370,7 +1382,7 @@ here so that nobody "fixes" one back.
   walked (O3; the two tests that read its pictures back are listed with their
   reasons).
 - **The style guide is checked, and what the tree still owes it is written
-  down.** Omar's rules of 2026-10-10 are three things: checks in `.clang-tidy`
+  down.** It is three things: checks in `.clang-tidy`
   (two of them `CustomChecks`, which run only with
   `--experimental-custom-checks` -- without the flag clang-tidy registers
   nothing and says nothing); text rules in `tools/style_check.sh` (S1-S9, every
@@ -1385,9 +1397,9 @@ here so that nobody "fixes" one back.
   questions: `const` on a by-value parameter in a definition (clang-tidy
   does not look at parameters), and `constexpr`/`consteval`/`constinit`
   wherever possible. A game's own code is `rmp analyze`'s, next.
-- **`rmp analyze` reads a game's code, and nothing but a game's** (Omar,
-  2026-12-23). What is the player's and what is the framework's were asked for
-  with the same words -- `rmp test cppcheck` was both, `rmp lint` neither -- so
+- **`rmp analyze` reads a game's code, and nothing but a game's.**
+  What is the player's and what is the framework's were asked for with
+  the same words -- `rmp test cppcheck` was both, `rmp lint` neither -- so
   a game has one command for what is wrong in its code, and the framework keeps
   its own: each refuses the other's project and names what is asked there. It
   reads `src/` but `src/rmp/`, `include/` but `include/rmp/`, and `tests/game/`
@@ -1402,8 +1414,8 @@ here so that nobody "fixes" one back.
     as `.clang-tidy`, the player's to change; `ChecksTest` holds it to ours.
   - **Nothing dynamic is in it**: the sanitizers and valgrind are `[dev]
     sanitize`.
-  - **`rmp analyze esbmc` is asked for by its name, and is in no `all`** (Omar,
-    2026-12-23): the others read the code, and it proves what the game's author
+  - **`rmp analyze esbmc` is asked for by its name, and is in no `all`**:
+    the others read the code, and it proves what the game's author
     claims of a function, in the game's own `tests/prove/` (`YOURS`). It is the
     framework's `tools/prove.py`, with nothing asked that is the framework's own:
     no list of what is not proved, and `// PROVES` and `// BREAKS` when the author
@@ -1411,7 +1423,7 @@ here so that nobody "fixes" one back.
     first one and fails; with no ESBMC it fails and says where there is one. A
     game's CI, which has it in the image, proves what there is and says when
     there is nothing.
-- **What gives back a view says whose it is** (Omar, 2026-12-22). A function
+- **What gives back a view says whose it is.** A function
   that returns a `std::string_view`, a `std::span`, a reference, a pointer or a
   `Ref` into an argument of its or into its own object carries
   `RMP_LIFETIMEBOUND` there -- on the parameter, or after the `const` of the
@@ -1440,14 +1452,14 @@ here so that nobody "fixes" one back.
   - **`[]` on a `Value` nobody keeps gives the member itself**:
     `rmp::assets::load_value("waves.json")["first"]` was a path into a value that
     died on that line.
-- **Every test runs as a 32-bit program too** (Omar, 2026-12-22). `rmp test
+- **Every test runs as a 32-bit program too.** `rmp test
   bits32` (`tools/bits32_check.sh`, a CI job of its own) builds the unit tests, the
   properties, the layout, the game's tests and the fuzz replays with `-m32` and the
   sanitizers. The web and armv7 Android have 32-bit sizes and pointers and no test
   ran there: a count times a size in the dialogue reader overflowed and asked for
   536 million nodes, and a slider of more than 2^31 steps jumped to its start --
   on Windows as well, whose `long` has 32 bits.
-- **The framework is proved where it can be** (Omar, 2026-12-22). `rmp test prove`
+- **The framework is proved where it can be.** `rmp test prove`
   (`tools/prove.py`, a CI job in four parts) hands ESBMC the framework's own functions, on 64
   and on 32 bits: the claims of `tests/prove/*.cpp`, for every input there is, and
   beside them no index past an end, no overflow, no division by zero and no
@@ -1467,8 +1479,8 @@ here so that nobody "fixes" one back.
     one, the same random calls on both.
   - `tests/prove/not_proved.txt` is every file with code that no proof is about,
     with why. It only shrinks.
-- **raylib's own rules are asked of every call in a Debug build** (Omar,
-  2026-12-22). `[dev] check_raylib` (`cmake/raylib_check.cmake`): a window before
+- **raylib's own rules are asked of every call in a Debug build.**
+  `[dev] check_raylib` (`cmake/raylib_check.cmake`): a window before
   what needs one, `BeginDrawing()` before what is drawn, an open device for a
   sound, an `End` for each `Begin`, and nothing used or unloaded after it was
   unloaded -- each of which raylib lets by. `tools/raylib_check.py` reads which
@@ -1492,7 +1504,7 @@ here so that nobody "fixes" one back.
   pinned unmodified by sha256 or marked modified with a `PATCHES.md`. The
   shipped `LICENSES.txt` is generated from that same block, per family, and
   goes next to the binary, into the APK and into the iOS bundle. **raylib's
-  hot paths carry patches of ours for speed** (Omar, 2026-12-18), on the same
+  hot paths carry patches of ours for speed**, on the same
   terms as the fixes: each changes how much raylib does, never a pixel, has
   its row in `PATCHES.md` and a test of its own seen red on a copy that breaks
   it, and the e2e goldens hold every picture the software renderer draws. The
@@ -1521,8 +1533,8 @@ here so that nobody "fixes" one back.
   CI runner or a player's locked-down PC. Each such line says why in a comment;
   "fixing" one into `RMP_REPORT_ONCE` breaks strict mode. And a READ never
   reports at all -- `rmp::Value` reads through a path that creates nothing.
-- **On a Linux console with no desktop, rmp builds for DRM/KMS** (Omar,
-  2026-10-11). `session_of()` in `tools/rmp.py` decides, in this order:
+- **On a Linux console with no desktop, rmp builds for DRM/KMS.**
+  `session_of()` in `tools/rmp.py` decides, in this order:
   `RMP_DRM=1` or `0` (anything else refused by value, by rmp and by `install.sh` before it clones); not Linux, the desktop;
   `DISPLAY` or `WAYLAND_DISPLAY`, the desktop; SSH, the desktop and it says so;
   `XDG_SESSION_TYPE=tty`, DRM; a virtual console (`/dev/ttyN`) as the terminal,
@@ -1549,7 +1561,7 @@ here so that nobody "fixes" one back.
   tests use a fake `/dev`, a stand-in for the master probe and
   pseudo-terminals.
 - **One fast lane per TWO stages; a debug lane when it is red; the full
-  matrix once, at the very end of the plan** (Omar, 2026-10-11). Stages are
+  matrix once, at the very end of the plan.** Stages are
   integrated two at a time and pushed together, so one fast lane covers both.
   When it is red, the fix is checked on a **debug lane**: a dispatch limited to
   the platforms involved, `gh workflow run ci.yml -f
@@ -1723,9 +1735,8 @@ Each of these was a real bug, found by reproducing rather than by reading.
   and scales that to the display itself (`SetupFramebuffer()` in
   `rcore_android.c` and `rcore_drm.c`), so the framework never sees a window of
   another shape there: EXPAND does not expand, and NONE is letterboxed too. The
-  desktop and the web follow the mode. Left as raylib does it by Omar's
-  decision (2026-10-11): changed only when a real game needs EXPAND on a
-  phone. And raylib has one scissor: an object's own
+  desktop and the web follow the mode. Left as raylib does it, and
+  changed only when a real game needs EXPAND on a phone. And raylib has one scissor: an object's own
   `BeginScissorMode()`/`EndScissorMode()` in its `_draw()` ends LETTERBOX's cut
   (`world_clip()`, `src/rmp/scene/scene.cpp`) for the rest of that scene's world.
   And `Camera::zoom` multiplies the stretch's scale: a zoom worked out from
@@ -1939,8 +1950,8 @@ Each of these was a real bug, found by reproducing rather than by reading.
   uploaded when it starts; and Mesa needs **`LIBGL_ALWAYS_SOFTWARE=1`**, not
   `MESA_LOADER_DRIVER_OVERRIDE=kms_swrast`, which left EGL saying only "Failed
   to initialize EGL device". And the runner has a display of its own beside
-  vkms, numbered before or after it as the provider pleases (Omar,
-  2026-12-09: the job holds on any provider). On Azure, Hyper-V's was card1,
+  vkms, numbered before or after it as the provider pleases
+  (the job holds on any provider). On Azure, Hyper-V's was card1,
   which raylib tries before card0, and the console drove it: the job drew
   there and never on vkms. On AWS (from 2026-12) vkms is card1, nothing sets
   a mode on it, and raylib's DRM backend wants a connector with an encoder:
@@ -1950,7 +1961,7 @@ Each of these was a real bug, found by reproducing rather than by reading.
   kernel keeps the mode), and every container gets that card alone, as
   `/dev/dri/card0` (`VkmsDisplayTest`). Nothing of raylib's changes.
 - **raylib read a GLFW error raised before its context as the context's**
-  (Omar, 2026-12-10: patched in our copy). It checks `glfwMakeContextCurrent()`
+  (patched in our copy). It checks `glfwMakeContextCurrent()`
   with `glfwGetError()`, which returns the last error not yet read, whoever
   raised it, and GLFW raises a platform error for each input device it cannot
   query -- a node of `/dev/input` that answers no evdev `ioctl`, every device
@@ -1961,7 +1972,7 @@ Each of these was a real bug, found by reproducing rather than by reading.
   error is dropped just before the call (`thirdparty/raylib/PATCHES.md`),
   `musl-x64-run` starts the archive a second time beside that node, and
   `StaleGlfwErrorTest` holds both.
-- **A window that never opened was closed anyway** (Omar, 2026-12-11: patched
+- **A window that never opened was closed anyway** (patched
   in our copy). raylib's `CloseWindow()` after a failed `InitWindow()` -- no
   display, no OpenGL 3.3, a driver that refused -- unloaded the default batch
   through OpenGL function pointers nobody had loaded, and the game died of
@@ -1974,7 +1985,7 @@ Each of these was a real bug, found by reproducing rather than by reading.
   `RAY_TEST_BOOT_FAIL` and 1 (`SmokeStepTest`, `thirdparty/raylib/PATCHES.md`).
   The framework's tree builds GLFW only, so RGFW's half was seen by hand.
 - **A function called through a pointer of another type is undefined, and
-  only clang's UBSan stops it** (Omar, 2026-12-19: patched in our copy, and a
+  only clang's UBSan stops it** (patched in our copy, and a
   gate). raylib registered RGFW's key callback, which takes an
   `RGFW_keyEvent`, with a cast to `RGFW_genericFunc`, which RGFW calls with an
   `RGFW_event`: a sanitized RGFW game died at its first key
@@ -2086,7 +2097,7 @@ Each of these was a real bug, found by reproducing rather than by reading.
   would fail without it -- `tests/map_collision_test.cpp` is that test now.
 - **LDtk can check our LDtk files, and that is how the generated world was accepted.** The 1.5.3
   AppImage extracts with `--appimage-extract`; started with `--remote-debugging-port=9333`
-  (Electron 24, so it needs a display: it shows up on Omar's screen) it can be driven over CDP,
+  (Electron 24, so it needs a display: it shows up on the screen) it can be driven over CDP,
   and `page_Editor.ME.onSave()` evaluated inside its main loop saves the project. A generated
   project LDtk refuses fails with a crash page, not a message: the first one was `levelId` in a
   layer instance holding the level's INDEX where LDtk wants its `uid`. Diff what LDtk saves
@@ -2152,8 +2163,8 @@ followed by the docs change in `../rmp-docs` and a bump of its `FRAMEWORK_REF`
 
 A full matrix is ~20 minutes and a BSD VM alone can be 15. Watching it with
 repeated `gh run view` calls burns the context window on output nobody will read
-again, and the alternative — asking Omar to come back and tell you — wastes his
-time on something a machine can watch. **Start a background monitor and keep
+again, and the alternative — asking the owner to come back and tell you — wastes
+their time on something a machine can watch. **Start a background monitor and keep
 working.** Events arrive on their own; the run is watched even while you are
 mid-sentence about something else.
 

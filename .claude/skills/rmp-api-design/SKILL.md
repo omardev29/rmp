@@ -28,9 +28,9 @@ Three questions, in order. Stop at the first no.
    `grid({ .columns = 0 })`; that is why `row()` has no `wrap` flag.
 3. **Does it complicate the three-function menu?** Then redesign until it does not.
 
-And then it is Omar's to approve: any change under `include/`, or to a key or a
-default of the `.toml`, is an API change, and the `api` job holds its pull
-request until he adds `api-approved` (CLAUDE.md, "How an agent works here").
+And then it is the owner's to approve: any change under `include/`, or to a key or
+a default of the `.toml`, is an API change, and the `api` job holds its pull
+request until the owner adds `api-approved` (CLAUDE.md, "How an agent works here").
 
 Things deliberately left out, and why, are in `../next_architecture/ui/06-roadmap.md`
 (beside this repository when it is checked out inside `project_raylib/`; a cloud

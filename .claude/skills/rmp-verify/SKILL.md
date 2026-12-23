@@ -52,8 +52,8 @@ rmp example 01_pong   # build one example and run it (by name or path; `rmp exam
 rmp run               # the actual game
 ```
 
-`rmp test` deliberately does **not** compile `examples/`: Omar's machine must
-not be compiling a growing folder on every check. CI has a job for it on its own
+`rmp test` deliberately does **not** compile `examples/`: the owner's machine
+must not be compiling a growing folder on every check. CI has a job for it on its own
 runner.
 
 Individually:
@@ -78,7 +78,7 @@ Things that are easy to get wrong here, each learnt the hard way:
   tools/header_cost.py`; the `lines` column), a row in README's namespace table
   and an entry in TECHNICAL's tree. The configure tests fail on the last two;
   the budget gate fails on a missing line everywhere now. And it is an API
-  change: its pull request waits for Omar's `api-approved`.
+  change: its pull request waits for the owner's `api-approved`.
 - **The audio device suite** (`tests/audio_device_test.cpp`) runs once per
   `rmp test`, not in the random-order pass, and skips with a MESSAGE where there
   is no device. CI sets `RMP_REQUIRE_AUDIO_DEVICE=1` and runs it on miniaudio's
@@ -162,7 +162,8 @@ game's own checks on it. In a
 game, the same `ci.yml` skips the framework's jobs and steps
 (`needs.config.outputs.framework`). A pull request also runs `api`, the
 API-change gate (`tools/api_change.py`): a change under `include/` or to a key
-of the `.toml` is labelled `api-change` and waits for Omar's `api-approved`.
+of the `.toml` is labelled `api-change` and waits for the owner's
+`api-approved`.
 `deep.yml` runs the long half every night and every Sunday.
 
 One fast lane per two stages; when it is red, the fix goes through a **debug

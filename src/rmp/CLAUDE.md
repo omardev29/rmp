@@ -1,6 +1,6 @@
 # src/rmp/CLAUDE.md -- the code that is fast because it is fragile
 
-Read this before changing anything under `src/rmp/` (Omar, 2026-12-17). The
+Read this before changing anything under `src/rmp/`. The
 repository's `CLAUDE.md` is the map and the rules; this file is the list of
 places where the framework is faster than the plain way of writing it, what
 each one assumes, what breaks it, and the test that says so. Every place listed
@@ -260,7 +260,7 @@ it is first used. A game with no menu is about 280 KB smaller.
 
 ## rmp::ecs (`ecs/ecs.cpp`, #119)
 
-The pieces a game's own ECS uses (Omar, 2026-12-20). Not one optimisation of
+The pieces a game's own ECS uses. Not one optimisation of
 the object model: a second way, and each piece is fast because of something
 written down here.
 
