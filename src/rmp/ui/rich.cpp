@@ -73,7 +73,7 @@ std::uint8_t hex(char c) {
 }
 
 std::optional<Color> parse_color(std::string_view s) {
-    if (s.starts_with("#") && (s.size() == 7 || s.size() == 9)) {
+    if (s.starts_with('#') && (s.size() == 7 || s.size() == 9)) {
         const auto byte = [&](std::size_t i) {
             return static_cast<unsigned char>(hex(s[i]) * 16 + hex(s[i + 1]));
         };

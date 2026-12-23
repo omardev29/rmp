@@ -58,9 +58,9 @@ std::string tag_value(const std::vector<std::string> &tags, std::string_view key
     return {};
 }
 
-rmp::Ref<const Picture> portrait_for(const std::vector<Portrait> &portraits,
-                                     const std::string &speaker,
-                                     const std::string &mood) {
+rmp::Ref<const Picture>
+portrait_for(const std::vector<Portrait> &portraits RMP_LIFETIMEBOUND,
+             const std::string &speaker, const std::string &mood) {
     rmp::Ref<const Picture> any;
     for (const Portrait &p : portraits) {
         if (p.speaker != speaker) continue;
@@ -256,7 +256,7 @@ bool next_button(std::string_view id) {
     return next.show();
 }
 
-rmp::Ref<const Speaker> speaker_of(const std::vector<Speaker> &speakers,
+rmp::Ref<const Speaker> speaker_of(const std::vector<Speaker> &speakers RMP_LIFETIMEBOUND,
                                    const std::string &name) {
     for (const Speaker &s : speakers) {
         if (s.name == name) return rmp::Ref<const Speaker>(s);

@@ -83,7 +83,7 @@ struct Fixture {
 
 // One frame of the object half: update, then the deferred release. The scene
 // stack does exactly this, either side of the drawing.
-void frame(rmp::Scene &scene, float delta = 1.0f) {
+void frame(const rmp::Scene &scene, float delta = 1.0f) {
     rmp::objects::detail::update(scene, delta);
     rmp::objects::detail::collect();
 }
@@ -151,15 +151,15 @@ TEST_CASE_FIXTURE(Fixture, "spawn puts an object in the scene and runs _ready") 
 
 TEST_CASE_FIXTURE(Fixture, "spawn applies every option it was given") {
     World world;
-    auto &object = world.spawn({ .position = { 1, 2 },
-                                 .shape = rmp::circle(7),
-                                 .velocity = { 3, 4 },
-                                 .scale = { 2, 3 },
-                                 .rotation = 45,
-                                 .layer = 9,
-                                 .visible = false,
-                                 .edges = rmp::Edge::WRAP,
-                                 .bounds = { 0, 0, 100, 100 } });
+    const auto &object = world.spawn({ .position = { 1, 2 },
+                                       .shape = rmp::circle(7),
+                                       .velocity = { 3, 4 },
+                                       .scale = { 2, 3 },
+                                       .rotation = 45,
+                                       .layer = 9,
+                                       .visible = false,
+                                       .edges = rmp::Edge::WRAP,
+                                       .bounds = { 0, 0, 100, 100 } });
 
     CHECK(object.position.x == doctest::Approx(1));
     CHECK(object.velocity.y == doctest::Approx(4));
@@ -177,21 +177,21 @@ TEST_CASE_FIXTURE(Fixture, "size is shorthand for a rectangle, and shape wins ov
     World world;
 
     SUBCASE("size alone makes a rectangle") {
-        auto &o = world.spawn({ .size = { 12, 80 } });
+        const auto &o = world.spawn({ .size = { 12, 80 } });
         CHECK(o.shape.kind == rmp::ShapeKind::RECTANGLE);
         CHECK(o.shape.size.y == doctest::Approx(80));
     }
     SUBCASE("shape alone is used as given") {
-        auto &o = world.spawn({ .shape = rmp::circle(6) });
+        const auto &o = world.spawn({ .shape = rmp::circle(6) });
         CHECK(o.shape.kind == rmp::ShapeKind::CIRCLE);
     }
     SUBCASE("both is not an error: the one that says what it means wins") {
-        auto &o = world.spawn({ .size = { 12, 80 }, .shape = rmp::circle(6) });
+        const auto &o = world.spawn({ .size = { 12, 80 }, .shape = rmp::circle(6) });
         CHECK(o.shape.kind == rmp::ShapeKind::CIRCLE);
         CHECK(o.shape.radius == doctest::Approx(6));
     }
     SUBCASE("neither leaves an object with no shape, which draws nothing") {
-        auto &o = world.spawn();
+        const auto &o = world.spawn();
         CHECK(o.shape.kind == rmp::ShapeKind::NONE);
     }
 }
@@ -342,7 +342,7 @@ public:
 
 TEST_CASE_FIXTURE(Fixture, "an object spawned during _update waits for the next frame") {
     World world;
-    auto &spawner = world.spawn<Spawner>();
+    const auto &spawner = world.spawn<Spawner>();
 
     frame(world);
     CHECK(spawner.made == 1);
@@ -408,7 +408,7 @@ TEST_CASE_FIXTURE(Fixture, "a handle STAYS dead after its slot is reused") {
     REQUIRE_FALSE(static_cast<bool>(stale));
     const int slots_before = rmp::objects::detail::slot_count();
 
-    auto &second = world.spawn({ .position = { 2, 2 } });
+    const auto &second = world.spawn({ .position = { 2, 2 } });
     // The slot really was reused -- otherwise this test proves nothing, and it
     // would still pass.
     REQUIRE(rmp::objects::detail::slot_count() == slots_before);
@@ -437,7 +437,7 @@ TEST_CASE_FIXTURE(Fixture,
     }
 
     // And the live one is fine while every dead one is not.
-    auto &live = world.spawn();
+    const auto &live = world.spawn();
     CHECK(static_cast<bool>(live.handle()));
     for (const auto &handle : dead) {
         CHECK_FALSE(static_cast<bool>(handle));
@@ -446,8 +446,8 @@ TEST_CASE_FIXTURE(Fixture,
 
 TEST_CASE_FIXTURE(Fixture, "handles from different objects are never equal") {
     World world;
-    auto &a = world.spawn();
-    auto &b = world.spawn();
+    const auto &a = world.spawn();
+    const auto &b = world.spawn();
     CHECK_FALSE(a.handle() == b.handle());
     CHECK(a.handle() == a.handle());
 }
@@ -531,7 +531,7 @@ TEST_CASE_FIXTURE(Fixture,
     REQUIRE_FALSE(static_cast<bool>(stale));
 
     // Its slot goes to somebody else, who must not feel any of it.
-    auto &second = world.spawn({ .position = { 2, 2 } });
+    const auto &second = world.spawn({ .position = { 2, 2 } });
     REQUIRE(rmp::objects::detail::slot_count() == 1);
 
     stale->position = { 99, 99 };
@@ -584,7 +584,7 @@ TEST_CASE_FIXTURE(Fixture, "every handle into a scene dies with the scene") {
     rmp::Handle<rmp::Object> handle;
     {
         World world;
-        auto &object = world.spawn<Probe>();
+        const auto &object = world.spawn<Probe>();
         handle = object.handle();
         REQUIRE(static_cast<bool>(handle));
     } // ~World calls release_scene
@@ -610,7 +610,7 @@ TEST_CASE_FIXTURE(Fixture, "releasing a scene runs every _end") {
 
 TEST_CASE_FIXTURE(Fixture, "velocity moves the position by velocity times delta") {
     World world;
-    auto &object = world.spawn({ .position = { 0, 0 }, .velocity = { 100, -50 } });
+    const auto &object = world.spawn({ .position = { 0, 0 }, .velocity = { 100, -50 } });
 
     rmp::objects::detail::update(world, 0.5f);
     CHECK(object.position.x == doctest::Approx(50));
@@ -622,7 +622,7 @@ TEST_CASE_FIXTURE(Fixture, "velocity moves the position by velocity times delta"
 
 TEST_CASE_FIXTURE(Fixture, "a zero delta moves nothing") {
     World world;
-    auto &object = world.spawn({ .position = { 7, 7 }, .velocity = { 100, 100 } });
+    const auto &object = world.spawn({ .position = { 7, 7 }, .velocity = { 100, 100 } });
     rmp::objects::detail::update(world, 0.0f);
     CHECK(object.position.x == doctest::Approx(7));
     CHECK(object.position.y == doctest::Approx(7));
@@ -632,7 +632,7 @@ TEST_CASE_FIXTURE(Fixture,
                   "gravity_scale is 0 by default, so nothing falls until it asks") {
     World world;
     CHECK(world.gravity.y == doctest::Approx(980));
-    auto &object = world.spawn({ .position = { 0, 0 } });
+    const auto &object = world.spawn({ .position = { 0, 0 } });
     CHECK(object.gravity_scale == doctest::Approx(0));
 
     rmp::objects::detail::update(world, 1.0f);
@@ -755,7 +755,7 @@ TEST_CASE_FIXTURE(Fixture, "world_bounds is centred on the position") {
     World world;
 
     SUBCASE("a rectangle") {
-        auto &o =
+        const auto &o =
             world.spawn({ .position = { 100, 100 }, .shape = rmp::rect({ 20, 10 }) });
         const Rectangle b = o.world_bounds();
         CHECK(b.x == doctest::Approx(90));
@@ -764,14 +764,15 @@ TEST_CASE_FIXTURE(Fixture, "world_bounds is centred on the position") {
         CHECK(b.height == doctest::Approx(10));
     }
     SUBCASE("a circle is its diameter") {
-        auto &o = world.spawn({ .position = { 100, 100 }, .shape = rmp::circle(5) });
+        const auto &o =
+            world.spawn({ .position = { 100, 100 }, .shape = rmp::circle(5) });
         const Rectangle b = o.world_bounds();
         CHECK(b.x == doctest::Approx(95));
         CHECK(b.width == doctest::Approx(10));
         CHECK(b.height == doctest::Approx(10));
     }
     SUBCASE("scale multiplies it") {
-        auto &o = world.spawn(
+        const auto &o = world.spawn(
             { .position = { 0, 0 }, .shape = rmp::rect({ 10, 10 }), .scale = { 2, 3 } });
         const Rectangle b = o.world_bounds();
         CHECK(b.width == doctest::Approx(20));
@@ -785,7 +786,7 @@ TEST_CASE_FIXTURE(Fixture, "world_bounds is centred on the position") {
         CHECK(o.position.x == doctest::Approx(0));
     }
     SUBCASE("no shape and no sprite is a point, and a point can still be clamped") {
-        auto &o = world.spawn({ .position = { 3, 4 } });
+        const auto &o = world.spawn({ .position = { 3, 4 } });
         const Rectangle b = o.world_bounds();
         CHECK(b.x == doctest::Approx(3));
         CHECK(b.width == doctest::Approx(0));
@@ -799,10 +800,10 @@ TEST_CASE_FIXTURE(Fixture, "world_bounds is centred on the position") {
 
 TEST_CASE_FIXTURE(Fixture, "Edge::NONE lets things leave, which is the default") {
     World world;
-    auto &o = world.spawn({ .position = { 10, 10 },
-                            .shape = rmp::rect({ 10, 10 }),
-                            .velocity = { -1000, -1000 },
-                            .bounds = { 0, 0, 100, 100 } });
+    const auto &o = world.spawn({ .position = { 10, 10 },
+                                  .shape = rmp::rect({ 10, 10 }),
+                                  .velocity = { -1000, -1000 },
+                                  .bounds = { 0, 0, 100, 100 } });
     CHECK(o.edges == rmp::Edge::NONE);
     rmp::objects::detail::update(world, 1.0f);
     CHECK(o.position.x == doctest::Approx(-990));
@@ -814,48 +815,48 @@ TEST_CASE_FIXTURE(Fixture, "Edge::CLAMP stops the object at each of the four sid
     const Rectangle area{ 0, 0, 100, 100 };
 
     SUBCASE("left") {
-        auto &o = world.spawn({ .position = { 50, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .velocity = { -1000, 0 },
-                                .edges = rmp::Edge::CLAMP,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 50, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .velocity = { -1000, 0 },
+                                      .edges = rmp::Edge::CLAMP,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(o.world_bounds().x == doctest::Approx(0));
         CHECK(o.position.x == doctest::Approx(5));
     }
     SUBCASE("right") {
-        auto &o = world.spawn({ .position = { 50, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .velocity = { 1000, 0 },
-                                .edges = rmp::Edge::CLAMP,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 50, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .velocity = { 1000, 0 },
+                                      .edges = rmp::Edge::CLAMP,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(o.position.x == doctest::Approx(95));
     }
     SUBCASE("top") {
-        auto &o = world.spawn({ .position = { 50, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .velocity = { 0, -1000 },
-                                .edges = rmp::Edge::CLAMP,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 50, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .velocity = { 0, -1000 },
+                                      .edges = rmp::Edge::CLAMP,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(o.position.y == doctest::Approx(5));
     }
     SUBCASE("bottom") {
-        auto &o = world.spawn({ .position = { 50, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .velocity = { 0, 1000 },
-                                .edges = rmp::Edge::CLAMP,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 50, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .velocity = { 0, 1000 },
+                                      .edges = rmp::Edge::CLAMP,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(o.position.y == doctest::Approx(95));
     }
     SUBCASE("clamping does not touch the velocity: a held key keeps pressing") {
-        auto &o = world.spawn({ .position = { 50, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .velocity = { -1000, 0 },
-                                .edges = rmp::Edge::CLAMP,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 50, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .velocity = { -1000, 0 },
+                                      .edges = rmp::Edge::CLAMP,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(o.velocity.x == doctest::Approx(-1000));
     }
@@ -866,49 +867,49 @@ TEST_CASE_FIXTURE(Fixture, "Edge::BOUNCE flips the velocity on the axis that hit
     const Rectangle area{ 0, 0, 100, 100 };
 
     SUBCASE("left, and only the x") {
-        auto &o = world.spawn({ .position = { 50, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .velocity = { -1000, 7 },
-                                .edges = rmp::Edge::BOUNCE,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 50, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .velocity = { -1000, 7 },
+                                      .edges = rmp::Edge::BOUNCE,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(o.velocity.x == doctest::Approx(1000));
         CHECK(o.velocity.y == doctest::Approx(7));
         CHECK(o.world_bounds().x == doctest::Approx(0));
     }
     SUBCASE("right") {
-        auto &o = world.spawn({ .position = { 50, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .velocity = { 1000, 0 },
-                                .edges = rmp::Edge::BOUNCE,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 50, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .velocity = { 1000, 0 },
+                                      .edges = rmp::Edge::BOUNCE,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(o.velocity.x == doctest::Approx(-1000));
     }
     SUBCASE("top") {
-        auto &o = world.spawn({ .position = { 50, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .velocity = { 0, -1000 },
-                                .edges = rmp::Edge::BOUNCE,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 50, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .velocity = { 0, -1000 },
+                                      .edges = rmp::Edge::BOUNCE,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(o.velocity.y == doctest::Approx(1000));
     }
     SUBCASE("bottom") {
-        auto &o = world.spawn({ .position = { 50, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .velocity = { 0, 1000 },
-                                .edges = rmp::Edge::BOUNCE,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 50, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .velocity = { 0, 1000 },
+                                      .edges = rmp::Edge::BOUNCE,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(o.velocity.y == doctest::Approx(-1000));
     }
     SUBCASE("a corner flips both") {
-        auto &o = world.spawn({ .position = { 50, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .velocity = { -1000, -1000 },
-                                .edges = rmp::Edge::BOUNCE,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 50, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .velocity = { -1000, -1000 },
+                                      .edges = rmp::Edge::BOUNCE,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(o.velocity.x == doctest::Approx(1000));
         CHECK(o.velocity.y == doctest::Approx(1000));
@@ -917,20 +918,20 @@ TEST_CASE_FIXTURE(Fixture, "Edge::BOUNCE flips the velocity on the axis that hit
         // Otherwise it flips every frame and vibrates against the wall instead
         // of leaving it. This is the bug the "only when pointing out" rule is
         // there to prevent, and it is invisible without a test.
-        auto &o = world.spawn({ .position = { 5, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .velocity = { 10, 0 },
-                                .edges = rmp::Edge::BOUNCE,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 5, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .velocity = { 10, 0 },
+                                      .edges = rmp::Edge::BOUNCE,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(o.velocity.x == doctest::Approx(10));
     }
     SUBCASE("a ball bounced twice ends up back where it started") {
-        auto &o = world.spawn({ .position = { 50, 50 },
-                                .shape = rmp::circle(5),
-                                .velocity = { 60, 0 },
-                                .edges = rmp::Edge::BOUNCE,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 50, 50 },
+                                      .shape = rmp::circle(5),
+                                      .velocity = { 60, 0 },
+                                      .edges = rmp::Edge::BOUNCE,
+                                      .bounds = area });
         for (int i = 0; i < 20; ++i) rmp::objects::detail::update(world, 1.0f);
         // It never left, whatever else it did.
         const Rectangle b = o.world_bounds();
@@ -944,10 +945,10 @@ TEST_CASE_FIXTURE(Fixture, "Edge::WRAP only fires once the object is COMPLETELY 
     const Rectangle area{ 0, 0, 100, 100 };
 
     SUBCASE("touching the edge does not teleport") {
-        auto &o = world.spawn({ .position = { 0, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .edges = rmp::Edge::WRAP,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 0, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .edges = rmp::Edge::WRAP,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(o.position.x == doctest::Approx(0)); // half in, half out: stays
     }
@@ -956,30 +957,30 @@ TEST_CASE_FIXTURE(Fixture, "Edge::WRAP only fires once the object is COMPLETELY 
         // slid out. Shifting by the width of the world put it back well within
         // the view, which reads as a jump, and only an exact assertion catches
         // that -- `position.x > 100` would have passed either way.
-        auto &o = world.spawn({ .position = { -20, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .edges = rmp::Edge::WRAP,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { -20, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .edges = rmp::Edge::WRAP,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(o.world_bounds().x == doctest::Approx(100)); // left edge on the right wall
         CHECK(o.position.x == doctest::Approx(105));
     }
     SUBCASE("fully past the right comes back JUST OUTSIDE the left") {
-        auto &o = world.spawn({ .position = { 120, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .edges = rmp::Edge::WRAP,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 120, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .edges = rmp::Edge::WRAP,
+                                      .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         const Rectangle b = o.world_bounds();
         CHECK(b.x + b.width == doctest::Approx(0)); // right edge on the left wall
         CHECK(o.position.x == doctest::Approx(-5));
     }
     SUBCASE("and it keeps going round without drifting") {
-        auto &o = world.spawn({ .position = { 50, 50 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .velocity = { 30, 0 },
-                                .edges = rmp::Edge::WRAP,
-                                .bounds = area });
+        const auto &o = world.spawn({ .position = { 50, 50 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .velocity = { 30, 0 },
+                                      .edges = rmp::Edge::WRAP,
+                                      .bounds = area });
         // Six laps at 30 a frame. The object must still be a sane distance
         // from the world, whatever it did in between.
         for (int i = 0; i < 120; ++i) {
@@ -990,14 +991,14 @@ TEST_CASE_FIXTURE(Fixture, "Edge::WRAP only fires once the object is COMPLETELY 
         }
     }
     SUBCASE("and the same on the vertical") {
-        auto &top = world.spawn({ .position = { 50, -20 },
-                                  .shape = rmp::rect({ 10, 10 }),
-                                  .edges = rmp::Edge::WRAP,
-                                  .bounds = area });
-        auto &bottom = world.spawn({ .position = { 50, 120 },
-                                     .shape = rmp::rect({ 10, 10 }),
-                                     .edges = rmp::Edge::WRAP,
-                                     .bounds = area });
+        const auto &top = world.spawn({ .position = { 50, -20 },
+                                        .shape = rmp::rect({ 10, 10 }),
+                                        .edges = rmp::Edge::WRAP,
+                                        .bounds = area });
+        const auto &bottom = world.spawn({ .position = { 50, 120 },
+                                           .shape = rmp::rect({ 10, 10 }),
+                                           .edges = rmp::Edge::WRAP,
+                                           .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(top.position.y == doctest::Approx(105));
         CHECK(bottom.position.y == doctest::Approx(-5));
@@ -1010,11 +1011,11 @@ TEST_CASE_FIXTURE(Fixture, "Edge::DESTROY needs the object to have been inside f
     // been: every rock used to die on its first frame.
     World world;
     const Rectangle area{ 0, 0, 100, 100 };
-    auto &rock = world.spawn({ .position = { 300, 50 },
-                               .shape = rmp::rect({ 10, 10 }),
-                               .velocity = { -100, 0 },
-                               .edges = rmp::Edge::DESTROY,
-                               .bounds = area });
+    const auto &rock = world.spawn({ .position = { 300, 50 },
+                                     .shape = rmp::rect({ 10, 10 }),
+                                     .velocity = { -100, 0 },
+                                     .edges = rmp::Edge::DESTROY,
+                                     .bounds = area });
     rmp::objects::detail::update(world, 1.0f); // 200: still outside, still alive
     CHECK(rock.alive());
     rmp::objects::detail::update(world, 1.0f); // 100: touching the edge
@@ -1031,19 +1032,19 @@ TEST_CASE_FIXTURE(Fixture, "Edge::DESTROY waits until the object is completely o
 
     SUBCASE("a bullet born on the edge is not killed at birth") {
         // The specific bug this rule exists for: a muzzle on the boundary.
-        auto &bullet = world.spawn({ .position = { 0, 50 },
-                                     .shape = rmp::rect({ 10, 10 }),
-                                     .edges = rmp::Edge::DESTROY,
-                                     .bounds = area });
+        const auto &bullet = world.spawn({ .position = { 0, 50 },
+                                           .shape = rmp::rect({ 10, 10 }),
+                                           .edges = rmp::Edge::DESTROY,
+                                           .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK(bullet.alive());
     }
     SUBCASE("and it dies once it is all the way out") {
-        auto &bullet = world.spawn({ .position = { 90, 50 },
-                                     .shape = rmp::rect({ 10, 10 }),
-                                     .velocity = { 100, 0 },
-                                     .edges = rmp::Edge::DESTROY,
-                                     .bounds = area });
+        const auto &bullet = world.spawn({ .position = { 90, 50 },
+                                           .shape = rmp::rect({ 10, 10 }),
+                                           .velocity = { 100, 0 },
+                                           .edges = rmp::Edge::DESTROY,
+                                           .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK_FALSE(bullet.alive());
         rmp::objects::detail::collect();
@@ -1053,21 +1054,21 @@ TEST_CASE_FIXTURE(Fixture, "Edge::DESTROY waits until the object is completely o
         // Born inside, leaving by each of the other three sides in one step:
         // having been inside is what arms DESTROY, and the position before
         // this frame's integration is what proves it.
-        auto &left = world.spawn({ .position = { 10, 50 },
-                                   .shape = rmp::rect({ 10, 10 }),
-                                   .velocity = { -100, 0 },
-                                   .edges = rmp::Edge::DESTROY,
-                                   .bounds = area });
-        auto &up = world.spawn({ .position = { 50, 10 },
-                                 .shape = rmp::rect({ 10, 10 }),
-                                 .velocity = { 0, -100 },
-                                 .edges = rmp::Edge::DESTROY,
-                                 .bounds = area });
-        auto &down = world.spawn({ .position = { 50, 90 },
-                                   .shape = rmp::rect({ 10, 10 }),
-                                   .velocity = { 0, 100 },
-                                   .edges = rmp::Edge::DESTROY,
-                                   .bounds = area });
+        const auto &left = world.spawn({ .position = { 10, 50 },
+                                         .shape = rmp::rect({ 10, 10 }),
+                                         .velocity = { -100, 0 },
+                                         .edges = rmp::Edge::DESTROY,
+                                         .bounds = area });
+        const auto &up = world.spawn({ .position = { 50, 10 },
+                                       .shape = rmp::rect({ 10, 10 }),
+                                       .velocity = { 0, -100 },
+                                       .edges = rmp::Edge::DESTROY,
+                                       .bounds = area });
+        const auto &down = world.spawn({ .position = { 50, 90 },
+                                         .shape = rmp::rect({ 10, 10 }),
+                                         .velocity = { 0, 100 },
+                                         .edges = rmp::Edge::DESTROY,
+                                         .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
         CHECK_FALSE(left.alive());
         CHECK_FALSE(up.alive());
@@ -1078,19 +1079,19 @@ TEST_CASE_FIXTURE(Fixture, "Edge::DESTROY waits until the object is completely o
 TEST_CASE_FIXTURE(Fixture,
                   "empty bounds mean the view, which headless is the design size") {
     World world;
-    auto &o = world.spawn({ .position = { 50, 50 },
-                            .shape = rmp::rect({ 10, 10 }),
-                            .velocity = { -1000, 0 },
-                            .edges = rmp::Edge::CLAMP });
+    const auto &o = world.spawn({ .position = { 50, 50 },
+                                  .shape = rmp::rect({ 10, 10 }),
+                                  .velocity = { -1000, 0 },
+                                  .edges = rmp::Edge::CLAMP });
     CHECK(o.bounds.width == doctest::Approx(0));
     rmp::objects::detail::update(world, 1.0f);
     CHECK(o.world_bounds().x == doctest::Approx(0));
 
     SUBCASE("and the far side is the design width") {
-        auto &right = world.spawn({ .position = { 50, 50 },
-                                    .shape = rmp::rect({ 10, 10 }),
-                                    .velocity = { 100000, 0 },
-                                    .edges = rmp::Edge::CLAMP });
+        const auto &right = world.spawn({ .position = { 50, 50 },
+                                          .shape = rmp::rect({ 10, 10 }),
+                                          .velocity = { 100000, 0 },
+                                          .edges = rmp::Edge::CLAMP });
         rmp::objects::detail::update(world, 1.0f);
         const Rectangle b = right.world_bounds();
         CHECK(b.x + b.width == doctest::Approx(static_cast<float>(RMP_WINDOW_WIDTH)));
@@ -1102,11 +1103,11 @@ TEST_CASE_FIXTURE(Fixture, "the edges run after the integration, not before") {
     // out anyway, and the clamp would look like it works until something moves
     // fast enough. One frame at high speed is the whole test.
     World world;
-    auto &o = world.spawn({ .position = { 50, 50 },
-                            .shape = rmp::rect({ 10, 10 }),
-                            .velocity = { 1000, 0 },
-                            .edges = rmp::Edge::CLAMP,
-                            .bounds = { 0, 0, 100, 100 } });
+    const auto &o = world.spawn({ .position = { 50, 50 },
+                                  .shape = rmp::rect({ 10, 10 }),
+                                  .velocity = { 1000, 0 },
+                                  .edges = rmp::Edge::CLAMP,
+                                  .bounds = { 0, 0, 100, 100 } });
     rmp::objects::detail::update(world, 1.0f);
     CHECK(o.position.x == doctest::Approx(95));
 }
@@ -1212,7 +1213,7 @@ public:
     void _draw() override {
         painted.order.push_back(this);
         if (on_draw) {
-            auto once = std::move(on_draw);
+            const auto once = std::move(on_draw);
             on_draw = nullptr;
             once();
         }
@@ -1274,7 +1275,7 @@ TEST_CASE_FIXTURE(Fixture, "a wave of objects dying together leaves nothing behi
     World world;
     std::vector<rmp::Handle<rmp::Object>> handles;
     for (int i = 0; i < 200; ++i) {
-        auto &o = world.spawn();
+        const auto &o = world.spawn();
         handles.push_back(o.handle());
     }
     CHECK(world.object_count() == 200);
@@ -1370,7 +1371,7 @@ TEST_CASE_FIXTURE(Fixture,
     first.destroy();
     rmp::objects::detail::collect();
 
-    auto &second = world.spawn();
+    const auto &second = world.spawn();
     REQUIRE(rmp::objects::detail::slot_count() == 1);
     // Empty, which is the whole of "not the new object".
     CHECK(stale.get() == nullptr);
@@ -1401,7 +1402,7 @@ TEST_CASE_FIXTURE(Fixture, "a frame of zero delta does not eat a pending force")
 
 TEST_CASE_FIXTURE(Fixture, "and a negative delta is refused rather than run backwards") {
     World world;
-    auto &object = world.spawn({ .position = { 0, 0 }, .velocity = { 100, 0 } });
+    const auto &object = world.spawn({ .position = { 0, 0 }, .velocity = { 100, 0 } });
     rmp::objects::detail::update(world, -1.0f);
     CHECK(object.position.x == doctest::Approx(0));
 }
@@ -1516,7 +1517,7 @@ TEST_CASE_FIXTURE(
     // A rectangle with a negative scale or size had a box of negative width:
     // world_bounds said so, and Edge::CLAMP compared the wrong edges.
     World world;
-    auto &mirrored = world.spawn(
+    const auto &mirrored = world.spawn(
         { .position = { 50, 50 }, .shape = rmp::rect({ 20, 10 }), .scale = { -1, -2 } });
     const Rectangle box = mirrored.world_bounds();
     CHECK(box.x == doctest::Approx(40));

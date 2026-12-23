@@ -112,7 +112,7 @@ template <class T> T *first(rmp::Scene &s) {
     return nullptr;
 }
 
-const game::Platform *platform_under(rmp::Scene &s, float x, float y) {
+const game::Platform *platform_under(const rmp::Scene &s, float x, float y) {
     for (rmp::Object *o : rmp::objects::detail::live_objects(s)) {
         const auto *p = dynamic_cast<game::Platform *>(o);
         if (p == nullptr) continue;
@@ -133,7 +133,7 @@ template <class T> bool any_in(rmp::Scene &s, Rectangle area) {
 
 // Ground to land on within a jump ahead: a solid cell with air above it, no
 // higher than a jump, or a platform.
-bool landable_ahead(rmp::Scene &s, float from, float feet, int dir) {
+bool landable_ahead(const rmp::Scene &s, float from, float feet, int dir) {
     for (int dx = 0; dx <= 80; dx += 3) {
         const float x = from + static_cast<float>(dir * dx);
         for (int above = -54; above <= 90; above += 18) {
@@ -160,7 +160,7 @@ struct {
     int route = 0;
 } driver;
 
-Hands steer(game::LevelScene &scene, game::Player &p) {
+Hands steer(game::LevelScene &scene, const game::Player &p) {
     Hands h{ 1, false };
     const bool ground = p.get<rmp::behavior::Platformer>()->grounded();
     const Rectangle box = p.world_collider();
@@ -293,7 +293,7 @@ void next(Phase p) {
 std::string where() {
     auto *level = top<game::LevelScene>();
     if (level == nullptr) return "(not in a level)";
-    auto *p = first<game::Player>(*level);
+    const auto *p = first<game::Player>(*level);
     const std::string name(level->map.level());
     std::array<char, 160> text{};
     std::snprintf(text.data(), text.size(),
@@ -308,7 +308,7 @@ std::string where() {
 void play(bool fall) {
     auto *level = top<game::LevelScene>();
     if (level == nullptr) return;
-    auto *p = first<game::Player>(*level);
+    const auto *p = first<game::Player>(*level);
     if (p == nullptr) return;
     const std::string name(level->map.level());
     if (name != run.level_seen) {
@@ -364,7 +364,7 @@ void step() {
                     fail("the best run was not kept on disk");
             }
             press_button(run.frames - 30, 0); // Play again
-            auto *level = top<game::LevelScene>();
+            const auto *level = top<game::LevelScene>();
             if (level != nullptr && run.frames > 30) {
                 if (game::run().lives != 3 || game::run().coins != 0)
                     fail("Play again kept the old run");

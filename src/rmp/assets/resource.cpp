@@ -120,7 +120,7 @@ ResourceTable &table() {
     return instance;
 }
 
-void unload_payload(SlotData &slot) {
+void unload_payload(const SlotData &slot) {
     // The one place in the framework where an Unload* is called. Everywhere
     // else, a resource going out of scope is what does it.
     void *p = slot.payload.get();

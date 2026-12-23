@@ -53,7 +53,7 @@
 namespace fs = std::filesystem;
 using rmp::Value;
 using rmp::save::Status;
-using Bytes = rmp::save::detail::Bytes;
+using rmp::save::detail::Bytes;
 
 // A Value can be made from the things a save holds, and NOT from an arbitrary
 // pointer: as a plain Value(bool), every pointer in a game would quietly
@@ -399,6 +399,46 @@ TEST_SUITE("save: Value") {
         CHECK(v["list"][1].as_string() == "one");
     }
 
+    // load()["player"] was a path into a Value that died on that line: kept in a reference
+    // or an auto, every read of it after was of freed memory.
+    TEST_CASE("[] on a Value nobody keeps hands over what is found") {
+        const auto load = [] {
+            Value v;
+            v["player"]["name"] = "a name too long for a string to keep inside itself";
+            v["player"]["hp"] = 3;
+            v["slots"][0] = "sword";
+            return v;
+        };
+        static_assert(std::is_same_v<decltype(load()["player"]), Value>);
+        static_assert(std::is_same_v<decltype(load()["slots"][0]), Value>);
+
+        const auto &player = load()["player"]; // lives as long as its name does
+        const Value sword = load()["slots"][0];
+        CHECK(player["name"].as_string() ==
+              "a name too long for a string to keep inside itself");
+        CHECK(player["hp"].as_int() == 3);
+        CHECK(sword.as_string() == "sword");
+
+        // What is not there is NONE, as it is of a Value that is kept, and nothing is said.
+        rmp::detail::reset_reports_for_tests();
+        CHECK(load()["nobody"].type() == Value::Type::NONE);
+        CHECK(load()["nobody"]["hp"].as_int(-1) == -1);
+        CHECK(load()["player"][0].type() == Value::Type::NONE); // not a list
+        CHECK(load()["slots"]["sword"].type() == Value::Type::NONE); // nor an object
+        CHECK(load()["slots"][1].type() == Value::Type::NONE);
+        CHECK(load()["slots"][-1].type() == Value::Type::NONE);
+        CHECK(Value(3)["hp"].type() == Value::Type::NONE);
+        CHECK(rmp::detail::report_count() == 0);
+
+        // Of one that is kept, a path into it, as ever.
+        Value kept = load();
+        static_assert(std::is_same_v<decltype(kept["player"]), Value::Ref>);
+        kept["player"]["hp"] = 5;
+        CHECK(kept["player"]["hp"].as_int() == 5);
+        // Moved from, it hands over what it held.
+        CHECK(std::move(kept)["player"]["hp"].as_int() == 5);
+    }
+
     TEST_CASE("a write that cannot land is lost, said once, and harms nothing") {
         rmp::detail::reset_reports_for_tests();
         Value v;
@@ -455,7 +495,7 @@ TEST_SUITE("save: Value") {
         CHECK(v["a"]["x"].as_int() == 1);
         CHECK(v["b"]["x"].as_int() == 2);
 
-        auto kept = v["b"];
+        const auto kept = v["b"];
         auto other = v["a"];
         other = kept; // a named Ref on the right: the value again, not the path
         CHECK(v["a"]["x"].as_int() == 2);
@@ -882,7 +922,7 @@ TEST_SUITE("save: format") {
         };
         Value v;
         for (const std::string &s : strings) v["s"].push(s);
-        v[std::string("key with \"quotes\" and \xc3\xb1")] = "value";
+        v["key with \"quotes\" and \xc3\xb1"] = "value";
         Value back;
         REQUIRE(decode(encoded(v, false), &back) == Status::OK);
         for (std::size_t i = 0; i < strings.size(); ++i) {

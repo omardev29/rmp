@@ -198,6 +198,7 @@ int main(int argc, char **argv)
     }
     pid = fork();
     if (pid == 0) {
+        /* NOLINTNEXTLINE(clang-analyzer-optin.taint.GenericTaint): the build's own command line */
         execvp(argv[1], argv + 1);
         perror(argv[1]);
         _exit(127);

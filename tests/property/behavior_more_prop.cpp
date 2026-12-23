@@ -136,7 +136,7 @@ struct Session {
     }
 };
 
-void frame(rmp::Scene &scene, float delta) {
+void frame(const rmp::Scene &scene, float delta) {
     rmp::input::detail::begin_frame();
     rmp::objects::detail::update(scene, delta);
     rmp::objects::detail::collide(scene);
@@ -160,7 +160,7 @@ std::string tiled(const std::vector<std::string> &rows) {
     std::string data;
     for (const std::string &row : rows) {
         for (const char c : row) {
-            if (!data.empty()) data += ",";
+            if (!data.empty()) data += ',';
             data += c == '#' ? "1" : "0";
         }
     }
@@ -404,7 +404,7 @@ TEST_SUITE("property: behaviors, second part") {
                 o.add<Kept>();
                 std::vector<int> answers(4, 0);
                 o.add<b::StateMachine>();
-                auto m = o.get<b::StateMachine>();
+                const auto m = o.get<b::StateMachine>();
                 for (const std::string_view name : { "a", "b", "c" }) {
                     m->states.push_back(b::State{
                         .name = std::string(name),
@@ -595,13 +595,14 @@ TEST_SUITE("property: behaviors, second part") {
                     rmp::Object &with = *alive[static_cast<std::size_t>(
                         *rc::gen::inRange(0, static_cast<int>(alive.size())))];
                     if (!o->alive() || !with.alive()) continue;
-                    if (auto a = o->get<b::Area>()) a->_collision(*o, with);
-                    if (auto h = o->get<b::Hitbox>()) h->_collision(*o, with);
-                    if (auto c = o->get<b::Collectible>()) c->_collision(*o, with);
-                    if (auto r = o->get<b::Orbit>()) r->_late_update(*o, 1.0f / 60);
-                    if (auto a = o->get<b::Animator>()) a->_late_update(*o, 1.0f / 60);
-                    if (auto d = o->get<b::Draggable>()) d->_ready(*o);
-                    if (auto c = o->get<b::Chase>()) c->_ready(*o);
+                    if (const auto a = o->get<b::Area>()) a->_collision(*o, with);
+                    if (const auto h = o->get<b::Hitbox>()) h->_collision(*o, with);
+                    if (const auto c = o->get<b::Collectible>()) c->_collision(*o, with);
+                    if (const auto r = o->get<b::Orbit>()) r->_late_update(*o, 1.0f / 60);
+                    if (const auto a = o->get<b::Animator>())
+                        a->_late_update(*o, 1.0f / 60);
+                    if (const auto d = o->get<b::Draggable>()) d->_ready(*o);
+                    if (const auto c = o->get<b::Chase>()) c->_ready(*o);
                     const rmp::Condition<rmp::Object &> moving = [](rmp::Object &it) {
                         return it.velocity.x != 0;
                     };
@@ -610,18 +611,19 @@ TEST_SUITE("property: behaviors, second part") {
                 all_finite(world);
                 // Every question answers, whatever happened.
                 for (const auto &o : rmp::objects::detail::live_objects(world)) {
-                    if (auto c = o->get<b::Collectible>()) (void)c->collected();
-                    if (auto a = o->get<b::Animator>()) (void)a->playing();
-                    if (auto d = o->get<b::Draggable>()) {
+                    if (const auto c = o->get<b::Collectible>()) (void)c->collected();
+                    if (const auto a = o->get<b::Animator>()) (void)a->playing();
+                    if (const auto d = o->get<b::Draggable>()) {
                         (void)d->held();
                         d->drop(*o);
                     }
-                    if (auto p = o->get<b::Patrol>()) RC_ASSERT(p->heading_for() >= 0);
-                    if (auto p = o->get<b::Pathfind>()) {
+                    if (const auto p = o->get<b::Patrol>())
+                        RC_ASSERT(p->heading_for() >= 0);
+                    if (const auto p = o->get<b::Pathfind>()) {
                         (void)p->arrived();
                         for (const Vector2 v : p->path()) RC_ASSERT(finite(v));
                     }
-                    if (auto c = o->get<b::Chase>()) {
+                    if (const auto c = o->get<b::Chase>()) {
                         (void)c->chasing();
                         (void)c->sees();
                     }

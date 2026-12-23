@@ -568,7 +568,7 @@ TEST_SUITE("property: assets") {
         rmp::test::check("a pack cut short anywhere is refused whole", [] {
             const pack::Bytes bytes = pack::write(*packed_files());
             const auto cut = *rc::gen::inRange<std::size_t>(0, bytes.size());
-            rres::MemorySource memory(std::span(bytes).first(cut));
+            rres::MemorySource memory{ std::span(bytes).first(cut) };
             RC_ASSERT(!rres::read_index(memory).has_value());
         });
 

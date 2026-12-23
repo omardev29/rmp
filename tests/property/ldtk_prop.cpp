@@ -107,7 +107,7 @@ std::string to_json(const WorldSpec &world) {
         R"(","defs":{"layers":[],"tilesets":[]},"levels":[)";
     for (std::size_t i = 0; i < world.levels.size(); ++i) {
         const LevelSpec &level = world.levels[i];
-        if (i > 0) out += ",";
+        if (i > 0) out += ',';
         out += R"({"identifier":)" + json_string(level.name) + R"(,"worldX":)" + level.x +
             R"(,"worldY":)" + level.y + R"(,"pxWid":)" + level.width + R"(,"pxHei":)" +
             level.height + R"(,"layerInstances":[]})";
@@ -261,7 +261,7 @@ struct TilesetSpec {
 std::string to_json(const TilesetSpec &t) {
     std::string tiles;
     for (const int id : t.tiles) {
-        if (!tiles.empty()) tiles += ",";
+        if (!tiles.empty()) tiles += ',';
         tiles += R"({"px":[0,0],"t":)" + std::to_string(id) + "}";
     }
     return R"({"jsonVersion":"1.5.3","defs":{"layers":[],"tilesets":[{"uid":7,"__cWid":)" +

@@ -61,7 +61,7 @@ struct Fixture {
 // tested against, and the point of the model.
 class Loose : public rmp::Object {};
 
-void frame(rmp::Scene &scene, float delta) {
+void frame(const rmp::Scene &scene, float delta) {
     rmp::objects::detail::update(scene, delta);
     rmp::objects::detail::collide(scene);
     rmp::objects::detail::collect();
@@ -123,7 +123,7 @@ constexpr float TOLERANCE = 0.001f;
 
 TEST_CASE_FIXTURE(Fixture, "a behavior is any struct with _update, and yours is ours") {
     Loose object;
-    auto &spin = object.add<Spin>({ .degrees_per_second = 180 });
+    const auto &spin = object.add<Spin>({ .degrees_per_second = 180 });
     CHECK(spin.degrees_per_second == doctest::Approx(180));
 
     rmp::objects::detail::update_behaviors(object, 0.5f);
@@ -271,7 +271,7 @@ TEST_CASE_FIXTURE(Fixture,
                   "a behavior an object gives itself runs its later hooks that "
                   "frame") {
     World world;
-    auto &o = world.spawn<Grower>();
+    const auto &o = world.spawn<Grower>();
     CHECK(rmp::objects::detail::behavior_count(o) == 0);
     rmp::objects::detail::update(world, 0.016f);
     REQUIRE(o.get<Settler>());
@@ -355,7 +355,7 @@ TEST_CASE_FIXTURE(Fixture, "they run in the order they were added") {
 
 TEST_CASE_FIXTURE(Fixture, "the optional hooks are only called when they exist") {
     Loose object;
-    auto &minimal = object.add<Minimal>();
+    const auto &minimal = object.add<Minimal>();
     // Nothing declares _ready, _draw, _collision or _end here. Driving all four
     // must be silent rather than a null call.
     rmp::objects::detail::draw_behaviors(object);
@@ -450,7 +450,7 @@ TEST_CASE_FIXTURE(Fixture,
                   "a ball starts still and stays still until something pushes it") {
     Loose ball;
     ball.shape = rmp::circle(5);
-    auto &b = ball.add<rmp::behavior::Ball>({ .speed = 320 });
+    const auto &b = ball.add<rmp::behavior::Ball>({ .speed = 320 });
     CHECK(b.speed == doctest::Approx(320));
     CHECK(ball.edges == rmp::Edge::BOUNCE); // _ready set it
     CHECK_FALSE(ball.solid);
@@ -510,11 +510,11 @@ TEST_CASE_FIXTURE(Fixture, "where it hits the paddle decides the angle") {
     // ball before the paddle ever touched it, and the "flat bounce" assertion
     // was reading the wall's answer.
     const Rectangle arena{ -500, -500, 1000, 1000 };
-    auto &paddle =
+    const auto &paddle =
         world.spawn({ .position = { 100, 0 }, .shape = rmp::rect({ 10, 80 }) });
     (void)paddle;
 
-    auto make_ball = [&](float y) -> rmp::Object & {
+    const auto make_ball = [&](float y) -> rmp::Object & {
         auto &ball = world.spawn(
             { .position = { 90, y }, .shape = rmp::circle(5), .bounds = arena });
         ball.add<rmp::behavior::Ball>({ .speed = 300, .max_bounce_deg = 60 });
@@ -522,8 +522,8 @@ TEST_CASE_FIXTURE(Fixture, "where it hits the paddle decides the angle") {
         return ball;
     };
 
-    auto &middle = make_ball(0);
-    auto &edge = make_ball(36);
+    const auto &middle = make_ball(0);
+    const auto &edge = make_ball(36);
     frame(world, 1.0f / 600);
 
     // Dead centre comes back flat; the end comes back steeply.
@@ -640,7 +640,7 @@ TEST_CASE_FIXTURE(Fixture, "one long frame owes several ticks, and pays them") {
 
 TEST_CASE_FIXTURE(Fixture, "speed climbs by exactly accelerate per second") {
     Loose object;
-    auto &runner = object.add<rmp::behavior::Runner>(
+    const auto &runner = object.add<rmp::behavior::Runner>(
         { .speed = 300, .accelerate = 60, .max_speed = 900 });
     for (int i = 0; i < 60; ++i)
         rmp::objects::detail::update_behaviors(object, 1.0f / 60);
@@ -649,7 +649,7 @@ TEST_CASE_FIXTURE(Fixture, "speed climbs by exactly accelerate per second") {
 
 TEST_CASE_FIXTURE(Fixture, "and stops at max_speed") {
     Loose object;
-    auto &runner = object.add<rmp::behavior::Runner>(
+    const auto &runner = object.add<rmp::behavior::Runner>(
         { .speed = 300, .accelerate = 1000, .max_speed = 500 });
     for (int i = 0; i < 120; ++i)
         rmp::objects::detail::update_behaviors(object, 1.0f / 60);
@@ -658,14 +658,16 @@ TEST_CASE_FIXTURE(Fixture, "and stops at max_speed") {
 
 TEST_CASE_FIXTURE(Fixture, "distance is the integral of the speed, not the frame count") {
     Loose object;
-    auto &runner = object.add<rmp::behavior::Runner>({ .speed = 100, .accelerate = 0 });
+    const auto &runner =
+        object.add<rmp::behavior::Runner>({ .speed = 100, .accelerate = 0 });
     for (int i = 0; i < 60; ++i)
         rmp::objects::detail::update_behaviors(object, 1.0f / 60);
     CHECK(runner.distance() == doctest::Approx(100).epsilon(0.001));
 
     SUBCASE("and with acceleration it is the area under the ramp") {
         Loose other;
-        auto &ramp = other.add<rmp::behavior::Runner>({ .speed = 0, .accelerate = 100 });
+        const auto &ramp =
+            other.add<rmp::behavior::Runner>({ .speed = 0, .accelerate = 100 });
         for (int i = 0; i < 60; ++i) {
             rmp::objects::detail::update_behaviors(other, 1.0f / 60);
         }
@@ -687,11 +689,11 @@ TEST_CASE_FIXTURE(Fixture, "by distance keeps the spacing even as the speed clim
     std::vector<float> by_distance;
     std::vector<float> by_time;
 
-    auto run = [&](bool distance_mode, std::vector<float> &at) {
+    const auto run = [&](bool distance_mode, std::vector<float> &at) {
         World local;
         auto &mover = local.spawn({ .position = { 0, 0 } });
         auto &source = local.spawn();
-        auto &spawner = source.add<rmp::behavior::Spawner>({
+        const auto &spawner = source.add<rmp::behavior::Spawner>({
             .every_seconds = distance_mode ? 0.0f : 0.5f,
             .every_distance = distance_mode ? 200.0f : 0.0f,
             .track = mover.handle(),
@@ -711,7 +713,7 @@ TEST_CASE_FIXTURE(Fixture, "by distance keeps the spacing even as the speed clim
     REQUIRE(by_distance.size() > 4);
     REQUIRE(by_time.size() > 4);
 
-    auto gaps = [](const std::vector<float> &at) {
+    const auto gaps = [](const std::vector<float> &at) {
         std::vector<float> out;
         for (std::size_t i = 1; i < at.size(); ++i) out.push_back(at[i] - at[i - 1]);
         return out;
@@ -725,7 +727,7 @@ TEST_CASE_FIXTURE(Fixture, "by distance keeps the spacing even as the speed clim
     // but the SCHEDULE does not move, so the wobbles cancel and the mean stays
     // put. Asserting each gap to within 10 % failed on 225 followed by 172,
     // which is two halves of a correct 200 rather than a fault.
-    auto mean = [](const std::vector<float> &v) {
+    const auto mean = [](const std::vector<float> &v) {
         float total = 0;
         for (const float x : v) total += x;
         return total / static_cast<float>(v.size());
@@ -819,7 +821,7 @@ TEST_CASE_FIXTURE(Fixture, "every easing is 0 at the start and 1 at the end") {
 
 TEST_CASE_FIXTURE(Fixture, "a finished tween stays finished") {
     Loose object;
-    auto &tween =
+    const auto &tween =
         object.add<rmp::behavior::Tween>({ .property = rmp::behavior::Property::ROTATION,
                                            .from = 0,
                                            .to = 90,
@@ -1039,7 +1041,7 @@ TEST_CASE_FIXTURE(Fixture,
 
 TEST_CASE_FIXTURE(Fixture, "follow chases the handle it was given") {
     World world;
-    auto &prey = world.spawn({ .position = { 300, 0 } });
+    const auto &prey = world.spawn({ .position = { 300, 0 } });
     auto &hunter = world.spawn({ .position = { 0, 0 } });
     hunter.add<rmp::behavior::Follow>({ .target = prey.handle(), .speed = 100 });
 
@@ -1050,7 +1052,7 @@ TEST_CASE_FIXTURE(Fixture, "follow chases the handle it was given") {
 
 TEST_CASE_FIXTURE(Fixture, "it stops at stop_distance rather than sitting inside") {
     World world;
-    auto &prey = world.spawn({ .position = { 50, 0 } });
+    const auto &prey = world.spawn({ .position = { 50, 0 } });
     auto &hunter = world.spawn({ .position = { 0, 0 } });
     hunter.add<rmp::behavior::Follow>(
         { .target = prey.handle(), .speed = 100, .stop_distance = 60 });
@@ -1064,7 +1066,7 @@ TEST_CASE_FIXTURE(Fixture, "follow reaches a target that stands still, and settl
     // it, 102.5 then 100, for good. The last step is the distance that is left.
     World world;
     SUBCASE("one unit away") {
-        auto &target = world.spawn({ .position = { 101, 100 } });
+        const auto &target = world.spawn({ .position = { 101, 100 } });
         auto &follower = world.spawn({ .position = { 100, 100 } });
         follower.add<rmp::behavior::Follow>({ .target = target.handle() });
         for (int i = 0; i < 60; ++i) {
@@ -1074,7 +1076,7 @@ TEST_CASE_FIXTURE(Fixture, "follow reaches a target that stands still, and settl
         CHECK(follower.position.y == doctest::Approx(100));
     }
     SUBCASE("a distance no whole number of steps covers") {
-        auto &target = world.spawn({ .position = { 7, 0 } });
+        const auto &target = world.spawn({ .position = { 7, 0 } });
         auto &follower = world.spawn({ .position = { 0, 0 } });
         follower.add<rmp::behavior::Follow>({ .target = target.handle() });
         frame(world, 1.0f / 60);
@@ -1087,7 +1089,7 @@ TEST_CASE_FIXTURE(Fixture, "follow reaches a target that stands still, and settl
         }
     }
     SUBCASE("and a stop distance is a radius it stops on, not across") {
-        auto &target = world.spawn({ .position = { 10, 0 } });
+        const auto &target = world.spawn({ .position = { 10, 0 } });
         auto &follower = world.spawn({ .position = { 0, 0 } });
         follower.add<rmp::behavior::Follow>(
             { .target = target.handle(), .stop_distance = 3 });
@@ -1123,7 +1125,7 @@ TEST_CASE_FIXTURE(Fixture, "a projectile is discarded at the edge and on contact
         CHECK(bullet.velocity.x == doctest::Approx(500));
     }
     SUBCASE("and it dies on contact") {
-        auto &wall =
+        const auto &wall =
             world.spawn({ .position = { 2, 0 }, .shape = rmp::rect({ 10, 10 }) });
         (void)wall;
         // A HANDLE and not the reference: frame() ends with collect(), which
@@ -1185,7 +1187,8 @@ TEST_CASE_FIXTURE(Fixture, "flip_x follows the facing, and only on the horizonta
 
 TEST_CASE_FIXTURE(Fixture, "acceleration of zero is instant, and of N is a ramp") {
     Loose object;
-    auto &top = object.add<rmp::behavior::TopDown>({ .speed = 200, .acceleration = 100 });
+    const auto &top =
+        object.add<rmp::behavior::TopDown>({ .speed = 200, .acceleration = 100 });
     (void)top;
     // With no bound actions the target is zero, so a velocity put there by hand
     // has to ramp DOWN rather than snap.

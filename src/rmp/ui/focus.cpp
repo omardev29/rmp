@@ -177,7 +177,7 @@ void copy_name(Name &dst, std::string_view s) {
     dst[n] = '\0';
 }
 
-std::string_view view(const Name &name) { return name.data(); }
+std::string_view view(const Name &name RMP_LIFETIMEBOUND) { return name.data(); }
 
 int index_of(uint32_t id) {
     for (int i = 0; i < lists.previous_count; ++i) {

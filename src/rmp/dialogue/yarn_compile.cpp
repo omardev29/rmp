@@ -122,7 +122,8 @@ std::string stem_of(std::string_view file) {
 // NOLINTBEGIN(performance-inefficient-string-concatenation)
 class Compiler {
 public:
-    Compiler(std::span<const Source> sources, std::span<const FunctionType> functions)
+    Compiler(std::span<const Source> sources RMP_LIFETIMEBOUND_VIEW,
+             std::span<const FunctionType> functions)
         : _sources(sources) {
         for (const FunctionType &f : functions)
             _functions[f.name] = Signature{ f.params, f.result };
@@ -376,8 +377,8 @@ private:
             }
             return e.text;
         }
-        if (!want.empty() && _enums.contains(want)) {
-            if (has_case(_enums[want], e.member)) return want;
+        if (!want.empty() && _enums.contains(want) && has_case(_enums[want], e.member)) {
+            return want;
         }
         std::vector<std::string> owners;
         for (const auto &[name, def] : _enums) {

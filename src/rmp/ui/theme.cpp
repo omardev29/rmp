@@ -27,6 +27,7 @@
 
 #include <cmath>
 #include <string>
+#include <utility>
 
 // The fallback for a translation unit compiled without the generated header;
 // tools/configure.py always writes RMP_UI_THEME into it.
@@ -144,7 +145,7 @@ void set_theme(const Theme &t) {
     keep(kept.focus_ring, dark.focus_ring, MOST_UNITS, "focus_ring");
     keep(kept.transition, dark.transition, MOST_SECONDS, "transition");
     keep(kept.min_touch_size, dark.min_touch_size, MOST_UNITS, "min_touch_size");
-    active() = kept;
+    active() = std::move(kept);
 }
 
 } // namespace rmp::ui

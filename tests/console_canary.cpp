@@ -83,7 +83,7 @@ void break_like_raylib(int fd) {
 
 } // namespace
 
-// NOLINTNEXTLINE(custom-rmp-raw-pointer): main's own signature
+// NOLINTNEXTLINE(custom-rmp-raw-pointer,misc-const-correctness): main's own signature
 int main(int argc, char **argv) {
     if (argc != 4) {
         std::fputs("usage: console_canary PTY guarded|unguarded HOW\n", stderr);

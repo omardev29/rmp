@@ -528,7 +528,7 @@ void Machine::run() {
 
 void Machine::step(const Instruction &i) {
     Frame &f = _frames.back();
-    const auto pop = [this]() {
+    const auto pop = [this] {
         if (_stack.empty()) return Value::of(0.0f);
         Value v = std::move(_stack.back());
         _stack.pop_back();

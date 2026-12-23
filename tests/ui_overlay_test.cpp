@@ -370,7 +370,7 @@ TEST_SUITE("ui: overlay") {
         int under = 0;
         int resume = 0;
         bool reachable = true;
-        auto draw = [&](bool with_overlay) {
+        const auto draw = [&](bool with_overlay) {
             return [&, with_overlay] {
                 rmp::ui::detail::begin_frame();
                 rmp::ui::begin();
@@ -411,7 +411,7 @@ TEST_SUITE("ui: overlay") {
                       "its first control takes the focus, and Enter presses it") {
         int play = 0;
         int resume = 0;
-        auto draw = [&](bool paused) {
+        const auto draw = [&](bool paused) {
             rmp::ui::detail::begin_frame();
             rmp::ui::begin();
             if (rmp::ui::button("Play")) ++play;
@@ -447,7 +447,7 @@ TEST_SUITE("ui: overlay") {
         // for Tab). An overlay is a menu whatever is underneath: it says so
         // with FrameOptions::focus_first.
         int quit = 0;
-        auto draw = [&] {
+        const auto draw = [&] {
             rmp::ui::detail::begin_frame();
             rmp::ui::detail::note_game_keys();
             rmp::ui::detail::set_pass_playing(true);
@@ -474,7 +474,7 @@ TEST_SUITE("ui: overlay") {
         const int reports = rmp::detail::report_count();
         int after = 0;
         int inside = 0;
-        auto draw = [&] {
+        const auto draw = [&] {
             rmp::ui::begin();
             if (rmp::ui::button("After")) ++after;
             rmp::ui::overlay({ .placement = rmp::ui::Align::TOP_LEFT, .blur = 8 }, [&] {
@@ -509,7 +509,7 @@ TEST_SUITE("ui: overlay") {
         bool reachable = true;
         // 0: the HUD alone; 1: a menu frame after it too; 2: and in that
         // frame, an overlay.
-        auto draw = [&](int what) {
+        const auto draw = [&](int what) {
             return [&, what] {
                 rmp::ui::detail::begin_frame();
                 rmp::ui::begin();

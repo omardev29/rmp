@@ -39,7 +39,7 @@ void LevelScene::_ready() {
     rmp::input::action("pause", KEY_ESCAPE, KEY_P, GAMEPAD_BUTTON_MIDDLE_RIGHT);
 
     // The player first, so that what is built below can know who it is.
-    auto &player =
+    const auto &player =
         spawn<Player>({ .position = _entry.position, .velocity = _entry.velocity });
     _player = player.handle();
 

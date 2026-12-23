@@ -37,7 +37,7 @@ public:
     // The interface keeps it: a press on a control or in a text field, and the
     // release of one it kept.
     [[nodiscard]] bool kept() const { return _kept; }
-    [[nodiscard]] const Event &event() const { return _event; }
+    [[nodiscard]] const Event &event() const RMP_LIFETIMEBOUND { return _event; }
     // consume() was called.
     [[nodiscard]] bool consumed() const { return _event.was_consumed(); }
     // The press of a key the interface navigates with: whoever hears it and

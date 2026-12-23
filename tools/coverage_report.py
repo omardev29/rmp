@@ -335,6 +335,9 @@ def signature(qual_type: str) -> str:
                 tail = qual_type[i + 1:]
                 tail = re.sub(r"\s*->.*$", "", tail)  # a trailing return type
                 tail = re.sub(r"\s*noexcept(\(.*\))?", "", tail)
+                # An attribute (RMP_LIFETIMEBOUND) tells no two overloads apart, and a
+                # demangled name has none.
+                tail = re.sub(r"\s*\[\[[^\]]*\]\]", "", tail)
                 return params + tail.rstrip()
     return qual_type[start:]
 

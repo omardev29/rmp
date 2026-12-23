@@ -195,8 +195,8 @@ TEST_CASE("solid_in checks every tile it crosses, not just the corners") {
 
 TEST_CASE("the object layer's contents, with the centre and the four property types") {
     const std::vector<unsigned char> raw = bytes_of("map_minimal.json");
-    auto data = rmp::tilemap::detail::parse_map(raw.data(), static_cast<int>(raw.size()),
-                                                "map_minimal.json");
+    const auto data = rmp::tilemap::detail::parse_map(
+        raw.data(), static_cast<int>(raw.size()), "map_minimal.json");
     REQUIRE(data != nullptr);
     REQUIRE(rmp::tilemap::detail::object_count(data.get()) == 2);
 
@@ -350,7 +350,7 @@ TEST_CASE("a map reads the same under a locale with a decimal comma") {
 TEST_CASE("rubbish is refused rather than half-read") {
     const std::string text = "{ this is not a map at all";
     const std::vector<unsigned char> junk(text.begin(), text.end());
-    auto data = rmp::tilemap::detail::parse_map(junk.data(), junk.size(), "junk");
+    const auto data = rmp::tilemap::detail::parse_map(junk.data(), junk.size(), "junk");
     CHECK(data == nullptr);
     CHECK(rmp::tilemap::detail::parse_map(nullptr, 10, "null") == nullptr);
     CHECK(rmp::tilemap::detail::parse_map(junk.data(), 0, "empty") == nullptr);
@@ -378,19 +378,19 @@ TEST_CASE_FIXTURE(Fixture, "empty bounds mean the MAP when the scene has one") {
     world.map = std::move(loaded.map);
     REQUIRE(world.map.valid());
 
-    auto &player = world.spawn({ .position = { 32, 32 },
-                                 .shape = rmp::rect({ 10, 10 }),
-                                 .velocity = { -1000, 0 },
-                                 .edges = rmp::Edge::CLAMP });
+    const auto &player = world.spawn({ .position = { 32, 32 },
+                                       .shape = rmp::rect({ 10, 10 }),
+                                       .velocity = { -1000, 0 },
+                                       .edges = rmp::Edge::CLAMP });
     rmp::objects::detail::update(world, 1.0f);
     // Stopped at the map's left edge, which is 0 -- and the map is 64 wide,
     // far smaller than the 800-wide view it would otherwise have used.
     CHECK(player.world_collider().x == doctest::Approx(0));
 
-    auto &right = world.spawn({ .position = { 32, 32 },
-                                .shape = rmp::rect({ 10, 10 }),
-                                .velocity = { 1000, 0 },
-                                .edges = rmp::Edge::CLAMP });
+    const auto &right = world.spawn({ .position = { 32, 32 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .velocity = { 1000, 0 },
+                                      .edges = rmp::Edge::CLAMP });
     rmp::objects::detail::update(world, 1.0f);
     const Rectangle box = right.world_collider();
     CHECK(box.x + box.width == doctest::Approx(64));
@@ -599,8 +599,8 @@ TEST_CASE("a flipped tile object's gid has Tiled's flip bits taken off") {
     // these; the object path did not, and one loop twenty lines from the other
     // is exactly the asymmetry a test finds and reading does not.
     const std::vector<unsigned char> raw = bytes_of("map_objects_flipped.json");
-    auto data = rmp::tilemap::detail::parse_map(raw.data(), static_cast<int>(raw.size()),
-                                                "map_objects_flipped.json");
+    const auto data = rmp::tilemap::detail::parse_map(
+        raw.data(), static_cast<int>(raw.size()), "map_objects_flipped.json");
     REQUIRE(data != nullptr);
     REQUIRE(rmp::tilemap::detail::object_count(data.get()) == 4);
 
@@ -666,8 +666,8 @@ TEST_CASE("a tile object hangs from its bottom edge, a rectangle from its top") 
     // Reading y as the top for both put every stamped chest, torch and door
     // exactly one tile into the floor.
     const std::vector<unsigned char> raw = bytes_of("map_object_anchor.json");
-    auto data = rmp::tilemap::detail::parse_map(raw.data(), static_cast<int>(raw.size()),
-                                                "map_object_anchor.json");
+    const auto data = rmp::tilemap::detail::parse_map(
+        raw.data(), static_cast<int>(raw.size()), "map_object_anchor.json");
     REQUIRE(data != nullptr);
     REQUIRE(rmp::tilemap::detail::object_count(data.get()) == 2);
 
@@ -1107,11 +1107,13 @@ TEST_CASE(
                     R"(,"tilewidth":1,"tileheight":1}])") ==
           std::vector<std::size_t>{ static_cast<std::size_t>(budget) });
     // Two halves and a tile more: the second does not fit what is left.
+    // NOLINTBEGIN(performance-inefficient-string-concatenation): one JSON, read as one
     CHECK(counts_of(R"([{"firstgid":1,"columns":1,"tilecount":)" + half +
                     R"(,"tilewidth":1,"tileheight":1},{"firstgid":5000000,"columns":1,)"
                     R"("tilecount":)" +
                     half + R"(,"tilewidth":1,"tileheight":1}])") ==
           std::vector<std::size_t>{ static_cast<std::size_t>((budget / 2) + 1), 0U });
+    // NOLINTEND(performance-inefficient-string-concatenation)
     SetTraceLogLevel(LOG_INFO);
 }
 

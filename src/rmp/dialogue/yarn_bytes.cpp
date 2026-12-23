@@ -68,7 +68,7 @@ public:
 
 class Reader {
 public:
-    explicit Reader(std::span<const std::uint8_t> b) : _b(b) {}
+    explicit Reader(std::span<const std::uint8_t> b RMP_LIFETIMEBOUND_VIEW) : _b(b) {}
     bool ok = true;
 
     std::uint32_t u32() {

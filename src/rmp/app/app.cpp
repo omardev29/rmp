@@ -554,7 +554,8 @@ void open_window() {
     // that one is the test's, and a tiling window manager stretches a window
     // that can be resized over the screen -- `rmp test perf` measured the
     // framework at 1916x1008 beside plain raylib at 1280x720.
-    const unsigned resizable = wanted.size ? 0U : FLAG_WINDOW_RESIZABLE;
+    const unsigned resizable =
+        wanted.size ? 0U : static_cast<unsigned>(FLAG_WINDOW_RESIZABLE);
     // [window] vsync: wait for the screen's refresh. raylib's default is not
     // to, and then a desktop game draws as fast as the GPU allows.
     SetConfigFlags(RMP_WINDOW_VSYNC != 0 ? resizable | FLAG_VSYNC_HINT : resizable);

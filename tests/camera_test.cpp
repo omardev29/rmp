@@ -350,7 +350,7 @@ TEST_SUITE("camera") {
             self.position.y += moved.y;
         });
 
-        auto drag = [&](Vector2 from, Vector2 by, int steps) {
+        const auto drag = [&](Vector2 from, Vector2 by, int steps) {
             fake.devices.pointer = from;
             fake.devices.mouse[MOUSE_BUTTON_LEFT] = true;
             frame(world);
@@ -414,7 +414,7 @@ TEST_SUITE("camera") {
         // THE test for "delta in the exponent". A per-frame lerp factor --
         // position += (target - position) * 0.1 -- fails this, and that is the
         // bug that makes a camera follow twice as fast at 120 Hz as at 60.
-        auto settle_to = [](int steps, float total) {
+        const auto settle_to = [](int steps, float total) {
             World world;
             auto &target = world.spawn({ .position = { 0, 0 } });
             world.camera.follow = target.handle();
@@ -461,7 +461,7 @@ TEST_SUITE("camera") {
         // screen is the other half of the classic smoothing bug.
         World world;
         auto &a = world.spawn({ .position = { 1000, 50 } });
-        auto &b = world.spawn({ .position = { -800, 300 } });
+        const auto &b = world.spawn({ .position = { -800, 300 } });
         world.camera.smoothing = 3;
 
         world.camera.follow = a.handle();
@@ -703,7 +703,7 @@ TEST_SUITE("camera") {
 
     TEST_CASE_FIXTURE(Fixture,
                       "the same frames give the same shake: it is reproducible") {
-        auto run = [] {
+        const auto run = [] {
             World world;
             world.camera.shake(20, 0.4f);
             std::vector<Vector2> offsets;

@@ -141,11 +141,11 @@ std::optional<Vector2> nearest_offset(const Scene &scene, const Object &self,
 // The collision pass: build the grid, find the pairs, separate the solid ones,
 // then tell both sides. Runs after the integration, because it has to see where
 // the objects actually ended up.
-void collide(Scene &scene);
+void collide(const Scene &scene);
 
 // on_click and on_drag. Runs before the objects' _update, so a press is acted
 // on in the frame it happened.
-void pointer(Scene &scene);
+void pointer(const Scene &scene);
 
 // The pointer capture is global and outlives a scene, so a test that presses
 // and never releases would leak into the next one.

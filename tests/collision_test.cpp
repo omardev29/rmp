@@ -57,7 +57,7 @@ struct Fixture {
 };
 
 // One frame of the object half, the way the scene stack drives it.
-void frame(rmp::Scene &scene, float delta = 1.0f) {
+void frame(const rmp::Scene &scene, float delta = 1.0f) {
     rmp::objects::detail::update(scene, delta);
     rmp::objects::detail::collide(scene);
     rmp::objects::detail::collect();
@@ -120,7 +120,8 @@ TEST_CASE_FIXTURE(Fixture, "the collider falls back to the shape, and overrides 
     World world;
 
     SUBCASE("no collider: the shape is what collides") {
-        auto &o = world.spawn({ .position = { 0, 0 }, .shape = rmp::rect({ 20, 10 }) });
+        const auto &o =
+            world.spawn({ .position = { 0, 0 }, .shape = rmp::rect({ 20, 10 }) });
         const Rectangle c = o.world_collider();
         CHECK(c.width == doctest::Approx(20));
         CHECK(c.height == doctest::Approx(10));
@@ -144,7 +145,7 @@ TEST_CASE_FIXTURE(Fixture, "the collider falls back to the shape, and overrides 
         CHECK(c.x == doctest::Approx(-5));
     }
     SUBCASE("nothing at all is a point with no area") {
-        auto &o = world.spawn({ .position = { 3, 4 } });
+        const auto &o = world.spawn({ .position = { 3, 4 } });
         const Rectangle c = o.world_collider();
         CHECK(c.width == doctest::Approx(0));
     }
@@ -156,7 +157,7 @@ TEST_CASE_FIXTURE(Fixture, "the collider falls back to the shape, and overrides 
 
 TEST_CASE_FIXTURE(Fixture, "rectangle against rectangle") {
     World world;
-    auto &a =
+    const auto &a =
         world.spawn<Probe>({ .position = { 0, 0 }, .shape = rmp::rect({ 10, 10 }) });
     auto &b =
         world.spawn<Probe>({ .position = { 0, 0 }, .shape = rmp::rect({ 10, 10 }) });
@@ -189,7 +190,7 @@ TEST_CASE_FIXTURE(Fixture, "rectangle against rectangle") {
 
 TEST_CASE_FIXTURE(Fixture, "circle against circle") {
     World world;
-    auto &a = world.spawn<Probe>({ .position = { 0, 0 }, .shape = rmp::circle(5) });
+    const auto &a = world.spawn<Probe>({ .position = { 0, 0 }, .shape = rmp::circle(5) });
     auto &b = world.spawn<Probe>({ .position = { 0, 0 }, .shape = rmp::circle(5) });
 
     SUBCASE("overlapping") {
@@ -248,9 +249,10 @@ TEST_CASE_FIXTURE(Fixture, "circle against rectangle") {
     }
     SUBCASE("and it works with the rectangle first, which is the other dispatch") {
         World other;
-        auto &r =
+        const auto &r =
             other.spawn<Probe>({ .position = { 0, 0 }, .shape = rmp::rect({ 20, 20 }) });
-        auto &c = other.spawn<Probe>({ .position = { 13, 0 }, .shape = rmp::circle(5) });
+        const auto &c =
+            other.spawn<Probe>({ .position = { 13, 0 }, .shape = rmp::circle(5) });
         frame(other);
         CHECK(r.hits == 1);
         CHECK(c.hits == 1);
@@ -285,9 +287,9 @@ TEST_CASE_FIXTURE(Fixture, "an object spanning several grid cells is reported on
     // same player in each of them, so without de-duplication _collision fires
     // ten times and a damage-on-touch enemy does ten times the damage.
     World world;
-    auto &floor =
+    const auto &floor =
         world.spawn<Probe>({ .position = { 0, 0 }, .shape = rmp::rect({ 4000, 20 }) });
-    auto &player =
+    const auto &player =
         world.spawn<Probe>({ .position = { 0, 5 }, .shape = rmp::rect({ 20, 20 }) });
     frame(world);
     CHECK(floor.hits == 1);
@@ -339,9 +341,9 @@ TEST_CASE_FIXTURE(Fixture,
     World world;
     auto &a =
         world.spawn<Probe>({ .position = { 0, 0 }, .shape = rmp::rect({ 10, 10 }) });
-    auto &b =
+    const auto &b =
         world.spawn<Probe>({ .position = { 5, 0 }, .shape = rmp::rect({ 10, 10 }) });
-    auto &c =
+    const auto &c =
         world.spawn<Probe>({ .position = { -5, 0 }, .shape = rmp::rect({ 10, 10 }) });
     a.die_on_hit = true;
 
@@ -363,9 +365,9 @@ TEST_CASE_FIXTURE(Fixture,
 
 TEST_CASE_FIXTURE(Fixture, "by default everything collides with everything") {
     World world;
-    auto &a =
+    const auto &a =
         world.spawn<Probe>({ .position = { 0, 0 }, .shape = rmp::rect({ 10, 10 }) });
-    auto &b =
+    const auto &b =
         world.spawn<Probe>({ .position = { 5, 0 }, .shape = rmp::rect({ 10, 10 }) });
     CHECK(a.collision_layer == 1u);
     CHECK(a.collision_mask == 1u);
@@ -705,9 +707,9 @@ TEST_CASE_FIXTURE(Fixture, "a bullet at 2000 u/s hits a wall 4 units thick at 1/
 
 TEST_CASE_FIXTURE(Fixture, "the same bullet, as a circle, against a circle") {
     World world;
-    auto &target =
+    const auto &target =
         world.spawn<Probe>({ .position = { 300, 0 }, .shape = rmp::circle(3) });
-    auto &bullet = world.spawn<Probe>(
+    const auto &bullet = world.spawn<Probe>(
         { .position = { 0, 0 }, .shape = rmp::circle(1), .velocity = { 2000, 0 } });
     for (int i = 0; i < 10 && bullet.hits == 0; ++i) frame(world, 1.0f / 30);
     CHECK(bullet.hits == 1);
@@ -716,7 +718,7 @@ TEST_CASE_FIXTURE(Fixture, "the same bullet, as a circle, against a circle") {
 
 TEST_CASE_FIXTURE(Fixture, "a slow object is not swept, and nothing changes for it") {
     World world;
-    auto &a = world.spawn<Probe>(
+    const auto &a = world.spawn<Probe>(
         { .position = { 0, 0 }, .shape = rmp::rect({ 10, 10 }), .velocity = { 1, 0 } });
     world.spawn<Probe>({ .position = { 100, 0 }, .shape = rmp::rect({ 10, 10 }) });
     frame(world, 1.0f / 60);
@@ -736,9 +738,9 @@ TEST_CASE_FIXTURE(Fixture, "a teleport is not a sweep") {
             position = { 400, 0 };
         }
     };
-    auto &wall =
+    const auto &wall =
         world.spawn<Probe>({ .position = { 200, 0 }, .shape = rmp::rect({ 4, 100 }) });
-    auto &mover =
+    const auto &mover =
         world.spawn<Teleporter>({ .position = { 0, 0 }, .shape = rmp::rect({ 2, 2 }) });
 
     frame(world, 1.0f / 60);
@@ -1028,7 +1030,8 @@ TEST_CASE_FIXTURE(Fixture,
 
 TEST_CASE_FIXTURE(Fixture, "a ray hits what is in front of it and reports where") {
     World world;
-    auto &wall = world.spawn({ .position = { 100, 0 }, .shape = rmp::rect({ 20, 200 }) });
+    const auto &wall =
+        world.spawn({ .position = { 100, 0 }, .shape = rmp::rect({ 20, 200 }) });
 
     const rmp::RayHit hit = world.raycast({ 0, 0 }, { 300, 0 });
     REQUIRE(static_cast<bool>(hit));
@@ -1049,7 +1052,8 @@ TEST_CASE_FIXTURE(Fixture, "a ray that reaches nothing is false, and false is th
 
 TEST_CASE_FIXTURE(Fixture, "the nearest hit is the one that comes back") {
     World world;
-    auto &near = world.spawn({ .position = { 50, 0 }, .shape = rmp::rect({ 10, 100 }) });
+    const auto &near =
+        world.spawn({ .position = { 50, 0 }, .shape = rmp::rect({ 10, 100 }) });
     world.spawn({ .position = { 150, 0 }, .shape = rmp::rect({ 10, 100 }) });
     world.spawn({ .position = { 250, 0 }, .shape = rmp::rect({ 10, 100 }) });
 
@@ -1061,8 +1065,9 @@ TEST_CASE_FIXTURE(Fixture, "the nearest hit is the one that comes back") {
 TEST_CASE_FIXTURE(Fixture, "ignore is why this exists and not CheckCollisionLines") {
     // Without it the first thing every shot hits is the thing that fired it.
     World world;
-    auto &shooter = world.spawn({ .position = { 0, 0 }, .shape = rmp::rect({ 20, 20 }) });
-    auto &target =
+    const auto &shooter =
+        world.spawn({ .position = { 0, 0 }, .shape = rmp::rect({ 20, 20 }) });
+    const auto &target =
         world.spawn({ .position = { 200, 0 }, .shape = rmp::rect({ 20, 20 }) });
 
     const rmp::RayHit without = world.raycast({ 0, 0 }, { 400, 0 });
@@ -1111,7 +1116,8 @@ TEST_CASE_FIXTURE(Fixture, "a ray against a circle gets the circle's normal") {
 TEST_CASE_FIXTURE(Fixture,
                   "a ray that starts inside something hits it at zero distance") {
     World world;
-    auto &box = world.spawn({ .position = { 0, 0 }, .shape = rmp::rect({ 100, 100 }) });
+    const auto &box =
+        world.spawn({ .position = { 0, 0 }, .shape = rmp::rect({ 100, 100 }) });
     const rmp::RayHit hit = world.raycast({ 0, 0 }, { 300, 0 });
     REQUIRE(static_cast<bool>(hit));
     CHECK(hit.object == box.handle());
@@ -1126,7 +1132,7 @@ TEST_CASE_FIXTURE(
     // ray property assumed every ray through a shape hits, and at seed 11 its
     // 470th case was one from just inside a disc of 19.25 to inside it again.
     World world;
-    auto &disc = world.spawn({ .position = { 0, 0 }, .shape = rmp::circle(20) });
+    const auto &disc = world.spawn({ .position = { 0, 0 }, .shape = rmp::circle(20) });
     const rmp::RayHit out = world.raycast({ 5, 0 }, { 100, 0 });
     REQUIRE(static_cast<bool>(out));
     CHECK(out.object == disc.handle());
@@ -1150,7 +1156,8 @@ TEST_CASE_FIXTURE(Fixture,
     // double now. (The ray itself must square: cast() refuses one that does
     // not, before any shape is asked.)
     World world;
-    auto &disc = world.spawn({ .position = { 2.5e19F, 0 }, .shape = rmp::circle(2e19F) });
+    const auto &disc =
+        world.spawn({ .position = { 2.5e19F, 0 }, .shape = rmp::circle(2e19F) });
     const rmp::RayHit in = world.raycast({ 0, 0 }, { 1e19F, 0 });
     REQUIRE(static_cast<bool>(in));
     CHECK(in.object == disc.handle());
@@ -1186,7 +1193,7 @@ TEST_CASE_FIXTURE(Fixture,
     CHECK(rmp::objects::detail::raycast_for_tests(world, query, true, grid) == 0);
     // And the same ray through a disc that IS on it is a hit, both ways.
     World on;
-    auto &disc = on.spawn({ .position = { -450, -400 }, .shape = rmp::circle(1) });
+    const auto &disc = on.spawn({ .position = { -450, -400 }, .shape = rmp::circle(1) });
     CHECK(rmp::objects::detail::raycast_for_tests(on, query, false, every) == 1);
     CHECK(every[0].object == disc.handle());
     CHECK(rmp::objects::detail::raycast_for_tests(on, query, true, grid) == 1);
@@ -1262,7 +1269,7 @@ TEST_CASE_FIXTURE(Fixture, "a ray that ends exactly on a circle's edge hits it")
 TEST_CASE_FIXTURE(
     Fixture, "an object spawned with a size collides as that rectangle, edge for edge") {
     World world;
-    auto &box = world.spawn({ .position = { 100, 50 }, .size = { 20, 40 } });
+    const auto &box = world.spawn({ .position = { 100, 50 }, .size = { 20, 40 } });
     const Rectangle b = box.world_bounds();
     REQUIRE(b.width == doctest::Approx(20));
     REQUIRE(b.height == doctest::Approx(40));
@@ -1326,9 +1333,12 @@ TEST_CASE_FIXTURE(Fixture, "a ray of zero length is not a crash") {
 
 TEST_CASE_FIXTURE(Fixture, "raycast_all comes back nearest first") {
     World world;
-    auto &a = world.spawn({ .position = { 50, 0 }, .shape = rmp::rect({ 10, 100 }) });
-    auto &b = world.spawn({ .position = { 150, 0 }, .shape = rmp::rect({ 10, 100 }) });
-    auto &c = world.spawn({ .position = { 250, 0 }, .shape = rmp::rect({ 10, 100 }) });
+    const auto &a =
+        world.spawn({ .position = { 50, 0 }, .shape = rmp::rect({ 10, 100 }) });
+    const auto &b =
+        world.spawn({ .position = { 150, 0 }, .shape = rmp::rect({ 10, 100 }) });
+    const auto &c =
+        world.spawn({ .position = { 250, 0 }, .shape = rmp::rect({ 10, 100 }) });
 
     std::array<rmp::RayHit, 8> hits;
     const int n = world.raycast_all({ .from = { 0, 0 }, .to = { 400, 0 } }, hits);
@@ -1472,11 +1482,11 @@ TEST_CASE_FIXTURE(Fixture, "a non-solid pair is told about the sweep and keeps g
     // coin must be reported and must carry on -- rewinding it pins it at the
     // coin, where the next sweep starts inside and pins it again, forever.
     World world;
-    auto &coin =
+    const auto &coin =
         world.spawn<Probe>({ .position = { 300, 0 }, .shape = rmp::rect({ 16, 16 }) });
-    auto &bullet = world.spawn<Probe>({ .position = { 250, 0 },
-                                        .shape = rmp::rect({ 4, 4 }),
-                                        .velocity = { 6000, 0 } });
+    const auto &bullet = world.spawn<Probe>({ .position = { 250, 0 },
+                                              .shape = rmp::rect({ 4, 4 }),
+                                              .velocity = { 6000, 0 } });
 
     frame(world, 1.0f / 60); // 100 units, clean over the coin
     CHECK(bullet.hits == 1);
@@ -1516,7 +1526,7 @@ TEST_CASE_FIXTURE(Fixture,
     // where it leaves. Every number is exact in a float and a double alike.
     // Weekly mutation run, #63.
     World world;
-    auto &disc = world.spawn({ .position = { 0, 0 }, .shape = rmp::circle(10) });
+    const auto &disc = world.spawn({ .position = { 0, 0 }, .shape = rmp::circle(10) });
     const rmp::RayHit graze = world.raycast({ -100, 10 }, { 100, 10 });
     REQUIRE(static_cast<bool>(graze));
     CHECK(graze.object == disc.handle());
@@ -1682,7 +1692,7 @@ TEST_CASE_FIXTURE(Fixture, "shapes that only meet at an edge are not touching") 
         CAPTURE(way.still.kind == rmp::ShapeKind::CIRCLE);
         World world;
         world.spawn({ .position = { 0, 0 }, .shape = way.still });
-        auto &arriving = world.spawn(
+        const auto &arriving = world.spawn(
             { .position = way.from, .shape = way.arriving, .velocity = way.velocity });
         rmp::objects::detail::update(world, STEP); // 15 units, to exactly 20
         CHECK(arriving.position.x + arriving.position.y == doctest::Approx(20));
@@ -1730,13 +1740,13 @@ TEST_CASE_FIXTURE(Fixture, "a wrap is a teleport, and a teleport is not a sweep"
     // edges -- which is every solid thing in an Asteroids game.
     World world;
     const Rectangle area{ 0, 0, 800, 100 };
-    auto &wall =
+    const auto &wall =
         world.spawn<Probe>({ .position = { 400, 50 }, .shape = rmp::rect({ 20, 200 }) });
-    auto &rock = world.spawn<Probe>({ .position = { 795, 50 },
-                                      .shape = rmp::rect({ 10, 10 }),
-                                      .velocity = { 600, 0 },
-                                      .edges = rmp::Edge::WRAP,
-                                      .bounds = area });
+    const auto &rock = world.spawn<Probe>({ .position = { 795, 50 },
+                                            .shape = rmp::rect({ 10, 10 }),
+                                            .velocity = { 600, 0 },
+                                            .edges = rmp::Edge::WRAP,
+                                            .bounds = area });
 
     frame(world, 1.0f / 30);
     CHECK(rock.position.x == doctest::Approx(-5));
@@ -1753,7 +1763,8 @@ TEST_CASE_FIXTURE(Fixture, "solid_only skips the trigger and finds the ground") 
     // are about who collides with whom, and a pickup lying on the floor is on
     // the same layer as the floor.
     World world;
-    auto &coin = world.spawn({ .position = { 0, 20 }, .shape = rmp::rect({ 16, 16 }) });
+    const auto &coin =
+        world.spawn({ .position = { 0, 20 }, .shape = rmp::rect({ 16, 16 }) });
     auto &ground =
         world.spawn({ .position = { 0, 60 }, .shape = rmp::rect({ 200, 20 }) });
     ground.solid = true;
@@ -1948,9 +1959,9 @@ TEST_CASE_FIXTURE(Fixture,
     // behaviour on the way there.
     World world;
     world.spawn<Probe>({ .position = { -1e30f, 0 }, .shape = rmp::rect({ 10, 10 }) });
-    auto &a =
+    const auto &a =
         world.spawn<Probe>({ .position = { 0, 0 }, .shape = rmp::rect({ 10, 10 }) });
-    auto &b =
+    const auto &b =
         world.spawn<Probe>({ .position = { 4, 0 }, .shape = rmp::rect({ 10, 10 }) });
     world.spawn<Probe>({ .position = { 1e30f, 1e30f }, .shape = rmp::rect({ 10, 10 }) });
     CHECK(pairs_of(world, true) == pairs_of(world, false));
@@ -1968,14 +1979,14 @@ TEST_CASE_FIXTURE(Fixture, "a mirrored box collides as the same box") {
     // says it too. Signed, its half-width was negative -- it overlapped
     // nothing, and its box ran backwards through the grid.
     World world;
-    auto &mirrored = world.spawn<Probe>(
+    const auto &mirrored = world.spawn<Probe>(
         { .position = { 0, 0 }, .shape = rmp::rect({ 20, 20 }), .scale = { -1, 1 } });
     // Each of these three touches the mirrored box and nothing else.
-    auto &other =
+    const auto &other =
         world.spawn<Probe>({ .position = { 19, -5 }, .shape = rmp::rect({ 20, 20 }) });
-    auto &negative =
+    const auto &negative =
         world.spawn<Probe>({ .position = { -5, 19 }, .shape = rmp::rect({ -20, 20 }) });
-    auto &round =
+    const auto &round =
         world.spawn<Probe>({ .position = { -19, -5 }, .shape = rmp::circle(-10) });
     const Rectangle box = mirrored.world_collider();
     CHECK(box.x == doctest::Approx(-10));

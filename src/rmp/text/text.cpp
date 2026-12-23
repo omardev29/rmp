@@ -197,6 +197,9 @@ struct Whole {
 };
 
 Whole whole(double n) {
+// Past what an std::int64_t holds -- the gold of an idle game -- it is the most
+// one holds: as plural as a number gets in every language, where a conversion
+// that has no result made it negative on x86, and one of them in French.
     const auto i = static_cast<std::int64_t>(std::fabs(n));
     return { i, i % 10, i % 100 };
 }

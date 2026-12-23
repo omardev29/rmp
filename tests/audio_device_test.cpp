@@ -59,6 +59,7 @@ struct {
 } mixed;
 
 // On the audio thread: raylib mixes in 32-bit float, two channels.
+// NOLINTNEXTLINE(misc-const-correctness): the signature raylib calls
 void capture(void *buffer, unsigned int frames) {
     const auto *samples = static_cast<const float *>(buffer);
     double l = 0;

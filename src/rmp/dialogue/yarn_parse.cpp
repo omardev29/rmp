@@ -32,13 +32,13 @@ bool id_head(unsigned char c) { return std::isalpha(c) != 0 || c == '_' || c >= 
 
 bool id_char(unsigned char c) { return id_head(c) || std::isdigit(c) != 0; }
 
-std::string_view trim(std::string_view s) {
+std::string_view trim(std::string_view s RMP_LIFETIMEBOUND_VIEW) {
     while (!s.empty() && (is_space(s.front()) || s.front() == '\r')) s.remove_prefix(1);
     while (!s.empty() && (is_space(s.back()) || s.back() == '\r')) s.remove_suffix(1);
     return s;
 }
 
-std::string_view trim_right(std::string_view s) {
+std::string_view trim_right(std::string_view s RMP_LIFETIMEBOUND_VIEW) {
     while (!s.empty() && (is_space(s.back()) || s.back() == '\r')) s.remove_suffix(1);
     return s;
 }
@@ -73,7 +73,8 @@ struct Token {
 
 class Lexer {
 public:
-    Lexer(std::string_view text, int base_column) : _text(text), _base(base_column) {}
+    Lexer(std::string_view text RMP_LIFETIMEBOUND_VIEW, int base_column)
+        : _text(text), _base(base_column) {}
 
     Token next() {
         while (_at < _text.size() && is_space(_text[_at])) ++_at;
@@ -233,8 +234,8 @@ private:
 
 class ExprParser {
 public:
-    ExprParser(std::string_view text, int line, int base_column,
-               std::vector<std::string> &problems)
+    ExprParser(std::string_view text RMP_LIFETIMEBOUND_VIEW, int line, int base_column,
+               std::vector<std::string> &problems RMP_LIFETIMEBOUND)
         : _lexer(text, base_column), _line(line), _problems(problems) {
         _tok = _lexer.next();
     }
@@ -245,7 +246,7 @@ public:
     }
 
     // What is left, so a caller can parse `x as type` or say "nothing more".
-    Token &peek() { return _tok; }
+    Token &peek() RMP_LIFETIMEBOUND { return _tok; }
     Token take() {
         Token t = std::move(_tok);
         _tok = _lexer.next();
@@ -465,8 +466,8 @@ std::string_view keyword_of(std::string_view content) {
 
 class Parser {
 public:
-    Parser(std::string_view source, std::string_view file,
-           std::vector<Diagnostic> &errors)
+    Parser(std::string_view source, std::string_view file RMP_LIFETIMEBOUND_VIEW,
+           std::vector<Diagnostic> &errors RMP_LIFETIMEBOUND)
         : _file(file), _errors(errors) {
         std::size_t start = 0;
         int number = 1;
@@ -515,7 +516,7 @@ private:
         _errors.push_back({ std::string(_file), { line, column }, std::move(message) });
     }
 
-    static std::string_view strip_comment(std::string_view s) {
+    static std::string_view strip_comment(std::string_view s RMP_LIFETIMEBOUND_VIEW) {
         const std::size_t c = s.find("//");
         return c == std::string_view::npos ? s : s.substr(0, c);
     }
@@ -889,7 +890,7 @@ private:
             out.push_back(std::move(s));
         } else if (key == "jump" || key == "detour") {
             s.is = key == "jump" ? Stmt::Is::JUMP : Stmt::Is::DETOUR;
-            if (args.starts_with("{") && args.ends_with("}")) {
+            if (args.starts_with('{') && args.ends_with('}')) {
                 s.expr =
                     expression(args.substr(1, args.size() - 2), line, args_column + 1);
             } else if (args.empty()) {

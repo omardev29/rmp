@@ -89,7 +89,7 @@ void tick(rmp::Object &object, float delta) {
 }
 
 // A whole frame of a scene, the way the scene stack drives it.
-void frame(rmp::Scene &scene, float delta) {
+void frame(const rmp::Scene &scene, float delta) {
     rmp::input::detail::begin_frame();
     rmp::objects::detail::update(scene, delta);
     rmp::objects::detail::collide(scene);
@@ -170,7 +170,7 @@ TEST_CASE_FIXTURE(Fixture, "Platformer: gravity accumulates with nothing underne
     World world;
     rmp::Object &player =
         world.spawn({ .position = { 0, 0 }, .shape = rmp::rect({ 10, 20 }) });
-    auto &platformer = player.add<rmp::behavior::Platformer>({ .gravity = 1200 });
+    const auto &platformer = player.add<rmp::behavior::Platformer>({ .gravity = 1200 });
 
     for (int i = 0; i < 60; ++i) tick(player, 1.0f / 60);
     CHECK_FALSE(platformer.grounded());
@@ -181,7 +181,7 @@ TEST_CASE_FIXTURE(Fixture, "Platformer: a solid floor under the feet is ground")
     World world;
     solid_floor(world);
     rmp::Object &player = stander(world);
-    auto &platformer = player.add<rmp::behavior::Platformer>({ .gravity = 1200 });
+    const auto &platformer = player.add<rmp::behavior::Platformer>({ .gravity = 1200 });
 
     for (int i = 0; i < 60; ++i) tick(player, 1.0f / 60);
     CHECK(platformer.grounded());
@@ -203,7 +203,7 @@ TEST_CASE_FIXTURE(Fixture, "Platformer: a coin lying on the floor is not the flo
         world.spawn({ .position = { 0, 90 }, .shape = rmp::rect({ 8, 8 }) });
     coin.solid = false; // a coin is not a wall
     rmp::Object &player = stander(world);
-    auto &platformer = player.add<rmp::behavior::Platformer>({ .gravity = 1200 });
+    const auto &platformer = player.add<rmp::behavior::Platformer>({ .gravity = 1200 });
 
     tick(player, 1.0f / 60);
     CHECK(platformer.grounded());
@@ -220,7 +220,7 @@ TEST_CASE_FIXTURE(Fixture,
         world.spawn({ .position = { 0, 90 }, .shape = rmp::rect({ 8, 8 }) });
     coin.solid = false;
     rmp::Object &player = stander(world);
-    auto &platformer = player.add<rmp::behavior::Platformer>({ .gravity = 1200 });
+    const auto &platformer = player.add<rmp::behavior::Platformer>({ .gravity = 1200 });
 
     tick(player, 1.0f / 60);
     CHECK_FALSE(platformer.grounded());
@@ -233,7 +233,7 @@ TEST_CASE_FIXTURE(Fixture, "Platformer: the ground is what the collision mask ca
     floor.collision_layer = 1u << 4;
     rmp::Object &player = stander(world);
     player.collision_mask = 1u; // not the floor's layer
-    auto &platformer = player.add<rmp::behavior::Platformer>({});
+    const auto &platformer = player.add<rmp::behavior::Platformer>({});
 
     tick(player, 1.0f / 60);
     CHECK_FALSE(platformer.grounded());
@@ -276,7 +276,7 @@ TEST_CASE_FIXTURE(Fixture,
     World world;
     solid_floor(world);
     rmp::Object &player = stander(world);
-    auto &platformer =
+    const auto &platformer =
         player.add<rmp::behavior::Platformer>({ .gravity = 0, .jump = 500 });
 
     tick(player, 1.0f / 60); // standing, and no edge on the first frame
@@ -305,7 +305,7 @@ TEST_CASE_FIXTURE(Fixture,
     World world;
     rmp::Object &player =
         world.spawn({ .position = { 0, 0 }, .shape = rmp::rect({ 10, 20 }) });
-    auto &platformer =
+    const auto &platformer =
         player.add<rmp::behavior::Platformer>({ .gravity = 0, .jump = 500 });
 
     tick(player, 1.0f / 60);
@@ -320,7 +320,7 @@ TEST_CASE_FIXTURE(Fixture,
     // Two runs of the same fall, differing only in how long the player waits
     // before pressing. The boundary is the feature: nobody can name coyote
     // time, and everybody notices its absence.
-    auto fall_then_jump = [](float wait_seconds) {
+    const auto fall_then_jump = [](float wait_seconds) {
         World world;
         rmp::Object &floor = solid_floor(world);
         rmp::Object &player = stander(world);
@@ -350,7 +350,7 @@ TEST_CASE_FIXTURE(Fixture,
     // Well above the floor: in the air, with the ground jump already spent.
     rmp::Object &player =
         world.spawn({ .position = { 0, 40 }, .shape = rmp::rect({ 10, 20 }) });
-    auto &platformer = player.add<rmp::behavior::Platformer>(
+    const auto &platformer = player.add<rmp::behavior::Platformer>(
         { .gravity = 0, .jump = 500, .jump_buffer = 0.12f });
 
     tick(player, 1.0f / 60);
@@ -391,13 +391,13 @@ TEST_CASE_FIXTURE(Fixture,
     World world;
     solid_floor(world);
     rmp::Object &player = stander(world);
-    auto &platformer = player.add<rmp::behavior::Platformer>(
+    const auto &platformer = player.add<rmp::behavior::Platformer>(
         { .gravity = 0, .jump = 500, .air_jumps = 1 });
 
     tick(player, 1.0f / 60);
     REQUIRE(platformer.grounded());
 
-    auto press = [&player]() {
+    const auto press = [&player] {
         hold(KEY_SPACE);
         tick(player, 1.0f / 60);
         hold(KEY_SPACE, false);
@@ -480,7 +480,7 @@ TEST_CASE_FIXTURE(
     using rmp::behavior::detail::parallax_shift;
     using rmp::behavior::detail::parallax_tiling;
     constexpr float WIDTH = 1000;
-    auto on_screen = [](float factor, float view_x) {
+    const auto on_screen = [](float factor, float view_x) {
         return parallax_tiling(parallax_shift(0, view_x, factor, 0), WIDTH, 800).offset;
     };
     for (const float view_x : { 0.0f, 130.0f, 470.0f, 999.0f }) {
@@ -503,7 +503,7 @@ TEST_CASE_FIXTURE(Fixture,
     // stop drifting, and a drifting sky is the case `speed` exists for.
     World world;
     rmp::Object &sky = world.spawn();
-    auto &parallax = sky.add<rmp::behavior::Parallax>({ .factor = 0, .speed = 30 });
+    const auto &parallax = sky.add<rmp::behavior::Parallax>({ .factor = 0, .speed = 30 });
 
     for (int i = 0; i < 60; ++i) tick(sky, 1.0f / 60);
     CHECK(parallax.ours.scroll == doctest::Approx(30).epsilon(0.001));
@@ -513,7 +513,7 @@ TEST_CASE_FIXTURE(
     Fixture, "Parallax: no texture name loads nothing, and drawing it is not a crash") {
     World world;
     rmp::Object &layer = world.spawn();
-    auto &parallax = layer.add<rmp::behavior::Parallax>({});
+    const auto &parallax = layer.add<rmp::behavior::Parallax>({});
     CHECK_FALSE(parallax.ours.art.valid());
     // _draw returns before it reaches raylib, which is the only reason this
     // line can be in a test with no GL context at all.
@@ -529,7 +529,7 @@ TEST_CASE_FIXTURE(Fixture,
                   "TopDown: eight directions, and the diagonal is not 41 % faster") {
     World world;
     rmp::Object &player = world.spawn();
-    auto &top = player.add<rmp::behavior::TopDown>({ .speed = 100 });
+    const auto &top = player.add<rmp::behavior::TopDown>({ .speed = 100 });
 
     struct Case {
         ::KeyboardKey first;
@@ -580,7 +580,7 @@ TEST_CASE_FIXTURE(Fixture,
                   "TopDown: the last non-zero direction is what it keeps facing") {
     World world;
     rmp::Object &player = world.spawn();
-    auto &top = player.add<rmp::behavior::TopDown>({ .speed = 100 });
+    const auto &top = player.add<rmp::behavior::TopDown>({ .speed = 100 });
 
     hold(KEY_A);
     tick(player, 1.0f / 60);
@@ -771,7 +771,7 @@ TEST_CASE_FIXTURE(Fixture,
     int made = 0;
     std::vector<rmp::Handle<rmp::Object>> children;
     rmp::Object &source = world.spawn();
-    auto &spawner = source.add<rmp::behavior::Spawner>({
+    const auto &spawner = source.add<rmp::behavior::Spawner>({
         .every_seconds = 0.1f,
         .max_alive = 3,
         .on_spawn =
@@ -803,7 +803,7 @@ TEST_CASE_FIXTURE(Fixture, "Spawner: objects that live briefly never stop it") {
     World world;
     int made = 0;
     rmp::Object &source = world.spawn();
-    auto &spawner = source.add<rmp::behavior::Spawner>({
+    const auto &spawner = source.add<rmp::behavior::Spawner>({
         .every_seconds = 0.1f,
         .max_alive = 3,
         .on_spawn =
@@ -841,7 +841,7 @@ TEST_CASE_FIXTURE(Fixture, "Spawner: max_alive holds when one call makes several
         bool handle;
     };
     std::vector<Handed> handed;
-    auto &spawner = source.add<rmp::behavior::Spawner>({
+    const auto &spawner = source.add<rmp::behavior::Spawner>({
         .every_seconds = 0.01f,
         .max_alive = 2,
         .on_spawn =
@@ -895,7 +895,7 @@ TEST_CASE_FIXTURE(Fixture, "Spawner: max_alive holds when one call makes several
 TEST_CASE_FIXTURE(Fixture, "Spawner: max_alive = 0 is no limit, a wave of any size") {
     World world;
     rmp::Object &source = world.spawn();
-    auto &spawner = source.add<rmp::behavior::Spawner>({
+    const auto &spawner = source.add<rmp::behavior::Spawner>({
         .every_seconds = 0.01f,
         .on_spawn =
             [](rmp::Scene &scene, Vector2 where) {
@@ -918,7 +918,7 @@ TEST_CASE_FIXTURE(Fixture,
     World world;
     int calls = 0;
     rmp::Object &source = world.spawn();
-    auto &spawner = source.add<rmp::behavior::Spawner>({
+    const auto &spawner = source.add<rmp::behavior::Spawner>({
         .every_seconds = 0.1f,
         .max_alive = 2,
         .on_spawn = [&](rmp::Scene &, Vector2) { ++calls; },
@@ -934,7 +934,7 @@ TEST_CASE_FIXTURE(
     World world;
     int made = 0;
     rmp::Object &source = world.spawn();
-    auto &spawner = source.add<rmp::behavior::Spawner>({
+    const auto &spawner = source.add<rmp::behavior::Spawner>({
         .every_seconds = 0.01f,
         .max_alive = rmp::behavior::MAX_SPAWNED + 10,
         .on_spawn =
@@ -974,11 +974,11 @@ TEST_CASE_FIXTURE(Fixture, "Health: contact with a layer in hurt_by costs hp") {
     rmp::Object &player =
         world.spawn({ .position = { 0, 0 }, .shape = rmp::rect({ 20, 20 }) });
     player.collision_mask = 0xFFFFFFFFu;
-    auto &health = player.add<rmp::behavior::Health>({ .hp = 5,
-                                                       .max_hp = 5,
-                                                       .invulnerable_for = 0,
-                                                       .hurt_by = ENEMY_LAYER,
-                                                       .damage_on_hit = 2 });
+    const auto &health = player.add<rmp::behavior::Health>({ .hp = 5,
+                                                             .max_hp = 5,
+                                                             .invulnerable_for = 0,
+                                                             .hurt_by = ENEMY_LAYER,
+                                                             .damage_on_hit = 2 });
 
     // A coin is contact, and contact is not damage.
     toucher(world, COIN_LAYER);
@@ -995,7 +995,8 @@ TEST_CASE_FIXTURE(Fixture, "Health: hurt_by = 0 is never, which is the default")
     rmp::Object &player =
         world.spawn({ .position = { 0, 0 }, .shape = rmp::rect({ 20, 20 }) });
     player.collision_mask = 0xFFFFFFFFu;
-    auto &health = player.add<rmp::behavior::Health>({ .hp = 5, .invulnerable_for = 0 });
+    const auto &health =
+        player.add<rmp::behavior::Health>({ .hp = 5, .invulnerable_for = 0 });
 
     toucher(world, ENEMY_LAYER);
     toucher(world, COIN_LAYER);
@@ -1010,7 +1011,7 @@ TEST_CASE_FIXTURE(Fixture,
     rmp::Object &player =
         world.spawn({ .position = { 0, 0 }, .shape = rmp::rect({ 20, 20 }) });
     player.collision_mask = 0xFFFFFFFFu;
-    auto &health = player.add<rmp::behavior::Health>(
+    const auto &health = player.add<rmp::behavior::Health>(
         { .hp = 5, .max_hp = 5, .invulnerable_for = 0.5f, .hurt_by = ENEMY_LAYER });
 
     toucher(world, ENEMY_LAYER);

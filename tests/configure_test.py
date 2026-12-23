@@ -4536,8 +4536,9 @@ class TestWindowOnlyUnderTheSmokeTest(unittest.TestCase):
         if "test_window.refused = wanted.refused;" not in body:
             out.append("a RAY_TEST_WINDOW it cannot read does not fail the boot")
         flags = body.find("SetConfigFlags(")
-        if "const unsigned resizable = wanted.size ? 0U : FLAG_WINDOW_RESIZABLE;" not in body \
-                or not 0 <= body.find("resizable = ") < flags < opened or \
+        if "const unsigned resizable = wanted.size ? 0U : " \
+           "static_cast<unsigned>(FLAG_WINDOW_RESIZABLE);" not in " ".join(body.split()) \
+                or not 0 <= body.find("resizable =") < flags < opened or \
                 "FLAG_WINDOW_RESIZABLE" in body[flags:]:
             out.append("a window manager may stretch the window RAY_TEST_WINDOW asked for")
         ready = app.index("void after_ready() {")
@@ -4559,7 +4560,8 @@ class TestWindowOnlyUnderTheSmokeTest(unittest.TestCase):
                 ("InitWindow(size.width, size.height, RMP_WINDOW_TITLE);",
                  "InitWindow(RMP_WINDOW_WIDTH, RMP_WINDOW_HEIGHT, RMP_WINDOW_TITLE);"),
                 ("test_window.refused = wanted.refused;", ""),
-                ("wanted.size ? 0U : FLAG_WINDOW_RESIZABLE", "FLAG_WINDOW_RESIZABLE"),
+                ("wanted.size ? 0U : static_cast<unsigned>(FLAG_WINDOW_RESIZABLE)",
+                 "static_cast<unsigned>(FLAG_WINDOW_RESIZABLE)"),
                 (": resizable);", ": FLAG_WINDOW_RESIZABLE);"),
                 ("if (test_window.refused) return;", "")):
             with self.subTest(removed=old):
@@ -6511,7 +6513,7 @@ class LinuxProtocolsTest(unittest.TestCase):
         self.assertNotIn("TEMPLATE_LINUX_WAYLAND", lists)
         block = lists[lists.index("[linux] protocol: X11, Wayland or both"):
                       lists.index("add_subdirectory(thirdparty/raylib)")]
-        for guard in ("NOT RMP_TARGET_DRM", 'NOT PLATFORM STREQUAL "RGFW"', "NOT EMSCRIPTEN",
+        for guard in ("NOT RMP_TARGET_DRM", 'NOT PLATFORM MATCHES "^(RGFW|Memory)$"', "NOT EMSCRIPTEN",
                       "NOT ANDROID", "NOT APPLE"):
             with self.subTest(guard=guard):
                 self.assertIn(guard, block)
@@ -15196,6 +15198,13 @@ class NamingCheckTest(unittest.TestCase):
 
     def test_the_whole_tree_is_clean(self):
         import subprocess
+    def test_r6_an_attribute_after_a_methods_const_is_no_constant(self):
+        self.assert_green("struct S { const int &get() const RMP_LIFETIMEBOUND { return n; } int n; };",
+                          "struct S { const int &get() const &RMP_LIFETIMEBOUND; int n; };",
+                          "class RMP_POINTER View { int n; };",
+                          "void f(const int &a RMP_LIFETIMEBOUND, std::string_view b "
+                          "RMP_LIFETIMEBOUND_VIEW = \"\");")
+
         got = subprocess.run(["bash", str(self.SCRIPT)], cwd=REPO,
                              capture_output=True, text=True)
         self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
@@ -16111,26 +16120,102 @@ class ClangTidyGuidelineTest(unittest.TestCase):
 
 
 class LifetimeWarningsTest(unittest.TestCase):
-    """CMakeLists.txt's lifetime warnings (Omar, 2026-12-12): each flag asked
-    for once the compiler takes it, so no compiler is left out, and Clang's
-    lifetime safety analysis only from Clang 22, and only once a probe shows it
-    catching a dangling pointer -- a probe proves only what it exercises."""
+    """CMakeLists.txt's lifetime warnings (Omar, 2026-12-12 and 2026-12-22): the
+    compiler's version is read first and it is asked only about what that version
+    has, and Clang's flow-sensitive analysis is on only once it reports a
+    dangling pointer -- a probe proves only what it exercises. The block is run
+    here with a stand-in compiler of each version, the real clang++ under it."""
 
-    def test_every_flag_is_probed_and_the_analysis_is_gated(self):
+    @classmethod
+    def setUpClass(cls):
         text = (REPO / "CMakeLists.txt").read_text()
-        block = text[text.index("set(RMP_LIFETIME_FLAGS"):text.index("function(rmp_apply_warnings")]
-        for flag in ("-Wdangling", "-Wdangling-gsl", "-Wreturn-stack-address",
-                     "-Wdangling-pointer=2", "-Wdangling-reference", "-Wreturn-local-addr"):
-            with self.subTest(flag=flag):
-                self.assertRegex(block, rf"(?m)\s{re.escape(flag)}(\s|\))")
-        self.assertIn("check_cxx_compiler_flag(", block)
-        self.assertIn('CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND '
-                      "CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 22", block)
-        self.assertIn("-Xclang -fexperimental-lifetime-safety -Wexperimental-lifetime-safety", block)
-        # Taken on clean code, and caught on a pointer to a local gone out of scope.
-        self.assertIn("RMP_LIFETIME_SAFETY_TAKEN AND NOT RMP_LIFETIME_SAFETY_MISSES", block)
-        self.assertIn("{ int local = 3; p = &local; } return *p;", block)
-        apply = text[text.index("function(rmp_apply_warnings"):]
+        cls.block = text[text.index('set(RMP_LIFETIME_FLAGS "")'):
+                         text.index("function(rmp_apply_warnings")]
+        cls.text = text
+
+    def flags(self, compiler_id, version, says="", taken=True):
+        """RMP_LIFETIME_FLAGS for that compiler, when its try_compile answers
+        `taken` and says `says`; and how many programs it was asked about."""
+        import shutil
+        import subprocess
+        cmake = shutil.which("cmake")
+        if cmake is None:
+            self.skipTest("no cmake")
+        with tempfile.TemporaryDirectory(prefix="rmp-lifetimes-") as tmp:
+            script = Path(tmp) / "run.cmake"
+            script.write_text(
+                f'set(CMAKE_CXX_COMPILER_ID "{compiler_id}")\n'
+                f'set(CMAKE_CXX_COMPILER_VERSION "{version}")\n'
+                "set(ASKED 0)\n"
+                # The one command a script has not got: what the compiler says.
+                "function(try_compile result)\n"
+                '  cmake_parse_arguments(A "NO_CACHE" "OUTPUT_VARIABLE" "COMPILE_DEFINITIONS" ${ARGN})\n'
+                f"  set(${{result}} {'TRUE' if taken else 'FALSE'} PARENT_SCOPE)\n"
+                f"  set(${{A_OUTPUT_VARIABLE}} [==[{says}]==] PARENT_SCOPE)\n"
+                "  math(EXPR asked \"${ASKED} + 1\")\n"
+                "  set(ASKED ${asked} PARENT_SCOPE)\n"
+                "endfunction()\n"
+                + self.block +
+                'message(STATUS "GOT ${ASKED} [${RMP_LIFETIME_FLAGS}]")\n')
+            got = subprocess.run([cmake, "-P", str(script)], capture_output=True, text=True)
+        found = re.search(r"GOT (\d+) \[(.*)\]", got.stdout + got.stderr)
+        self.assertIsNotNone(found, got.stdout + got.stderr)
+        return found[2].split(";") if found[2] else [], int(found[1])
+
+    SEEN_22 = "x.cpp:1:54: warning: object ... [-Wexperimental-lifetime-safety-permissive]"
+    SEEN_23 = "x.cpp:1:54: warning: local ... [-Wlifetime-safety-use-after-scope]"
+    LATER = ("warning: unknown warning option '-Wno-lifetime-safety-invalidation'; did you mean "
+             "'-Wno-lifetime-safety-validations'? [-Wunknown-warning-option]\n")
+    UNKNOWN = "warning: unknown warning option '-Wlifetime-safety' [-Wunknown-warning-option]"
+
+    def test_gcc_is_asked_nothing_and_given_what_its_version_has(self):
+        self.assertEqual(self.flags("GNU", "10.5.0"), (["-Wreturn-local-addr"], 0))
+        self.assertEqual(self.flags("GNU", "12.3.0"),
+                         (["-Wreturn-local-addr", "-Wdangling-pointer=2"], 0))
+        self.assertEqual(self.flags("GNU", "16.1.0"),
+                         (["-Wreturn-local-addr", "-Wdangling-pointer=2",
+                           "-Wdangling-reference"], 0))
+
+    def test_an_older_clang_is_asked_nothing(self):
+        for version in ("14.0.6", "18.1.3", "21.1.8"):
+            with self.subTest(clang=version):
+                self.assertEqual(self.flags("Clang", version), (["-Wdangling"], 0))
+        self.assertEqual(self.flags("AppleClang", "26.0.0"), (["-Wdangling"], 0))
+
+    def test_clang_22_is_asked_about_its_own_flags_once(self):
+        self.assertEqual(self.flags("Clang", "22.1.8", self.SEEN_22),
+                         (["-Wdangling", "-Xclang", "-fexperimental-lifetime-safety",
+                           "-Wexperimental-lifetime-safety"], 1))
+
+    def test_clang_23_is_asked_about_its_own_flags_once(self):
+        self.assertEqual(self.flags("Clang", "23.1.8", self.SEEN_23),
+                         (["-Wdangling", "-Wlifetime-safety",
+                           "-Wno-lifetime-safety-invalidation"], 1))
+
+    def test_a_later_clang_without_the_warning_we_turn_off(self):
+        """Clang 24 as it is being written: it names the option it does not
+        know, and still reports the pointer."""
+        self.assertEqual(self.flags("Clang", "24.0.0", self.LATER + self.SEEN_23),
+                         (["-Wdangling", "-Wlifetime-safety"], 1))
+
+    def test_an_analysis_that_is_gone_or_blind_is_off(self):
+        """Renamed once more: the warning about the option has its name in it,
+        and is not the analysis speaking. Or taken, and nothing reported."""
+        for says, taken in ((self.UNKNOWN, True), ("", True), (self.SEEN_23, False)):
+            with self.subTest(says=says, taken=taken):
+                self.assertEqual(self.flags("Clang", "25.0.0", says, taken), (["-Wdangling"], 1))
+
+    def test_msvc_s_clang_is_left_alone(self):
+        """rmp_apply_warnings() gives clang-cl nothing."""
+        block = self.block
+        self.assertIn('elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)', block)
+
+    def test_a_reconfigure_asks_nothing(self):
+        self.assertIn("if(NOT DEFINED RMP_LIFETIME_ANALYSIS)", self.block)
+        self.assertRegex(self.block, r"set\(RMP_LIFETIME_ANALYSIS .* CACHE INTERNAL")
+
+    def test_every_target_of_ours_gets_them(self):
+        apply = self.text[self.text.index("function(rmp_apply_warnings"):]
         apply = apply[:apply.index("endfunction()")]
         self.assertIn("$<$<COMPILE_LANGUAGE:CXX>:${RMP_LIFETIME_FLAGS}>", apply)
         # Before -Werror, which makes them errors under RMP_WERROR like the rest.
@@ -16158,19 +16243,23 @@ class LintDebtTest(unittest.TestCase):
         failures, lowered = self.mod.compare(found, debt)
         return problems + failures, lowered
 
-    def test_clang_tidy_22_and_later_runs_the_lifetime_analysis(self):
-        """(Omar, 2026-12-12) Clang's experimental lifetime safety analysis, in
-        the image's clang-tidy 22; an older one is not handed flags it refuses,
-        and its compiler warnings are reported: .clang-tidy keeps them."""
-        self.assertEqual(self.mod.lifetime_args(21), [])
-        self.assertEqual(self.mod.lifetime_args(0), [])
-        self.assertEqual(self.mod.lifetime_args(22),
+    def test_clang_tidy_runs_the_lifetime_analysis_its_version_has(self):
+        """(Omar, 2026-12-12 and 2026-12-22) Clang's lifetime safety analysis;
+        a clang-tidy too old for it is not handed flags it refuses, and its
+        compiler warnings are reported: .clang-tidy keeps them."""
+        args = self.mod.lifetime_args
+        self.assertEqual(args(21), [])
+        self.assertEqual(args(0), [])
+        self.assertEqual(args(22, "src/rmp/a.cpp"),
                          ["--extra-arg=-Xclang", "--extra-arg=-fexperimental-lifetime-safety",
                           "--extra-arg=-Wexperimental-lifetime-safety"])
-        self.assertEqual(self.mod.lifetime_args(23), self.mod.lifetime_args(22))
+        self.assertEqual(args(23, "tests/a.cpp"),
+                         ["--extra-arg=-Wlifetime-safety",
+                          "--extra-arg=-Wno-lifetime-safety-invalidation"])
         checks = (REPO / ".clang-tidy").read_text()
         for kept in ("clang-diagnostic-dangling*", "clang-diagnostic-return-stack-address",
-                     "clang-diagnostic-experimental-lifetime-safety*"):
+                     "clang-diagnostic-experimental-lifetime-safety*",
+                     "clang-diagnostic-lifetime-safety*"):
             with self.subTest(kept=kept):
                 self.assertIn(f"  {kept},\n", checks)
 
@@ -16218,6 +16307,16 @@ class LintDebtTest(unittest.TestCase):
                      "misc-const-correctness src/rmp/a.cpp 1\nmisc-const-correctness src/rmp/a.cpp 1\n"):
             with self.subTest(text=text):
                 _, problems = self.mod.read_debt(text)
+    def test_the_framework_s_own_attributes_are_asked_about(self):
+        """Clang 23 names a function that has to say RMP_LIFETIMEBOUND, and one
+        that says it and is wrong: for src/rmp and what it includes."""
+        self.assertEqual(self.mod.lifetime_args(23, "src/rmp/save/value.cpp")[2:],
+                         ["--extra-arg=-Wlifetime-safety-suggestions",
+                          "--extra-arg=-Wlifetime-safety-validations"])
+        for other in ("src/main.cpp", "examples/ui/01_menu/src/main.cpp", "tests/save_test.cpp"):
+            with self.subTest(file=other):
+                self.assertEqual(self.mod.lifetime_args(23, other), self.mod.lifetime_args(23))
+
                 self.assertEqual(len(problems), 1, problems)
 
     def test_the_costliest_file_starts_first_and_none_is_lost(self):
@@ -16248,7 +16347,7 @@ class LintDebtTest(unittest.TestCase):
         """Whatever order the processes ran in, what is printed and judged is
         read back in the order lint.sh gave."""
         text = (REPO / "tools" / "lint_debt.py").read_text()
-        self.assertIn("pool.map(lambda f: tidy(f, extra), order)", text)
+        self.assertIn("pool.map(lambda f: tidy(f, tuple(lifetime_args(major, f))), order)", text)
         self.assertIn("output = [results[file][1] for file in files]", text)
 
     def test_clang_tidy_talking_about_its_configuration_is_a_failure(self):

@@ -99,7 +99,7 @@ void load(World &world, const std::vector<std::string> &rows, Vector2 origin = {
     REQUIRE(world.map.valid());
 }
 
-void frame(rmp::Scene &scene, float delta = DELTA) {
+void frame(const rmp::Scene &scene, float delta = DELTA) {
     rmp::input::detail::begin_frame();
     rmp::objects::detail::update(scene, delta);
     rmp::objects::detail::collide(scene);
@@ -425,7 +425,7 @@ TEST_SUITE("map collision") {
                "..........", "....######", ".........." });
         rmp::Object &player =
             world.spawn({ .position = { 120, 60 }, .shape = rmp::rect({ 10, 20 }) });
-        auto &platformer =
+        const auto &platformer =
             player.add<rmp::behavior::Platformer>({ .gravity = 1500, .jump = 400 });
         for (int i = 0; i < 90; ++i) frame(world);
         CHECK(bottom_of(player) == doctest::Approx(96).epsilon(0.0001));

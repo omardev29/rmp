@@ -62,7 +62,7 @@ void LevelScene::_ready() {
 void LevelScene::build() {
     map = rmp::assets::load_map("world.ldtk", _level);
     add_darkness(*this); // first: every Light from here on is drawn over it
-    auto &hero = spawn<Hero>();
+    const auto &hero = spawn<Hero>();
     _hero = hero.handle();
     map.on_object("Player", [this](rmp::Scene &, const rmp::MapObject &o) {
         if (const auto h = _hero.get()) h->position = o.position;

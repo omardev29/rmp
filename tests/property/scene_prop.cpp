@@ -642,7 +642,7 @@ TEST_SUITE("property: scene") {
                     const int destroys = *rc::gen::inRange(0, 4);
                     for (int d = 0; d < destroys && next > 0; ++d) {
                         const int victim = *rc::gen::inRange(0, next);
-                        if (auto object = handles[victim].get()) {
+                        if (const auto object = handles[victim].get()) {
                             if (owner[victim] != top) foreign = true;
                             rmp::Scene::current().destroy(*object);
                             alive[owner[victim]].erase(victim);

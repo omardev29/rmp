@@ -196,13 +196,13 @@ std::string_view Value::key(int index) const {
     return _keys[wanted + low];
 }
 
-const Value &Value::operator[](std::string_view key) const {
+const Value &Value::operator[](std::string_view key) const & {
     if (_type != Type::OBJECT) return none();
     const std::size_t at = place(key);
     return at < _keys.size() ? _items[at] : none();
 }
 
-const Value &Value::operator[](int index) const {
+const Value &Value::operator[](int index) const & {
     if (_type != Type::LIST || index < 0 ||
         std::cmp_greater_equal(index, _items.size())) {
         return none();
@@ -275,11 +275,26 @@ bool operator==(const Value &a, const Value &b) {
 // Ref
 // ---------------------------------------------------------------------------
 
-Value::Ref Value::operator[](std::string_view key) {
+// A temporary's member is moved out of it: nobody else can see what is left.
+Value Value::operator[](std::string_view key) && {
+    if (_type != Type::OBJECT) return {};
+    const std::size_t at = place(key);
+    return at < _keys.size() ? std::move(_items[at]) : Value{};
+}
+
+Value Value::operator[](int index) && {
+    if (_type != Type::LIST || index < 0 ||
+        std::cmp_greater_equal(index, _items.size())) {
+        return {};
+    }
+    return std::move(_items[static_cast<std::size_t>(index)]);
+}
+
+Value::Ref Value::operator[](std::string_view key) & {
     return Ref(*this, Ref::Step{ .key = std::string(key), .index = 0, .is_key = true });
 }
 
-Value::Ref Value::operator[](int index) {
+Value::Ref Value::operator[](int index) & {
     return Ref(*this, Ref::Step{ .key = {}, .index = index, .is_key = false });
 }
 
@@ -402,6 +417,7 @@ Value::Ref &Value::Ref::operator=(const Ref &other) {
     return *this;
 }
 
+// NOLINTNEXTLINE(bugprone-unsafe-to-allow-exceptions): a copy, which allocates
 Value::Ref &Value::Ref::operator=(Ref &&other) noexcept(false) {
     // The copy above: a Ref on the right names a value, temporary or not.
     const Ref &named = other;

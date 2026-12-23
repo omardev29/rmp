@@ -27,10 +27,10 @@ struct {
 // test, because rmp::global<T>() keys on the type and a shared one would carry
 // state between test cases.
 template <int N> struct Marker {
-    Marker() { trace.log += "+"; }
+    Marker() { trace.log += '+'; }
     Marker(const Marker &) = delete;
     Marker &operator=(const Marker &) = delete;
-    ~Marker() { trace.log += "-"; }
+    ~Marker() { trace.log += '-'; }
     int value = 0;
 };
 
@@ -62,7 +62,7 @@ struct Rebuilder {
     Rebuilder(const Rebuilder &) = delete;
     Rebuilder &operator=(const Rebuilder &) = delete;
     ~Rebuilder() {
-        trace.log += "R";
+        trace.log += 'R';
         rmp::global<Marker<6>>().value = 1;
     }
 };

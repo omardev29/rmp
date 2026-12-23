@@ -227,8 +227,8 @@ std::string &said() {
 }
 
 struct Watched : rmp::Scene {
-    void _suspend() override { said() += "S"; }
-    void _resume() override { said() += "R"; }
+    void _suspend() override { said() += 'S'; }
+    void _resume() override { said() += 'R'; }
 };
 
 // A scene on the stack, a fake window and a fake sound device, and everything

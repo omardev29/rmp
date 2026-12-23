@@ -111,7 +111,8 @@ public:
     [[nodiscard]] float as_float(float fallback = 0) const;
     // Valid while this Value is alive and unchanged -- and adding to the
     // object or list that holds it moves it. The fallback's lifetime is yours.
-    [[nodiscard]] std::string_view as_string(std::string_view fallback = "") const;
+    [[nodiscard]] std::string_view as_string(
+        std::string_view fallback RMP_LIFETIMEBOUND_VIEW = "") const RMP_LIFETIMEBOUND;
 
     // What this holds. Reading never needs it -- a read of the wrong type gives
     // its fallback -- but walking a Value you did not write does.
@@ -124,7 +125,7 @@ public:
     [[nodiscard]] bool contains(std::string_view key) const;
     // The i-th key of an object, in the order the keys were added; "" out of
     // range. With operator[](key) it is how to walk an object you did not write.
-    [[nodiscard]] std::string_view key(int index) const;
+    [[nodiscard]] std::string_view key(int index) const RMP_LIFETIMEBOUND;
 
     // ---- structure ---------------------------------------------------------
 
@@ -139,10 +140,17 @@ public:
     // number read from an old save, at a negative index, past the end of a
     // list (size() appends one) -- goes nowhere and is said once: turning a
     // number into an object behind your back would lose it.
-    const Value &operator[](std::string_view key) const;
-    const Value &operator[](int index) const;
-    Ref operator[](std::string_view key);
-    Ref operator[](int index);
+    //
+    // [] on a temporary Value -- what a function just gave back -- hands over
+    // the Value found, or NONE: rmp::assets::load_value("waves.json")["first"]
+    // is a Value of its own, good for as long as you keep it, and not a path
+    // into one that died on that line.
+    const Value &operator[](std::string_view key) const &RMP_LIFETIMEBOUND;
+    const Value &operator[](int index) const &RMP_LIFETIMEBOUND;
+    Ref operator[](std::string_view key) & RMP_LIFETIMEBOUND;
+    Ref operator[](int index) & RMP_LIFETIMEBOUND;
+    Value operator[](std::string_view key) &&;
+    Value operator[](int index) &&;
 
     // Append. NONE becomes a list first; anything else that is not a list
     // is left alone and said once.
@@ -184,9 +192,13 @@ private:
     // fields are reached through these, never by name.
     explicit Value(Type type) : _type(type) {}
     [[nodiscard]] double number() const { return _number; }
-    [[nodiscard]] const std::vector<std::string> &keys() const { return _keys; }
-    [[nodiscard]] std::vector<Value> &items() { return _items; }
-    [[nodiscard]] const std::vector<Value> &items() const { return _items; }
+    [[nodiscard]] const std::vector<std::string> &keys() const RMP_LIFETIMEBOUND {
+        return _keys;
+    }
+    [[nodiscard]] std::vector<Value> &items() RMP_LIFETIMEBOUND { return _items; }
+    [[nodiscard]] const std::vector<Value> &items() const RMP_LIFETIMEBOUND {
+        return _items;
+    }
     void set_version(int version) { _version = version; }
     // The file it was read from, as watch.cpp numbers it, and the generation
     // of that file it holds.
@@ -230,6 +242,10 @@ private:
 //     const rmp::Value &p = v["player"];    // the Value itself, to read
 //
 // To fill a whole subtree, build it and assign it: v["player"] = player;
+//
+// What its reads hand back points into that root, and stays good when the Ref
+// is gone: v["name"].as_string() is a view of v. So none of them says
+// RMP_LIFETIMEBOUND, which would mean the Ref; v[...] says it, of v.
 class Value::Ref {
 public:
     // Reading: the Value this names, or NONE where the path leads nowhere.
@@ -246,7 +262,8 @@ public:
     [[nodiscard]] float as_float(float fallback = 0) const {
         return get().as_float(fallback);
     }
-    [[nodiscard]] std::string_view as_string(std::string_view fallback = "") const {
+    [[nodiscard]] std::string_view
+    as_string(std::string_view fallback RMP_LIFETIMEBOUND_VIEW = "") const {
         return get().as_string(fallback);
     }
     [[nodiscard]] Type type() const { return get().type(); }
@@ -286,7 +303,7 @@ private:
         int index = 0; // when not
         bool is_key = true;
     };
-    Ref(Value &root, Step first);
+    Ref(Value &root RMP_LIFETIMEBOUND, Step first);
     // One more key or index on the path; operator[] builds a deeper Ref so.
     void extend(Step step) { _path.push_back(std::move(step)); }
     // The Value to write into, created on the way; nullptr (said once) when

@@ -28,6 +28,13 @@ CompileFlags:
     - "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
     # A gcc or MinGW build's warning flags that clang does not know.
     - "-Wno-unknown-warning-option"
+    # A view, a Ref or a reference kept longer than what it looks into: the
+    # framework's functions say whose what they give back is (RMP_LIFETIMEBOUND in
+    # rmp/config.h). Any clangd says the plain ones; 23 and later follow the rest
+    # through a function with these, whatever compiler builds the game. The one
+    # left out also warns of a container that is only passed on.
+    - "-Wlifetime-safety"
+    - "-Wno-lifetime-safety-invalidation"
   Remove:
     # A warning is a warning in the editor: the framework builds with
     # -Werror, and a game may.

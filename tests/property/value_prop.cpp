@@ -59,10 +59,12 @@
 // covers: rmp::Value::contains(std::string_view) const
 // covers: rmp::Value::erase(std::string_view)
 // covers: rmp::Value::push(Value)
-// covers: rmp::Value::operator[](int)
-// covers: rmp::Value::operator[](int) const
-// covers: rmp::Value::operator[](std::string_view)
-// covers: rmp::Value::operator[](std::string_view) const
+// covers: rmp::Value::operator[](int) &
+// covers: rmp::Value::operator[](int) &&
+// covers: rmp::Value::operator[](int) const &
+// covers: rmp::Value::operator[](std::string_view) &
+// covers: rmp::Value::operator[](std::string_view) &&
+// covers: rmp::Value::operator[](std::string_view) const &
 // covers: rmp::Value::Ref::get() const
 // covers: rmp::Value::Ref::operator const rmp::Value &() const
 // covers: rmp::Value::Ref::as_bool(bool) const
@@ -342,6 +344,21 @@ TEST_SUITE("property: value") {
                                  model::read_everything_through_refs(v);
                              RC_ASSERT(through_const == through_refs);
                              RC_ASSERT(model::exact(v) == before);
+                             RC_ASSERT(rmp::detail::report_count() == 0);
+                         });
+        rmp::test::check("a Value nobody keeps hands over, down any path, the one the "
+                         "const path reads",
+                         [] {
+                             const Value v = *any_value();
+                             const model::Path path = draw_path(v, 1);
+                             rmp::detail::reset_reports_for_tests();
+                             Value left = v;
+                             for (const model::Step &step : path) {
+                                 left = step.is_key ? std::move(left)[step.key]
+                                                    : std::move(left)[step.index];
+                             }
+                             RC_ASSERT(model::exact(left) ==
+                                       model::exact(model::read_at(v, path)));
                              RC_ASSERT(rmp::detail::report_count() == 0);
                          });
         rmp::test::check("a Ref down any path names the Value the const path reads, and "

@@ -38,6 +38,7 @@ Checks: >
   clang-diagnostic-dangling*,
   clang-diagnostic-return-stack-address,
   clang-diagnostic-experimental-lifetime-safety*,
+  clang-diagnostic-lifetime-safety*,
 
   cppcoreguidelines-use-enum-class,
   cppcoreguidelines-special-member-functions,
@@ -55,10 +56,12 @@ Checks: >
 
   -bugprone-easily-swappable-parameters,
   -bugprone-narrowing-conversions,
+  -bugprone-signed-bitwise,
 
   -misc-non-private-member-variables-in-classes,
   -misc-no-recursion,
   -misc-include-cleaner,
+  -misc-explicit-constructor,
   -misc-use-anonymous-namespace,
   -misc-use-internal-linkage,
 
@@ -70,6 +73,7 @@ Checks: >
   -portability-avoid-pragma-once,
   -performance-enum-size,
   -readability-redundant-member-init,
+  -readability-trailing-comma,
   -readability-use-std-min-max,
   -readability-use-concise-preprocessor-directives,
   -readability-identifier-length,
@@ -91,8 +95,8 @@ Checks: >
 #                                declaration that the value at the bottom of
 #                                the function is the one at the top. A
 #                                by-value parameter is the same rule, in the
-#                                definition only -- clang-tidy 22 does not
-#                                look at parameters, and
+#                                definition only -- clang-tidy looks at one
+#                                that is a reference and not at a value, and
 #                                readability-avoid-const-params-in-decls keeps
 #                                the const out of the declaration.
 #   modernize-avoid-c-arrays     std::array, which knows its size and copies
@@ -141,6 +145,12 @@ Checks: >
 #   bugprone-narrowing-conversions         float/int mixing is what raylib's own
 #                                          API does; the analyzer catches the
 #                                          cases that actually lose data.
+#   bugprone-signed-bitwise                raylib's flags are ints, and the 8 of
+#                                          `byte << 8` is one. The shift that is
+#                                          wrong is UBSan's to find, and ESBMC's.
+#   misc-explicit-constructor              google-explicit-constructor by the
+#                                          name it has since clang-tidy 23. One
+#                                          of the two, so a NOLINT names one.
 #   misc-non-private-member-variables      the options structs and rmp::object
 #                                          are public data BY DESIGN. Making
 #                                          them private is the opposite of the
@@ -162,6 +172,9 @@ Checks: >
 #   modernize-use-designated-initializers  suggests them inside our own
 #                                          implementation, where the field order
 #                                          is Clay's, not ours.
+#   readability-trailing-comma             clang-format wraps a list by whether
+#                                          its last item has a comma: where the
+#                                          lines break is its business alone.
 #   portability-avoid-pragma-once          #pragma once is the repository's
 #                                          decision; every one of the fourteen
 #                                          compilers supports it.
@@ -276,6 +289,9 @@ CheckOptions:
   # the table and the reasons; this is the part a compiler can check.
   #
   #   Types (class, struct, enum, alias)   PascalCase      rmp::ui::ButtonOptions
+  # Clay calls the function that measures a text with a pointer to one of these,
+  # and a function pointer's type is the one it is declared with.
+  - { key: misc-const-correctness.AllowedTypes, value: 'Clay_TextElementConfig' }
   #   Enum members                         CONSTANT_CASE   rmp::ui::Align::TOP_LEFT
   #   Constants                            CONSTANT_CASE   MAX_LABELS
   #   Functions and methods                snake_case      rmp::ui::current_theme()

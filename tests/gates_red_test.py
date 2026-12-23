@@ -835,7 +835,7 @@ class GlibcCheckTest(GateTest):
 
 
 # ---------------------------------------------------------------------------
-# The two gates that build: their verdict, with a cmake that only pretends
+# The gates that build: their verdict, with a cmake that only pretends
 # ---------------------------------------------------------------------------
 
 # A cmake that configures nothing and "builds" a game that does what
@@ -857,7 +857,10 @@ STUB_CMAKE = textwrap.dedent("""\
     case " $STUB_GAME " in *" done "*) echo "RAY_TEST_DONE_FRAMES 5" ;; esac
     case " $STUB_GAME " in *" ui-pass "*) echo "PASS" ;; esac
     case " $STUB_GAME " in *" doctest-pass "*)
-        echo "[doctest] test cases: 1 | 1 passed"; echo "[doctest] Status: SUCCESS!" ;; esac
+        echo "[doctest] test cases: 1 | 1 passed | 0 failed | 0 skipped"
+        echo "[doctest] Status: SUCCESS!" ;; esac
+    case " $STUB_GAME " in *" fuzz-ran "*)
+        for f in "$@"; do if [ -f "$f" ]; then echo "Executed $f in 0 ms"; fi; done ;; esac
     exit "${STUB_EXIT:-0}"
     GAME
             chmod +x "$dir/$t"

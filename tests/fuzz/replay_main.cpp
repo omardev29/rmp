@@ -35,7 +35,7 @@ int main(int argc, char **argv) {
     int ran = 0;
     for (const std::string_view path :
          std::span(argv, static_cast<std::size_t>(argc)).subspan(1)) {
-        if (path.starts_with("-")) continue;
+        if (path.starts_with('-')) continue;
         std::ifstream file{ std::string(path), std::ios::binary };
         if (!file) {
             std::fprintf(stderr, "replay: cannot read %.*s\n",

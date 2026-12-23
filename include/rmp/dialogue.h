@@ -233,7 +233,7 @@ public:
     // Whether a script is loaded and compiled; when not, errors() says why,
     // a line each, as file:line:column: what is wrong.
     [[nodiscard]] bool loaded() const;
-    [[nodiscard]] std::span<const std::string> errors() const;
+    [[nodiscard]] std::span<const std::string> errors() const RMP_LIFETIMEBOUND;
     [[nodiscard]] bool has_node(std::string_view node) const;
 
     // Run from a node's first line. False when there is no such node.
@@ -245,11 +245,13 @@ public:
     // What it is waiting for: a line to be read, a choice, or a command the
     // game did not handle. Nothing of the three when it is not running.
     [[nodiscard]] bool has_line() const;
-    [[nodiscard]] const DialogueLine &line() const; // empty when there is none
+    // Empty when there is none.
+    [[nodiscard]] const DialogueLine &line() const RMP_LIFETIMEBOUND;
     [[nodiscard]] bool has_options() const;
-    [[nodiscard]] std::span<const DialogueOption> options() const;
+    [[nodiscard]] std::span<const DialogueOption> options() const RMP_LIFETIMEBOUND;
     [[nodiscard]] bool has_command() const;
-    [[nodiscard]] std::string_view command() const; // its text, {expressions} filled
+    // Its text, {expressions} filled.
+    [[nodiscard]] std::string_view command() const RMP_LIFETIMEBOUND;
 
     // On, past the line or the command.
     void advance();
@@ -346,10 +348,10 @@ public:
     // variables out: they are the game's to save. The variable must outlive
     // the dialogue.
     //     talk.bind("$gold", player.gold);
-    void bind(std::string_view name, int &variable);
-    void bind(std::string_view name, float &variable);
-    void bind(std::string_view name, bool &variable);
-    void bind(std::string_view name, std::string &variable);
+    void bind(std::string_view name, int &variable RMP_LIFETIME_CAPTURED);
+    void bind(std::string_view name, float &variable RMP_LIFETIME_CAPTURED);
+    void bind(std::string_view name, bool &variable RMP_LIFETIME_CAPTURED);
+    void bind(std::string_view name, std::string &variable RMP_LIFETIME_CAPTURED);
     // Or through two functions, for a value the game works out.
     void bind(std::string_view name, rmp::Callback<DialogueValue &> get,
               rmp::Callback<const DialogueValue &> set);

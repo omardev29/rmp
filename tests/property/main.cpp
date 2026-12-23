@@ -20,7 +20,7 @@
 
 #include <cstdlib>
 
-// NOLINTNEXTLINE(custom-rmp-raw-pointer): main's signature is the language's
+// NOLINTNEXTLINE(custom-rmp-raw-pointer,misc-const-correctness): main's signature is the language's
 int main(int argc, char **argv) {
 #if defined(_WIN32)
     if (std::getenv("RC_PARAMS") == nullptr)

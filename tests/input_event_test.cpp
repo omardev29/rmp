@@ -682,8 +682,8 @@ TEST_SUITE("input: sticks and triggers") {
         std::string told;
         std::string asked;
         test.scene = [&told](const Event &event) {
-            if (event.just_pressed("sideways")) told += "d";
-            if (event.just_released("sideways")) told += "u";
+            if (event.just_pressed("sideways")) told += 'd';
+            if (event.just_released("sideways")) told += 'u';
         };
         test.update = [&asked] {
             asked = polled(rmp::input::just_pressed("sideways"),
