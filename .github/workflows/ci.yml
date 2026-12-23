@@ -16,7 +16,8 @@
 # (runs 38140549914 and 38140551313) lint and tidy about six, deep three to
 # five -- and each job's timeout-minutes is a ceiling well above that, from 5
 # for config to 30 for tidy. They have grown since (Omar, 2026-12-11: lint 15,
-# tidy 30), and the comment on each says how long it takes now.
+# tidy 30; lint 25 since 2026-12-23), and the comment on each says how long it
+# takes now.
 #
 # Every platform lives in its own `_*.yml` reusable workflow. Three things
 # routinely go wrong when splitting workflows this way, so they are worth
@@ -152,8 +153,10 @@ jobs:
     # tests, the layout test and the render check are instrumented by ASan
     # and UBSan. 15 since 2026-12-11 (Omar): over its last 16 green runs the
     # job took 7.4 to 12.0 minutes, and run 48797262481 hit the 12 inside
-    # cppcheck on a runner that took 2 minutes to start the image.
-    timeout-minutes: 15
+    # cppcheck on a runner that took 2 minutes to start the image. 25 since
+    # 2026-12-23: 9.5 to 14.7 over its last 11 green runs, and run 51362062941
+    # was cut at the 15 on a runner half as fast, with nothing wrong in it.
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: read
