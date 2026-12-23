@@ -1690,8 +1690,8 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/game_tests.cmake")
 # nothing there.
 include("${CMAKE_CURRENT_SOURCE_DIR}/tests/deep.cmake" OPTIONAL)
 
-# The performance suite's programs (tools/perf_check.py), the framework's alone
-# like the deep tests, and built only with -DRMP_PERF=ON.
+# The performance suite's programs (tools/perf_check.py), built only with
+# -DRMP_PERF=ON.
 include("${CMAKE_CURRENT_SOURCE_DIR}/tests/perf.cmake" OPTIONAL)
 
 # --- Headless UI layout test ------------------------------------------------

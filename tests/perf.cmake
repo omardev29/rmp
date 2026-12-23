@@ -1,17 +1,19 @@
 # tests/perf.cmake -- the performance suite's two programs, for
 # tools/perf_check.py (`rmp test perf`, CI's perf job).
 #
-# The framework's alone: CMakeLists.txt includes this file OPTIONAL, and a game
-# has no tests/perf/. Built only when asked for, in the tree perf_check.py
-# configures: a release (PRODUCTION_BUILD=ON, the optimisation and the LTO a
+# Built only when asked for, in the tree perf_check.py configures: a release (PRODUCTION_BUILD=ON, the optimisation and the LTO a
 # player gets) on raylib's software renderer (PLATFORM=Memory), which needs
 # no GPU, no window and no display, so the same run counts the same
 # instructions on any runner.
 #
 #   perf_rmp     tests/perf/perf_rmp.cpp: each case the way a game writes it
 #   perf_raylib  tests/perf/perf_raylib.c: the same case in plain raylib
+#
+# A game in plain C took src/rmp/ out, and has nothing to measure beside raylib. The
+# `lint` preset asks for the suite like everything else there is to read, and stopped at
+# "Cannot find source file: src/rmp/app/app.cpp" in one.
 option(RMP_PERF "Build the performance suite's programs (tools/perf_check.py)" OFF)
-if(RMP_PERF)
+if(RMP_PERF AND TARGET rmp)
   set(_perf "${CMAKE_CURRENT_SOURCE_DIR}/tests/perf")
 
   add_executable(perf_rmp "${_perf}/perf_rmp.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/rmp/app/app.cpp")

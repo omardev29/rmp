@@ -53,6 +53,7 @@ class Tree(unittest.TestCase):
         self.write("src/rmp/app/half.cpp", self.SOURCE)
         self.write("tests/prove/half.cpp", textwrap.dedent(self.PROOF))
         self.write("tests/prove/not_proved.txt", "# none\n")
+        self.write("tests/configure_test.py", "")  # what tells the framework from a game
         # The raylib of the proofs is written by the real tool from the real header.
         for name in ("tools/raylib_check.py", "thirdparty/raylib"):
             (self.root / name).symlink_to(REPO / name)
@@ -78,7 +79,8 @@ class Tree(unittest.TestCase):
                 next=$a
             done
             proved() { echo "VERIFICATION SUCCESSFUL"; exit 0; }
-            refuted() { echo "  FAILED       [half.assertion.1]   line 5  a half"; echo "VERIFICATION FAILED"; exit 1; }
+            refuted() { echo "Violated property:"; echo "  file $source line 5 column 1 function half"
+                        echo "  a half"; echo; echo "VERIFICATION FAILED"; exit 1; }
             """) + how + "\n")
         self.esbmc.chmod(0o755)
 
@@ -113,7 +115,76 @@ class AnswersTest(Tree):
 
     def test_a_counterexample_fails_and_is_shown(self):
         self.answers("refuted")
-        self.assert_fails("is not so: FAILED [half.assertion.1] line 5 a half")
+        self.assert_fails("is not so: a half (src/rmp/app/half.cpp:5)")
+
+    def test_a_proof_too_small_for_its_code_is_told_what_to_write(self):
+        """It is not that the claim is not so: nothing was decided. The words are ESBMC 8.9's
+        for a loop, and the library's own for its containers (tools/prove_lib/std/base.h)."""
+        for says, asks in (
+                ("unwinding assertion loop 8", "a loop goes round more often than it allows for "
+                 "(src/rmp/app/half.cpp:5). `// WITH UNWIND 12` above it allows more"),
+                ("the model is too small for this proof: raise RMP_STD_TEXT",
+                 "a text is longer than it allows for (src/rmp/app/half.cpp:5). `// WITH TEXT 8`"),
+                ("the model is too small for this proof: raise RMP_STD_ITEMS",
+                 "a list holds more than it allows for (src/rmp/app/half.cpp:5). `// WITH ITEMS 8`")):
+            with self.subTest(says=says):
+                self.answers(f'echo "Violated property:"; echo "  file $source line 5"; echo "  {says}"; '
+                             'echo; echo "VERIFICATION FAILED"; exit 1')
+                self.assert_fails(f"was not proved: {asks}")
+        base = (prove.LIBRARY / "std" / "base.h").read_text()
+        for name in ("RMP_STD_TEXT", "RMP_STD_ITEMS"):
+            self.assertIn(name, base)
+
+    def test_what_a_counterexample_says(self):
+        """Read off what ESBMC 8.9 printed of a vector asked for one it has not: the line is
+        the caller's, and the values are the proof's own."""
+        library = f"{prove.LIBRARY}/std/vector"
+        said = textwrap.dedent(f"""\
+            State 3 file {prove.LIBRARY}/prove.h line 65 column 5 function any_of thread 0
+            ----------------------------------------------------
+              value = 0 (00000000 00000000 00000000 00000000)
+
+            State 5 file {self.root}/tests/prove/bag.cpp line 6 column 5 function prove_a_bag thread 0
+            ----------------------------------------------------
+              things = 2 (00000000 00000000 00000000 00000010)
+
+            State 7 file {self.root}/tests/prove/bag.cpp line 6 column 5 function prove_a_bag thread 0
+            ----------------------------------------------------
+              things = 0 (00000000 00000000 00000000 00000000)
+
+            State 7 file {self.root}/tests/prove/bag.cpp line 7 column 5 function prove_a_bag thread 0
+            ----------------------------------------------------
+              picture = {{ .data=invalid-object, .width=1,
+                .height=0 }}
+
+            State 8 file {library} line 49 column 9 function operator[] thread 0
+            ----------------------------------------------------
+            Violated property:
+              file {library} line 49 column 9 function operator[]
+            Stack trace:
+              operator[] at file {self.root}/src/bag.cpp line 3 column 54 function nth
+              nth at file {self.root}/tests/prove/bag.cpp line 8 column 15 function prove_a_bag
+              vector index out of bounds
+              CWE: CWE-125
+              at::0 < this->_size
+
+
+            ** Results:
+            """)
+        self.assertEqual(prove.counterexample(said),
+                         "vector index out of bounds (src/bag.cpp:3), with things = 0")
+        self.assertEqual(prove.counterexample("VERIFICATION FAILED\n"), "it does not say what")
+        # Nor is a line of the raylib a proof is given the author's.
+        with mock.patch.object(prove, "RAYLIB", ["/tmp/stub"]):
+            self.assertEqual(prove.counterexample(textwrap.dedent(f"""\
+                Violated property:
+                  file /tmp/stub/raylib_stub.h line 346 column 5 function UnloadImage
+                Stack trace:
+                  UnloadImage at file {self.root}/src/portrait.cpp line 18 column 21 function shade
+                  shade at file {self.root}/tests/prove/portrait.cpp line 7 column 1
+                  raylib: unloaded twice
+                  !gone
+                """)), "raylib: unloaded twice (src/portrait.cpp:18)")
 
     def test_a_proof_that_holds_of_broken_code_says_nothing(self):
         """Its RMP_GIVEN()s contradict each other, or it claims what is always so."""
@@ -182,7 +253,7 @@ class AnswersTest(Tree):
         self.assertEqual(self.run_it("prove_a_half_is_no_less_than_nothing")[0], 0)
         # As a line of it names one, which is what is there to copy.
         self.assertEqual(self.run_it("half: a half is no less than nothing")[0], 0)
-        self.assert_fails("no proof called whole", argv=("whole",))
+        self.assert_fails("no proof called whole: there is half", argv=("whole",))
 
 
 class ListTest(Tree):
@@ -249,6 +320,85 @@ class RealProofsTest(unittest.TestCase):
         for option in ("--no-bounds-check", "--no-pointer-check", "--no-div-by-zero-check",
                        "--no-unwinding-assertions", "--no-assertions"):
             self.assertNotIn(option, prove.OPTIONS)
+
+
+class GameTest(Tree):
+    """`rmp analyze esbmc` (Omar, 2026-12-23): the proofs a game's author wrote, and
+    nothing of the framework's -- no list, no line above a proof that has to be there."""
+
+    PROOF = """\
+        void prove_a_half_is_no_less_than_nothing() {
+            RMP_HOLDS(half(any<int>()) >= 0, "a half");
+        }
+        """
+
+    def setUp(self):
+        super().setUp()
+        (self.root / "tests/configure_test.py").unlink()
+        (self.root / "tests/prove/not_proved.txt").unlink()
+        self.write("src/half.cpp", self.SOURCE)
+
+    def test_a_proof_needs_no_line_above_it(self):
+        code, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertIn("read  1 proof(s) of your game, in tests/prove/", out)
+        self.assertIn("ok    half: a half is no less than nothing [64 bits", out)
+        self.assertIn("ok    half: a half is no less than nothing [32 bits", out)
+        self.assertIn("note  nobody has seen it fail: half: a half is no less than nothing. A line "
+                      "above a proof", out)
+        self.assertNotIn("not_proved", out)
+
+    def test_seen_failing_it_says_no_more(self):
+        """The whole of src/ is copied to be broken, so a file finds the ones beside it."""
+        self.write("tests/prove/half.cpp", "// BREAKS src/half.cpp: `if (n < 0) return 0;` -> ``\n"
+                   + textwrap.dedent(self.PROOF))
+        self.answers('src=$(printf "%s\\n" "$@" | grep -m1 "/src$"); '
+                     'if grep -q "n < 0" "$src/half.cpp"; then proved; else refuted; fi')
+        code, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertIn("not of `nothing`", out)
+        self.assertNotIn("nobody has seen", out)
+
+    def test_what_is_said_above_a_proof_is_held_to_the_code(self):
+        for line, said in (("// PROVES src/half.cpp: whole", "src/half.cpp has no whole"),
+                           ("// BREAKS src/gone.cpp: `a` -> `b`", "there is no such file"),
+                           ("// WITH TIME 4", "WITH takes TEXT, ITEMS and UNWIND")):
+            with self.subTest(line=line):
+                self.write("tests/prove/half.cpp", f"{line}\n{textwrap.dedent(self.PROOF)}")
+                self.assert_fails(said)
+
+    def test_a_game_with_no_proof_is_shown_one(self):
+        (self.root / "tests/prove/half.cpp").unlink()
+        self.assert_fails("there is nothing to prove", '#include "prove.h"',
+                          "const int left = life_after(life, power, armour);")
+
+    def test_with_no_esbmc_nothing_was_proved(self):
+        """Asked for by its name: a skip would read as a pass."""
+        self.esbmc.unlink()
+        self.assert_fails("so nothing was proved", "`rmp doctor` says where to get it",
+                          "tools/dev_shell.sh ./rmp analyze esbmc")
+
+    def test_a_machine_that_cannot(self):
+        """32 bits are left out where there are no headers for them, and said; 64 are not."""
+        self.answers('case "$*" in *--32*) echo "fatal error: no such header"; exit 1 ;; *) proved ;; esac')
+        code, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertIn("skip  32 bits, which the web is", out)
+        self.assertNotIn("[32 bits", out)
+        code, out = self.run_it(RMP_REQUIRE_ESBMC="1")  # CI's image has them
+        self.assertEqual(code, 1, out)
+        self.assertIn("[32 bits", out)
+        self.answers('echo "error: math.h file not found"; exit 1')
+        self.assert_fails("does not read this machine's C headers", "math.h file not found",
+                          "tools/dev_shell.sh ./rmp analyze esbmc")
+
+    def test_an_esbmc_too_old(self):
+        """8.4's own words, asked with 8.9's options: they blamed the machine's headers."""
+        (self.root / "thirdparty/FROZEN_VERSIONS.md").symlink_to(REPO / "thirdparty/FROZEN_VERSIONS.md")
+        self.answers("echo \"ERROR: unrecognised option '--no-fp-overflow-check'\"; exit 1")
+        pin = prove.pinned()
+        self.assertRegex(pin, r"^\d+\.\d+")
+        self.assert_fails(f"is too old, and {pin} is the one this is made with: ERROR: unrecognised")
 
 
 if __name__ == "__main__":

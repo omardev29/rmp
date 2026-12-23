@@ -47,6 +47,9 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from analyze import lifetime_flags  # noqa: E402  (Clang's analysis by version, as a game's)
+
 REPO = Path(__file__).resolve().parent.parent
 DEBT = REPO / "tools" / "lint_debt.txt"
 
@@ -175,20 +178,6 @@ def schedule(files: list[str], database: Path) -> list[str]:
         return (-commands.get(str(path), 0), -size, file)
 
     return sorted(files, key=cost)
-
-
-# Clang's lifetime safety analysis (Omar, 2026-12-12 and 2026-12-22), by the
-# version that is asked, as CMakeLists.txt does for a build: an ordinary warning
-# from 23, experimental and behind two flags in 22, and nothing before, where a
-# flag it does not know would be refused. The one part left out is 23's warning
-# about a container that changed under a view of it: experimental, and wrong each
-# of the 26 times it spoke about this code.
-def lifetime_flags(major: int) -> list[str]:
-    if major >= 23:
-        return ["-Wlifetime-safety", "-Wno-lifetime-safety-invalidation"]
-    if major == 22:
-        return ["-Xclang", "-fexperimental-lifetime-safety", "-Wexperimental-lifetime-safety"]
-    return []
 
 
 def tidy_major() -> int:

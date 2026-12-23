@@ -558,6 +558,35 @@ function rmp_launchers {
     }
     Write-Host "PASS: a game made on Windows passes its own rmp test config"
 
+    # The game's code read with the clang-tidy of the runner's LLVM and the
+    # commands of a build by cl: nothing said of what `rmp new` wrote, and a
+    # mistake planted in it found at its line. (cppcheck is not on the runner;
+    # the Linux jobs read the game with it.)
+    ci_stage "rmp analyze tidy, in the game"
+    ci_with_env {
+        import_vcvars "x64"
+        $env:RMP_REQUIRE_CLANG_TIDY = "1"
+        Push-Location $game
+        try {
+            & ./rmp.ps1 analyze tidy
+            if ($LASTEXITCODE -ne 0) { ci_fail "rmp analyze has something to say about the game rmp new wrote" }
+            New-Item -ItemType Directory -Force src/objects | Out-Null
+            Set-Content -Path src/objects/planted.cpp -Value @(
+                '#include <raylib.h>', 'int planted(int asked) {', '    if (asked == 0) TraceLog(LOG_INFO, "none");',
+                '    return 100 / asked;', '}')
+            $said = (& ./rmp.ps1 analyze tidy) -join "`n"
+            $status = $LASTEXITCODE
+            Write-Host $said
+            if ($status -eq 0) { ci_fail "rmp analyze passed a division by zero" }
+            if ($said -notmatch 'src/objects/planted\.cpp:4:\d+: Division by zero') {
+                ci_fail "rmp analyze failed, and did not say where the division by zero is"
+            }
+        } finally {
+            Pop-Location
+        }
+    }
+    Write-Host "PASS: rmp analyze reads a game made on Windows, and finds what is wrong in it"
+
     # The one-liner a Windows user pastes, `irm .../install.ps1 | iex`, run the
     # way iex runs it: inside the session it was typed in, where an `exit`
     # would end that session -- so the marker after it must print. Under

@@ -183,6 +183,10 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── android_release_check.py # the release APK's compile commands: optimised, RMP_PRODUCTION_BUILD=1
 │   ├── *_check.sh            # the gates: versions, seam, portable, naming, headers, repo, workflows, licences
 │   ├── lint.sh               # clang-tidy over src/, tests/ and examples/ (rmp lint, and CI)
+│   ├── analyze.py            # clang-tidy over a game's own code (rmp analyze, and a game's CI)
+│   ├── game.clang-tidy       # what it asks: a game's .clang-tidy, which rmp new puts at its top
+│   ├── prove.py              # the proofs of tests/prove/, with ESBMC: the framework's (rmp test prove), a game's (rmp analyze esbmc)
+│   ├── prove_lib/            # what a proof is written with (prove.h, raylib_rules.h) and the C++ library it runs on (std/)
 │   ├── examples_build.sh     # builds and boots every example headless, with a screenshot each, and plays tests/e2e/
 │   ├── fuzz.sh               # the fuzz targets: build, replay (every input, or fail), run, merge
 │   ├── mutation.sh           # Mull and mutmut, one module at a time; mutation_report.py holds the floors
@@ -246,7 +250,9 @@ them with GCC and MSVC on each push, so they cannot quietly stop working.
 `rmp help <command>` explains one with examples. It is `tools/rmp.py`, one stdlib Python file,
 behind three launchers -- `rmp` (POSIX sh: bash, zsh, ksh, dash), `rmp.ps1` and `rmp.cmd` -- that
 only find a Python 3.11+ and hand it the arguments. In the framework it also has the maintainer's
-commands (`rmp lint`, `rmp example`) and every gate as a stage of `rmp test`.
+commands (`rmp lint`, `rmp example`) and every gate as a stage of `rmp test`; a game has
+`rmp analyze`, which reads its author's code and nothing of the framework's, and `rmp analyze esbmc`,
+which proves what the author claims of it.
 
 ---
 
@@ -1544,11 +1550,18 @@ a person wrote. raylib is compiled as ever.
 the framework's own functions to ESBMC, on 64 and on 32 bits: every claim of `tests/prove/*.cpp` for
 every input there is, and no undefined behaviour in what it reaches. Its docstring says what the
 comments above a proof mean: what it is about (`PROVES`), and a change to that code which has to make
-it fail (`BREAKS`). The proofs include `tests/prove/std/`, a C++ library whose containers keep their
+it fail (`BREAKS`). The proofs include `tools/prove_lib/std/`, a C++ library whose containers keep their
 elements inside -- ESBMC does not end with a heap in them -- and `tests/prove_std_test.cpp` holds it to
 the real one. `tests/prove/not_proved.txt` is the rest, with why, and only shrinks. Without ESBMC it
 says so and passes; `RMP_REQUIRE_ESBMC=1` makes that a failure. In the image,
 `rmp test prove tilemap` runs one file's.
+
+A game proves its own with the same tool: `rmp analyze esbmc`, over the `tests/prove/*.cpp` its author
+writes, each an `#include "prove.h"` and the source it is about. There `PROVES` and `BREAKS` are the
+author's choice, there is no list of what is not proved, and no proof or no ESBMC is a failure, because
+it is asked for by its name; the machine's C headers for 32 bits are asked for first, and without them
+the 64 are proved and the 32 are said to be left out. A game's CI proves what is there
+(`rmp ci lint prove`).
 
 **Covered, by a ratchet** — `tools/coverage_check.sh` (`rmp test coverage`, the `coverage` job)
 builds the unit tests, the layout test and `tests/input_play.cpp` with clang's source-based

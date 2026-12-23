@@ -909,9 +909,6 @@ class GeneratedFallbacksTest(unittest.TestCase):
             for path in sorted((REPO / root).rglob("*")):
                 if path.suffix not in (".h", ".c", ".cpp") or "generated" in path.parts:
                     continue
-                # The sizes of the proofs' library, which tools/prove.py hands ESBMC.
-                if path.is_relative_to(REPO / "tests" / "prove" / "std"):
-                    continue
                 for name in re.findall(r"^\s*#\s*ifndef\s+(RMP_\w+)",
                                        path.read_text(errors="replace"), re.M):
                     guarded.setdefault(name, path.relative_to(REPO).as_posix())
@@ -10614,7 +10611,7 @@ class NoAbsoluteIncludeTest(unittest.TestCase):
     repository can promise exists.
     """
 
-    ROOTS = ("src", "include", "tests", "examples")
+    ROOTS = ("src", "include", "tests", "examples", "tools/prove_lib")
 
     def test_every_include_is_relative(self):
         offenders = []
@@ -15635,6 +15632,7 @@ class CppcheckCheckTest(unittest.TestCase):
             root = Path(tmp)
             (root / "tools").mkdir()
             shutil.copy(self.SCRIPT, root / "tools" / "cppcheck_check.sh")
+            shutil.copy(REPO / "tools" / "analyze.py", root / "tools")  # whose code it is
             if framework:
                 (root / "tests").mkdir()
                 (root / "tests" / "configure_test.py").write_text("")
@@ -16467,18 +16465,19 @@ class LintWiringTest(unittest.TestCase):
         tidy = job_code(ci, "tidy")
         self.assertIn('"tools/lint.sh"', rmp)
         self.assertIn("  bash tools/lint.sh\n", stage_block(tidy, "clang-tidy"))
-        # Nobody calls clang-tidy around it any more: one list of files.
+        # Nobody calls clang-tidy around it any more: one list of files. rmp.py asks
+        # whether there is one, for a game's `rmp analyze`, and starts none.
         for job in ("tidy", "lint"):
             with self.subTest(job=job):
                 self.assertNotIn("clang-tidy -p", job_code(ci, job))
-        self.assertNotIn('"clang-tidy"', rmp)
+        self.assertNotRegex(rmp, r'\[\s*"clang-tidy"')
 
     def test_clang_tidy_runs_once_on_a_push_in_a_job_of_its_own(self):
         """It was a step of the lint job, 6m57s of its 14m30s on the push of
         ed7e5fb against a 15-minute timeout. Moved, not copied: a second run
         in the lint job would put that job back where it was. Framework only,
-        as the step was -- a game has no .clang-tidy -- and the release waits
-        for it (CiModeTest)."""
+        as the step was -- a game's code is a few files, and `rmp analyze`'s in
+        its lint job -- and the release waits for it (CiModeTest)."""
         yaml = require_yaml(self)
         ci = REPO / ".github" / "workflows" / "ci.yml"
         jobs = yaml.safe_load(ci.read_text())["jobs"]

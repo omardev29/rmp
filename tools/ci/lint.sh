@@ -35,6 +35,7 @@ STAGES=(
   "framework ink_to_yarn_tests"
   "all yarn_scripts"
   "framework yarn_tool_tests"
+  "framework analyze_tests"
   "framework rmp_tests"
   "framework api_change_tests"
   "framework binary_check_tests"
@@ -60,7 +61,9 @@ STAGES=(
   "all game_tests"
   "all render"
   "framework format"
-  "all cppcheck"
+  "framework cppcheck"
+  "game analyze"
+  "game prove"
   "framework function_casts"
   "framework raylib_check"
   "framework proofs"
@@ -178,6 +181,14 @@ lint_yarn_scripts() {
 }
 
 # rmp yarn's checker and the .ysls.json it writes, each mistake planted.
+# rmp analyze is a game's command, so what holds it here is a small game with
+# mistakes in it, and the image's clang-tidy, which has to find each.
+lint_analyze_tests() {
+  ci_stage "tools/analyze.py"
+  local -x RMP_REQUIRE_CLANG_TIDY=1
+  unit 'analyze_test.py'
+}
+
 lint_yarn_tool_tests() {
   ci_stage "rmp yarn, checker and editor file"
   unit 'yarn_tool_test.py'
@@ -513,6 +524,25 @@ lint_cppcheck() {
   ci_stage "cppcheck"
   local -x RMP_REQUIRE_CPPCHECK=1
   bash tools/cppcheck_check.sh
+}
+
+# A game's own code, and nothing of the framework's: clang-tidy, with clang's
+# static analyzer, and cppcheck. The image has both, so a missing one fails.
+lint_analyze() {
+  ci_stage "Mistakes in the game's own code"
+  local -x RMP_REQUIRE_CPPCHECK=1 RMP_REQUIRE_CLANG_TIDY=1
+  python3 tools/rmp.py analyze
+}
+
+# What a game's author claims in tests/prove/, asked of ESBMC, which the image
+# has. Most games claim nothing, and that is fine.
+lint_prove() {
+  ci_stage "What the game claims, proved (tests/prove/)"
+  if ! compgen -G 'tests/prove/*.cpp' > /dev/null; then
+    echo "  skip  no tests/prove/*.cpp: this game claims nothing to prove"
+    return 0
+  fi
+  RMP_REQUIRE_ESBMC=1 python3 tools/rmp.py analyze esbmc
 }
 
 # A function called through a pointer of another type is undefined
