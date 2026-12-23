@@ -284,9 +284,8 @@ void record_stick(const int axis, const float value, const bool down) {
         if (is == binding_down(half, changes.at) || is != down) continue;
         const Binding other = stick(static_cast<::GamepadAxis>(axis), -sign);
         if (down && binding_down(other, changes.at) && !rests_at_its_end(axis, -sign)) {
-            // From one end to the other in a frame: it went through the middle.
+            // From one end to the other in a frame: the half it left comes up first.
             record(Change{ .what = other });
-            changes.hidden = true;
         }
         record(Change{ .what = half, .value = is ? value : 0.0f, .down = is });
     }
@@ -769,6 +768,17 @@ bool turns(const std::string_view name, const Binding &what, const bool down,
            const Edge edge) {
     ensure_factory();
     return ask(name, [&](const Action &action) {
+        const auto held = [&](const DeviceState &state) {
+            return std::ranges::any_of(bindings_of(action), [&](const Binding &binding) {
+                return (binding == what || !consumed(binding)) &&
+                    binding_down(binding, state);
+            });
+        };
+        // Held when the frame began and when it ends, with nothing shorter than a
+        // frame in it: one binding took over from another, and an action is one
+        // boolean. A stick that changes ends is handed out where it goes down, so
+        // two that do at once let go of one before the other is there.
+        if (!changes.hidden && held(frames.before) && held(frames.now)) return false;
         bool before = false;
         bool after = false;
         for (const Binding &binding : bindings_of(action)) {

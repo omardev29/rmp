@@ -565,8 +565,10 @@ void Draggable::_update(Object &self, float delta) {
         return;
     }
     if (throwable && (self.velocity.x != 0 || self.velocity.y != 0)) {
-        const float keep = std::clamp(1 - friction * seconds, 0.0f, 1.0f);
-        self.velocity = times(self.velocity, keep);
+        // In a frame of no time nothing slows: an infinite friction times 0 is no number.
+        const float lost = seconds > 0 ? friction * seconds : 0.0f;
+        put(self.velocity, times(self.velocity, std::clamp(1 - lost, 0.0f, 1.0f)),
+            "Draggable");
         if (length_of(self.velocity) < 1) self.velocity = Vector2{};
         if (has_box(bounds) && !contains_point(bounds, self.position)) {
             self.position.x =

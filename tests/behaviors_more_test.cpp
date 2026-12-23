@@ -1037,6 +1037,26 @@ TEST_CASE_FIXTURE(Fixture, "Draggable: snapped, bounded, and thrown") {
     CHECK(puck.velocity.x == 0);
 }
 
+TEST_CASE_FIXTURE(Fixture, "Draggable: a throw stays a number, whatever its friction") {
+    // Nightly finding #126. An infinite friction stops it dead, and a frame of no
+    // time -- the first after a pause -- changes nothing, where inf * 0 was no number.
+    World world;
+    rmp::Object &puck = box(world, { 0, 0 }, { 10, 10 });
+    puck.add<Draggable>({ .throwable = true,
+                          .friction = std::numeric_limits<float>::infinity(),
+                          .return_if_rejected = false });
+    puck.velocity = Vector2{ 120, 0 };
+    puck.get<Draggable>()->_update(puck, 0);
+    CHECK(puck.velocity.x == 120);
+    puck.get<Draggable>()->_update(puck, 1.0f / 60);
+    CHECK(puck.velocity.x == 0);
+    // One that is no number is said, and the throw goes on as it was.
+    puck.get<Draggable>()->friction = std::numeric_limits<float>::quiet_NaN();
+    puck.velocity = Vector2{ 120, 0 };
+    puck.get<Draggable>()->_update(puck, 1.0f / 60);
+    CHECK(puck.velocity.x == 120);
+}
+
 // ---------------------------------------------------------------------------
 // Patrol
 // ---------------------------------------------------------------------------

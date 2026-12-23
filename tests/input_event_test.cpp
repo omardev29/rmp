@@ -674,7 +674,7 @@ TEST_SUITE("input: sticks and triggers") {
         CHECK(std::exchange(said, Said{}) == Said{ "left-" });
     }
 
-    TEST_CASE("from one end to the other, an action of both halves is let go between") {
+    TEST_CASE("from one end to the other in a frame, an action of both halves is held") {
         const Fixture fix;
         Fixture::start();
         rmp::input::action("sideways", rmp::input::stick(GAMEPAD_AXIS_LEFT_X, -1),
@@ -696,8 +696,47 @@ TEST_SUITE("input: sticks and triggers") {
         CHECK(asked == "dh");
         feed.devices.axes[GAMEPAD_AXIS_LEFT_X] = -1;
         run_frame();
-        CHECK(told == "ud");
-        CHECK(asked == "duh"); // and the two never disagree
+        CHECK(told.empty());
+        CHECK(asked == "h"); // and the two never disagree
+    }
+
+    TEST_CASE("two sticks change ends at once, and an action of half of each is held") {
+        // Nightly finding #127. Half of the stick looked at first came up before half of
+        // the other went down, and the action was let go and pressed again.
+        const Fixture fix;
+        Fixture::start();
+        rmp::input::action("push", rmp::input::stick(GAMEPAD_AXIS_LEFT_X, 1),
+                           rmp::input::stick(GAMEPAD_AXIS_LEFT_Y, 1));
+        std::string told;
+        std::string asked;
+        test.scene = [&told](const Event &event) {
+            if (event.just_pressed("push")) told += 'd';
+            if (event.just_released("push")) told += 'u';
+        };
+        test.update = [&asked] {
+            asked =
+                polled(rmp::input::just_pressed("push"),
+                       rmp::input::just_released("push"), rmp::input::pressed("push"));
+        };
+        float &x = feed.devices.axes[GAMEPAD_AXIS_LEFT_X];
+        float &y = feed.devices.axes[GAMEPAD_AXIS_LEFT_Y];
+        x = 1;
+        y = -1;
+        run_frame();
+        CHECK(std::exchange(told, std::string{}) == "d");
+        CHECK(asked == "dh");
+        for (const float end : { -1.0f, 1.0f }) { // each of the two lets go once
+            CAPTURE(end);
+            x = end;
+            y = -end;
+            run_frame();
+            CHECK(told.empty());
+            CHECK(asked == "h");
+        }
+        x = 0;
+        run_frame();
+        CHECK(told == "u");
+        CHECK(asked == "u");
     }
 
     TEST_CASE("a trigger at rest is not a press, and pulled it is") {
