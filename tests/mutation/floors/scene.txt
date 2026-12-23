@@ -1,11 +1,14 @@
 # The scene stack (package P6, after Stage D).
 # Measured by the weekly run on GitHub, 2026-10-12 (38182204715, main e2ea300):
-# 109 of 162, 67.28%.
+# 109 of 162, 67.28%. In the image on 2026-12-23, with _input() in it: 125 of
+# 180, 69.44 %.
 kind     cxx
 sources  src/rmp/scene/scene.cpp
 # world_clip() and RAY_TEST_WINDOW's reader are scene.cpp's, and stretch_test.cpp
 # is where they are pinned.
-tests    unit_test -sf=*scene_test.cpp,*stretch_test.cpp
+# What a scene is told of what is pressed, and in which order, is input_event_test.cpp's:
+# scene.cpp hands it out since #124, and nothing here had asked it.
+tests    unit_test -sf=*scene_test.cpp,*stretch_test.cpp,*input_event_test.cpp
 # The stack against its model, and world_clip() and the test window over any input.
 tests    property_test -ts=*scene,*app
 floor    65

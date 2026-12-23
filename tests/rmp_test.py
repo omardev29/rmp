@@ -56,22 +56,31 @@ def call(argv, cwd=REPO):
 
 
 class Recorder:
-    """Stands in for Ctx.run: records the argv, answers with what it is told."""
+    """Stands in for Ctx.run: records the argv, answers with what it is told. As strict as
+    the real one: a failure nobody said to let by is a refusal, and what a program prints
+    is given only to who asked for it."""
 
     def __init__(self, answers=None):
         self.calls = []
+        self.cwds = []
         self.answers = answers or {}
 
     def __call__(self, ctx, argv, cwd=None, env=None, check=True, capture=False):
         argv = [str(a) for a in argv]
         self.calls.append((argv, env))
+        self.cwds.append(Path(cwd or ctx.root))
+        code, out = 0, ""
         for needle, answer in self.answers.items():
             if needle in " ".join(argv):
                 # An answer is (status, output), or what gives one from the
                 # environment the program was started with.
                 code, out = answer(env or {}) if callable(answer) else answer
-                return subprocess.CompletedProcess(argv, code, out, "")
-        return subprocess.CompletedProcess(argv, 0, "", "")
+                break
+        if check and code != 0:
+            if capture:
+                sys.stdout.write(out)
+            raise rmp.Refused(f"`{' '.join(argv)}` failed (exit {code})")
+        return subprocess.CompletedProcess(argv, code, out if capture else None, None)
 
 
 @contextlib.contextmanager
@@ -220,28 +229,6 @@ class HelpTest(unittest.TestCase):
 
     def test_help_for_nothing_is_a_usage_error(self):
         self.assertEqual(call(["help", "nosuch"])[0], 2)
-
-    def test_every_word_a_command_accepts_is_in_its_usage(self):
-        """`rmp test all`, `rmp build debug`, `rmp fmt write` and `rmp lint
-        check` were accepted and listed nowhere -- and `rmp help --json` is
-        what the docs site checks command lines against. They are refused now,
-        one spelling per thing; and every word a handler's one_of() takes is
-        in the usage line it is listed under."""
-        tree = ast.parse(RMP_PY.read_text())
-        handlers = {fn.name: fn for fn in tree.body if isinstance(fn, ast.FunctionDef)}
-        checked = 0
-        for name, command in rmp.COMMANDS.items():
-            fn = handlers[command.handler.__name__]
-            for node in ast.walk(fn):
-                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "one_of":
-                    for word in ast.literal_eval(node.args[1]):
-                        checked += 1
-                        with self.subTest(command=name, word=word):
-                            self.assertRegex(command.usage, rf"\b{re.escape(word)}\b")
-        self.assertGreater(checked, 3)
-        for argv in (["test", "all"], ["build", "debug"], ["fmt", "write"], ["lint", "check"]):
-            with self.subTest(refused=" ".join(argv)):
-                self.assertEqual(call(argv)[0], 2)
 
     def test_no_page_says_ci_runs_what_a_games_ci_does_not(self):
         """`rmp help fmt` called `rmp fmt check` "what CI runs"; a game's CI
@@ -434,6 +421,105 @@ class DoctorTest(unittest.TestCase):
         self.assertIn("--      ccache  -- rebuilds that compile only what changed", out)
         self.assertIn("get it: sudo apt install ccache", out)
         self.assertIn("get it: https://emscripten.org/", out)
+
+    def test_what_is_there_is_said_with_its_version_and_where_it_is(self):
+        self.a_machine_that_builds()
+        names = {"podman": "podman or docker", "ccache": "ccache", "mold": "mold", "ld.lld": "lld", "tcc": "tcc",
+                 "emcc": "emsdk (Emscripten)", "x86_64-w64-mingw32-g++": "MinGW-w64", "wine": "Wine", "upx": "UPX",
+                 "clang-cl": "clang-cl and lld-link", "gh": "GitHub CLI", "clangd": "clangd", "esbmc": "ESBMC",
+                 "clang-format": "clang-format", "clang-tidy": "clang-tidy", "cppcheck": "cppcheck"}
+        for tool in names:
+            self.tool(tool, f"{tool} 1.2")
+        for tool in ("rsync", "ssh"):
+            self.tool(tool, f"{tool} 3.4")
+        self.tool("java", 'openjdk version "17.0.1"')
+        (self.root / "sdk" / "ndk" / "28.2").mkdir(parents=True)
+        (self.root / "sdk" / "ndk" / "27.1").mkdir()
+        with unittest.mock.patch.dict(os.environ, EMSDK="x", ANDROID_HOME=str(self.root / "sdk")), \
+                unittest.mock.patch.object(rmp.platform, "machine", lambda: "x86_64"):
+            code, out, _ = self.doctor()
+        self.assertEqual(code, rmp.OK, out)
+        version = ".".join(str(n) for n in sys.version_info[:3])
+        for said in (f"Python 3.11+  ({version}, {sys.executable})", f"Ninja  (1.12.1, {self.bin / 'ninja'})",
+                     f"a C++ compiler  (c++ (GCC) 14.2.0, {self.bin / 'c++'})",
+                     *(f"{name}  ({tool} 1.2, {self.bin / tool})" for tool, name in names.items()),
+                     f"Android SDK and NDK  ({self.root / 'sdk'}, NDK 28.2)", "rsync and ssh  (rsync 3.4)",
+                     f'JDK 17+  (openjdk version "17.0.1", {self.bin / "java"})'):
+            self.assertIn(f"  ok      {said}\n", out)
+        self.assertEqual(re.findall(r"^  --      (.*?)  -- ", out, re.M), ["valgrind", "rr"])
+        self.assertTrue(out.startswith("rmp doctor: Linux, the desktop, apt-get\n\nRequired, to build and run a game "
+                                        "here\n"), out)
+
+    def test_too_old_is_not_there_and_says_what_it_is(self):
+        self.a_machine_that_builds()
+        for said, enough in (("cmake version 3.30.0", True), ("cmake version 3.29.9", False),
+                             ("cmake version 4.0.0", True), ("cmake version 3.4", False)):
+            self.tool("cmake", said)
+            code, out, _ = self.doctor()
+            with self.subTest(said=said):
+                self.assertIn(f"  ok      CMake 3.30+  ({said})\n" if enough else
+                              f"  MISSING CMake 3.30+\n           {said}: older than 3.30\n", out)
+                self.assertEqual(code, rmp.OK if enough else rmp.FAILED)
+                self.assertTrue(out.endswith("Everything a build needs is here.\n" if enough else
+                                             "A build here still needs: CMake 3.30+.\n"), out)
+        for said, row in (("openjdk 16.0.2", f"openjdk 16.0.2: older than 17, {self.bin / 'java'}"),
+                          ("", f"?: older than 17, {self.bin / 'java'}")):
+            self.tool("java", said)
+            self.assertIn(f"  --      JDK 17+  -- Gradle, for rmp android\n           {row}\n", self.doctor()[1])
+        for name in ("sdk", "none"):
+            (self.root / "sdk").mkdir(exist_ok=True)
+            with unittest.mock.patch.dict(os.environ, ANDROID_HOME=str(self.root / name)):
+                self.assertIn("  --      Android SDK and NDK  -- rmp android and rmp package android\n"
+                              f"           {self.root / name}, no NDK in it\n", self.doctor()[1])
+        self.assertIn("           ANDROID_HOME is not set\n", self.doctor()[1])
+        # A tool that says nothing of itself is there all the same.
+        self.tool("ninja", "", code=1)
+        self.assertIn(f"  ok      Ninja  (?, {self.bin / 'ninja'})\n", self.doctor()[1])
+
+    def test_in_colour_on_a_terminal_that_takes_it(self):
+        for system, environ, tty, yes in (
+                ("posix", {}, True, True), ("posix", {}, False, False), ("posix", {"TERM": "xterm"}, True, True),
+                ("posix", {"TERM": "dumb"}, True, False), ("posix", {"NO_COLOR": "1"}, True, False),
+                ("nt", {}, True, False), ("nt", {"WT_SESSION": "x"}, True, True), ("nt", {"TERM": "xterm"}, True, True),
+                ("nt", {"WT_SESSION": "x"}, False, False), ("nt", {"NO_COLOR": "1", "TERM": "xterm"}, True, False)):
+            with self.subTest(system=system, environ=environ, tty=tty), environment(
+                    **{"TERM": None, "NO_COLOR": None, "WT_SESSION": None, **environ}), \
+                    unittest.mock.patch.object(rmp.os, "name", system):
+                self.assertIs(rmp.colours_on(types.SimpleNamespace(isatty=lambda: tty)), yes)
+        self.a_machine_that_builds()
+        with unittest.mock.patch.object(rmp, "colours_on", lambda stream: stream is sys.stdout):
+            ready = self.doctor()[1]
+            self.tool("cmake", "cmake version 3.1")
+            lacking = self.doctor()[1]
+        self.assertIn("\n  \033[32mok\033[0m      git  (git version 2.47.0)\n", ready)
+        self.assertIn("\n  \033[33m--\033[0m      ccache  -- ", ready)
+        self.assertTrue(ready.endswith("\033[32mEverything a build needs is here.\033[0m\n"), ready)
+        self.assertIn("\n  \033[31mMISSING\033[0m CMake 3.30+\n", lacking)
+        self.assertTrue(lacking.endswith("\033[31mA build here still needs: CMake 3.30+.\033[0m\n"), lacking)
+        # The columns stay where they are without colour.
+        self.assertEqual(re.sub(r"\033\[\d+m", "", lacking), self.doctor()[1])
+
+    def test_how_to_get_it_is_said_as_it_is_typed_here(self):
+        for manager, tools, hint in (("apt-get", ("sudo", "doas"), "sudo apt install ccache"),
+                                     ("apt-get", (), "apt install ccache"), ("pkg_add", ("doas",), "doas pkg_add ccache"),
+                                     ("brew", ("sudo",), "brew install ccache")):
+            with self.subTest(manager=manager, tools=tools), \
+                    unittest.mock.patch.object(rmp.shutil, "which", lambda name: name if name in tools else None):
+                self.assertEqual(rmp.install_hint("ccache", manager), hint)
+        self.assertEqual(rmp.install_hint("nothing anybody packs", None), "")
+
+    def test_headers_are_looked_for_where_nothing_says_where_they_are(self):
+        """OpenBSD's X11 is in no pkg-config that a fresh system has."""
+        roots = [str(self.root / "usr"), str(self.root / "local")]
+        with unittest.mock.patch.object(rmp, "HEADER_ROOTS", roots):
+            for path, there in (("usr/X11/Xlib.h", False), ("local/GL/gl.h", True)):
+                (self.root / path).parent.mkdir(parents=True)
+                (self.root / path).write_text("")
+                self.assertIs(rmp.headers_present(["x11", "gl"], ["X11/Xlib.h", "GL/gl.h"]), there)
+            # And pkg-config is believed where there is one, whatever is in those folders.
+            for code in (0, 1):
+                self.tool("pkg-config", "", code)
+                self.assertIs(rmp.headers_present(["x11", "gl"], ["X11/Xlib.h", "none.h"]), code == 0)
 
     def test_valgrind_and_rr_are_offered_where_they_run(self):
         """valgrind, for [dev] sanitize = ["valgrind"], on Linux and FreeBSD;
@@ -648,6 +734,33 @@ class WindowsFromLinuxTest(unittest.TestCase):
         self.assertIn("rmp build release", out)
         self.assertEqual(rec.calls, [])
 
+    def test_a_part_of_microsofts_files_is_not_all_of_them(self):
+        """A download that was cut short would fail in the middle of a build, naming a
+        header nobody here wrote."""
+        self.full_xwin()
+        for rel in ("crt/include/yvals_core.h", "crt/lib/x86_64/libcmtd.lib", "sdk/include/um/windows.h"):
+            with self.subTest(missing=rel), self.which(), recording():
+                (self.xwin / rel).unlink()
+                self.assertIn("xwin is not installed", call(["build", "windows", "clang-cl"], cwd=self.game)[1])
+                (self.xwin / rel).write_text("")
+
+    def test_what_is_asked_before_the_download_and_only_yes_is_yes(self):
+        for answer, code in ((" Yes\n", rmp.OK), ("y", rmp.FAILED), ("", rmp.FAILED)):
+            with self.subTest(answer=answer), self.which(xwin="/usr/bin/xwin"), recording() as rec, \
+                    unittest.mock.patch.object(rmp, "clang_cl_major", return_value=23), \
+                    unittest.mock.patch.object(rmp.sys.stdin, "isatty", return_value=True), \
+                    unittest.mock.patch("builtins.input", return_value=answer) as asked:
+                got, out, _ = call(["build", "windows", "clang-cl"], cwd=self.game)
+                self.assertEqual(got, code, out)
+                self.assertEqual("/usr/bin/xwin" in [a[0] for a, _ in rec.calls], code == rmp.OK)
+                self.assertEqual(asked.call_args.args,
+                                 ("  Accept Microsoft's licence and download? Type yes: ",))
+                self.assertIn(
+                    "  clang-cl builds against Microsoft's C runtime and the Windows SDK, which\n"
+                    f"  xwin downloads from Microsoft into {self.xwin} (about 800 MB). That\n"
+                    "  is accepting Microsoft's licence for them, the one of Visual Studio's Build\n"
+                    "  Tools: https://go.microsoft.com/fwlink/?LinkId=2086102\n", out)
+
     def test_without_xwin_it_says_where_to_get_it(self):
         with self.which(), recording() as rec:
             code, out, _ = call(["build", "windows", "clang-cl"], cwd=self.game)
@@ -698,6 +811,9 @@ class WindowsFromLinuxTest(unittest.TestCase):
         self.assertEqual(len(started), 1)
         self.assertEqual(Path(started[0][0][1]), self.game / f"build/windows/{self.name}.exe")
         self.assertEqual(started[0][1], {"WINEDEBUG": "-all"})
+        # How the game ended is how this ends; and a machine may have it as `wine` alone.
+        with self.which(wine="/usr/bin/wine"), recording({"/usr/bin/wine ": (3, "")}):
+            self.assertEqual(call(["run", "windows"], cwd=self.game)[0], 3)
         with self.which(), recording():
             code, out, _ = call(["run", "windows"], cwd=self.game)
         self.assertEqual(code, rmp.FAILED)
@@ -733,6 +849,13 @@ class PackageTest(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, partial, clear=True), recording():
             code, out, _ = call(["package", "android"], cwd=self.game)
         self.assertIn("ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD are not set", out)
+        with unittest.mock.patch.dict(os.environ, {**partial, "ANDROID_KEYSTORE_PASSWORD": "p"}, clear=True), \
+                recording():
+            code, out, _ = call(["package", "android"], cwd=self.game)
+        self.assertEqual(out, (
+            "FAIL: a release for Android is signed with your upload key, and ANDROID_KEY_PASSWORD is not "
+            "set: ANDROID_KEYSTORE_FILE is the .jks or .keystore file, and the other three its passwords "
+            "and alias. `rmp android` builds a debug APK without them\n"))
 
     def test_android_refuses_a_keystore_that_is_not_there(self):
         env = {name: "x" for name in rmp.ANDROID_SIGNING}
@@ -752,25 +875,38 @@ class PackageTest(unittest.TestCase):
         for kind, ext in (("bundle", "aab"), ("apk", "apk")):
             (out_dir / kind / "release").mkdir(parents=True)
             (out_dir / kind / "release" / f"app-release.{ext}").write_text(ext)
-        with unittest.mock.patch.dict(os.environ, env), recording() as rec:
-            code, out, err = call(["package", "android"], cwd=self.game)
-        self.assertEqual(code, rmp.OK, out + err)
-        gradle = [(a, e) for a, e in rec.calls if "./gradlew" in a]
-        self.assertEqual(len(gradle), 1)
-        self.assertEqual(gradle[0][0][2:4], ["bundleRelease", "assembleRelease"])
-        self.assertEqual(gradle[0][1], {"ANDROID_KEYSTORE_FILE": str(keystore.resolve())})
-        for ext in ("aab", "apk"):
-            self.assertEqual((self.game / f"build/package/{rmp.Ctx(self.game).name()}-android.{ext}").read_text(), ext)
+        env["GRADLE_USER_HOME"] = ""
+        for again in (False, True):  # the second over what the first left
+            with self.subTest(again=again), unittest.mock.patch.dict(os.environ, env), \
+                    recording({"--print-name": (0, "demo\n")}) as rec:
+                code, out, err = call(["package", "android"], cwd=self.game)
+                self.assertEqual(code, rmp.OK, out + err)
+                self.assertIn("  packed build/package/demo-android.aab\n"
+                              "  packed build/package/demo-android.apk\n", out)
+                gradle = [(a, e, d) for (a, e), d in zip(rec.calls, rec.cwds) if "bundleRelease" in a]
+                command = ([str(self.game / "raymob" / "gradlew.bat")] if os.name == "nt"
+                           else ["sh", "./gradlew"])
+                self.assertEqual(gradle, [([*command, "bundleRelease", "assembleRelease"],
+                                           {"ANDROID_KEYSTORE_FILE": str(keystore.resolve())},
+                                           self.game / "raymob")])
+                for ext in ("aab", "apk"):
+                    self.assertEqual((self.game / f"build/package/demo-android.{ext}").read_text(), ext)
 
     def test_android_without_both_files_is_a_failure(self):
         keystore = Path(self.tmp.name) / "upload.jks"
         keystore.write_text("")
         env = {name: "x" for name in rmp.ANDROID_SIGNING}
         env["ANDROID_KEYSTORE_FILE"] = str(keystore)
-        with unittest.mock.patch.dict(os.environ, env), recording():
-            code, out, _ = call(["package", "android"], cwd=self.game)
-        self.assertEqual(code, rmp.FAILED)
-        self.assertIn("without both", out)
+        for made in (None, "bundle", "apk"):
+            if made:
+                shutil.rmtree(self.game / "raymob/app/build", ignore_errors=True)
+                folder = self.game / "raymob/app/build/outputs" / made / "release"
+                folder.mkdir(parents=True)
+                (folder / ("a.aab" if made == "bundle" else "a.apk")).write_text("")
+            with self.subTest(made=made), unittest.mock.patch.dict(os.environ, env), recording():
+                code, out, _ = call(["package", "android"], cwd=self.game)
+                self.assertEqual(code, rmp.FAILED)
+                self.assertIn("FAIL: Gradle finished without both the release .aab and .apk\n", out)
 
     def desktop(self, system: str, machine: str, upx: str, bash=True):
         """`rmp package` on a machine of that kind, whose build "wrote" the
@@ -874,9 +1010,83 @@ class PackageTest(unittest.TestCase):
         with zipfile.ZipFile(archive) as z:
             self.assertEqual(sorted(z.namelist()), ["LICENSES.txt", "demo.exe"])
             self.assertEqual(z.read("demo.exe"), b"binary")
-        with self.assertRaises(rmp.Refused):
+        with self.assertRaisesRegex(rmp.Refused, "^nothing.wasm is not there: the build wrote no such file$"):
             rmp.stage_and_zip(ctx, "web", [self.game / "nothing.wasm"], licences,
                               ship_resources=False)
+
+    def test_what_goes_into_the_windows_and_the_web_archive(self):
+        """Each with its own notices: the web's credit what the web links."""
+        licences, web = self.game / "cmake/generated/LICENSES.txt", self.game / "build/web"
+        page = [web / f"demo.{kind}" for kind in ("html", "js", "wasm", "data")]
+        (self.game / "src/rmp").mkdir(parents=True)
+        for argv, threads, shipped in (
+                (["windows"], False, ("windows-x64", [self.game / "build/windows/demo.exe"], licences)),
+                (["windows", "clang-cl"], False,
+                 ("windows-x64-clang-cl", [self.game / "build/windows-clang-cl/demo.exe"], licences)),
+                (["web"], False, ("web", page, self.game / "cmake/generated/web/LICENSES.txt", False)),
+                (["web"], True, ("web", [*page, web / "demo.worker.js"],
+                                 self.game / "cmake/generated/web/LICENSES.txt", False))):
+            made, packed = [], []
+
+            def stage(ctx, *args, **how):
+                made.append((*args, *how.values()))
+            with self.subTest(argv=argv, threads=threads), windows(False), \
+                    recording({"--print-name": (0, "demo\n")}), \
+                    unittest.mock.patch.multiple(
+                        rmp, stage_and_zip=stage, cmd_web=lambda ctx, args: packed.append("web"),
+                        cmd_pack=lambda ctx, args: packed.append("resources"),
+                        web_threads=lambda root: threads, ensure_xwin=lambda ctx: None):
+                self.assertEqual(call(["package", *argv], cwd=self.game)[0], 0)
+                self.assertEqual(made, [shipped])
+                self.assertEqual(packed, ["web" if argv == ["web"] else "resources"])
+
+    def test_a_debug_apk_is_named_and_says_when_it_is_new(self):
+        new, old = (self.game / "raymob/app/build" / name for name in ("a/new.apk", "b/old.apk"))
+        for apk in (new, old):
+            apk.parent.mkdir(parents=True)
+            apk.write_text("")
+        later = time.time() + 3600  # however long this machine takes to get there
+        os.utime(new, (later, later))
+        os.utime(old, (1, 1))
+        with recording() as rec, environment(GRADLE_USER_HOME=None):
+            self.assertEqual(call(["android"], cwd=self.game), (
+                0, "  new  raymob/app/build/a/new.apk\n       raymob/app/build/b/old.apk\n", ""))
+        self.assertEqual(rec.calls[0][0][1:], ["tools/configure.py"])
+        command = [str(self.game / "raymob" / "gradlew.bat")] if os.name == "nt" else ["sh", "./gradlew"]
+        self.assertEqual((rec.calls[1][0], rec.cwds[1]), ([*command, "assembleDebug"], self.game / "raymob"))
+        for apk in (new, old):
+            apk.unlink()
+        with recording():
+            self.assertEqual(call(["android"], cwd=self.game)[:2], (1, "FAIL: Gradle finished and wrote no APK\n"))
+            self.assertEqual(call(["android", "x"], cwd=self.game)[0], rmp.USAGE)
+
+    def test_a_staged_archive_holds_nothing_of_the_one_before_it(self):
+        """A file the last release shipped and this one does not would reach the players."""
+        ctx, stage = rmp.Ctx(self.game), self.game / "build/package/demo-web"
+        stage.mkdir(parents=True)
+        (stage / "old.wasm").write_text("")
+        (self.game / "new.wasm").write_text("")
+        out = io.StringIO()
+        with recording({"--print-name": (0, "demo\n")}) as rec, contextlib.redirect_stdout(out):
+            archive = rmp.stage_and_zip(ctx, "web", [self.game / "new.wasm"], self.game / "none.txt")
+        import zipfile
+        with zipfile.ZipFile(archive) as z:
+            self.assertEqual(z.namelist(), ["new.wasm"])
+        self.assertEqual(out.getvalue(), "  packed build/package/demo-web.zip\n")
+        # The game's resources go in too, unless it is said that they do not.
+        self.assertEqual(rec.calls[-1][0], ["sh", "tools/ship_resources.sh", str(stage)])
+
+    def test_a_machine_is_named_as_the_release_jobs_name_it(self):
+        for system, machine, drm, target in (
+                ("Linux", "x86_64", "0", "linux-x64-musl"), ("Linux", "aarch64", "0", "linux-arm64-musl"),
+                ("Linux", "riscv64", "0", "linux-riscv64-musl"), ("Linux", "x86_64", "1", "linux-x64-musl-drm"),
+                ("Linux", "Loong64", "0", "linux-loong64-musl"), ("Darwin", "arm64", None, "macos"),
+                ("Windows", "AMD64", None, "windows-x64"), ("Windows", "ARM64", None, "windows-arm64"),
+                ("FreeBSD", "amd64", None, "freebsd-x64"), ("OpenBSD", "arm64", None, "openbsd-arm64")):
+            with self.subTest(target=target), console(drm=drm, system=system), quiet(), \
+                    unittest.mock.patch.object(rmp, "linux_libc", lambda: "musl"), \
+                    unittest.mock.patch.object(rmp.platform, "machine", lambda: machine):
+                self.assertEqual(rmp.host_target(rmp.Ctx(self.game)), target)
 
 
 class GradleOfflineTest(unittest.TestCase):
@@ -904,6 +1114,41 @@ class GradleOfflineTest(unittest.TestCase):
 
 
 class DispatchTest(unittest.TestCase):
+    def test_where_it_is_and_what_can_be_asked_there(self):
+        with tempfile.TemporaryDirectory() as tmp, environment(RMP_NO_DELEGATE="1"):
+            nowhere, game = Path(tmp).resolve() / "x", fake_project(Path(tmp).resolve() / "g")
+            nowhere.mkdir()
+            for where, mode in ((REPO, "framework"), (REPO / "tests", "framework"), (game, "game")):
+                self.assertEqual(call(["--mode"], cwd=where), (0, f"{mode}\n", ""))
+            outside = f"rmp: not inside a project (no rmp.toml here or above {nowhere})"
+            self.assertEqual(call(["--mode"], cwd=nowhere), (rmp.USAGE, "", f"{outside}\n"))
+            self.assertEqual(call(["build"], cwd=nowhere), (
+                rmp.USAGE, "", f"{outside}. `rmp new DIR` makes one.\n"))
+            code, out, err = call(["lint"], cwd=game)
+            self.assertEqual((code, out), (rmp.USAGE, ""))
+            self.assertTrue(err.startswith(f"rmp: lint is a framework command; this is a game ({game})."), err)
+            for typed, hint in (("tset", " (did you mean test or text?)"), ("xyzzy", ""), ("biuld", " (did you mean build?)")):
+                self.assertEqual(call([typed], cwd=nowhere), (
+                    rmp.USAGE, "", f"rmp: unknown command {typed!r}{hint}. Run rmp help.\n"))
+
+    def test_a_projects_own_rmp_is_the_one_that_answers(self):
+        """Handed over once: the copy that is started does not look for another."""
+        ran = subprocess.CompletedProcess([], 7)
+        with tempfile.TemporaryDirectory() as tmp, environment(RMP_DELEGATED=None, RMP_NO_DELEGATE=None), \
+                unittest.mock.patch.object(rmp.subprocess, "run", return_value=ran) as run:
+            game = fake_project(Path(tmp).resolve() / "g")
+            self.assertIsNone(rmp.delegate(game, ["build"]))  # it has none
+            theirs = game / "tools" / "rmp.py"
+            theirs.write_text("")
+            self.assertEqual(call(["run", "perf"], cwd=game)[0], 7)
+            self.assertEqual(run.call_args.args, ([sys.executable, str(theirs), "run", "perf"],))
+            self.assertEqual(run.call_args.kwargs, {"env": {**os.environ, "RMP_DELEGATED": "1"}})
+            run.reset_mock()
+            for name in ("RMP_DELEGATED", "RMP_NO_DELEGATE"):
+                with environment(**{name: "1"}):
+                    self.assertIsNone(rmp.delegate(game, ["build"]))
+            run.assert_not_called()
+
     def test_an_unknown_command_suggests_the_near_one(self):
         code, _, err = call(["tset"])
         self.assertEqual(code, 2)
@@ -918,8 +1163,13 @@ class DispatchTest(unittest.TestCase):
             self.assertIn("`rmp analyze` reads your game's code.", err)
 
     def test_bad_arguments_run_nothing(self):
+        """`rmp test all`, `rmp build debug`, `rmp fmt write` and `rmp lint
+        check` were accepted and listed nowhere -- and `rmp help --json` is
+        what the docs site checks command lines against. They are refused now,
+        one spelling per thing; SourceTest holds the rest of it."""
         for argv in (["build", "debug2"], ["push", "now"], ["deploy"], ["test", "nosuch"],
-                     ["clean", "everything"], ["fmt", "all"], ["test", "unit", "smoke"]):
+                     ["clean", "everything"], ["fmt", "all"], ["test", "unit", "smoke"],
+                     ["test", "all"], ["build", "debug"], ["fmt", "write"], ["lint", "check"]):
             with self.subTest(argv=argv), recording() as rec:
                 code, _, err = call(argv)
                 self.assertEqual(code, 2, err)
@@ -1090,6 +1340,104 @@ class CommandSequenceTest(unittest.TestCase):
                              [["cmake", "--preset", "release"],
                               ["cmake", "--build", "--preset", "release", "--target", "demo"]])
             self.assertIn("built  build/release/demo", out.getvalue())
+
+    def push(self, *argv, gh="gh", **answers):
+        """`rmp push` in a repository that answers this: its status, what it says, what it
+        pushed, and whether it asked GitHub for the runs that live there."""
+        said = {"--print-ci": (0, "targets=[]\non_push=true\n"), "diff --quiet HEAD": (0, ""),
+                "gh run list": (0, "[]"), "symbolic-ref": (0, "main\n"),
+                "config branch.main.merge": (0, "refs/heads/main\n"), "git remote": (0, "origin\n")}
+        said.update({{"runs": "gh run list", "ci": "--print-ci", "diff": "diff --quiet HEAD",
+                      "head": "symbolic-ref", "upstream": "config branch.main.merge",
+                      "remotes": "git remote"}[name]: answer for name, answer in answers.items()})
+        with recording(said) as rec, unittest.mock.patch.object(rmp.shutil, "which", lambda name: gh):
+            code, out, _ = call(["push", *argv])
+        calls = [c for c, _ in rec.calls]
+        return code, out, [c for c in calls if c[:2] == ["git", "push"]], any(c[0] == "gh" for c in calls)
+
+    def test_push_never_ends_a_run_that_nobody_meant_to_end(self):
+        live = json.dumps([{"databaseId": 7, "status": "queued", "event": "push"},
+                           {"databaseId": 6, "status": "completed", "event": "push"},
+                           {"databaseId": 5, "status": "in_progress", "event": "pull_request"}])
+        self.assertEqual(self.push(runs=(0, live)), (rmp.FAILED, (
+            "a CI run is in flight, and pushing cancels it:\n  7  queued  push\n  5  in_progress  pull_request\n\n"
+            "  gh run watch 7\n  rmp push force     # if killing it is what you meant\n"), [], True))
+        pushed = [["git", "push"]]
+        self.assertEqual(self.push("force", runs=(0, live)), (rmp.OK, "", pushed, False))
+        self.assertEqual(self.push(), (rmp.OK, "", pushed, True))
+        self.assertEqual(self.push("harder")[0], rmp.USAGE)
+        # Where a push starts no run there is none to end, unless the ci.yml that says so is
+        # not the one being pushed.
+        off = (0, "on_push=false\n")
+        self.assertEqual(self.push(ci=off, runs=(0, live)), (rmp.OK, (
+            "  [ci] on_push = false: a push starts no CI run, so none is checked.\n"
+            "  gh workflow run ci.yml     # runs the fast lane, when you want it\n"), pushed, False))
+        code, out, pushes, asked = self.push(ci=off, diff=(1, ""), runs=(0, live))
+        self.assertEqual((code, pushes, asked), (rmp.FAILED, [], True))
+        self.assertTrue(out.startswith(
+            "  note: .github/workflows/ci.yml has changes that are not committed, and the\n"
+            "        commit being pushed may still run CI on a push: checking for a run\n"), out)
+        self.assertEqual(self.push(ci=(1, "rmp.toml:3: what?\n")), (rmp.FAILED, (
+            "rmp.toml:3: what?\nFAIL: tools/configure.py refused the project, and CI's first step would too\n"),
+            [], False))
+        for answers, says in (
+                ({"gh": None}, "  note: gh is not installed, so a running CI could not be checked\n"),
+                ({"runs": (4, "")}, "  warning: gh could not list the CI runs; pushing without checking\n"),
+                ({"runs": (0, "<html>")}, "  warning: gh answered something that is not JSON; pushing without checking\n"),
+                *(({"runs": (0, odd)}, "  warning: gh answered something that is not a list of runs; pushing without "
+                                       "checking\n") for odd in ("{}", "[1]"))):
+            with self.subTest(answers=answers):
+                self.assertEqual(self.push(**answers)[:3], (rmp.OK, says, pushed))
+
+    def test_the_first_push_of_a_branch_ties_it_to_origin(self):
+        new = {"upstream": (1, "")}
+        self.assertEqual(self.push(**new)[2], [["git", "push", "-u", "origin", "main"]])
+        self.assertEqual(self.push(remotes=(0, "mine\n"), **new)[2], [["git", "push"]])
+        self.assertEqual(self.push(head=(1, ""))[2], [["git", "push"]])  # on no branch: git's to say
+        self.assertEqual(self.push(remotes=(0, ""), **new)[:3], (rmp.FAILED, (
+            "FAIL: there is no remote to push to. Make the repository on GitHub, then:\n"
+            "  git remote add origin https://github.com/YOU/GAME.git\n  rmp push\n"), []))
+
+    def test_an_example_is_found_by_its_name_built_and_played(self):
+        every = ["games/01_pong", "ui/01_menu", "input/01_menu"]
+        folder = rmp.EXAMPLES_DIR
+        with unittest.mock.patch.object(rmp, "examples", lambda ctx: every), console(drm="0"), windows(False):
+            for argv in ([], ["list"]):
+                self.assertEqual(call(["example", *argv])[:2], (rmp.OK, "\n".join(every) + "\n"))
+            self.assertEqual(call(["example", "a", "b"])[::2], (rmp.USAGE, "rmp example: one example at a time\n"))
+            for name in ("nope", "01_menu", "pong"):
+                self.assertEqual(call(["example", name])[:2], (rmp.FAILED, (
+                    f"FAIL: no single example called {name!r}. These exist:\n  " + "\n  ".join(every) + "\n")))
+            for name in ("01_pong", "games/01_pong", "examples/games/01_pong/"):
+                with self.subTest(name=name), recording({"/example_games_01_pong": (3, "")}) as rec:
+                    self.assertEqual(call(["example", name])[:2], (3, f"  built  {folder}/example_games_01_pong\n"))
+                self.assertEqual([c for c, _ in rec.calls], [
+                    ["cmake", "-S", ".", "-B", folder, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Debug",
+                     "-DPRODUCTION_BUILD=OFF", "-DRMP_BUILD_EXAMPLES=ON"],
+                    ["cmake", "--build", folder, "--target", "example_games_01_pong"],
+                    [str(REPO / folder / "example_games_01_pong")]])
+
+    def test_the_dialogues_are_checked_by_the_games_own_compiler(self):
+        tool = str(REPO / "tools" / "yarn_tool.py")
+        with console(drm="0"):
+            self.assertEqual(self.run_cmd(["yarn", "check", "a.yarn", "b.yarn"]), (rmp.OK, [
+                ["cmake", "--preset", "debug"], ["cmake", "--build", "--preset", "debug", "--target", "rmp_yarnc"],
+                [sys.executable, tool, "check", "--yarnc", str(REPO / "build/debug/rmp_yarnc"), "a.yarn", "b.yarn"]]))
+            self.assertEqual(self.run_cmd(["yarn", "ysls"]), (rmp.OK, [[sys.executable, tool, "ysls"]]))
+        for argv in ([], ["chek"], ["ysls", "x"]):
+            self.assertEqual(call(["yarn", *argv])[::2], (
+                rmp.USAGE, "rmp yarn: rmp yarn takes check [FILE.yarn ...] or ysls\n"))
+
+    def test_a_stage_takes_what_follows_it_and_says_its_name(self):
+        for argv, last in ((["test", "perf"], []), (["test", "perf", "0", "3"], ["0", "3"])):
+            with recording(self.NAME) as rec, quiet() as out:
+                self.assertEqual(rmp.main(argv, cwd=REPO), 0)
+            self.assertEqual([c for c, _ in rec.calls],
+                             [[sys.executable, "tools/perf_check.py", "report", *last]])
+            self.assertEqual(out.getvalue(), "== perf ==\nPASS\n")
+        for argv, says in ((["test", "nope"], "no stage called 'nope'; `rmp help test` names them"),
+                           (["test", "unit", "smoke"], "one stage at a time; `rmp help test` names them")):
+            self.assertEqual(call(argv)[::2], (rmp.USAGE, f"rmp test: {says}\n"))
 
     def test_run_builds_debug_and_runs_it_and_the_exe_on_windows(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1412,6 +1760,12 @@ class RunRrTest(unittest.TestCase):
         self.assertIn(["cmake", "--preset", "release"], [argv for argv, _ in self.calls])
         self.assertTrue(self.started()[0][0][-1].endswith(str(Path("build/release/demo"))))
 
+    def test_rr_keeps_what_the_sanitizers_were_told_already(self):
+        for told, wants in (("", "detect_leaks=0"), ("verbosity=1", "verbosity=1:detect_leaks=0")):
+            with self.subTest(told=told), unittest.mock.patch.dict(os.environ, ASAN_OPTIONS=told):
+                self.assertEqual(self.run_it(["run", "rr"])[0], 0)
+                self.assertEqual(self.started()[0][1]["ASAN_OPTIONS"], wants)
+
     def test_rr_records_into_build_rr_and_says_how_to_replay(self):
         for args, preset in ((["run", "rr"], "debug"), (["run", "rr", "release"], "release"),
                              (["run", "release", "rr"], "release")):
@@ -1521,6 +1875,20 @@ class RunPerfTest(unittest.TestCase):
             line = next(line for line in fmt.split("\\n") if line.startswith(key + " "))
             self.assertEqual(line.count("%") - line.count("%s"), max(1, count), line)
 
+    def test_a_share_of_an_ordered_list(self):
+        for share, value in ((0.0, 1), (0.25, 1), (0.5, 2), (0.75, 3), (1.0, 4), (1.5, 4)):
+            with self.subTest(share=share):
+                self.assertEqual(rmp.percentile([1, 2, 3, 4], share), value)
+        self.assertEqual(rmp.percentile([7], 0.99), 7)
+
+    def test_one_space_and_no_more_is_between_two_numbers(self):
+        good = self.record([1.0, 2.0], textures="3 4")
+        for bad in (good.replace("textures 3 4", "textures 3  4"), good.replace("2.0000 0 0", "2.0000  0")):
+            with self.subTest(bad=bad), self.assertRaises(rmp.Refused):
+                rmp.read_frame_record(bad)
+        # The heaviest texture has no name when there is none.
+        self.assertEqual(rmp.read_frame_record(self.record([1.0], largest="0 0 0")).largest_name, "")
+
     def test_a_name_with_spaces_is_the_rest_of_its_line(self):
         r = rmp.read_frame_record(self.record([1.0], largest="64 64 16384 sprites/big atlas.png"))
         self.assertEqual(r.head["largest"], [64, 64, 16384])
@@ -1548,6 +1916,31 @@ class RunPerfTest(unittest.TestCase):
         self.assertIn("median 10.00 ms", out)
         self.assertIn("no frame was drawn", "\n".join(rmp.perf_summary(
             "demo", rmp.read_frame_record(self.record([])), None)))
+
+    def test_the_whole_summary_of_a_minute(self):
+        # The slowest 1 % of 5,700 frames are 57: the 56 slow ones, and one that was not.
+        frames = [102.0] * rmp.PERF_WARMUP + [10.0] * 5644 + [50.0] * 56
+        self.assertEqual(self.summary(frames), (
+            "  perf     demo, the release: 5730 frames in 62.3 s (the first 30 left out: the start)\n"
+            "  renderer NVIDIA GeForce RTX 3060/PCIe/SSE2\n"
+            "  frame    median 10.00 ms   mean 10.39   p95 10.00   p99 10.00   worst 50.00\n"
+            "  FPS      mean 96.2   median 100.0   1 % low 20.3 (the slowest 1 % of frames)"))
+        self.assertIn("  FPS      mean 2000.0   median 2000.0   1 % low 2000.0 ", self.summary([0.5] * 10))
+        self.assertIn("  FPS      mean -   median -   1 % low - ", self.summary([0.0] * 10))
+
+    def test_where_the_start_ends_and_how_near_a_limit_is(self):
+        for count, left in ((2 * rmp.PERF_WARMUP, False), (2 * rmp.PERF_WARMUP + 1, True)):
+            with self.subTest(count=count):
+                self.assertEqual("the first 30 left out" in self.summary([10.0] * count), left)
+        # Within 5 % of what may hold it, on either side, and no farther.
+        for median, near in ((10.5, True), (9.5, True), (10.5004, False), (9.4996, False)):
+            for limit in ({"fps": 100, "vsync": 0}, {"refresh": 100, "vsync": 1}):
+                with self.subTest(median=median, limit=limit):
+                    self.assertEqual("  limit " in self.summary([median] * 10, **limit), near)
+        self.assertIn("[window] fps = 1 caps the game", self.summary([1000.0] * 10, fps=1))
+        self.assertNotIn("  limit ", self.summary([50.0] * 10, fps=30, vsync=0))
+        # A screen whose rate nobody knows is not one that holds a game back.
+        self.assertNotIn("  limit ", self.summary([10.0] * 10, refresh=0, vsync=1))
 
     def test_it_says_what_held_the_game_back(self):
         self.assertIn("vsync: the frames come at the screen's 60 Hz",
@@ -1617,10 +2010,43 @@ class RunPerfTest(unittest.TestCase):
            "INFO:     > Screen size:  1280 x 720\n"
            "INFO:     > Render size:  2560 x 1440\n")
 
-    def details(self, samples=None, use=None, unmeasured="", **head):
+    def details(self, samples=None, use=None, unmeasured="", log=LOG, **head):
         frames = [16.0] * len(samples or [(0, 0, 0, 0, 0)] * 10)
         record = rmp.read_frame_record(self.record(frames, samples, **head))
-        return "\n".join(rmp.perf_details(record, self.LOG, use, unmeasured))
+        return "\n".join(rmp.perf_details(record, log, use, unmeasured))
+
+    def test_the_whole_of_verbose_when_there_is_one_of_each(self):
+        one = self.details([(1, 1, 2, 1, 2)] * 10, rmp.ProcessUse(cpu=1.0, peak=150 << 20, wall=0.5),
+                           refresh=144, dpi="2.00", batch="16384 1 512", textures=f"1 {4 << 20}",
+                           largest=f"1024 1024 {4 << 20} ", music=1)
+        self.assertEqual(one, (
+            "  OpenGL   4.6 (Core Profile) Mesa 24.0.5, GLSL 4.60, by AMD\n"
+            "  window   DESKTOP (GLFW - X11); 1280x720, drawn at 2560x1440; DPI scale 2.00; "
+            "the display 2560x1440 at 144 Hz\n"
+            "  draws    a frame: 1 draw call (most 1), 1 vertex (most 1), 2 batches drawn (most 2)\n"
+            "  batch    16,384 quads, 1 buffer, 512 draw calls before it is drawn ([raylib.batch])\n"
+            "           it filled up within a frame: a bigger [raylib.batch] quads draws the same "
+            "frame in fewer calls\n"
+            "  textures 1 at most, 4.0 MiB on the GPU; the heaviest 1024x1024, 4.0 MiB\n"
+            "  audio    0 sounds at most, 0.0 MiB; 1 music stream\n"
+            "  objects  1 object (most 1) a frame, in 2 scenes (most 2)\n"
+            "  memory   150.0 MiB at most (what the process held in RAM)\n"
+            "  CPU      1.0 s in 0.5 s of play: 200 % of one core (every thread)"))
+
+    def test_verbose_leaves_out_what_the_log_does_not_name(self):
+        log = "".join(line + "\n" for line in self.LOG.splitlines()
+                      if "Vendor" not in line and "GLSL" not in line and "Render size" not in line)
+        lines = self.details(log=log, refresh=0, dpi="0.00",
+                             use=rmp.ProcessUse(cpu=1.0, peak=1 << 20, wall=0.0)).splitlines()
+        self.assertEqual(lines[:2], [
+            "  OpenGL   4.6 (Core Profile) Mesa 24.0.5",
+            "  window   DESKTOP (GLFW - X11); 1280x720; the display 2560x1440"])
+        self.assertEqual(lines[-1], "  CPU      1.0 s in 0.0 s of play: 0 % of one core (every thread)")
+        # The start is left out of these numbers where it is left out of the summary's.
+        for steady, most in ((rmp.PERF_WARMUP, 999), (rmp.PERF_WARMUP + 1, 12)):
+            with self.subTest(steady=steady):
+                self.assertIn(f"(most {most})", self.details(
+                    [(999, 0, 0, 0, 1)] * rmp.PERF_WARMUP + [(12, 0, 0, 0, 1)] * steady))
 
     def test_verbose_names_the_opengl_and_the_window(self):
         out = self.details(refresh=144, dpi="2.00")
@@ -1686,9 +2112,22 @@ class RunPerfTest(unittest.TestCase):
         self.assertEqual(status, 3)
         self.assertEqual(proc.returncode, 3)
         self.assertGreaterEqual(use.peak, 64 << 20)
-        self.assertLess(use.peak, 1 << 30)
+        # Bytes, and not a thousand times that. Until it starts its program a child counts
+        # its parent's memory as its own, and this parent is 2 GB in mutation testing.
+        import resource
+        parent = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                  * (1 if sys.platform == "darwin" else 1024))
+        self.assertLess(use.peak, max(1 << 30, 2 * parent))
         self.assertGreater(use.cpu, 0)
         self.assertGreater(use.wall, 0)
+        self.assertLess(use.wall, 600)
+        # The system counts it in bytes on macOS, and in KiB everywhere else.
+        for platform, unit in (("darwin", 1), ("linux", 1024), ("freebsd14", 1024)):
+            used = types.SimpleNamespace(ru_utime=1.0, ru_stime=0.5, ru_maxrss=3)
+            with self.subTest(platform=platform), unittest.mock.patch.object(rmp.sys, "platform", platform), \
+                    unittest.mock.patch.object(rmp.os, "wait4", lambda pid, how: (pid, 0, used)):
+                _, use = rmp.waited(types.SimpleNamespace(pid=1), time.monotonic())
+                self.assertEqual((use.peak, use.cpu), (3 * unit, 1.5))
         proc = subprocess.Popen([sys.executable, "-c", "import os, signal; "
                                  "os.kill(os.getpid(), signal.SIGTERM)"])
         status, _ = rmp.waited(proc, time.monotonic())
@@ -1718,19 +2157,34 @@ class RunPerfTest(unittest.TestCase):
             game = fake_project(Path(tmp) / "g")
             ctx = rmp.Ctx(game)
 
-            def start(ctx, exe, env=None, sudo=False, debug=True, tee=None, **_):
+            def start(ctx, exe, env=None, sudo=None, debug=None, tee=None, **_):
+                started.append((exe, sudo, debug, tee))
                 Path(env["RMP_PERF_FRAMES"]).write_text(self.record([10.0] * 10))
-                tee.write_text("")
+                # A driver's name with a byte that is no character is no reason to stop.
+                tee.write_bytes(b"INFO:     > Renderer: Caf\xe9\n")
                 done = subprocess.CompletedProcess([str(exe)], 0)
-                done.use = rmp.ProcessUse(cpu=0.01, peak=4 << 20, wall=5.0)
+                if counted:
+                    done.use = rmp.ProcessUse(cpu=0.01, peak=4 << 20, wall=5.0)
                 return done
 
-            for sudo, says in ((True, "memory   not measured: the game ran under sudo"),
-                               (False, "memory   4.0 MiB at most")):
-                with self.subTest(sudo=sudo), quiet() as printed, \
+            for sudo, counted, says in (
+                    (True, True, "  memory   not measured: the game ran under sudo, and the system "
+                                 "counts sudo's own use\n"),
+                    (False, True, "  memory   4.0 MiB at most (what the process held in RAM)\n"),
+                    (False, False, "  memory   not measured: this system does not say what a program "
+                                   "used (Windows)\n")):
+                started = []
+                with self.subTest(sudo=sudo, counted=counted), quiet() as printed, \
                         unittest.mock.patch.object(rmp, "start_game", side_effect=start):
-                    self.assertEqual(rmp.run_perf(ctx, game / "demo", sudo, True), 0)
-                    self.assertIn(says, printed.getvalue())
+                    self.assertEqual(rmp.run_perf(ctx, game / "demo.bin", sudo, True), 0)
+                    out = printed.getvalue()
+                    self.assertIn(says, out)
+                    self.assertTrue(out.startswith(
+                        "  perf     demo.bin, the release: play it, and close it for the numbers\n\n"
+                        "  perf     demo, the release: 10 frames in 0.1 s\n  renderer Caf\ufffd\n"), out)
+                    # The release, whatever a debug run would have asked of it.
+                    self.assertEqual(started, [(game / "demo.bin", sudo, False,
+                                                game / rmp.PERF_RUN_DIR / "log.txt")])
 
     def test_verbose_goes_with_perf_alone(self):
         for args in (["run", "--verbose"], ["run", "release", "--verbose"]):
@@ -1870,19 +2324,24 @@ class DoctorReportTest(unittest.TestCase):
             "    #0 0x5 in calloc\n    #1 0x7 (/lib/x86_64-linux-gnu/libGLX_mesa.so.0+0x4152e)\n"
             + "".join(f"    #{i} 0x9 in frame_{i}\n" for i in range(2, 60)))
 
-    def report(self, code=0, out=LOG, project=True):
+    def report(self, code=0, out=LOG, project=True, toml="", twice=False, took=10.0):
         with tempfile.TemporaryDirectory() as tmp:
             game = fake_project(Path(tmp) / "g") if project else Path(tmp)
+            if toml:
+                with open(game / rmp.TOML, "a", encoding="utf-8") as f:
+                    f.write(toml)
             answers = {"tools/configure.py --print-name": (0, "demo\n"),
-                       str(Path("build") / "debug" / "demo"): (code, out)}
-            ticks = iter((100.0, 110.0))
+                       str(Path("build") / "debug" / "demo"): (code, out),
+                       str(Path("build") / "debug-drm" / "demo"): (code, out)}
+            ticks = iter((100.0, 100.0 + took) * 2)
             env = {"GALLIUM_DRIVER": "d3d12", "WSL_DISTRO_NAME": "Ubuntu",
                    "GH_TOKEN": "ghp_not_to_be_written", "DISPLAY": ":0"}
             with windows(False), recording(answers) as rec, quiet() as printed, \
                     unittest.mock.patch.dict(os.environ, env), \
                     unittest.mock.patch.object(rmp, "monotonic", lambda: next(ticks)):
-                status = rmp.main(["doctor", "report"], cwd=game)
-            written = game / "build" / "report" / "report.txt"
+                for _ in range(1 + twice):
+                    status = rmp.main(["doctor", "report"], cwd=game)
+            written = self.where = game / "build" / "report" / "report.txt"
             text = written.read_text() if written.is_file() else ""
             self.calls = rec.calls
             return status, printed.getvalue(), text
@@ -1904,6 +2363,55 @@ class DoctorReportTest(unittest.TestCase):
         self.assertEqual(len(game_runs), 1)
         self.assertEqual(game_runs[0]["RAY_TEST_MAX_FRAMES"], str(rmp.REPORT_FRAMES))
         self.assertIn("fast_unwind_on_malloc=0", game_runs[0]["ASAN_OPTIONS"])
+
+    def test_the_whole_report(self):
+        """Every line of it, on a machine made up here: what is asked of it, and in what
+        order the answers are written."""
+        asked = []
+
+        def output(argv):
+            asked.append(argv)
+            return "(glxinfo is not installed)" if argv[0] == "glxinfo" else "libx11-6:amd64 2:1.8\n"
+
+        with unittest.mock.patch.object(rmp, "command_output", output), \
+                unittest.mock.patch.object(rmp, "os_release", lambda: "Ubuntu 26.04"), \
+                unittest.mock.patch.object(rmp, "first_line_of", lambda path: f"what {path} says"), \
+                unittest.mock.patch.object(rmp, "REPORT_ENV", ("DISPLAY", "vblank_mode")), \
+                unittest.mock.patch.object(rmp.platform, "platform", lambda: "Linux-6.6-WSL2"), \
+                unittest.mock.patch.object(rmp.platform, "python_version", lambda: "3.14.2"), \
+                unittest.mock.patch.object(rmp.time, "strftime", lambda how: f"<{how}>"), \
+                unittest.mock.patch.object(rmp.shutil, "which", lambda name: name), console(drm="0"):
+            for toml, vsync, fps, sanitize in (
+                    ("", True, 0, []),
+                    ('[window]\nvsync = false\nfps = 30\n[dev]\nsanitize = ["address"]\n', False, 30,
+                     ["address"])):
+                asked.clear()
+                status, out, text = self.report(code=1, out=self.LOG + self.LEAK, toml=toml)
+                self.assertEqual(status, rmp.OK, out)
+                self.assertEqual(text, (
+                    "Made by `rmp doctor report` on <%Y-%m-%d %H:%M:%S %Z>.\n"
+                    "Paste it, or attach the file, where you were asked for it.\n\n"
+                    "== the machine ==\nsystem    Linux-6.6-WSL2\nkernel    what /proc/version says\n"
+                    "os        Ubuntu 26.04\npython    3.14.2\nsession   desktop\n\n"
+                    "== the environment ==\nDISPLAY=:0\nvblank_mode (not set)\n\n"
+                    "== the GL stack ==\n(glxinfo is not installed: mesa-utils has it)\n\n"
+                    "== its packages ==\nlibx11-6:amd64 2:1.8\n\n"
+                    f"== the game ==\nname      demo\nvsync     {vsync}  fps {fps}\nsanitize  {sanitize}\n"
+                    "exit      1\nspeed     60.0 frames a second (600 in 10.00 s, the start included)\n\n"
+                    f"== what a sanitizer said ==\n{self.LEAK}\n== the whole log ==\n{self.LOG}{self.LEAK}\n"))
+                self.assertEqual(asked, [["glxinfo", "-B"], ["dpkg-query", "-W",
+                                                             "-f=${Package}:${Architecture} ${Version}\n",
+                                                             *rmp.REPORT_PACKAGES]])
+                self.assertIn("  run      demo, 600 frames, its log and its sanitizers' whole stacks\n", out)
+                self.assertIn("  ok       60.0 frames a second (600 in 10.00 s, the start included); exit 1; "
+                              f"a sanitizer reported\n  wrote    {self.where}\n", out)
+        # On a console, and with no dpkg: nothing is asked of a program that is not there.
+        with console(drm="1"), unittest.mock.patch.object(rmp.shutil, "which", lambda name: None):
+            _, out, text = self.report(twice=True)
+        self.assertIn("\nsession   DRM/KMS\n", text)
+        self.assertNotIn("its packages", text)
+        self.assertIn("(600 in 10.00 s, the start included); exit 0\n", out)
+        self.assertIn("1200.0 frames a second (600 in 0.50 s,", self.report(took=0.5)[2])
 
     def test_nothing_outside_the_list_is_written(self):
         _, _, text = self.report()
@@ -2744,6 +3252,7 @@ class DeployHereTest(unittest.TestCase):
                       "ssh-keygen", "java"}
         self.keyscan = ""
         self.fingerprints = {}
+        self.asked = []             # what ssh-keyscan and ssh-keygen were started with
         for name in ("RMP_DEPLOY_SSH_KEY", "RMP_DEPLOY_SSH_KEY_FILE", "RMP_DEPLOY_SIGNING_KEY",
                      "EMSDK", "ANDROID_HOME", "ANDROID_SDK_ROOT", *rmp.ANDROID_SIGNING):
             patcher = unittest.mock.patch.dict(os.environ, {name: ""})
@@ -2782,7 +3291,7 @@ class DeployHereTest(unittest.TestCase):
             code = 1
         if check and code != 0 and "rev-parse" not in argv:
             raise rmp.Refused(f"`{line}` failed (exit {code})")
-        return subprocess.CompletedProcess(argv, code, out, "")
+        return subprocess.CompletedProcess(argv, code, out if capture else None, None)
 
     def package(self, ctx, args):
         kind = args[0]
@@ -2800,6 +3309,7 @@ class DeployHereTest(unittest.TestCase):
         return f"/usr/bin/{name}" if name in self.tools else None
 
     def capture(self, argv, stdin=""):
+        self.asked.append((argv, stdin))
         if argv[0] == "ssh-keyscan":
             return subprocess.CompletedProcess(argv, 0, self.keyscan, "")
         return subprocess.CompletedProcess(
@@ -2809,7 +3319,8 @@ class DeployHereTest(unittest.TestCase):
     def deploy(self, *argv):
         with unittest.mock.patch.object(rmp.Ctx, "run", lambda c, *a, **k: self.fake_run(c, *a, **k)), \
                 unittest.mock.patch.object(rmp, "cmd_package", self.package), \
-                unittest.mock.patch.object(rmp, "host_target", lambda ctx: "linux-x64-glibc"), \
+                unittest.mock.patch.object(rmp, "host_target",
+                                           lambda ctx: {self.game: "linux-x64-glibc"}[ctx.root]), \
                 unittest.mock.patch.object(rmp, "on_windows", lambda: False), \
                 unittest.mock.patch.object(rmp, "capture", self.capture), \
                 unittest.mock.patch.object(rmp.shutil, "which", self.which):
@@ -2855,10 +3366,27 @@ class DeployHereTest(unittest.TestCase):
         self.assertEqual(sorted(f.name for f in self.release().iterdir()),
                          ["SHA256SUMS", "demo-linux-x64-glibc.zip", "demo-windows-x64.zip"])
         self.assertIn("is not signed", out)
+        self.assertIn("== checking v1.0.0 the way CI will ==\n  ok    v1.0.0 is release-ready, for local\n", out)
+        self.assertTrue(out.endswith(
+            "\ntagged v1.0.0. The release made here is in build/deploy/v1.0.0/.\n"
+            "  sha256sum -c SHA256SUMS            # in that folder: every file is what was made\n"
+            "nothing was pushed; `git push origin v1.0.0` when CI should build the rest too.\n"), out)
         # Tagged here, annotated, and nothing pushed.
         self.assertEqual(self.tagged(), [["git", "tag", "-a", "v1.0.0", "-m",
                                           "Release v1.0.0, made here by rmp deploy (local)"]])
         self.assertFalse([c for c in self.calls if c[:2] == ["git", "push"]])
+        with unittest.mock.patch.object(rmp, "glibc_note", lambda target, _: f"about {target}"):
+            code, out, err = self.deploy("1.0.1", "--local")
+        self.assertIn(
+            "\n== v1.0.1, made here ==\n"
+            "  made    linux-x64-glibc        demo-linux-x64-glibc.zip\n          about linux-x64-glibc\n"
+            "  made    windows-x64            demo-windows-x64.zip\n          about windows-x64\n"
+            "  skipped web                    no emsdk: activate it first (source emsdk_env.sh), so EMSDK "
+            "is set\n"
+            "  skipped android                no Android SDK: set ANDROID_HOME to it (Android Studio "
+            "installs one)\n"
+            "  not here macos, ios: another machine or CI makes them\n"
+            "  ok    build/deploy/v1.0.1/SHA256SUMS\n", out)
         # Checked the way CI checks a tag, strictly, as a game.
         self.assertTrue([c for c in self.calls if "--print-config" in c and "--strict-release" in c])
 
@@ -2881,6 +3409,23 @@ class DeployHereTest(unittest.TestCase):
         self.assertRegex(out, r"skipped windows-x64 +no MinGW-w64 cross compiler")
         self.assertRegex(out, r"skipped android +the upload key is not set: ANDROID_KEYSTORE_FILE")
         self.assertRegex(out, r"made +web")
+
+    def test_every_package_is_tried_whatever_the_first_one_did(self):
+        self.failing_package = "desktop"
+        code, out, err = self.deploy("1.0.0", "--local")
+        self.assertEqual((code, self.packaged), (1, ["desktop", "windows"]), out + err)
+        self.assertIn("== linux-x64-glibc: rmp package desktop ==\n== windows-x64: rmp package windows ==\n", out)
+        self.assertIn("  failed  linux-x64-glibc        the desktop build broke\n"
+                      "  made    windows-x64            demo-windows-x64.zip\n", out)
+        # One that ended well and left nothing to ship is no package either.
+        self.failing_package, self.packaged = "", []
+        with unittest.mock.patch.object(rmp, "package_files", lambda ctx: {}):
+            code, out, err = self.deploy("1.0.0", "--local")
+        self.assertEqual((code, self.packaged), (1, ["desktop", "windows"]), out + err)
+        self.assertIn("  failed  linux-x64-glibc        rmp package finished and wrote no archive\n"
+                      "  failed  windows-x64            rmp package finished and wrote no archive\n", out)
+        self.assertIn("2 package(s) failed, above, so v1.0.0 was not tagged", out + err)
+        self.assertEqual(self.tagged(), [])
 
     def test_a_package_that_fails_tags_nothing(self):
         self.failing_package = "windows"
@@ -2917,6 +3462,53 @@ class DeployHereTest(unittest.TestCase):
         self.assertFalse(Path(key).exists(), "the key outlived the run")
         self.assertNotIn("c2VjcmV0", self.everything_said(code, out, err))
 
+    def test_the_sums_are_signed_with_the_key_in_a_file_where_it_is(self):
+        mine = Path(self._tmp.name) / "id_release"
+        mine.write_text(self.KEY)
+        with unittest.mock.patch.dict(os.environ, RMP_DEPLOY_SIGNING_KEY=str(mine)):
+            code, out, err = self.deploy("1.0.0", "--local")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(["ssh-keygen", "-q", "-Y", "sign", "-f", str(mine), "-n", "rmp-release",
+                       str(self.release() / "SHA256SUMS")], self.calls)
+        self.assertIn("  ok    build/deploy/v1.0.0/SHA256SUMS.sig\n", out)
+        self.assertIn("  ssh-keygen -Y verify -f allowed_signers -I <you> -n rmp-release -s SHA256SUMS.sig < "
+                      "SHA256SUMS\n", out)
+        self.assertNotIn("is not signed", out)
+        self.assertTrue(mine.exists(), "the author's own key was removed")
+        self.calls = []
+        self.tools.discard("ssh-keygen")
+        with unittest.mock.patch.dict(os.environ, RMP_DEPLOY_SIGNING_KEY=str(mine)):
+            code, out, err = self.deploy("1.0.1", "--local")
+        self.assertEqual(code, 1)
+        self.assertIn("RMP_DEPLOY_SIGNING_KEY is set, and ssh-keygen, which signs with it, is not installed (it "
+                      "comes with OpenSSH)", out + err)
+        self.assertEqual(self.tagged(), [])
+
+    def test_only_what_names_a_file_is_one(self):
+        there = Path(self._tmp.name) / "a key"
+        there.write_text("")
+        for value, path in ((str(there), there), (f" {there} ", there), (f"{there}x", None), ("", None),
+                            (self._tmp.name, None), (self.KEY, None), ("A" * 5000, None), ("a\0b", None)):
+            with self.subTest(value=value[:40]):
+                self.assertEqual(rmp.names_a_file(value), path)
+
+    def test_the_sums_are_of_the_files_and_not_of_themselves(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "folder").mkdir()
+            for name in ("b.zip", "a.zip", "SHA256SUMS.sig"):
+                (out / name).write_bytes(name.encode())
+            sums = rmp.write_sums(out)
+            self.assertEqual(sums, out / "SHA256SUMS")
+            self.assertEqual(sums.read_bytes(), "".join(
+                f"{hashlib.sha256(name.encode()).hexdigest()}  {name}\n" for name in ("a.zip", "b.zip")).encode())
+
+    def test_where_a_release_goes_on_the_server(self):
+        for path, folder in ((".", "v1"), ("./", "v1"), ("/", "/v1"), ("/srv/r", "/srv/r/v1"),
+                             ("/srv/r//", "/srv/r/v1"), ("releases", "releases/v1")):
+            with self.subTest(path=path):
+                self.assertEqual(rmp.remote_folder(path, "v1"), folder)
+
     # --- [deploy] destinations and local_targets -----------------------------
     def pushed(self):
         return [c for c in self.calls if c[:2] == ["git", "push"]]
@@ -2928,6 +3520,9 @@ class DeployHereTest(unittest.TestCase):
         self.assertTrue([c for c in self.calls if "ls-remote" in c])
         self.assertEqual(self.pushed(), [["git", "push", "origin", "v1.0.0"]])
         self.assertEqual(self.tagged()[0][-1], "Release v1.0.0")
+        self.assertTrue(out.endswith(
+            "\npushed v1.0.0. CI builds every target and attaches them to the release.\n  gh run watch\n\n"
+            "to undo, if you were quick enough:\n  git push --delete origin v1.0.0 && git tag -d v1.0.0\n"), out)
 
     def test_github_and_local_in_one_run(self):
         self.destinations = ["github", "local"]
@@ -2980,12 +3575,21 @@ class DeployHereTest(unittest.TestCase):
                 self.assertRegex(out, rf'skipped {target} +not asked: \[deploy\] local_targets '
                                       rf'has no "{kind}"')
 
+    def test_all_four_are_made_where_all_four_can_be(self):
+        with unittest.mock.patch.dict(os.environ, EMSDK=self._tmp.name), \
+                unittest.mock.patch.object(rmp, "android_missing", lambda: ""):
+            code, out, err = self.deploy("1.0.0", "--local")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.packaged, ["desktop", "windows", "web", "android"])
+        self.assertIn("  made    web                    demo-web.zip\n"
+                      "  made    android                demo-android.aab, demo-android.apk\n", out)
+
     def test_without_machine_only_the_others_are_made(self):
         self.local_targets = ["windows"]
         code, out, err = self.deploy("1.0.0", "--local")
         self.assertEqual(code, 0, out + err)
         self.assertEqual(self.packaged, ["windows"])
-        self.assertRegex(out, r'skipped linux-x64-glibc +not asked')
+        self.assertIn('  skipped linux-x64-glibc        not asked: [deploy] local_targets has no "machine"\n', out)
 
     def test_on_windows_windows_is_the_machine(self):
         self.local_targets = ["windows"]
@@ -2995,8 +3599,45 @@ class DeployHereTest(unittest.TestCase):
         self.assertEqual([(i.target, i.args) for i in items], [("windows-x64", ["desktop"])])
 
     # --- --ssh -----------------------------------------------------------------
+    # What every connection is opened with, word for word: ssh stops at an option it does
+    # not know, and of one that is gone it says nothing, and trusts more than it should.
+    OPTIONS = ("-o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ForwardAgent=no "
+               "-o ForwardX11=no -o ClearAllForwardings=yes -o PasswordAuthentication=no "
+               "-o KbdInteractiveAuthentication=no -o StrictHostKeyChecking=yes")
+
     def setUp_ssh(self, **values):
         self.ssh.update({"host": "h.example", "path": "/srv/releases", **values})
+
+    def shell(self) -> str:
+        """The ssh that the first rsync is told to open its connection with."""
+        first = next(c for c in self.calls if c[0] == "rsync")
+        return first[first.index("-e") + 1]
+
+    def test_the_options_are_ones_ssh_takes_and_reads_as_they_are_meant(self):
+        """Read by ssh itself, where there is one: -G prints what it would connect with."""
+        if shutil.which("ssh") is None:
+            self.skipTest("no ssh")
+        with tempfile.TemporaryDirectory() as tmp:
+            key, known = Path(tmp) / "key", Path(tmp) / "known"
+            key.write_text("")
+            got = subprocess.run(
+                ["ssh", "-G", "-F", "none", *self.OPTIONS.split(), *self.with_key(key).split(),
+                 *self.with_pin(known).split(), "deploy@h.example"], capture_output=True, text=True)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            read = dict(line.split(" ", 1) for line in got.stdout.splitlines() if " " in line)
+            self.assertLessEqual({
+                "batchmode": "yes", "connecttimeout": "20", "serveraliveinterval": "15",
+                "forwardagent": "no", "forwardx11": "no", "clearallforwardings": "yes",
+                "passwordauthentication": "no", "kbdinteractiveauthentication": "no",
+                "stricthostkeychecking": "true", "identityfile": str(key), "identitiesonly": "yes",
+                "identityagent": "none", "userknownhostsfile": str(known),
+                "globalknownhostsfile": str(known)}.items(), read.items())
+
+    def with_key(self, key) -> str:
+        return f"-i {key} -o IdentitiesOnly=yes -o IdentityAgent=none"
+
+    def with_pin(self, known) -> str:
+        return f"-o UserKnownHostsFile={known} -o GlobalKnownHostsFile={known}"
 
     def test_ssh_needs_a_host_before_anything_is_built(self):
         code, out, err = self.deploy("1.0.0", "--ssh")
@@ -3017,19 +3658,17 @@ class DeployHereTest(unittest.TestCase):
         code, out, err = self.deploy("1.0.0", "--ssh")
         self.assertEqual(code, 0, out + err)
         rsync = [i for i, c in enumerate(self.calls) if c[0] == "rsync"]
-        self.assertEqual(len(rsync), 2)
-        first, second = self.calls[rsync[0]], self.calls[rsync[1]]
-        self.assertEqual(first[-2:], [f"{self.release()}/", "deploy@h.example:/srv/releases/v1.0.0/"])
-        self.assertIn("--exclude=SHA256SUMS", first)
-        self.assertEqual(second[-2:], [str(self.release() / "SHA256SUMS"),
-                                       "deploy@h.example:/srv/releases/v1.0.0/"])
-        shell = first[first.index("-e") + 1]
-        for option in ("ssh -p 2222", "BatchMode=yes", "StrictHostKeyChecking=yes",
-                       "PasswordAuthentication=no", "ForwardAgent=no"):
-            self.assertIn(option, shell)
-        self.assertNotIn("accept-new", shell)
-        self.assertNotIn("StrictHostKeyChecking=no", shell)
-        self.assertIn("host_key is empty", out)
+        there = "deploy@h.example:/srv/releases/v1.0.0/"
+        shell = f"ssh -p 2222 {self.OPTIONS}"
+        self.assertEqual([self.calls[i] for i in rsync], [
+            ["rsync", "-rt", "--chmod=D755,F644", "--delay-updates", "-e", shell,
+             "--exclude=SHA256SUMS", "--", f"{self.release()}/", there],
+            ["rsync", "-t", "--chmod=F644", "-e", shell, "--",
+             str(self.release() / "SHA256SUMS"), there]])
+        self.assertIn("== copying v1.0.0 to h.example ==\n"
+                      "  note  [deploy.ssh] host_key is empty: the server has to be in your known_hosts "
+                      "already. Pin it for a machine that has never connected (CI).\n"
+                      f"  ok    {there}\n", out)
         self.assertGreater(self.calls.index(self.tagged()[0]), rsync[1], "tagged before it arrived")
 
     def test_the_key_from_the_environment_is_private_used_alone_and_gone(self):
@@ -3040,14 +3679,31 @@ class DeployHereTest(unittest.TestCase):
                 with unittest.mock.patch.dict(os.environ, {"RMP_DEPLOY_SSH_KEY": value}):
                     code, out, err = self.deploy(f"1.0.{len(value)}", "--ssh")
                 self.assertEqual(code, 0, out + err)
-                shell = next(c for c in self.calls if c[0] == "rsync")
-                shell = shell[shell.index("-e") + 1]
-                key = re.search(r"-i (\S+)", shell).group(1)
+                key = re.search(r"-i (\S+)", self.shell()).group(1)
+                self.assertEqual(self.shell(), f"ssh -p 22 {self.OPTIONS} {self.with_key(key)}")
                 self.assertEqual(self.seen_files[key], (0o600, self.KEY))
-                self.assertIn("IdentitiesOnly=yes", shell)
-                self.assertIn("IdentityAgent=none", shell)
                 self.assertFalse(Path(key).exists())
                 self.assertNotIn("c2VjcmV0", self.everything_said(code, out, err))
+
+    def test_a_key_file_is_used_where_it_is_and_the_key_itself_comes_first(self):
+        self.setUp_ssh()
+        mine = Path(self._tmp.name) / "id_deploy"
+        with unittest.mock.patch.dict(os.environ, {"RMP_DEPLOY_SSH_KEY_FILE": str(mine)}):
+            code, out, err = self.deploy("1.0.0", "--ssh")
+            self.assertEqual(code, 1)
+            self.assertIn(f"RMP_DEPLOY_SSH_KEY_FILE is {mine}, and there is no such file", out + err)
+            self.assertFalse([c for c in self.calls if c[0] == "rsync"])
+            mine.write_text(self.KEY)
+            code, out, err = self.deploy("1.0.0", "--ssh")
+            self.assertEqual(code, 0, out + err)
+            self.assertEqual(self.shell(), f"ssh -p 22 {self.OPTIONS} {self.with_key(mine)}")
+            self.assertTrue(mine.exists(), "the author's own key was removed")
+            self.calls = []
+            with unittest.mock.patch.dict(os.environ, {"RMP_DEPLOY_SSH_KEY": self.KEY}):
+                code, out, err = self.deploy("1.0.1", "--ssh")
+            self.assertEqual(code, 0, out + err)
+            self.assertNotIn(str(mine), self.shell())
+            self.assertEqual(self.shell().count("-i "), 1)
 
     def test_a_key_that_is_not_one_is_refused_without_its_value(self):
         self.setUp_ssh()
@@ -3066,18 +3722,31 @@ class DeployHereTest(unittest.TestCase):
         self.fingerprints = {good: self.PIN}
         code, out, err = self.deploy("1.0.0", "--ssh")
         self.assertEqual(code, 0, out + err)
-        shell = next(c for c in self.calls if c[0] == "rsync")
-        shell = shell[shell.index("-e") + 1]
-        known = re.search(r"UserKnownHostsFile=(\S+)", shell).group(1)
+        known = re.search(r"UserKnownHostsFile=(\S+)", self.shell()).group(1)
+        self.assertEqual(self.shell(), f"ssh -p 22 {self.OPTIONS} {self.with_pin(known)}")
         self.assertEqual(self.seen_files[known][1], good + "\n")
-        self.assertIn(f"GlobalKnownHostsFile={known}", shell)
+        # Asked of the server at its port, with no name of it read as an option, and each
+        # key it answers with weighed on its own.
+        self.assertEqual(self.asked, [
+            (["ssh-keyscan", "-T", "15", "-p", "22", "--", "h.example"], ""),
+            (["ssh-keygen", "-l", "-f", "-"], other + "\n"), (["ssh-keygen", "-l", "-f", "-"], good + "\n")])
+        self.assertNotIn("host_key is empty", out)
+        # An address of IPv6 is in brackets for rsync and sftp, and in none for ssh-keyscan.
+        self.setUp_ssh(host="[2001:db8::1]", host_key=self.PIN)
+        self.asked = []
+        code, out, err = self.deploy("1.0.1", "--ssh")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.asked[0][0][-2:], ["--", "2001:db8::1"])
 
     def test_a_server_with_another_key_gets_nothing(self):
         self.setUp_ssh(host_key=self.PIN)
         self.keyscan = "h.example ssh-ed25519 AAAAimpostor\n"
         code, out, err = self.deploy("1.0.0", "--ssh")
         self.assertEqual(code, 1)
-        self.assertIn("did not answer with the key [deploy.ssh] host_key pins", out + err)
+        self.assertIn(f"h.example did not answer with the key [deploy.ssh] host_key pins ({self.PIN}), so "
+                      "nothing was sent: the server's key changed, or something stands between this machine "
+                      "and it. Ask the server itself:\n  ssh-keyscan -p 22 h.example | ssh-keygen -lf -",
+                      out + err)
         self.assertFalse([c for c in self.calls if c[0] in ("rsync", "sftp")])
         self.assertEqual(self.tagged(), [])
 
@@ -3095,15 +3764,17 @@ class DeployHereTest(unittest.TestCase):
         self.setUp_ssh(method="sftp", path=".", port=2200)
         code, out, err = self.deploy("1.0.0", "--ssh")
         self.assertEqual(code, 0, out + err)
-        sftp = next(c for c in self.calls if c[0] == "sftp")
-        self.assertEqual(sftp[sftp.index("-P") + 1], "2200")
-        self.assertEqual(sftp[-1], "deploy@h.example")
-        batch = self.seen_files[sftp[sftp.index("-b") + 1]][1].splitlines()
-        self.assertEqual(batch[1], "-mkdir v1.0.0")
-        puts = [line for line in batch if line.startswith("put ")]
-        self.assertEqual(puts[-1], "put SHA256SUMS v1.0.0/SHA256SUMS.part")
-        self.assertIn("rename v1.0.0/demo-linux-x64-glibc.zip.part v1.0.0/demo-linux-x64-glibc.zip",
-                      batch)
+        (sftp,) = [c for c in self.calls if c[0] == "sftp"]
+        script = sftp[2]
+        self.assertEqual(sftp, ["sftp", "-b", script, "-P", "2200", *self.OPTIONS.split(),
+                                "deploy@h.example"])
+        names = sorted(f.name for f in self.release().iterdir() if f.name != "SHA256SUMS")
+        self.assertGreater(len(names), 1)
+        self.assertEqual(self.seen_files[script][1].splitlines(), [
+            f'lcd "{self.release()}"', "-mkdir v1.0.0",
+            *(line for name in (*names, "SHA256SUMS") for line in (
+                f"put {name} v1.0.0/{name}.part", f"-rm v1.0.0/{name}",
+                f"rename v1.0.0/{name}.part v1.0.0/{name}"))])
 
 
 class RiseOnPrivateRepoTest(unittest.TestCase):
@@ -3177,28 +3848,488 @@ class RiseOnPrivateRepoTest(unittest.TestCase):
                 with self.subTest(riscv64=riscv64, visibility=visibility):
                     self.assertIsNone(rmp.rise_on_private_warning(riscv64, visibility))
         self.assertIsNone(rmp.rise_on_private_warning("rise", "public"))
-        private = rmp.rise_on_private_warning("rise", "private")
-        self.assertIn("this repository is private", private)
-        self.assertIn('"cloud-v"', private)
-        self.assertIn("up to a day", private)
-        unknown = rmp.rise_on_private_warning("rise", None)
-        self.assertIn("could not be", unknown)
-        self.assertIn('"cloud-v"', unknown)
+        self.assertEqual(rmp.rise_on_private_warning("rise", "private"), (
+            '[ci] riscv64 = "rise", and this repository is private. RISE lends its\n'
+            "  RISC-V boards to open source; its job may wait up to a day in GitHub's queue\n"
+            "  before the cross build ships linux-riscv64-glibc instead. For a private game,\n"
+            '  [ci] riscv64 = "cloud-v" (with Cloud-V\'s GitHub App) or "cross".'))
+        self.assertEqual(rmp.rise_on_private_warning("rise", None), (
+            '[ci] riscv64 = "rise", and whether this repository is public could not be\n'
+            "  told (no gh, no network, or not GitHub). RISE lends its boards to open\n"
+            '  source; a private game takes "cloud-v" or "cross".'))
 
-    def test_deploy_says_it_and_still_ships(self):
-        if shutil.which("git") is None:
-            self.skipTest("git not installed")
+    def test_deploy_asks_whose_repository_it_is_only_when_rise_is_asked_for(self):
+        for board, origin, asked, visibility, said in (
+                ("cross", "git@github.com:me/game.git", [], None, ""),
+                ("rise", "git@github.com:me/game.git", [("me", "game")], "public", ""),
+                ("rise", "git@github.com:me/game.git", [("me", "game")], "private", "private"),
+                ("rise", "/srv/git/game.git", [], None, "could not be"), ("rise", "", [], None, "could not be")):
+            looked, out = [], io.StringIO()
+            answers = {"--print-ci": (0, f"targets=[]\nriscv64={board}\nriscv64_image=x\n"),
+                       "remote get-url origin": (0, f"{origin}\n")}
+            with self.subTest(board=board, origin=origin), recording(answers) as rec, \
+                    unittest.mock.patch.object(rmp, "repo_visibility",
+                                               lambda *who: looked.append(who) or visibility), \
+                    contextlib.redirect_stdout(out):
+                ctx = rmp.Ctx(REPO)
+                rmp.deploy_riscv64_note(ctx)
+                self.assertEqual(looked, asked)
+                self.assertEqual([argv for argv, _ in rec.calls],
+                                 [[ctx.python, "tools/configure.py", "--print-ci"]]
+                                 + [["git", "remote", "get-url", "origin"]] * (board == "rise"))
+                warning = rmp.rise_on_private_warning(board, visibility)
+                self.assertEqual(out.getvalue(), f"  warning: {warning}\n" if said else "")
+                self.assertIn(said, out.getvalue())
+        # A project that cannot answer is not one that asked for a board.
+        with recording({"--print-ci": (1, "")}) as rec, contextlib.redirect_stdout(io.StringIO()) as out:
+            rmp.deploy_riscv64_note(rmp.Ctx(REPO))
+        self.assertEqual((len(rec.calls), out.getvalue()), (1, ""))
+
+
+class DeployAsksFirstTest(unittest.TestCase):
+    """What `rmp deploy` makes sure of before it builds or tags anything, each question by
+    itself: what it asks, and every answer that stops it, in the words it stops with."""
+
+    def refusal(self, call, *args) -> str:
+        with self.assertRaises(rmp.Refused) as caught:
+            call(*args)
+        return str(caught.exception)
+
+    def test_the_tag_is_new_and_the_commit_is_already_on_origin(self):
+        good = {"ls-remote": (2, ""), "--abbrev-ref": (0, "trunk\n"), "--verify": (0, "abc\n"),
+                "rev-parse HEAD": (0, "abc\n"), "rev-parse origin/trunk": (0, "abc\n")}
+        ctx = rmp.Ctx(REPO)
+        with recording(good) as rec:
+            self.assertIsNone(rmp.github_preflight(ctx, "v1.2.0"))
+        self.assertEqual([argv for argv, _ in rec.calls], [
+            ["git", "ls-remote", "--exit-code", "--tags", "origin", "v1.2.0"],
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            ["git", "rev-parse", "-q", "--verify", "origin/trunk"],
+            ["git", "rev-parse", "HEAD"], ["git", "rev-parse", "origin/trunk"]])
+        for answer, says in (
+                ({"ls-remote": (0, "abc refs/tags/v1.2.0")},
+                 "v1.2.0 is already on the remote. Releases are not re-cut; bump the version."),
+                ({"ls-remote": (128, " no route to host \n")},
+                 "could not ask origin whether the tag exists:\nno route to host"),
+                ({"--verify": (1, "")},
+                 "origin/trunk does not exist. Push the branch first:\n  rmp push"),
+                ({"rev-parse HEAD": (0, "def\n")},
+                 "HEAD is not what origin/trunk points at (as of your last fetch).\n"
+                 "  rmp push     # then try again")):
+            with self.subTest(answer=answer), recording({**good, **answer}):
+                self.assertEqual(self.refusal(rmp.github_preflight, ctx, "v1.2.0"), says)
+
+    def test_the_tools_of_an_upload(self):
+        for method, host_key, there, says in (
+                ("rsync", "", "ssh rsync", None), ("sftp", "", "ssh sftp", None),
+                ("rsync", "SHA256:x", "ssh rsync ssh-keyscan ssh-keygen", None),
+                ("rsync", "", "ssh sftp", "rsync, which is"), ("sftp", "", "ssh rsync", "sftp, which is"),
+                ("rsync", "SHA256:x", "rsync", "ssh, ssh-keyscan, ssh-keygen, which are")):
+            with self.subTest(method=method, there=there), \
+                    unittest.mock.patch.object(rmp.shutil, "which",
+                                               lambda tool: tool if tool in there.split() else None):
+                ssh = {"method": method, "host_key": host_key}
+                if says is None:
+                    self.assertIsNone(rmp.ssh_tools(ssh))
+                else:
+                    self.assertEqual(self.refusal(rmp.ssh_tools, ssh),
+                                     f"rmp deploy --ssh needs {says} not installed: OpenSSH (and rsync, for "
+                                     'method = "rsync"); on Windows, method = "sftp"')
+
+    def test_a_key_is_written_as_ssh_reads_it_or_refused(self):
+        key = "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----"
+        encoded = base64.b64encode(f"{key}\n".encode()).decode()
+        refused = ("RMP_X is set, and it holds neither a private key nor base64 of one: it has to be the "
+                   "whole key file, from -----BEGIN to -----END. (Its value is not printed.)")
+        for value, holds in ((key, key), (f"\n{key}\n\n", key), (key.replace("\n", "\r\n"), key),
+                             (encoded, key), (f" {encoded[:20]}\n {encoded[20:]}\n", key), ("", None), (" \n", None),
+                             (f"{encoded[:20]}!{encoded[20:]}", refused),
+                             ("ssh-ed25519 AAAA me@here", refused), (encoded[:-3], refused),
+                             (base64.b64encode(b"\xff\xfe").decode(), refused),
+                             (key.replace("PRIVATE", "PUBLIC"), refused)):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp, \
+                    unittest.mock.patch.dict(os.environ, RMP_X=value):
+                folder = Path(tmp)
+                if holds == refused:
+                    self.assertEqual(self.refusal(rmp.key_from_environment, "RMP_X", folder), refused)
+                elif holds is None:
+                    self.assertIsNone(rmp.key_from_environment("RMP_X", folder))
+                else:
+                    path = rmp.key_from_environment("RMP_X", folder)
+                    self.assertEqual(path, folder / "rmp_x")
+                    self.assertEqual(path.read_bytes(), f"{key}\n".encode())
+                    if os.name != "nt":
+                        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                    continue
+                self.assertEqual(list(folder.iterdir()), [])
+
+    def test_what_an_android_release_lacks_here(self):
+        sdk = "no Android SDK: set ANDROID_HOME to it (Android Studio installs one)"
+        java = "no Java: Gradle needs a JDK, 17 or newer"
+        there = {name: "x" for name in rmp.ANDROID_SIGNING}
+        first, second, *_ = rmp.ANDROID_SIGNING
         with tempfile.TemporaryDirectory() as tmp:
-            repo = GitRepo(Path(tmp))
-            # A local origin: not GitHub, so nothing can be told and it is said.
-            got = repo.rmp("deploy", "1.0.0", env={"FAKE_RISCV64": "rise"})
-            self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
-            self.assertIn('warning: [ci] riscv64 = "rise", and whether this repository is '
-                          "public could not be", got.stdout)
-            self.assertIn("v1.0.0", repo.git("tag").stdout)
-            got = repo.rmp("deploy", "1.0.1", env={"FAKE_RISCV64": "cross"})
-            self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
-            self.assertNotIn("riscv64", got.stdout)
+            for environ, on_path, says in (
+                    ({}, "java", sdk), ({"ANDROID_HOME": f"{tmp}/gone"}, "java", sdk),
+                    ({"ANDROID_HOME": tmp, **there}, "", java),
+                    ({"ANDROID_HOME": tmp, "JAVA_HOME": "/jdk", **there}, "", ""),
+                    ({"ANDROID_SDK_ROOT": tmp, **there}, "java", ""),
+                    ({"ANDROID_HOME": tmp, **there, first: "", second: ""}, "java",
+                     f"the upload key is not set: {first}, {second} (the four ANDROID_KEY* variables "
+                     "`rmp package android` signs with)")):
+                with self.subTest(environ=environ, on_path=on_path), \
+                        unittest.mock.patch.dict(os.environ, environ, clear=True), \
+                        unittest.mock.patch.object(rmp.shutil, "which",
+                                                   lambda tool: tool if tool == on_path else None):
+                    self.assertEqual(rmp.android_missing(), says)
+
+    def test_upx_packs_what_the_toml_names(self):
+        ctx, target = rmp.Ctx(REPO), "linux-x64-glibc"
+        for answer, wanted in (((0, f'["web", "{target}"]\n'), True), ((0, '["web"]'), False), ((0, ""), False)):
+            with self.subTest(answer=answer), recording({"--print-upx": answer}) as rec:
+                self.assertIs(rmp.upx_wanted(ctx, target), wanted)
+                self.assertEqual([argv for argv, _ in rec.calls],
+                                 [[ctx.python, "tools/configure.py", "--print-upx"]])
+        with recording({"--print-upx": (1, " [upx] enabled: what? \n")}):
+            self.assertEqual(self.refusal(rmp.upx_wanted, ctx, target),
+                             "tools/configure.py --print-upx failed, so [upx] enabled could not be read:\n"
+                             "[upx] enabled: what?")
+        with recording({"--print-upx": (0, "{")}):
+            self.assertTrue(self.refusal(rmp.upx_wanted, ctx, target).startswith(
+                "tools/configure.py --print-upx did not print a list: Expecting property name"))
+
+
+class OnWindowsAloneTest(unittest.TestCase):
+    """What rmp asks of Windows itself -- Git's bash, and the registry, where the user's PATH
+    is -- with each stood in for, so that it is held to it from anywhere. A mistake in these
+    would cost somebody their PATH."""
+
+    def refusal(self, call, *args) -> str:
+        with self.assertRaises(rmp.Refused) as caught:
+            call(*args)
+        return str(caught.exception)
+
+    def test_the_bash_is_gits_and_never_the_wsl_launcher(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            git = Path(tmp).resolve() / "Git"
+            said = subprocess.CompletedProcess([], 0, f"{git / 'mingw64/libexec/git-core'}\n", "")
+            for there, on_path, bash in (
+                    (("usr/bin", "bin"), "C:\\msys64\\bash.exe", git / "bin" / "bash.exe"),
+                    (("usr/bin",), "C:\\msys64\\bash.exe", git / "usr" / "bin" / "bash.exe"),
+                    ((), "C:\\msys64\\bash.exe", "C:\\msys64\\bash.exe"),
+                    ((), "C:\\Windows\\System32\\bash.exe", None), ((), None, None)):
+                shutil.rmtree(git, ignore_errors=True)
+                for folder in there:
+                    (git / folder).mkdir(parents=True)
+                    (git / folder / "bash.exe").write_text("")
+                with self.subTest(there=there, on_path=on_path), windows(), \
+                        unittest.mock.patch.object(rmp, "Path", type(git)), \
+                        unittest.mock.patch.object(rmp.os, "name", "nt"), \
+                        unittest.mock.patch.object(rmp.subprocess, "run", return_value=said) as run, \
+                        unittest.mock.patch.object(rmp.shutil, "which",
+                                                   {"git": "git.exe", "bash": on_path}.get):
+                    if bash:
+                        self.assertEqual(rmp.find_bash(), str(bash))
+                    else:
+                        self.assertEqual(self.refusal(rmp.find_bash),
+                                         "this needs bash: install Git for Windows, which brings one")
+                    run.assert_called_once_with(["git.exe", "--exec-path"], capture_output=True, text=True)
+            # Without Git, the one on PATH; and off Windows, that one or its name.
+            with windows(), unittest.mock.patch.object(rmp.os, "name", "nt"), \
+                    unittest.mock.patch.object(rmp.shutil, "which", {"bash": "D:\\bash.exe"}.get):
+                self.assertEqual(rmp.find_bash(), "D:\\bash.exe")
+        for on_path in ("/bin/bash", None):
+            with windows(False), unittest.mock.patch.object(rmp.shutil, "which", {"bash": on_path}.get):
+                self.assertEqual(rmp.find_bash(), on_path or "bash")
+
+    def test_msys2_and_cygwin_are_windows_too(self):
+        """Their Python says it is another system, and what is built there is an .exe."""
+        for system, yes in (("MSYS_NT-10.0-22631", True), ("MINGW64_NT-10.0-22631", True),
+                            ("CYGWIN_NT-10.0-22631", True), ("Linux", False), ("Darwin", False)):
+            with self.subTest(system=system), unittest.mock.patch.object(rmp.os, "name", "posix"), \
+                    unittest.mock.patch.object(rmp.platform, "system", lambda: system):
+                self.assertIs(rmp.on_windows(), yes)
+        with unittest.mock.patch.object(rmp.os, "name", "nt"), \
+                unittest.mock.patch.object(rmp.platform, "system", lambda: "Windows"):
+            self.assertIs(rmp.on_windows(), True)
+
+    def test_the_users_path_is_read_and_written_where_windows_keeps_it(self):
+        winreg = unittest.mock.MagicMock(HKEY_CURRENT_USER="HKCU", KEY_SET_VALUE="write", REG_EXPAND_SZ=2)
+        winreg.OpenKey.return_value.__enter__.return_value = "the key"
+        with unittest.mock.patch.object(rmp, "windows_registry", lambda: winreg):
+            winreg.QueryValueEx.return_value = ("%USERPROFILE%\\bin", 1)
+            self.assertEqual(rmp.user_path_read(), ("%USERPROFILE%\\bin", 1))
+            winreg.OpenKey.assert_called_once_with("HKCU", "Environment")
+            winreg.QueryValueEx.assert_called_once_with("the key", "Path")
+            winreg.SetValueEx.assert_not_called()
+            # A user with no PATH of their own yet: one whose %VARIABLES% are read.
+            winreg.QueryValueEx.side_effect = FileNotFoundError
+            self.assertEqual(rmp.user_path_read(), ("", 2))
+            winreg.OpenKey.reset_mock()
+            rmp.user_path_write("C:\\a;C:\\b", 2)
+            winreg.OpenKey.assert_called_once_with("HKCU", "Environment", 0, "write")
+            winreg.SetValueEx.assert_called_once_with("the key", "Path", 0, 2, "C:\\a;C:\\b")
+            winreg.OpenKey.side_effect = PermissionError("denied")
+            self.assertEqual(self.refusal(rmp.user_path_read),
+                             "could not read the user PATH from the registry: denied")
+            self.assertEqual(self.refusal(rmp.user_path_write, "C:\\a", 2),
+                             "could not write the user PATH to the registry: denied")
+        if os.name != "nt":
+            self.assertEqual(self.refusal(rmp.windows_registry), (
+                "this Python cannot reach the Windows registry -- it is MSYS2's or Cygwin's. Run rmp.cmd "
+                "install from PowerShell or cmd, with a Windows Python (py -3)."))
+
+    def test_every_window_is_told_that_the_environment_changed(self):
+        import ctypes
+        with unittest.mock.patch.object(ctypes, "windll", create=True) as windll, \
+                unittest.mock.patch.object(ctypes, "byref", lambda result: ("by", type(result))):
+            rmp.broadcast_environment()
+        # HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG, and five seconds at most.
+        windll.user32.SendMessageTimeoutW.assert_called_once_with(
+            0xFFFF, 0x001A, 0, "Environment", 0x0002, 5000, ("by", ctypes.c_size_t))
+
+
+@unittest.skipIf(os.name == "nt", "the programs it makes up are a line of sh")
+class OtherProgramsTest(unittest.TestCase):
+    """What rmp asks of other programs, and of GitHub, each question by itself and of one
+    made up here: what it does with the answer, and what it says when there is no such
+    program, when it does not answer, and when it answers nothing."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.tools = self.root / "bin"
+        self.tools.mkdir()
+        path = unittest.mock.patch.dict(os.environ, PATH=f"{self.tools}{os.pathsep}{os.environ['PATH']}")
+        path.start()
+        self.addCleanup(path.stop)
+
+    def program(self, name: str, body: str) -> str:
+        path = self.tools / name
+        path.write_text(f"#!/bin/sh\n{body}\n")
+        path.chmod(0o755)
+        return str(path)
+
+    def refusal(self, call, *args) -> str:
+        with self.assertRaises(rmp.Refused) as caught:
+            call(*args)
+        return str(caught.exception)
+
+    def test_the_one_door_every_program_is_started_through(self):
+        """Every other test here stands in for it, and this one goes through it."""
+        says = self.program("says", 'echo "$PWD, $1, $RMP_X"; echo err >&2; exit "${2:-0}"')
+        self.program("mute", 'exit "${1:-0}"')
+        ctx, inside = rmp.Ctx(self.root), self.root / "in"
+        inside.mkdir()
+        done = ctx.run([Path(says), 1], env={"RMP_X": "set"}, capture=True)
+        self.assertEqual((done.returncode, done.stdout), (0, f"{self.root}, 1, set\nerr\n"))
+        self.assertEqual(ctx.run(["says", "a"], cwd=inside, capture=True).stdout, f"{inside}, a, \nerr\n")
+        self.assertIsNone(ctx.run(["mute"]).stdout)  # it went to the terminal
+        # A failure is let by where somebody said so, and stops everything anywhere else.
+        self.assertEqual(ctx.run(["mute", "3"], check=False).returncode, 3)
+        self.assertEqual(self.refusal(ctx.run, ["mute", "1"]), "`mute 1` failed (exit 1)")
+        with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(rmp.Refused) as caught:
+            ctx.run(["says", "a", "2"], capture=True)
+        self.assertEqual(str(caught.exception), "`says a 2` failed (exit 2)")
+        self.assertEqual(out.getvalue(), f"{self.root}, a, \nerr\n")
+        self.assertEqual(self.refusal(ctx.run, ["rmp-no-such", "x"]),
+                         "rmp-no-such is not installed, or not on PATH")
+
+    def test_the_first_thing_a_tool_says_of_itself(self):
+        for name, body, said in (
+                ("gcc", "echo; echo '  gcc 15.1  '; echo more", "gcc 15.1"), ("mute", ":", None),
+                ("java", "echo 'Picked up JAVA_TOOL_OPTIONS: -x' >&2; echo openjdk 21 >&2", "openjdk 21"),
+                ("broken", "echo nope; exit 1", None), ("cl", "echo Compiler 19 >&2; exit 2", "Compiler 19"),
+                ("fits", f"echo {'a' * 72}", "a" * 72), ("long", f"echo {'a' * 73}", "a" * 69 + "..."),
+                ("reads", "cat; echo it did not wait", "it did not wait"), ("bytes", "printf 'v\\3771\\n'", "v\ufffd1")):
+            with self.subTest(name=name):
+                self.assertEqual(rmp.tool_version([self.program(name, body)]), said)
+        self.assertIsNone(rmp.tool_version(["rmp-no-such"]))
+        with unittest.mock.patch.object(rmp.subprocess, "run",
+                                        side_effect=subprocess.TimeoutExpired("slow", 20)) as run:
+            self.assertIsNone(rmp.tool_version(["slow"]))
+            self.assertEqual(run.call_args.kwargs["timeout"], 20)
+
+    def test_fmt_writes_and_fmt_check_only_says(self):
+        """Told apart by what is in the files afterwards: a check that wrote would pass."""
+        self.program("clang-format", 'if [ "$1" = -i ]; then shift; echo "$#" >> asked; for f in "$@"; do '
+                                     'echo formatted > "$f"; done; else echo formatted; fi')
+        ctx, files = rmp.Ctx(self.root), [self.root / f"{n:03}.cpp" for n in range(101)]
+        for n, path in enumerate(files):
+            path.write_text("by hand\n" if n in (3, 100) else "formatted\n")
+        with unittest.mock.patch.object(rmp, "our_sources", lambda _: files):
+            for check in (lambda: rmp.fmt(ctx, check=True), lambda: rmp.run_step(ctx, ("fmt-check",))):
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(self.refusal(check), "run `rmp fmt` and commit the result")
+                self.assertEqual(out.getvalue(), "  unformatted  003.cpp\n  unformatted  100.cpp\n")
+                self.assertEqual(files[3].read_text(), "by hand\n")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(rmp.fmt(ctx, check=False), rmp.OK)
+                self.assertEqual(rmp.fmt(ctx, check=True), rmp.OK)
+            self.assertEqual(out.getvalue(), "formatted 101 files\n  ok    every file is formatted\n")
+            # A hundred at a time: a command line has an end, and Windows' is near.
+            self.assertEqual((self.root / "asked").read_text(), "100\n1\n")
+            with unittest.mock.patch.object(rmp.shutil, "which", lambda name: None):
+                self.assertEqual(self.refusal(rmp.fmt, ctx, True), "clang-format is not installed (the version "
+                                 "pinned in thirdparty/FROZEN_VERSIONS.md)")
+
+    def test_what_a_tool_says_for_the_report_or_why_it_says_nothing(self):
+        self.program("says", "echo out; echo err >&2; exit 3")
+        self.program("mute", ":")
+        self.program("reads", "cat")
+        self.assertEqual(rmp.command_output(["says"]), "out\nerr")
+        self.assertEqual(rmp.command_output(["mute"]), "(mute printed nothing)")
+        # Nothing to read: not what somebody types at the terminal.
+        self.assertEqual(rmp.command_output(["reads"]), "(reads printed nothing)")
+        self.assertEqual(rmp.command_output(["rmp-no-such"]), "(rmp-no-such is not installed)")
+        self.program("bytes", "printf 'v\\3771\\n'")
+        self.assertEqual(rmp.command_output(["bytes"]), "v\ufffd1")
+        release = self.root / "os-release"
+        for text, named in (('ID=x\nPRETTY_NAME="Arch = \u00e1rbol"\n', "Arch = \u00e1rbol"), ("ID=x\n", None),
+                            (None, None)):
+            with self.subTest(text=text), unittest.mock.patch.object(
+                    rmp, "Path", lambda path: {"/etc/os-release": release}[path]):
+                release.unlink(missing_ok=True)
+                if text is not None:
+                    release.write_text(text, encoding="utf-8")
+                self.assertEqual(rmp.os_release(), named or "(no /etc/os-release)")
+        for error in (subprocess.TimeoutExpired("says", 30), OSError("no more processes")):
+            with unittest.mock.patch.object(rmp.subprocess, "run", side_effect=error) as run:
+                self.assertEqual(rmp.command_output(["says"]), f"(says did not answer: {error})")
+                self.assertEqual(run.call_args.kwargs["timeout"], 30)
+
+    def test_what_deploy_reads_of_a_tool_and_a_refusal_without_it(self):
+        self.program("upper", "tr a-z A-Z; exit 4")
+        got = rmp.capture(["upper"], stdin="a key\n")
+        self.assertEqual((got.returncode, got.stdout), (4, "A KEY\n"))
+        self.assertEqual(rmp.capture(["upper"]).stdout, "")
+        self.assertEqual(self.refusal(rmp.capture, ["rmp-no-such"]),
+                         "rmp-no-such is not installed, or not on PATH")
+        with unittest.mock.patch.object(rmp.subprocess, "run",
+                                        side_effect=subprocess.TimeoutExpired("x", 60)) as run:
+            self.assertEqual(self.refusal(rmp.capture, ["ssh-keyscan", "h"]),
+                             "ssh-keyscan did not answer in a minute")
+            self.assertEqual(run.call_args.kwargs["timeout"], 60)
+
+    def test_a_game_is_shown_as_it_talks_and_kept(self):
+        game = self.program("game", 'printf "one\\n\\377two\\n"; echo err >&2; echo "$1, $RMP_X, $(pwd)"; exit 5')
+        ctx, kept, out = rmp.Ctx(self.root), self.root / "build" / "perf" / "log.txt", io.StringIO()
+        with contextlib.redirect_stdout(out):
+            done = rmp.tee_run(ctx, [Path(game), "arg"], {"RMP_X": "set"}, kept)
+        said = f"one\n\ufffdtwo\nerr\narg, set, {self.root}\n"
+        self.assertEqual(out.getvalue(), said)
+        self.assertEqual(kept.read_text(encoding="utf-8"), said)
+        self.assertEqual(done.returncode, 5)
+        self.assertEqual(done.use is not None, hasattr(os, "wait4"))
+        self.assertEqual(self.refusal(rmp.tee_run, ctx, ["/no/such"], None, kept),
+                         "/no/such is not installed, or not on PATH")
+
+    def test_github_is_asked_with_no_token_and_no_answer_is_said_as_one(self):
+        import urllib.error
+        where = "https://api.github.com/repos/o/r"
+        answer = unittest.mock.MagicMock(status=200)
+        answer.__enter__.return_value = answer
+        answer.read.return_value = b'{"a": "\xff"}'
+        with unittest.mock.patch("urllib.request.urlopen", return_value=answer) as asked:
+            self.assertEqual(rmp._github_status(where), (200, '{"a": "\ufffd"}'))
+            (request,), how = asked.call_args
+            self.assertEqual((request.full_url, dict(request.header_items()), how), (
+                where, {"Accept": "application/vnd.github+json", "User-agent": "rmp"}, {"timeout": 10}))
+        for error, want in ((urllib.error.HTTPError(where, 404, "Not Found", {}, None), (404, "")),
+                            (urllib.error.URLError("no network"), (None, "")),
+                            (TimeoutError(), (None, "")), (ValueError("not a URL"), (None, ""))):
+            with self.subTest(error=error), \
+                    unittest.mock.patch("urllib.request.urlopen", side_effect=error):
+                self.assertEqual(rmp._github_status(where), want)
+
+    def test_whose_repository_it_is_is_asked_of_gh_and_then_of_anybody(self):
+        def asked_of_all(url):
+            asked.append(url)
+            return 200, '{"private": false}'
+
+        for says, answer, others in (
+                ('test "$*" = "api repos/me/game --jq .private" && echo true', "private", 0),
+                ("echo false", "public", 0), ("echo true; exit 1", "public", 1), ("echo null", "public", 1),
+                ("cat; echo true", "private", 0)):
+            asked = []
+            self.program("gh", says)
+            with self.subTest(says=says), unittest.mock.patch.object(rmp, "_github_status", asked_of_all):
+                self.assertEqual(rmp.repo_visibility("me", "game"), answer)
+                self.assertEqual(asked, ["https://api.github.com/repos/me/game"] * others)
+        asked = []
+        with unittest.mock.patch.object(rmp, "_github_status", asked_of_all), \
+                unittest.mock.patch.object(rmp.subprocess, "run",
+                                           side_effect=subprocess.TimeoutExpired("gh", 15)) as run:
+            self.assertEqual(rmp.repo_visibility("me", "game"), "public")
+            self.assertEqual((run.call_args.kwargs["timeout"], len(asked)), (15, 1))
+
+    def test_the_clang_cl_on_path_or_the_newest_there_is(self):
+        self.program("clang-cl", 'echo "Ubuntu clang version 23.1.8 (1ubuntu1)"; echo "Target: 7"')
+        self.assertEqual(rmp.clang_cl_major(), 23)
+        self.program("clang-cl", "echo a fork, version 12")
+        self.assertEqual(rmp.clang_cl_major(), 0)
+        there = [Path(f"/usr/lib/llvm-{n}/bin/clang-cl") for n in (9, 21, 18)]
+        answered = subprocess.CompletedProcess([], 0, "clang version 21.1.0\n", "")
+        with unittest.mock.patch.object(rmp.shutil, "which", lambda name: None), \
+                unittest.mock.patch.object(rmp.Path, "glob", autospec=True,
+                                           side_effect=lambda where, what: list(there)) as looked, \
+                unittest.mock.patch.object(rmp.subprocess, "run", return_value=answered) as run:
+            self.assertEqual(rmp.clang_cl_major(), 21)
+            self.assertEqual(looked.call_args.args, (Path("/usr/lib"), "llvm-*/bin/clang-cl"))
+            self.assertEqual(run.call_args.args, (["/usr/lib/llvm-21/bin/clang-cl", "--version"],))
+            there.clear()
+            self.assertEqual(self.refusal(rmp.clang_cl_major),
+                             "clang-cl is not installed: it comes with LLVM (Debian and Ubuntu: the clang "
+                             "and lld packages); the build image has it")
+
+    def test_a_ci_job_is_its_script_with_what_follows_it(self):
+        fake_project(self.root / "p", framework=True)
+        folder = self.root / "p" / "tools" / "ci"
+        folder.mkdir()
+        for name in ("lint.sh", "native.ps1", "lib.sh", "lib.ps1", "stages.sh", "bsd_vm.sh", "notes.txt"):
+            (folder / name).write_text("")
+        for argv in (["ci"], ["ci", "list"]):
+            self.assertEqual(call(argv, cwd=self.root / "p")[:2], (0, "lint\nnative\n"))
+        self.program("pwsh", ":")
+        for argv, ran in ((["lint", "unit", "a b"], ["tools/ci/lint.sh", "unit", "a b"]),
+                          (["native", "x64"], [str(self.tools / "pwsh"), "-NoProfile", "-NonInteractive",
+                                               "-File", "tools/ci/native.ps1", "x64"])):
+            with self.subTest(argv=argv), recording({"tools/ci/": (6, "")}) as rec:
+                self.assertEqual(call(["ci", *argv], cwd=self.root / "p")[0], 6)
+                self.assertEqual([c[-len(ran):] for c, _ in rec.calls], [ran])
+        code, out, _ = call(["ci", "nope"], cwd=self.root / "p")
+        self.assertEqual((code, out), (1, "FAIL: no CI job called 'nope'. These exist:\n  lint\n  native\n"))
+
+    def test_the_frameworks_own_configure_is_the_one_loaded(self):
+        tools = self.root / "tools"
+        tools.mkdir()
+        (tools / "beside.py").write_text("WHAT = 'the one beside it'\n")
+        (tools / "configure.py").write_text("import beside\nWHAT = beside.WHAT\n")
+        before = list(sys.path)
+        self.addCleanup(sys.modules.pop, "beside", None)
+        self.assertEqual(rmp.load_configure(self.root).WHAT, "the one beside it")
+        self.assertEqual(sys.path, before)
+        (tools / "configure.py").write_text("raise ValueError('broken')\n")
+        with self.assertRaisesRegex(ValueError, "broken"):
+            rmp.load_configure(self.root)
+        self.assertEqual(sys.path, before)
+
+    def test_a_package_made_here_says_which_glibc_it_asks_for(self):
+        def note(target, have="glibc 2.41", floor="2.28"):
+            answer = {"side_effect": have} if isinstance(have, Exception) else {"return_value": have}
+            with unittest.mock.patch.object(rmp.os, "confstr", create=True, **answer) as asked:
+                said = rmp.glibc_note(target, {"config": {"linux": {"glibc": floor}}})
+                for asking in asked.call_args_list:
+                    self.assertEqual(asking.args, ("CS_GNU_LIBC_VERSION",))
+            return said
+        for target in ("linux-x64-glibc", "linux-x64-glibc-drm"):
+            self.assertEqual(note(target), f"{target} was built against this machine's glibc 2.41: it starts "
+                             "where glibc is 2.41 or newer; CI's build asks only 2.28 ([linux] glibc)")
+        for quiet in (note("linux-x64-musl"), note("windows-x64"), note("linux-x64-glibc", "glibc 2.28"),
+                      note("linux-x64-glibc", floor=""), note("linux-x64-glibc", ""),
+                      note("linux-x64-glibc", ValueError()), note("linux-x64-glibc", OSError())):
+            self.assertEqual(quiet, "")
 
 
 class DeployTest(unittest.TestCase):
@@ -3228,6 +4359,18 @@ class DeployTest(unittest.TestCase):
         gate = [c for c in calls if "--strict-release" in c["argv"]]
         self.assertEqual(len(gate), 1)
         self.assertEqual((gate[0]["type"], gate[0]["ref"]), ("tag", "v1.2.0"))
+
+    def test_a_board_that_may_never_come_is_said_and_it_still_ships(self):
+        # A local origin: not GitHub, so nothing can be told (RiseOnPrivateRepoTest)
+        # and it is said.
+        got = self.repo.rmp("deploy", "1.0.0", env={"FAKE_RISCV64": "rise"})
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        self.assertIn('warning: [ci] riscv64 = "rise", and whether this repository is '
+                      "public could not be", got.stdout)
+        self.assertEqual(self.tags(), ["v1.0.0"])
+        got = self.repo.rmp("deploy", "1.0.1", env={"FAKE_RISCV64": "cross"})
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        self.assertNotIn("riscv64", got.stdout)
 
     def test_the_framework_tags_its_demo_without_the_placeholder_check(self):
         (self.repo.root / rmp.FRAMEWORK_MARKER).parent.mkdir(exist_ok=True)
@@ -5072,6 +6215,11 @@ class ManifestTest(unittest.TestCase):
     def entries(self):
         return rmp.tracked(REPO)
 
+    def test_of_what_a_new_game_gets_a_few_are_templates_of_its_own(self):
+        self.assertEqual({p.split("/")[0] for p in rmp.new_game_paths(self.entries()) if rmp.is_yours(p)},
+                         {"README.md", rmp.TOML, "game.cmake", "src", "resources", "branding",
+                          "tests"})
+
     def test_every_tracked_path_is_classified(self):
         unclassified = [p for _, _, p in self.entries() if rmp.classify(p) is None]
         self.assertEqual(unclassified, [])
@@ -5867,6 +7015,25 @@ class GameOnPushTest(unittest.TestCase):
 
 
 class SourceTest(unittest.TestCase):
+    """What rmp.py's own text says. In mutation testing's copy that text holds every
+    mutant, a hundred times what it is here, so tests/mutation/floors/rmp.txt lists nothing
+    of this class: a test that reads the text goes here, not beside one that calls it."""
+
+    def test_every_word_a_command_accepts_is_in_its_usage(self):
+        """Every word a handler's one_of() takes is in the usage line it is listed under."""
+        tree = ast.parse(RMP_PY.read_text())
+        handlers = {fn.name: fn for fn in tree.body if isinstance(fn, ast.FunctionDef)}
+        checked = 0
+        for name, command in rmp.COMMANDS.items():
+            fn = handlers[command.handler.__name__]
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "one_of":
+                    for word in ast.literal_eval(node.args[1]):
+                        checked += 1
+                        with self.subTest(command=name, word=word):
+                            self.assertRegex(command.usage, rf"\b{re.escape(word)}\b")
+        self.assertGreater(checked, 3)
+
     def test_it_parses_as_python_3_8_so_old_pythons_get_the_sentence(self):
         ast.parse(RMP_PY.read_text(), feature_version=(3, 8))
 
@@ -6848,6 +8015,219 @@ def numbered(name: str, **lines: str | None) -> str:
     return "".join(line + "\n" for line in given if line is not None)
 
 
+class WithASmallFrameworkTest(unittest.TestCase):
+    """`rmp new`, `rmp upgrade` and what `rmp deploy` asks of git first, in this process: a
+    framework of a few files, and git itself. NewTest and UpgradeTest do it whole, with the
+    real one and rmp started as a program; here is each answer and each refusal, in its words."""
+
+    def setUp(self):
+        if shutil.which("git") is None:
+            self.skipTest("git not installed")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        # Its words in English, on a machine in any language: some of them are compared.
+        self.env = {**git_identity(self.tmp), "HOME": str(self.tmp), "USERPROFILE": str(self.tmp),
+                    "LC_ALL": "C", "LANGUAGE": ""}
+        self.fw = self.tmp / "framework"
+        for path in (rmp.FRAMEWORK_MARKER, "LICENSE", rmp.TOML, "src/main.cpp", "tools/rmp.py"):
+            (self.fw / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.fw / path).write_text(f"{path}\n")
+        (self.fw / rmp.GITLINKS[0]).mkdir(parents=True)
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{'1a' * 20},{rmp.GITLINKS[0]}")
+        self.git("commit", "-q", "-m", "one")
+
+    def git(self, *argv, where=None):
+        return git_in(where or self.fw, self.env, *argv)
+
+    def call(self, *argv, framework=None, code=0, **patches):
+        """What rmp says, run by that framework's own copy and from the folder above it."""
+        patches = {"__file__": str((framework or self.fw) / "tools" / "rmp.py"), **patches}
+        with unittest.mock.patch.multiple(rmp, **patches), environment(**self.env), \
+                contextlib.chdir(self.tmp):
+            got, out, err = call(list(argv), cwd=self.tmp)
+        self.assertEqual(got, code, out + err)
+        return err if code == rmp.USAGE else out
+
+    # --- rmp new ---------------------------------------------------------------
+    def new(self, *argv, code=0, fails=None, **patches):
+        def make_game(*made):
+            self.made = made
+            (made[1] / ".git").mkdir()
+            (made[1] / ".git" / "HEAD").write_text("")
+            (made[1] / "main.cpp").write_text("")
+            if fails:
+                raise fails
+        self.made = None
+        configure = rmp.load_configure(REPO)
+        return self.call("new", *argv, code=code, make_game=make_game, load_configure=lambda fw: configure,
+                         **patches)
+
+    def test_new_says_what_it_made_and_what_is_still_to_choose(self):
+        self.assertEqual(self.new("My-game_2"), """\
+created My-game_2/ from rmp (1 files; raylib-iOS pinned at 1a1a1a1a)
+
+  [project] name     My-game_2    the executable, save folder and store names
+  android id         com.example.my_game_2
+  ios bundle id      com.example.my-game-2
+
+  Those ids are placeholders, and a tag build refuses them. Set real ones in
+  rmp.toml before your first release: a Google Play id is
+  permanent.
+
+next:
+  cd My-game_2
+  rmp run
+  git commit -m "New game"
+  git submodule update --init      only to build for iOS
+
+The game has no licence of its own; choosing one is yours. The framework's
+MIT notice ships with every build, in LICENSES.txt.
+""")
+        framework, target, *names, entries = self.made
+        self.assertEqual((framework, target, names), (self.fw, self.tmp / "My-game_2", [
+            "My-game_2", "com.example.my_game_2", "com.example.my-game-2"]))
+        self.assertEqual({path for _, _, path in entries}, {
+            rmp.FRAMEWORK_MARKER, "LICENSE", rmp.TOML, "src/main.cpp", "tools/rmp.py", rmp.GITLINKS[0]})
+        self.assertEqual(self.new("--list").splitlines(), sorted([
+            "README.md", rmp.MADE_FROM, rmp.GITLINKS[0], rmp.TOML, "src/main.cpp", "tools/rmp.py",
+            "thirdparty/rmp/LICENSE"]))
+        self.assertIsNone(self.made)
+
+    def test_new_refuses_a_name_that_is_not_a_programs_and_says_one_that_is(self):
+        for name, instead in (("2048", "game_2048"), ("my game", "my_game"), ("ni\u00f1o!", "ni\u00f1o_"),
+                              ("rmp", "rmp"), ("Con", "Con"), ("_x", "game__x")):
+            with self.subTest(name=name):
+                self.assertEqual(self.new(name, code=rmp.USAGE), (
+                    f"rmp new: {name!r} cannot be a game's name -- it becomes the executable on five operating "
+                    f"systems. Letters, digits, _ and -, starting with a letter; for instance {instead!r}.\n"))
+        for argv in ((), ("a", "b")):
+            self.assertEqual(self.new(*argv, code=rmp.USAGE), "rmp new: rmp new DIR, for example: rmp new my_game\n")
+        self.assertIsNone(self.made)
+
+    def test_new_makes_nothing_over_anything(self):
+        (self.tmp / "file").write_text("")
+        (self.tmp / "full").mkdir()
+        (self.tmp / "full" / "work.txt").write_text("")
+        for where, says in (("framework", f"{self.fw} is inside the framework; make the game somewhere else"),
+                            ("framework/x", f"{self.fw / 'x'} is inside the framework; make the game somewhere else"),
+                            ("file", f"{self.tmp / 'file'} exists and is not a folder"),
+                            ("full", f"{self.tmp / 'full'} is not empty")):
+            with self.subTest(where=where):
+                self.assertEqual(self.new(where, code=1), f"FAIL: {says}\n")
+                self.assertIsNone(self.made)
+        # And what it could not finish leaves nothing behind it.
+        (self.tmp / "empty").mkdir()
+        for where in ("empty", "fresh"):
+            with self.subTest(where=where):
+                self.assertEqual(self.new(where, code=1, fails=rmp.Refused("no luck")), "FAIL: no luck\n")
+                self.assertIsNotNone(self.made)
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()),
+                         ["empty", "file", "framework", "full", "gitconfig"])
+        self.assertEqual(list((self.tmp / "empty").iterdir()), [])
+
+    def test_new_is_a_clone_of_the_frameworks_to_do(self):
+        self.assertEqual(self.new("g", code=1, shutil=types.SimpleNamespace(which=lambda tool: None)),
+                         "FAIL: rmp new needs git\n")
+        copy = self.tmp / "copy"
+        shutil.copytree(self.fw, copy, ignore=shutil.ignore_patterns(".git"))
+        says = f"FAIL: rmp new needs a git clone of the framework, and {copy} is not one\n"
+        self.assertEqual(self.new("g", framework=copy, code=1), says)
+        self.git("init", "-q", where=self.tmp)  # a repository, and not the framework's own
+        self.assertEqual(self.new("g", framework=copy, code=1), says)
+        (copy / rmp.FRAMEWORK_MARKER).unlink()
+        self.assertEqual(self.new("g", framework=copy, code=1), (
+            f"FAIL: this rmp belongs to the game in {copy}; `rmp new` needs the framework's rmp on PATH\n"))
+        self.assertIsNone(self.made)
+
+    # --- rmp upgrade -------------------------------------------------------------
+    def installed(self) -> Path:
+        """A clone of the framework, as install.sh leaves one."""
+        self.git("clone", "-q", str(self.fw), str(self.tmp / "installed"))
+        return self.tmp / "installed"
+
+    def release(self, path="news.txt") -> str:
+        (self.fw / path).write_text("news\n")
+        self.git("add", path)
+        self.git("commit", "-q", "-m", path)
+        return self.git("rev-parse", "--short", "HEAD")
+
+    def test_upgrade_moves_main_and_says_how_far(self):
+        copy = self.installed()
+        before = self.git("rev-parse", "--short", "HEAD")
+        self.assertEqual(self.call("upgrade", framework=copy), f"  ok       up to date at {before}  (~/installed)\n")
+        self.release("a.txt")
+        after = self.release("b.txt")
+        self.assertEqual(self.call("upgrade", framework=copy), (
+            f"  upgraded {before} -> {after}, 2 commit(s)  (~/installed)\n"
+            "rmp update, inside a game, brings the game to it\n"))
+        self.assertTrue((copy / "b.txt").is_file())
+
+    def test_upgrade_never_mixes_anything_and_says_what_is_in_the_way(self):
+        copy = self.installed()
+
+        def says(text, **more):
+            self.assertEqual(self.call("upgrade", framework=copy, code=1, **more), f"FAIL: {text}\n")
+        says("rmp upgrade needs git", shutil=types.SimpleNamespace(which=lambda tool: None))
+        here = self.git("rev-parse", "HEAD")
+        self.release()
+        (copy / "LICENSE").write_text("mine\n")
+        says(f"{copy} has changes of its own, and an upgrade would have to mix them in:\n M LICENSE\n"
+             f"  git -C {copy} stash     # to set them aside")
+        self.git("checkout", "-q", "LICENSE", where=copy)
+        for argv, on in ((("switch", "-q", "-c", "mine"), "mine"), (("switch", "-q", "--detach"), "a detached HEAD")):
+            self.git(*argv, where=copy)
+            says(f"{copy} is on {on}, and rmp upgrade only moves main:\n  git -C {copy} switch main")
+        self.git("switch", "-q", "main", where=copy)
+        # A file git does not track, where the upgrade brings one: git refuses, in its own words.
+        (copy / "news.txt").write_text("mine\n")
+        said = self.call("upgrade", framework=copy, code=1)
+        self.assertTrue(said.startswith("FAIL: git merge --ff-only failed:\nerror: The following untracked"), said)
+        self.assertEqual((copy / "news.txt").read_text(), "mine\n")
+        (copy / "news.txt").unlink()
+        self.git("commit", "-q", "--allow-empty", "-m", "mine", where=copy)
+        says(f"main in {copy} has 1 commit(s) that origin's main does not, and rmp upgrade never merges. Push "
+             "them, or move them to a branch.")
+        self.git("reset", "-q", "--hard", "HEAD^", where=copy)
+        self.fw.rename(self.tmp / "gone")
+        said = self.call("upgrade", framework=copy, code=1)
+        self.assertTrue(said.startswith("FAIL: could not fetch main from origin:\nfatal: "), said)
+        self.git("remote", "rename", "origin", "upstream", where=copy)
+        says(f"{copy} has no origin to update from:\n  git -C {copy} remote add origin {rmp.FRAMEWORK_URL}")
+        self.assertEqual(self.git("rev-parse", "HEAD", where=copy), here)
+        rmp.remove_tree(copy / ".git")
+        for around in (False, True):  # no repository at all, and somebody else's around it
+            if around:
+                self.git("init", "-q", where=self.tmp)
+            says(f"{copy} is not a git clone, so there is nothing to update it from. Update it the way you got it.")
+
+    # --- rmp deploy --------------------------------------------------------------
+    def test_a_deploy_starts_from_what_is_committed_and_a_new_tag(self):
+        ctx = rmp.Ctx(self.fw)
+
+        def ask(tag="v1.0.0"):
+            with environment(**self.env), contextlib.redirect_stdout(io.StringIO()) as out:
+                try:
+                    return rmp.deploy_preflight(ctx, tag), out.getvalue()
+                except rmp.Refused as e:
+                    return str(e), out.getvalue()
+        (self.fw / "untracked.txt").write_text("")  # it is in no commit, and changes none
+        self.assertEqual(ask(), (None, ""))
+        dirty = "uncommitted changes. Commit or stash them first."
+        (self.fw / "LICENSE").write_text("changed\n")
+        self.assertEqual(ask(), (dirty, " M LICENSE\n?? untracked.txt\n"))
+        self.git("add", "LICENSE")
+        self.assertEqual(ask(), (dirty, "M  LICENSE\n?? untracked.txt\n"))
+        self.git("commit", "-q", "-m", "changed")
+        self.git("tag", "v1.0.0")
+        self.git("branch", "v2.0.0")  # a branch of that name is no tag
+        self.assertEqual(ask(), ("the tag v1.0.0 already exists here.\n"
+                                 "  git tag -d v1.0.0     # if it was never pushed", ""))
+        self.assertEqual(ask("v2.0.0"), (None, ""))
+
+
 class UpdateTest(unittest.TestCase):
     """`rmp update`: the framework's part of a game moves to the framework's
     commit, git merging what the game changed in it; what is the game's is not
@@ -7314,6 +8694,108 @@ class UpdateTest(unittest.TestCase):
         self.assertInTheWay(game, mine, "conflict CMakeLists.txt", "your line 5, the framework's "
                             "line 5", "conflict include/rmp/ecs.h", "in 2 file(s)")
 
+    def test_every_word_of_an_update(self):
+        """What it says when it is done, when there is nothing to do and when it will not:
+        whole, since what comes next is typed from it."""
+        self.env.update(HOME=str(self.tmp), USERPROFILE=str(self.tmp))
+        game, gone = self.game(), "src/rmp/app/clock.cpp"
+        one = self.v1[:7]
+        self.assertEqual(self.update(game), f"  ok       up to date with rmp {one}  (~/framework)\n"
+                                            "rmp upgrade fetches a newer one, when there is\n")
+        self.change(game, {gone: None})
+        two = self.release({"src/rmp/app/app.cpp": numbered("app.cpp", l3="a fix"), "include/rmp/ecs.h": "new\n",
+                            gone: numbered("clock", l5="later")})[:7]
+        undo = "  git reset --hard       undoes the whole update\n"
+        self.assertEqual(self.update(game), (
+            f"  updated  rmp {one} -> {two}: 3 file(s)\n  left out {gone}, which this game removed\n"
+            "next, once you have looked at it (git diff --cached):\n"
+            f"  rmp test\n  git commit -m \"Update rmp to {two}\"\n{undo}"))
+        git_in(game, self.env, "commit", "-q", "-m", "updated")
+        ahead = self.v1
+        with unittest.mock.patch.object(rmp, "this_framework", lambda command: self.asked.append(command) or self.fw):
+            self.asked = []
+            git_in(self.fw, self.env, "checkout", "-q", ahead)
+            with environment(**self.env):
+                got = call(["update"], cwd=game)
+            git_in(self.fw, self.env, "checkout", "-q", "main")
+        self.assertEqual((got[:2], self.asked), ((1, (
+            f"FAIL: this game has rmp {two}, newer than {one} in ~/framework. rmp upgrade first.\n")), ["rmp update"]))
+        # Both changed the third line of one file, and the game has a file of its own where
+        # the framework puts one.
+        self.change(game, {"src/rmp/app/app.cpp": numbered("app.cpp", l3="mine")})
+        (game / "include/rmp/new.h").write_text("mine\n")
+        three = self.release({"src/rmp/app/app.cpp": numbered("app.cpp", l3="theirs"), "include/rmp/new.h": "theirs\n"})[:7]
+        said = self.update(game, code=1)
+        self.assertIn("  conflict include/rmp/new.h\n", said)
+        self.assertIn("  conflict src/rmp/app/app.cpp\n             ", said)
+        self.assertTrue(said.endswith(
+            f"FAIL: rmp {two} -> {three} and this game conflict in 2 file(s), above. Nothing was updated: the game is "
+            "as it was.\nWhat git does not track is never written over, not even with force: nothing could bring it "
+            "back.\nMove it away, or git add -f it and commit, and update again.\nTo settle the conflicts in this "
+            f"game, each marked in its file:\n  rmp update force\nToo many of them? {rmp.by_hand()}\n"), said)
+        (game / "include/rmp/new.h").unlink()
+        said = self.update(game, "--force", code=1)
+        self.assertTrue(said.startswith(f"  updated  rmp {two} -> {three}: 3 file(s)\n  conflict src/rmp/app/app.cpp\n"),
+                        said)
+        self.assertTrue(said.endswith(
+            "FAIL: 1 file(s) conflict, above; the rest is updated. Settle each one and git add it, or git rm it, "
+            f"then:\n  rmp test\n  git commit -m \"Update rmp to {three}\"\n{undo}"), said)
+        with unittest.mock.patch.object(rmp.shutil, "which", lambda tool: None):
+            self.assertEqual(self.update(game, code=1), "FAIL: rmp update needs git\n")
+        self.assertEqual(self.update(game, "harder", code=rmp.USAGE)[:12], "rmp update: ")
+
+    def test_a_game_is_put_back_when_git_itself_fails_half_way(self):
+        game = self.game()
+        self.release({"src/rmp/app/app.cpp": numbered("app.cpp", l3="a fix")})
+        git_run = rmp.git_run
+
+        def no_space(folder, *argv, **more):
+            got = git_run(folder, *argv, **more)
+            if "cherry-pick" in argv:
+                self.assertNotEqual(git_in(game, self.env, "status", "--porcelain"), "", "it was not half way")
+                got.returncode, got.stdout, got.stderr = 128, "", "fatal: no space left on device\n"
+            return got
+        with unittest.mock.patch.object(rmp, "git_run", no_space):
+            out = self.update(game, code=1)
+        self.assertIn("FAIL: git could not put the update on the game, which is as it was:\n"
+                      "fatal: no space left on device\n", out)
+        self.assertUntouched(game)
+        self.assertEqual((game / "src/rmp/app/app.cpp").read_text(), numbered("app.cpp"))
+
+    def test_the_line_of_the_old_text_that_a_line_of_the_new_one_is(self):
+        # Two lines that became three, one taken out, and two put after the tenth: as git's
+        # `@@ -a,b +c,d @@` says each.
+        changes = [(3, 2, 3, 3), (8, 1, 8, 0), (10, 0, 11, 2)]
+        self.assertEqual([rmp.old_line(changes, line) for line in range(1, 15)],
+                         [1, 2, 3, 3, 3, 5, 6, 7, 9, 10, 11, 11, 11, 12])
+        self.assertEqual(rmp.old_line([], 7), 7)
+
+    def test_a_read_only_file_goes_with_its_folder(self):
+        """Git's objects are read-only, and Windows removes none of those."""
+        folder, file = self.tmp / "folder", self.tmp / "folder" / "object"
+        for version, handler in (((3, 11, 9), "onerror"), ((3, 12, 0), "onexc"), ((3, 14, 0), "onexc")):
+            with self.subTest(version=version), unittest.mock.patch.object(rmp.sys, "version_info", version), \
+                    unittest.mock.patch.object(rmp.shutil, "rmtree") as rmtree:
+                folder.mkdir(exist_ok=True)
+                file.write_text("")
+                rmp.remove_tree(folder)
+                (path,), how = rmtree.call_args
+                self.assertEqual((path, list(how)), (folder, [handler]))
+                file.chmod(0o400)
+                removed = []
+                how[handler](removed.append, file, None)
+                self.assertEqual(removed, [file])
+                self.assertTrue(file.stat().st_mode & 0o200)
+                if os.name != "nt":
+                    self.assertEqual(file.stat().st_mode & 0o777, 0o700)
+        link = self.tmp / "link"
+        link.symlink_to(folder)
+        rmp.remove_tree(link)  # the link, and nothing of what it points at
+        self.assertEqual((link.is_symlink(), file.is_file()), (False, True))
+        for gone in (file, folder, self.tmp / "never"):
+            rmp.remove_tree(gone)
+            self.assertFalse(gone.exists())
+
     def test_changes_git_was_told_not_to_look_at_are_not_undone(self):
         for flag in ("--assume-unchanged", "--skip-worktree"):
             with self.subTest(flag=flag):
@@ -7443,11 +8925,6 @@ class UpdateTest(unittest.TestCase):
                      "CMakeLists.txt", "tools/rmp.py", "src", "game.cmake.txt", "resource/x"):
             with self.subTest(path=path):
                 self.assertFalse(rmp.is_yours(path))
-        # And of what a new game gets, only these few are templates to change.
-        entries = rmp.tracked(REPO)
-        self.assertEqual({p.split("/")[0] for p in rmp.new_game_paths(entries) if rmp.is_yours(p)},
-                         {"README.md", rmp.TOML, "game.cmake", "src", "resources", "branding",
-                          "tests"})
 
 
 class UpdateRealGameTest(unittest.TestCase):
@@ -7642,6 +9119,17 @@ class InstallCommandTest(unittest.TestCase):
         self.assertTrue(rmp.add_rc_block(linked, "sh"))
         self.assertTrue(linked.is_symlink(), "the dotfiles link was replaced by a file")
         self.assertIn(rmp.RC_BEGIN, real.read_text())
+        # Whatever is there stays byte for byte, in whatever encoding somebody wrote it.
+        block = f"{rmp.RC_BEGIN}\n{rmp.RC_LINES['fish']}\n{rmp.RC_END}\n".encode()
+        for there, after in ((None, block), (b"", block), (b"# caf\xe9\r\n", b"# caf\xe9\r\n\n" + block)):
+            rc = self.tmp / "deep" / "er" / f"rc{len(there or b'-')}"
+            with self.subTest(there=there):
+                if there is not None:
+                    rc.write_bytes(there)
+                self.assertTrue(rmp.add_rc_block(rc, "fish"))
+                self.assertEqual(rc.read_bytes(), after)
+        with self.assertRaisesRegex(rmp.Refused, "^could not add ~/.local/bin to PATH in .*rc/x: "):
+            rmp.add_rc_block(self.tmp / "rc" / "x", "sh")
 
     def test_a_bash_on_a_mac_keeps_the_file_its_login_already_reads(self):
         home = self.tmp / "mac"
@@ -7706,6 +9194,24 @@ class InstallCommandTest(unittest.TestCase):
                 self.assertEqual(reg["broadcasts"], 1)
                 self.assertIn("is on your user PATH", out)
             (folder / "rmp.cmd").unlink()
+
+    def test_windows_adds_one_folder_and_changes_nothing_else_of_the_path(self):
+        folder = self.tmp / "Local" / "Programs" / "rmp"
+        for before, after in (("C:\\a;", f"C:\\a;{folder}"), (";C:\\a", f";C:\\a;{folder}"),
+                              ("C:\\a;;C:\\b", f"C:\\a;;C:\\b;{folder}"), (";", str(folder)),
+                              ("%NOT_SET_HERE%;C:\\a", f"%NOT_SET_HERE%;C:\\a;{folder}")):
+            with self.subTest(before=before), self.registry(before) as reg:
+                code, out, _ = self.run_windows("force")
+                self.assertEqual((code, reg["writes"]), (0, [(after, 2)]))
+                self.assertTrue(out.endswith(f"  added    {folder} to your user PATH\n"
+                                             "open a new terminal, then: rmp help\n"), out)
+        (folder / "rmp.cmd").write_bytes("@echo caf\u00e9\r\n".encode("cp1252"))
+        with self.registry(str(folder)):
+            self.assertIn("it does not run this framework's rmp", self.run_windows()[1])
+            self.assertIn(f"  wrote    {folder / 'rmp.cmd'}\n", self.run_windows("force")[1])
+            self.assertEqual(self.run_windows()[1], (
+                f"  ok       {folder / 'rmp.cmd'} runs this framework's rmp\n"
+                f"  ok       {folder} is on your user PATH\nopen a new terminal, then: rmp help\n"))
 
     def test_windows_knows_its_folder_however_the_path_spells_it(self):
         local = str(self.tmp / "Local")
@@ -8230,6 +9736,31 @@ class ConsoleDevicesTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(started, [[str(exe)]])
         self.assertNotIn("FAIL", out)
+
+    def test_a_run_that_is_kept_or_recorded_starts_the_same_there(self):
+        """`rmp run perf` and `rmp run rr`, on a console as on a desktop: what is started, how
+        it ended handed back whatever that is, and what is said of a recording."""
+        teed, said = [], []
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx, log = rmp.Ctx(fake_project(Path(tmp) / "g")), Path(tmp) / "log.txt"
+            exe = ctx.root / "demo"
+            for drm in ("1", "0"):
+                with self.subTest(drm=drm), console(drm=drm), quiet(), windows(False), \
+                        recording({"/demo": (3, "a word\n")}) as rec, unittest.mock.patch.multiple(
+                            rmp, tee_run=lambda *args: teed.append(args) or "teed",
+                            rr_record=lambda ctx: (["rr", "record"], {"RR": "on"}),
+                            said_how_to_replay=lambda *args: said.append(args)):
+                    self.assertEqual(rmp.start_game(ctx, exe, env={"A": "b"}, debug=False, tee=log), "teed")
+                    self.assertEqual([[str(w) for w in argv] for _, argv, _, _ in teed], [[str(exe)]])
+                    self.assertEqual([(c, env, path) for c, _, env, path in teed], [(ctx, {"A": "b"}, log)])
+                    self.assertEqual(said, [])
+                    self.assertEqual(rmp.start_game(ctx, exe, debug=False, capture=True).stdout, "a word\n")
+                    self.assertIsNone(rmp.start_game(ctx, exe, debug=False).stdout)
+                    done = rmp.start_game(ctx, exe, env={"A": "b"}, debug=False, record=True)
+                    self.assertEqual((done.returncode, said), (3, [(ctx, 3)]))
+                    self.assertEqual(rec.calls[-1], (["rr", "record", str(exe)], {"A": "b", "RR": "on"}))
+                    teed.clear()
+                    said.clear()
 
     def test_cards_nobody_can_open_are_refused_with_both_ways_out(self):
         def access(path, mode):

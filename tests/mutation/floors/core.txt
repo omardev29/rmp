@@ -1,11 +1,34 @@
 # The small ones: globals, report_once, ads' stub (package P6).
 kind     cxx
 sources  src/rmp/app/global.cpp src/rmp/app/report.cpp src/rmp/ads/ads.cpp
-tests    unit_test -tse=*device*
+# Without the cases that time themselves, as object's and collision's: a busy machine
+# fails them with the program as it was, and on 2026-12-20 GitHub's runner killed a
+# mutant that changes nothing (r.window's, in app).
+tests    unit_test -tse=*device* -tce=*cheap,*fraction?of?a?frame,*four?times?the?objects*,*in?a?moment,*a?bounded?frame*,*replaced?by?the?wrong?type*
 tests    property_test -sf=*core_prop.cpp
 # Measured by the weekly run 43890582535 (9f6652d), the first that finished
 # this shard: 22 of 35, 62.86 %. Every earlier one lost GitHub's runner here -- the
 # canaries' and the crashed mutants' cores, piped to the runner's
 # systemd-coredump, which a core limit of 0 does not stop and 1 byte does
 # (tools/mutation.sh, bounded()).
-floor    60
+#
+# 2026-12-23, in the image: 27 of 27, 100 %, of 37 mutants. The other ten no test can
+# tell from the program, below. Three that no test asked about have theirs now: what
+# strict says before it stops and that it stops the program, the texts' hooks, a
+# registry an earlier shutdown drained.
+floor    100
+# Off Android the ads are thirdparty/raymob/admob.h's stubs: an empty body to call,
+# or `return false` -- and Mull's 42 in place of a bool reads as false (app.txt says how).
+equivalent cxx_remove_void_call:src/rmp/ads/ads.cpp:31 `void request_interstitial() { ::RequestInterstitialAd(); }` the stub of RequestInterstitialAd() is empty
+equivalent cxx_remove_void_call:src/rmp/ads/ads.cpp:28 `void show_interstitial() { ::ShowInterstitialAd(); }` the stub of ShowInterstitialAd() is empty
+equivalent cxx_remove_void_call:src/rmp/ads/ads.cpp:27 `void request_rewarded() { ::RequestRewardedAd(); }` the stub of RequestRewardedAd() is empty
+equivalent cxx_remove_void_call:src/rmp/ads/ads.cpp:24 `void show_rewarded() { ::ShowRewardedAd(); }` the stub of ShowRewardedAd() is empty
+equivalent cxx_replace_scalar_call:src/rmp/ads/ads.cpp:40 `bool is_interstitial_loaded() { return ::IsInterstitialAdLoaded(); }` the stub returns false, and 42 as a bool is false
+equivalent cxx_replace_scalar_call:src/rmp/ads/ads.cpp:36 `bool is_rewarded_loaded() { return ::IsRewardedAdLoaded(); }` the stub returns false, and 42 as a bool is false
+equivalent cxx_replace_scalar_call:src/rmp/ads/ads.cpp:36 `bool take_reward_earned() { return ::TakeRewardEarned(); }` the stub returns false, and 42 as a bool is false
+equivalent cxx_assign_const:src/rmp/app/global.cpp:24 `registry.shutting_down = false;` shutting_down = false stored as i8 42, read as false
+# The call removed is the destructor of the temporary push_back() moved from, which has
+# nothing left to free. Without push_back() itself, taken out by hand, seven of the
+# globals' eight cases fail, and eight of report_once's.
+equivalent cxx_remove_void_call:src/rmp/app/global.cpp:1 `registry.globals.push_back(Global{ std::move(instance), forget });` ~Global() of the moved-from temporary
+equivalent cxx_remove_void_call:src/rmp/app/report.cpp:1 `reports.seen.push_back(Seen{ site, std::string(key) });` ~Seen() of the moved-from temporary

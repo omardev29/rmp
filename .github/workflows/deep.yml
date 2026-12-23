@@ -280,7 +280,9 @@ jobs:
     needs: plan
     if: needs.plan.outputs.mode == 'weekly' && needs.plan.outputs.modules != '[]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    # Past the script's own limit, which is the one that says a module was cut
+    # (MUTATION_LIMIT, tools/ci/nightly.sh).
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       max-parallel: 7
@@ -318,6 +320,7 @@ jobs:
           name: mutation-${{ matrix.module }}
           path: |
             build/mutation/run.log
+            build/mutation/survivors.txt
             build/mutation/*/report/
           if-no-files-found: ignore
 

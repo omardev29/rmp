@@ -771,6 +771,31 @@ class BuildFilesTest(unittest.TestCase):
             self.assertEqual(props.get(key), value, key)
         self.assertEqual(set(props), set(self.reference_keys()), "a key that was not written")
 
+    def test_each_switch_of_android_is_its_own_property(self):
+        """On alone, one after another: a property that followed its neighbour's switch
+        would be on with it, and none is anything but true or false."""
+        switches = {
+            ("gradle_offline",): {"gradle.offline"},
+            ("display", "keep_on"): {"display.keep_on"},
+            ("display", "immersive"): {"display.immersive"},
+            ("display", "into_cutout"): {"display.into_cutout"},
+            ("permissions", "internet"): {"permissions.internet"},
+            ("permissions", "vibration"): {"permissions.vibration"},
+            ("features", "gyroscope"): {"requirements.gyroscope"},
+            ("features", "accelerometer"): {"requirements.accelerometer"},
+            # Ads load nothing without the network, whatever the .toml says of it.
+            ("admob", "enabled"): {"admob.enabled", "permissions.internet"},
+        }
+        names = set().union(*switches.values())
+        for path, on in switches.items():
+            cfg = base_config()
+            for other in switches:
+                put(cfg, ("android", *other), other == path)
+            props = java_properties(generate(cfg)["raymob/generated.properties"].encode("utf-8"))
+            with self.subTest(on=".".join(path)):
+                self.assertEqual({name: props[name] for name in names},
+                                 {name: "true" if name in on else "false" for name in names})
+
     @classmethod
     def reference_keys(cls):
         if not hasattr(cls, "_keys"):

@@ -1,6 +1,7 @@
 # rmp::ecs: the instanced crowd's fallback, the grid over a game's own boxes
 # and move_box() through the map. Measured in the image, 2026-12-20, on the
-# pull request that brought it: 366 of 568, 64.44%. Most of what survives is
+# pull request that brought it: 366 of 568, 64.44%; on GitHub's runner on
+# 2026-12-23, 378 of 562, 67.26%. Most of what survives is
 # the drawing (no OpenGL here) and the grid's speed -- a cell size or a
 # fallback to the loop that changes how much work is done and not the pairs. The instanced draw call itself is OpenGL,
 # which no mutation run has (RMP_COVERAGE_OFF in ecs.cpp says the same): its
@@ -10,4 +11,4 @@ kind     cxx
 sources  src/rmp/ecs/ecs.cpp
 tests    unit_test -ts=ecs*
 tests    property_test -ts=*ecs
-floor    60
+floor    65

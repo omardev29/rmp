@@ -22,15 +22,21 @@
 #include <rmp/object.h> // rmp::Callback
 #include <rmp/scene.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdarg>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <random>
 #include <vector>
 #include <string>
 #include <limits>
 #include <optional>
+#include <span>
 #include <sstream>
 
 namespace {
@@ -555,6 +561,24 @@ TEST_SUITE("app: the vsync watch") {
         CHECK(rmp::app::detail::vsync_cap(half, 60) == 0);
     }
 
+    TEST_CASE("the median is of the frames handed over, in whatever order they came") {
+        // Sixteen fast of thirty-one, and a slow one in the middle of the list.
+        std::vector<float> mixed(31, 0.002F);
+        for (std::size_t i = 8; i < 23; ++i) mixed[i] = 0.04F;
+        CHECK(rmp::app::detail::vsync_cap(mixed, 60) == 60);
+        // Fewer: those, and not what lies after them.
+        std::vector<float> few(31, 0.002F);
+        std::ranges::fill_n(few.begin(), 5, 0.04F);
+        CHECK(rmp::app::detail::vsync_cap(std::span(few).first(5), 60) == 0);
+        CHECK(rmp::app::detail::vsync_cap(std::span(few).last(1), 60) == 60);
+        // More: the first thirty-one.
+        std::vector<float> many(40, 0.002F);
+        std::ranges::fill_n(many.begin(), 16, 0.04F);
+        CHECK(rmp::app::detail::vsync_cap(many, 60) == 0);
+        // A clock too coarse to see a frame is a screen nobody waits for.
+        CHECK(rmp::app::detail::vsync_cap(std::vector<float>(31, 0.0F), 60) == 60);
+    }
+
     TEST_CASE("the median decides, not a few frames either way") {
         std::vector<float> mostly_paced(31, 1.0F / 60);
         for (int i = 0; i < 15; ++i) mostly_paced[static_cast<std::size_t>(i)] = 0.001F;
@@ -587,6 +611,24 @@ TEST_SUITE("app: the vsync watch") {
         CHECK(rmp::app::detail::vsync_capped() == 60);
         draw_frames(WATCHED_FRAMES * 3); // decided: it never asks again
         CHECK(w.caps.size() == 1);
+    }
+
+    TEST_CASE("the cap is said once, with how fast the frames came") {
+        static std::vector<std::string> said;
+        said.clear();
+        OnScreen w;
+        w.frame = 0.0015F;
+        // NOLINTNEXTLINE(custom-rmp-raw-pointer): raylib's TraceLogCallback, a C signature
+        SetTraceLogCallback([](const int level, const char *text, va_list args) {
+            std::array<char, 512> line{};
+            std::vsnprintf(line.data(), line.size(), text, args);
+            if (level == LOG_WARNING) said.emplace_back(line.data());
+        });
+        draw_frames(WATCHED_FRAMES * 3);
+        SetTraceLogCallback(nullptr);
+        REQUIRE(said.size() == 1);
+        CHECK(said[0].find("every 1.50 ms on a 60 Hz screen") != std::string::npos);
+        CHECK(said[0].ends_with("Capped at 60 frames a second."));
     }
 
     TEST_CASE("a game the screen paces is left alone, and stays left alone") {
@@ -706,8 +748,12 @@ struct Recorded {
 
     double now = 0;
     unsigned samples = 0;
+    // Of this run alone: mutation testing starts this program several times at once, and
+    // one run read another's record.
     std::string path =
-        (std::filesystem::temp_directory_path() / "rmp_clock_test_frames.txt").string();
+        (std::filesystem::temp_directory_path() /
+         ("rmp_clock_test_" + std::to_string(std::random_device{}()) + ".txt"))
+            .string();
 };
 
 // A texture in the resource table, made here and never uploaded.
@@ -763,6 +809,7 @@ TEST_SUITE("app: the frame record") {
               "12.5000 3 300 1 30 1\n12.5000 4 400 1 40 1\n");
         // Written once: the record is over.
         CHECK(rmp::app::detail::recorded_frames().empty());
+        CHECK(rmp::app::detail::recorded_samples().empty());
         std::filesystem::remove(path);
         CHECK(rmp::app::detail::end_frame_record());
         CHECK_FALSE(std::filesystem::exists(path));
@@ -807,6 +854,16 @@ TEST_SUITE("app: the frame record") {
               std::string::npos);
     }
 
+    TEST_CASE_FIXTURE(Recorded, "of two as heavy, the one seen first is named") {
+        rmp::app::detail::begin_frame_record(path);
+        rmp::Texture held = held_texture("first.png", 16, 16);
+        draw_at(1.0);
+        held = held_texture("second.png", 16, 16);
+        draw_at(1.016);
+        CHECK(rmp::app::detail::end_frame_record());
+        CHECK(written().find("\nlargest 16 16 1024 first.png\n") != std::string::npos);
+    }
+
     TEST_CASE_FIXTURE(Recorded, "a line break in a name does not end its line") {
         rmp::app::detail::begin_frame_record(path);
         const rmp::Texture odd = held_texture("two\nlines\r.png", 4, 4);
@@ -828,6 +885,7 @@ TEST_SUITE("app: the frame record") {
         // batch to count, and run no scene.
         CHECK(kept[0].draws == 0);
         CHECK(kept[0].vertices == 0);
+        CHECK(kept[0].flushes == 0);
         CHECK(kept[0].objects == rmp::objects::detail::held_count());
         CHECK(kept[0].scenes == rmp::Scene::depth());
     }
@@ -837,8 +895,34 @@ TEST_SUITE("app: the frame record") {
         draw_at(1.0);
         draw_at(1.016);
         CHECK(rmp::app::detail::recorded_frames().empty());
+        CHECK(samples == 0); // and nobody is asked what a frame drew
         CHECK(rmp::app::detail::end_frame_record());
         CHECK_FALSE(std::filesystem::exists(path));
+    }
+
+    TEST_CASE_FIXTURE(Recorded, "a record begun again starts empty") {
+        rmp::app::detail::begin_frame_record(path);
+        draw_at(1.0);
+        draw_at(1.016);
+        rmp::app::detail::begin_frame_record(path);
+        CHECK(rmp::app::detail::recorded_frames().empty());
+        CHECK(rmp::app::detail::recorded_samples().empty());
+    }
+
+    TEST_CASE_FIXTURE(Recorded, "with nobody's clock the frames are timed by raylib's") {
+        rmp::app::detail::set_clock_provider({}, {});
+        const double before = GetTime();
+        rmp::app::detail::begin_frame_record(path);
+        rmp::app::detail::frame_drawn();
+        rmp::app::detail::frame_drawn();
+        const auto timed = rmp::app::detail::recorded_frames();
+        if (before > 0) { // the headless platform's goes on with no window open
+            REQUIRE(timed.size() == 1);
+            CHECK(timed[0] > 0);
+            CHECK(timed[0] <= static_cast<float>(GetTime() - before));
+        } else { // and GLFW's stands at 0: no frame is timed by it
+            CHECK(timed.empty());
+        }
     }
 
     TEST_CASE_FIXTURE(Recorded,

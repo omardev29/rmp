@@ -763,6 +763,7 @@ void reset_for_tests() {
     lang.chosen = false;
     lang.persist = false;
     lang.test_locale.reset();
+    lang.joined = false; // the next text fills the frame's hooks again
     lang.watched.clear();
     lang.missing.clear();
     lang.font.clear();

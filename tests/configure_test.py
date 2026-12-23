@@ -231,9 +231,14 @@ class ConfigureVersionTest(unittest.TestCase):
         self.assertEqual(cfgmod.resolve_version(), ("0.0.0-dev", 1))
 
     def test_branch_push_is_dev(self):
-        os.environ["GITHUB_REF_TYPE"] = "branch"
-        os.environ["GITHUB_REF_NAME"] = "main"
-        self.assertEqual(cfgmod.resolve_version(), ("0.0.0-dev", 1))
+        # One named like a release too, and neither says anything of it.
+        cfgmod._warnings.clear()
+        for name in ("main", "v1.2.3", "1.2.3"):
+            os.environ["GITHUB_REF_TYPE"] = "branch"
+            os.environ["GITHUB_REF_NAME"] = name
+            with self.subTest(branch=name), quiet():
+                self.assertEqual(cfgmod.resolve_version(), ("0.0.0-dev", 1))
+        self.assertEqual(cfgmod._warnings, [])
 
     def test_plain_versions(self):
         self.assertEqual(self.at_tag("v1.2.3"), ("1.2.3", 1_002_003))
@@ -276,18 +281,31 @@ class ConfigureVersionTest(unittest.TestCase):
 
     def test_malformed_tags_are_rejected_rather_than_guessed(self):
         for tag in ("v1.2", "v1", "vX.Y.Z", "v1.2.3-", "v 1.2.3", "v1.2.3 "):
-            with self.subTest(tag=tag), self.assertRaises(cfgmod.ConfigError):
-                self.at_tag(tag)
+            with self.subTest(tag=tag):
+                with self.assertRaises(cfgmod.ConfigError) as caught:
+                    self.at_tag(tag)
+                # Its last line is what the author copies to take the tag back.
+                self.assertEqual(str(caught.exception).splitlines(), [
+                    f"tag {tag!r} is not vMAJOR.MINOR.PATCH in ASCII digits (optionally -rc1 / +build).",
+                    "Releases take their version from the tag and there is no fallback that would "
+                    "not be a lie.",
+                    f"Delete the tag and re-tag: git tag -d {tag} && git push origin :refs/tags/{tag}"])
 
     def test_components_over_999_are_rejected(self):
         """Above 999 the packing stops being monotonic, so it is refused."""
         for tag in ("v1.1000.0", "v1.0.1000"):
-            with self.subTest(tag=tag), self.assertRaises(cfgmod.ConfigError):
-                self.at_tag(tag)
+            with self.subTest(tag=tag):
+                with self.assertRaises(cfgmod.ConfigError) as caught:
+                    self.at_tag(tag)
+                self.assertEqual(str(caught.exception), f"tag {tag!r}: minor and patch must each stay "
+                                 "below 1000 so the Android versionCode stays monotonic.")
 
     def test_tag_without_v_falls_back_and_says_so(self):
+        cfgmod._warnings.clear()
         with quiet():
             self.assertEqual(self.at_tag("1.2.3"), ("0.0.0-dev", 1))
+        self.assertEqual(cfgmod._warnings,
+                         ["tag '1.2.3' does not start with 'v'; using 0.0.0-dev."])
 
     def test_digits_are_ascii(self):
         """`\\d` is any Unicode digit: v١.٢.٣ (Arabic-Indic) was version
@@ -519,6 +537,20 @@ class ConfigureUpxTest(unittest.TestCase):
         cfg = base_config(upx={"enabled": enabled, "disabled": disabled or [],
                                "max_size_mb": cfgmod.DEFAULTS["upx"]["max_size_mb"]})
         return cfgmod.expand_upx(cfg, targets if targets is not None else self.all_targets())
+
+    def test_a_name_it_does_not_take_is_said_with_its_key_and_what_to_do(self):
+        known = ", ".join(sorted({*cfgmod.UPX_GROUPS, *cfgmod.UPX_TARGETS}))
+        for lists, key in ((lambda name: ([name], []), "enabled"),
+                           (lambda name: ([], [name]), "disabled")):
+            for name, says in (
+                    ("nope", f"unknown target or group 'nope'.\nKnown: {known}"),
+                    ("macos", "'macos' cannot be compressed \u2014 the binary is code-signed; "
+                     "compressing it breaks the signature.\n"
+                     "Remove it; there is no setting that makes it work.")):
+                with self.subTest(key=key, name=name):
+                    with self.assertRaises(cfgmod.ConfigError) as caught:
+                        self.upx(*lists(name))
+                    self.assertEqual(str(caught.exception), f"[upx] {key}: {says}")
 
     def test_the_default_is_linux_only(self):
         self.assertEqual(self.upx(["linux-x64-glibc", "linux-arm64-glibc"]), ["linux-x64-glibc", "linux-arm64-glibc"])
@@ -3390,6 +3422,55 @@ class ConfigureRaylibFlagsTest(unittest.TestCase):
         self.assertEqual(len(defs), len(parsed) + 1)
         self.assertGreater(len(parsed), 40, "config.h should define far more than a handful")
 
+    @contextlib.contextmanager
+    def raylib_of(self, header: str | None):
+        """A tree whose raylib has this config.h, and none with None."""
+        original = cfgmod.REPO
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "thirdparty" / "raylib" / "src"
+            source.mkdir(parents=True)
+            if header is not None:
+                (source / "config.h").write_bytes(header.encode() + b"// \xff\n")
+            cfgmod.REPO = Path(tmp)
+            try:
+                yield source / "config.h"
+            finally:
+                cfgmod.REPO = original
+
+    BEGIN, END = "#if !defined(EXTERNAL_CONFIG_FLAGS)\n", "#endif // !EXTERNAL_CONFIG_FLAGS\n"
+    MODULES = "".join(f"#define {flag} 1\n" for flag in cfgmod.MODULE_FLAG.values())
+
+    def test_what_is_read_is_what_the_guard_holds(self):
+        header = ("#define SUPPORT_BEFORE 1\n" + self.BEGIN + self.MODULES
+                  + "    // #define SUPPORT_COMMENTED 1\n#if 1\n"
+                    "    #define SUPPORT_OFF\t0   // off\n#define RL_low_Case9  -12\n#endif\n"
+                  + self.END + "#define SUPPORT_AFTER 1\n" + self.BEGIN + "#define TWICE 1\n" + self.END)
+        with self.raylib_of(header):
+            self.assertEqual(cfgmod.parse_raylib_config(),
+                             {**dict.fromkeys(cfgmod.MODULE_FLAG.values(), 1), "SUPPORT_OFF": 0,
+                              "RL_low_Case9": -12})
+
+    def test_a_config_it_cannot_carry_over_is_refused_in_words(self):
+        """Each of these would turn a feature of raylib off without a word."""
+        moved = "raylib's layout changed; tools/configure.py needs updating."
+        guard = f"could not find the EXTERNAL_CONFIG_FLAGS guard in raylib's config.h. {moved}"
+        first, *rest = cfgmod.MODULE_FLAG.values()
+        without = "".join(f"#define {flag} 1\n" for flag in rest)
+        lost = ("raylib's config.h defines values inside the EXTERNAL_CONFIG_FLAGS guard that this "
+                "generator cannot carry over as integers:\n  SUPPORT_HALF, NAME_9x, #define\n"
+                "Update tools/configure.py to pass them through, or they will be silently lost.")
+        for header, says in ((None, "@ not found (is the raylib submodule checked out?)"),
+                             ("", guard), (self.MODULES + self.END, guard),
+                             (self.BEGIN + self.MODULES, guard),
+                             (self.BEGIN + self.MODULES + "#define SUPPORT_HALF 0.5f\n"
+                              '#define NAME_9x "x"\n#define\n' + self.END, lost),
+                             (self.BEGIN + without + self.END,
+                              f"{first} not found in raylib's config.h \u2014 {moved}")):
+            with self.subTest(says=says), self.raylib_of(header) as path:
+                with self.assertRaises(cfgmod.ConfigError) as caught:
+                    cfgmod.parse_raylib_config()
+                self.assertEqual(str(caught.exception), says.replace("@", str(path)))
+
 
 class RaylibBatchTest(unittest.TestCase):
     """[raylib.batch] (Omar, 2026-12-20): rlgl's default render batch, handed
@@ -3639,9 +3720,11 @@ class ConfigureGeneratorsTest(unittest.TestCase):
         excluded = {s["path"]: s.get("excludes", []) for s in target["sources"]}
         looked_at = 0
         for folder in ("src", "include"):
-            for file in subprocess.run(["git", "ls-files", folder], cwd=REPO, check=True, text=True,
-                                       capture_output=True).stdout.splitlines():
-                if file.endswith((".c", ".cpp", ".h")):
+            # Walked, and not asked of git, which knows no file of the copy of the tree
+            # that mutation testing runs this in.
+            for path in sorted((REPO / folder).rglob("*")):
+                file = path.relative_to(REPO).as_posix()
+                if path.is_dir() or file.endswith((".c", ".cpp", ".h")):
                     continue
                 looked_at += 1
                 with self.subTest(file=file):
@@ -4226,6 +4309,23 @@ class ConfigureLangTest(unittest.TestCase):
             empty = res / "empty"
             empty.mkdir()
             self.validate(resources=empty, languages=["en", "ja"])
+
+    def test_the_tables_languages_are_read_off_their_first_line(self):
+        """The first that is neither blank nor a comment, after key and context; then a file
+        a language, each once, and neither when the .toml names none."""
+        with tempfile.TemporaryDirectory() as tmp:
+            res = Path(tmp)
+            (res / "all.tsv").write_bytes("# para qué es\n\n#\tx\ty\tz\nkey\tcontext\ten\t es \t\tpt BR\n"
+                                          "Play\t\tPlay\tJugar\t\tJogar\n".encode() + b"\xff\xfe\n")
+            (res / "one").mkdir()
+            for name in ("de.tsv", "en.tsv", "notes.txt"):
+                (res / "one" / name).write_text("")
+            for file, folder, columns in (("all.tsv", "one", ["en", "es", "pt BR", "de"]),
+                                          ("all.tsv", "", ["en", "es", "pt BR"]),
+                                          ("", "one", ["de", "en"]), ("", "", []),
+                                          ("gone.tsv", "gone", [])):
+                with self.subTest(file=file, folder=folder):
+                    self.assertEqual(cfgmod.lang_columns(res, file, folder), columns)
 
     def test_it_reaches_the_header(self):
         with generated_header(base_config(lang={"languages": ["en", "es"],
@@ -5841,6 +5941,35 @@ class ConfigureMessagesSayWhatHappenedTest(unittest.TestCase):
                 with self.assertRaises(cfgmod.ConfigError) as caught, quiet():
                     cfgmod.validate(cfg, False)
                 self.assertIn(named, str(caught.exception))
+
+    def test_an_id_says_what_it_does_not_take_and_what_to_write(self):
+        """Word for word, on both platforms. `com.my_game.app` in [ios] was still answered
+        with "it needs at least one dot", which it has two of."""
+        shape = ("It needs at least one dot and each segment must start with a letter, "
+                 "e.g. com.yourname.yourgame.")
+        android = "is not a valid Android application id."
+        ios = "is not a valid bundle identifier."
+        for section, key, value, *says in (
+                ("ios", "bundle_id", "com.my_game.app", ios,
+                 "It contains '_': a bundle id takes letters, digits, '-' and '.', and nothing else.",
+                 "A '_' is fine in an Android application id and refused here: write 'com.my-game.app'.",
+                 shape),
+                ("ios", "bundle_id", "com.my game!.app", ios,
+                 "It contains ' ', '!': a bundle id takes letters, digits, '-' and '.', and nothing else.",
+                 shape),
+                ("ios", "bundle_id", "com.2d.app", ios, shape),
+                ("android", "application_id", "com.my-game.app", android,
+                 "It contains '-': an Android id takes letters, digits, '_' and '.', and nothing else.",
+                 "A '-' is fine in an iOS bundle id and refused here: write 'com.my_game.app'.", shape),
+                ("android", "application_id", "mygame", android, shape)):
+            with self.subTest(value=value, section=section):
+                cfg = base_config()
+                cfg[section][key] = value
+                with self.assertRaises(cfgmod.ConfigError) as caught, quiet():
+                    cfgmod.validate(cfg, False)
+                says[0] = f"[{section}] {key} = {value!r} {says[0]}"
+                self.assertEqual(str(caught.exception).splitlines(), says)
+                self.assertIsNotNone(cfgmod.locate_from(caught.exception))
 
     def test_the_pillow_warning_names_the_configured_icon(self):
         """It said resources/icon.png whatever [icon] source said -- and the
@@ -7699,6 +7828,240 @@ class MacosAutoLinkerTest(unittest.TestCase):
         self.assertIn("[dev] linker: lld", self.configure("lld", apple=True))
 
 
+@unittest.skipIf(os.name == "nt", "the programs it makes up are a line of sh")
+class DevToolsAsCmakeReadsThemTest(unittest.TestCase):
+    """[dev] compiler and [dev] linker on machines made up here: which programs are on
+    PATH, which linkers the compiler takes and which system it is. CMake reads the two
+    generated files itself, every machine in one run, with the commands that need a
+    project standing in: what add_link_options() is given, what message() says and what
+    is left in the cache are written down and compared, word for word."""
+
+    DRIVER = """
+file(WRITE "${OUT}" "")
+function(note)
+  file(APPEND "${OUT}" "${CASE}|${ARGV0}\\n")
+endfunction()
+function(message mode)
+  set(text "")
+  math(EXPR last "${ARGC} - 1")
+  foreach(i RANGE 1 ${last})
+    string(APPEND text "${ARGV${i}}")
+  endforeach()
+  note("${mode} ${text}")
+endfunction()
+function(add_link_options)
+  note("links with ${ARGV}")
+endfunction()
+function(machine CASE system id works)
+  foreach(known WIN32 MSYS CYGWIN APPLE)
+    unset(${known})
+  endforeach()
+  if(system)
+    set(${system} 1)
+  endif()
+  set(CMAKE_C_COMPILER_ID "${id}")
+  set(ENV{PATH} "${ROOT}/${CASE}")
+  include("${ROOT}/generated.cmake")
+  foreach(left CMAKE_C_COMPILER CMAKE_CXX_COMPILER RMP_DEV_COMPILER)
+    if(DEFINED CACHE{${left}})
+      cmake_path(GET ${left} FILENAME name)
+      note("${left} ${name}")
+    endif()
+  endforeach()
+  get_cmake_property(cached CACHE_VARIABLES)
+  foreach(name ${cached})
+    if(name MATCHES "^(_TPL_|_rmp_ld_|_RMP_|RMP_DEV_|CMAKE_C(XX)?_COMPILER)")
+      unset(${name} CACHE)
+    endif()
+  endforeach()
+endfunction()
+"""
+    # CMake's own module links a program; this one says what the machine's compiler takes.
+    CHECK = """
+function(check_linker_flag language flag variable)
+  if("${flag}" IN_LIST works)
+    set(${variable} 1 CACHE INTERNAL "")
+  else()
+    set(${variable} "" CACHE INTERNAL "")
+  endif()
+endfunction()
+"""
+
+    def outcomes(self, generate, dev: dict, machines) -> list[list[str]]:
+        """What the file `generate` writes for [dev] does on each machine: (system, what is
+        installed, what the compiler links with, the C compiler's id)."""
+        if shutil.which("cmake") is None:
+            self.assertFalse(IN_BUILD_IMAGE, "no cmake in the build image")
+            self.skipTest("no cmake")
+        written = {}
+        with unittest.mock.patch.object(cfgmod, "write",
+                                        lambda path, text: written.setdefault(path.name, text)), quiet():
+            generate(base_config(dev=dev))
+        (text,) = written.values()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "generated.cmake").write_text(text, encoding="utf-8")
+            (root / "CheckLinkerFlag.cmake").write_text(self.CHECK)
+            calls = []
+            for i, (system, installed, works, compiler) in enumerate(machines):
+                (root / str(i)).mkdir()
+                for name in installed.split():
+                    (root / str(i) / name).write_text("#!/bin/sh\n")
+                    (root / str(i) / name).chmod(0o755)
+                flags = ";".join(f"-fuse-ld={name}" for name in works.split())
+                calls.append(f'machine({i} "{system}" "{compiler}" "{flags}")')
+            # Under the policies of the project that includes them, and not of a script
+            # that asks for none: CMake 3.30 does not even know IN_LIST there.
+            (policies,) = re.findall(r"(?m)^cmake_minimum_required\(.*\)$",
+                                     (REPO / "CMakeLists.txt").read_text())
+            (root / "driver.cmake").write_text(policies + self.DRIVER + "\n".join(calls) + "\n")
+            got = subprocess.run([shutil.which("cmake"), f"-DROOT={root.as_posix()}",
+                                  f"-DOUT={(root / 'out').as_posix()}",
+                                  f"-DCMAKE_MODULE_PATH={root.as_posix()}", "-P",
+                                  str(root / "driver.cmake")],
+                                 capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            self.assertEqual((got.returncode, got.stderr), (0, ""))
+            said = [line.split("|", 1) for line in (root / "out").read_text().splitlines()]
+        return [[text for case, text in said if case == str(i)] for i in range(len(machines))]
+
+    EVERY = "clang clang++ gcc g++ x86_64-w64-mingw32-gcc x86_64-w64-mingw32-g++ cl clang-cl"
+
+    def test_each_compiler_is_the_one_its_name_says(self):
+        def taken(c, cxx):
+            return [f"CMAKE_C_COMPILER {c}", f"CMAKE_CXX_COMPILER {cxx}", f"RMP_DEV_COMPILER {c}"]
+        def missing(compiler):
+            return [f"STATUS [dev] compiler = {compiler} requested but not found; "
+                    "using the system default"]
+        mingw = "x86_64-w64-mingw32-"
+        for compiler, *machines in (
+                ("clang", ("", self.EVERY, taken("clang", "clang++")),
+                 ("APPLE", self.EVERY, taken("clang", "clang++")),
+                 ("", "clang gcc g++", missing("clang")), ("", "clang++ gcc g++", missing("clang"))),
+                ("gcc", ("", self.EVERY, taken("gcc", "g++")), ("", "clang clang++", missing("gcc"))),
+                # A stray gcc from Git for Windows' shell is not it while MSYS2's is there.
+                ("mingw", ("WIN32", self.EVERY, taken(f"{mingw}gcc", f"{mingw}g++")),
+                 ("MSYS", "gcc g++", taken("gcc", "g++")), ("CYGWIN", "clang clang++", missing("mingw"))),
+                ("msvc", ("WIN32", self.EVERY, taken("cl", "cl")), ("WIN32", "clang-cl", missing("msvc"))),
+                ("clang-cl", ("WIN32", self.EVERY, taken("clang-cl", "clang-cl")),
+                 ("WIN32", "cl clang", missing("clang-cl"))),
+                ("default", ("", self.EVERY, []), ("WIN32", self.EVERY, []))):
+            got = self.outcomes(cfgmod.gen_dev_toolchain, {"compiler": compiler, "c_compiler": "same"},
+                                [(system, installed, "", "GNU") for system, installed, _ in machines])
+            for (system, installed, wanted), said in zip(machines, got):
+                with self.subTest(compiler=compiler, system=system or "Linux", installed=installed):
+                    self.assertEqual(said, wanted)
+
+    def test_a_windows_compiler_stops_the_configure_anywhere_else(self):
+        for compiler in sorted(cfgmod.WINDOWS_COMPILERS):
+            for said in self.outcomes(cfgmod.gen_dev_toolchain,
+                                      {"compiler": compiler, "c_compiler": "same"},
+                                      [("", self.EVERY, "", "GNU"), ("APPLE", self.EVERY, "", "GNU")]):
+                with self.subTest(compiler=compiler):
+                    self.assertEqual(said[0], f"FATAL_ERROR [dev] compiler = {compiler} only makes "
+                                     "sense on Windows. On this platform use clang, gcc or default.")
+
+    def test_each_linker_is_one_that_is_there_and_links(self):
+        default = ["STATUS [dev] linker: the platform default"]
+        slow = ["STATUS [dev] linker: the platform default (no faster one usable here)"]
+        def taken(name):
+            return [f"links with -fuse-ld={name}", f"STATUS [dev] linker: {name}"]
+        def refused(name):
+            return [f'WARNING [dev] linker = "{name}" was asked for and this toolchain cannot use it '
+                    "\u2014 either it is not installed, or -fuse-ld does not reach it (GCC needs an "
+                    "ld.lld on PATH, not just lld). Falling back to the platform default. Set [dev] "
+                    'linker = "auto" to stop being asked about it.']
+        both = "mold lld"
+        for linker, *machines in (
+                ("auto", ("", both, both, taken("mold")), ("", both, "lld", taken("lld")),
+                 ("", "lld", both, taken("lld")), ("", "", both, slow), ("", both, "", slow),
+                 # mold links ELF and nothing else, and Apple's ld is kept on macOS.
+                 ("WIN32", both, both, taken("lld")), ("MSYS", both, both, taken("lld")),
+                 ("CYGWIN", both, both, taken("lld")), ("APPLE", both, both, slow)),
+                ("mold", ("", both, both, taken("mold")), ("", both, "lld", refused("mold")),
+                 ("", "lld", both, refused("mold")), ("APPLE", both, both, refused("mold"))),
+                ("lld", ("", both, both, taken("lld")), ("APPLE", both, both, taken("lld")),
+                 ("", "mold", both, refused("lld"))),
+                ("default", ("", both, both, default))):
+            got = self.outcomes(cfgmod.gen_dev_linker, {"linker": linker},
+                                [(system, there, links, "GNU") for system, there, links, _ in machines])
+            for (system, there, links, wanted), said in zip(machines, got):
+                with self.subTest(linker=linker, system=system or "Linux", there=there, links=links):
+                    self.assertEqual(said, wanted)
+
+    def test_the_rest_of_what_cmake_is_told_is_what_the_toml_says(self):
+        """Every variable of the other three files, read back by CMake, for two .toml that
+        agree in none of them; and the six files there are, each in its place."""
+        if shutil.which("cmake") is None:
+            self.assertFalse(IN_BUILD_IMAGE, "no cmake in the build image")
+            self.skipTest("no cmake")
+        stubs = REPO / "cmake" / "generated" / "module_stubs.c"
+        for cfg, wanted in (
+                (base_config(project={"name": "one"}, resources={"rres_password": ""},
+                             web={"memory": 64, "grow": True, "backend": "web", "threads": False},
+                             windows={"backend": "glfw"},
+                             linux={"backend": "glfw", "protocol": ["x11", "wayland"]},
+                             dialogue={"build": "auto"}, ecs={"flecs": False},
+                             dev={"check_raylib": True, "sanitize": ["address", "undefined"]},
+                             raylib={"disabled_modules": []}),
+                 ["one", "", "67108864", "1", "web", "OFF", "glfw", "glfw", "x11;wayland", "auto",
+                  "OFF", "ON", "address;undefined", ""]),
+                (base_config(project={"name": "two"}, resources={"rres_password": "a b"},
+                             web={"memory": 100, "grow": False, "backend": "rgfw", "threads": True},
+                             windows={"backend": "win32"},
+                             linux={"backend": "rgfw", "protocol": ["x11"]},
+                             dialogue={"build": "embedded"}, ecs={"flecs": True},
+                             dev={"check_raylib": False, "sanitize": []},
+                             raylib={"disabled_modules": ["raudio"]}),
+                 ["two", "a b", "104857600", "0", "rgfw", "ON", "win32", "rgfw", "x11", "embedded",
+                  "ON", "OFF", "", "@/module_stubs.c"])):
+            names = ["TEMPLATE_PROJECT_NAME", "TEMPLATE_RRES_PASSWORD", "TEMPLATE_WEB_TOTAL_MEMORY",
+                     "TEMPLATE_WEB_ALLOW_MEMORY_GROWTH", "TEMPLATE_WEB_BACKEND",
+                     "TEMPLATE_WEB_THREADS", "TEMPLATE_WINDOWS_BACKEND", "TEMPLATE_LINUX_BACKEND",
+                     "TEMPLATE_LINUX_PROTOCOLS", "TEMPLATE_DIALOGUE_BUILD", "TEMPLATE_ECS_FLECS",
+                     "TEMPLATE_DEV_CHECK_RAYLIB", "RMP_DEV_SANITIZE", "RAYLIB_STUB_SOURCES"]
+            written = {}
+            with self.subTest(name=wanted[0]), tempfile.TemporaryDirectory() as tmp, quiet(), \
+                    unittest.mock.patch.object(cfgmod, "write", written.__setitem__), \
+                    unittest.mock.patch.object(type(stubs), "unlink"):
+                cfgmod.gen_cmake(cfg)
+                kept = {path.relative_to(REPO).as_posix() for path in written} - {
+                    stubs.relative_to(REPO).as_posix()}
+                self.assertEqual(kept, {f"cmake/generated/{name}" for name in (
+                    "project.cmake", "raylib_flags.cmake", "dev_sanitize.cmake",
+                    "dev_toolchain.cmake", "dev_linker.cmake", "rmp_web_name.js")})
+                self.assertEqual(stubs in written, bool(wanted[-1]))
+                root = Path(tmp)
+                for path, text in written.items():
+                    (root / path.name).write_text(text, encoding="utf-8")
+                (root / "read.cmake").write_text(
+                    "".join(f'include("${{CMAKE_CURRENT_LIST_DIR}}/{name}.cmake")\n'
+                            for name in ("project", "raylib_flags", "dev_sanitize"))
+                    + "get_cmake_property(all VARIABLES)\nforeach(name ${all})\n"
+                    '  if(name MATCHES "^(TEMPLATE|RAYLIB|RMP)_")\n'
+                    '    file(APPEND "${CMAKE_CURRENT_LIST_DIR}/out" "${name}=${${name}}\\n")\n'
+                    "  endif()\nendforeach()\n")
+                got = subprocess.run([shutil.which("cmake"), "-P", str(root / "read.cmake")],
+                                     capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                self.assertEqual((got.returncode, got.stderr), (0, ""))
+                read = dict(line.split("=", 1) for line in (root / "out").read_text().splitlines())
+                self.assertEqual(read, {
+                    **dict(zip(names, (text.replace("@", root.as_posix()) for text in wanted))),
+                    "TEMPLATE_FLECS_ADDONS": ";".join(cfgmod.FLECS_ADDONS),
+                    "TEMPLATE_FLECS_DEBUG_ADDONS": ";".join(cfgmod.FLECS_DEBUG_ADDONS),
+                    "RAYLIB_CONFIG_DEFS": ";".join(cfgmod.raylib_defs(cfg)[0])})
+
+    def test_what_tcc_compiled_is_linked_by_gnu_ld_whatever_is_asked(self):
+        for linker in ("auto", "mold", "lld", "default"):
+            good, bad = self.outcomes(cfgmod.gen_dev_linker, {"linker": linker},
+                                      [("", "mold lld", "mold lld bfd", "TinyCC"),
+                                       ("", "mold lld", "mold lld", "TinyCC")])
+            with self.subTest(linker=linker):
+                self.assertEqual(good, ["links with -fuse-ld=bfd", "STATUS [dev] linker: bfd (GNU ld), "
+                                        "the one that links tcc's code right"])
+                self.assertEqual(bad, ["WARNING [dev] linker: GNU ld (bfd) does not link here, and "
+                                       "tcc's code links right with it only; using the platform default"])
+
+
 class ClangForMsvcAbiTest(unittest.TestCase):
     """Windows' third toolchain: clang and clang++ -- LLVM's installer, Visual
     Studio's "C++ Clang tools", what [dev] compiler = "clang" finds there --
@@ -9022,6 +9385,12 @@ class ConfigureOnlyListTest(unittest.TestCase):
                          "--only 'ios' leaves nothing to build: none of its targets are "
                          "enabled in [targets].")
 
+
+class OnlyInTheConfigJobTest(unittest.TestCase):
+    """The same list on its way there, from the dispatch box to the config job's script.
+    Apart from the class above, which mutation testing runs: there each start of
+    configure.py as a program compiles a copy of it with every mutant inside."""
+
     def test_the_workflow_input_says_a_list_is_taken(self):
         """The dispatch box is where the list is typed, so its description is
         where the syntax has to be."""
@@ -9435,6 +9804,47 @@ class ConfigureMaxDeltaTest(unittest.TestCase):
         # In the library, with the rest of the clock: src/rmp/app/clock.cpp.
         self.assertIn("RMP_MAX_DELTA", (REPO / "src" / "rmp" / "app" / "clock.cpp").read_text())
         self.assertNotIn("float step_delta()", (REPO / "src" / "rmp" / "app" / "app.cpp").read_text())
+
+
+class NumbersAtTheirLimitsTest(unittest.TestCase):
+    """The first and the last number each key takes, and the next one past either. A limit
+    that moved by one is another limit, and no other two numbers tell them apart."""
+
+    LIMITS = {
+        "window.width": (16, 16384, 1), "window.height": (16, 16384, 1), "window.fps": (0, 1000, 1),
+        "app.max_delta": (0, 1, 0.001), "input.deadzone": (0.0, 0.95, 0.001),
+        "audio.master": (0, 1, 0.001), "audio.music": (0, 1, 0.001), "audio.sfx": (0, 1, 0.001),
+        "ui.font_size": (6, 200, 1), "ui.scale": (0, 8, 0.001), "ui.max_elements": (16, 65536, 1),
+        "save.version": (1, 2_000_000_000, 1), "web.memory": (16, 4096, 1),
+        "android.min_sdk": (21, 36, 1), "upx.max_size_mb": (1, cfgmod.UPX_HARD_LIMIT_MB, 1),
+        "deploy.ssh.port": (1, 65535, 1),
+    }
+
+    def validated(self, key: str, value):
+        """What validate() says of `key` with this value, and None when it takes it."""
+        cfg = base_config()
+        *tables, name = key.split(".")
+        table = cfg
+        for part in tables:
+            table = table[part]
+        self.assertIn(name, table)
+        table[name] = value
+        try:
+            with quiet():
+                cfgmod.validate(cfg, False)
+        except cfgmod.ConfigError as refused:
+            return str(refused)
+        return None
+
+    def test_the_first_and_the_last_are_taken_and_the_next_are_not(self):
+        for key, (first, last, step) in self.LIMITS.items():
+            section, _, name = key.rpartition(".")
+            for value in (first, last):
+                with self.subTest(key=key, value=value):
+                    self.assertIsNone(self.validated(key, value))
+            for value in (first - step, last + step):
+                with self.subTest(key=key, value=value):
+                    self.assertIn(f"[{section}] {name}", self.validated(key, value) or "taken")
 
 
 class ConfigureNotANumberTest(unittest.TestCase):
@@ -10434,6 +10844,58 @@ class ConfigureLicencesTest(unittest.TestCase):
             finally:
                 cfgmod.REPO = original
 
+    def test_the_file_that_ships_word_for_word(self):
+        """A component of each kind, in a game in plain C: the framework's own part is left
+        out, and everything after it is still credited."""
+        rows = cfgmod.license_db.parse_block("""```components
+rmp   LICENSE              MIT             -          no      all  file
+port  src/rmp/port         MIT             -          no      all  file
+two   thirdparty/two       zlib|Unlicense  Unlicense  yes     all  file
+part  thirdparty/two/part  zlib            -          no      all  part-of:two
+some  thirdparty/some      MIT             -          subset  all  file
+free  thirdparty/free      Unlicense       -          no      all  upstream:https://example.com/free
+last  thirdparty/last      zlib            -          no      all  file
+```""")
+        rule = "-" * 70
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.object(cfgmod, "REPO", Path(tmp)):
+            (Path(tmp) / "LICENSE").write_text("  The game's own framework.\n\n")
+            for name in ("two/part", "some", "free", "last"):
+                (Path(tmp) / "thirdparty" / name).mkdir(parents=True)
+            for name in ("two", "some", "last"):
+                (Path(tmp) / "thirdparty" / name / "LICENSE").write_text(f"The notice of {name}.\n")
+            self.assertEqual(
+                cfgmod.licenses_text(base_config(project={"name": "demo"}), "linux", rows).splitlines(), [
+                    "Third-party licences for demo", "=" * 34, "",
+                    "This game is built on the software below. Each notice is reproduced in",
+                    "full, as its licence requires. Where the copy in this build has been",
+                    "modified, the line above its notice says so and names the file that",
+                    "lists the changes.", "",
+                    "Built on raylib (zlib/libpng) by Ramon Santamaria. This product is not",
+                    "affiliated with or endorsed by the raylib project; the copy of raylib it",
+                    "uses is modified -- see thirdparty/raylib/PATCHES.md in the source.", "",
+                    rule, "  rmp -- MIT",
+                    "  The framework this game is built on: src/rmp/ and include/rmp/ in the source.",
+                    rule, "", "  The game's own framework.", "",
+                    rule, "  two -- zlib or Unlicense (this build takes the Unlicense alternative)",
+                    "  MODIFIED for this build. See thirdparty/two/PATCHES.md in the source.",
+                    rule, "", "The notice of two.", "",
+                    rule, "  some -- MIT",
+                    "  PARTIAL copy. See thirdparty/some/PATCHES.md in the source.",
+                    rule, "", "The notice of some.", "",
+                    rule, "  free -- Unlicense", "  Unmodified copy.", rule, "",
+                    "No notice travels with this component: it is Unlicense, under which none is "
+                    "owed. Upstream: https://example.com/free", "",
+                    rule, "  last -- zlib", "  Unmodified copy.", rule, "", "The notice of last.", ""])
+            for name in ("some", "last"):
+                (Path(tmp) / "thirdparty" / name / "LICENSE").unlink()
+            with self.assertRaises(cfgmod.ConfigError) as caught:
+                cfgmod.licenses_text(base_config(), "linux", rows)
+            self.assertEqual(str(caught.exception).splitlines(), [
+                "these components have no licence text where THIRD_PARTY_LICENSES.md says it is, so "
+                "they cannot go into LICENSES.txt: thirdparty/some, thirdparty/last",
+                "Fix the evidence column, or vendor the notice."])
+
     def test_write_says_whether_it_wrote(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a" / "b.txt"
@@ -10481,14 +10943,22 @@ class ConfigureLicencesTest(unittest.TestCase):
         if fork.is_dir() and any(fork.iterdir()):
             self.skipTest("the raylib-ios submodule is checked out here")
         cfgmod._warnings.clear()
+        what = ("thirdparty/raylib-ios is empty, so the iOS LICENSES.txt cannot credit the raylib-iOS "
+                "fork it is built on. git submodule update --init thirdparty/raylib-ios")
         with self.captured_writes() as out, quiet():
-            cfgmod.gen_licenses(cfg, ["ios"])
+            stale = cfgmod.LICENSE_FILES["ios"]
+            stale.parent.mkdir(parents=True, exist_ok=True)
+            stale.write_text("an older build's")
+            self.assertIs(cfgmod.gen_licenses(cfg, ["ios"]), True)
+            self.assertFalse(stale.exists(), "a notice without the fork's was left to ship")
         self.assertNotIn("cmake/generated/ios/LICENSES.txt", out)
-        self.assertTrue(any("raylib-ios is empty" in w for w in cfgmod._warnings), cfgmod._warnings)
+        # The other families' are written all the same.
+        self.assertIn("cmake/generated/LICENSES.txt", out)
+        self.assertIn(f"{what} before building for iOS. No iOS notice was written.", cfgmod._warnings)
         cfgmod._warnings.clear()
         with self.assertRaises(cfgmod.ConfigError) as caught, self.captured_writes(), quiet():
             cfgmod.gen_licenses(cfg, ["ios"], require_notices=True)
-        self.assertIn("git submodule update --init", str(caught.exception))
+        self.assertEqual(str(caught.exception), f"{what}, or take ios out of [targets].")
         # And the iOS job is the one that asks for that.
         apple = job_code(REPO / ".github" / "workflows" / "_apple.yml", "ios")
         self.assertIn("configure.py --require-notices", apple)
@@ -10510,8 +10980,7 @@ class ConfigureLicencesTest(unittest.TestCase):
             self.assertIn("../cmake/generated/ios/LICENSES.txt", project)
         else:
             self.assertNotIn("LICENSES.txt", project)
-        # The generator knows how to reference it either way.
-        self.assertIn("cmake/generated/ios/LICENSES.txt", (REPO / "tools" / "configure.py").read_text())
+        # Where it does exist: IosProjectTest.
 
     def test_the_apk_gets_its_notice(self):
         gradle = (REPO / "raymob" / "app" / "build.gradle").read_text()
@@ -10523,6 +10992,56 @@ class ConfigureLicencesTest(unittest.TestCase):
         self.assertNotIn("unchanged", readme.split("### What we add on top of raylib")[1].split("|")[0])
         self.assertIn("thirdparty/raylib/PATCHES.md", readme)
         self.assertIn("not\naffiliated", readme.replace("is not\naffiliated", "not\naffiliated"))
+
+
+class IosProjectTest(unittest.TestCase):
+    """What only a Mac reads of ios/project.yml, and a phone shows: Apple's names for the
+    ways a game may be turned, and what is copied into the app when it is there."""
+
+    NOTICE = "cmake/generated/ios/LICENSES.txt"
+    ICON = "ios/Assets.xcassets/AppIcon.appiconset/Contents.json"
+
+    def target(self, *there, **cfg) -> dict:
+        """The game's target in the project of a tree that has the files `there`."""
+        yaml = require_yaml(self)
+        written = {}
+        with tempfile.TemporaryDirectory() as tmp, quiet(), \
+                unittest.mock.patch.object(cfgmod, "REPO", Path(tmp)), \
+                unittest.mock.patch.dict(cfgmod.LICENSE_FILES, ios=Path(tmp) / self.NOTICE), \
+                unittest.mock.patch.object(cfgmod, "write", written.__setitem__):
+            for name in there:
+                (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
+                (Path(tmp) / name).write_text("{}")
+            made = base_config(**cfg)
+            cfgmod.gen_ios_project(made)
+            self.assertEqual(list(written), [Path(tmp) / "ios" / "project.yml"])
+        (text,) = written.values()
+        return yaml.safe_load(text)["targets"][made["project"]["name"]]
+
+    def test_a_game_turns_the_ways_its_orientation_says(self):
+        portrait, left, right = (f"UIInterfaceOrientation{way}"
+                                 for way in ("Portrait", "LandscapeLeft", "LandscapeRight"))
+        for orientation, ways in (("landscape", [left, right]), ("portrait", [portrait]),
+                                  ("unspecified", [portrait, left, right])):
+            with self.subTest(orientation=orientation):
+                base = self.target(window={"orientation": orientation})["settings"]["base"]
+                self.assertEqual(
+                    base["INFOPLIST_KEY_UISupportedInterfaceOrientations"].split(), ways)
+
+    def test_the_notice_and_the_icon_are_copied_where_they_are(self):
+        code = [{"path": "../src", "excludes": ["**/*.md"]},
+                {"path": "../include", "excludes": ["**/*.md"]},
+                {"path": "../resources", "type": "folder", "buildPhase": "resources"}]
+        notice = {"path": f"../{self.NOTICE}", "buildPhase": "resources"}
+        icon = {"path": "Assets.xcassets", "buildPhase": "resources"}
+        for there, licenses, more in (((), True, []), ((self.NOTICE,), True, [notice]),
+                                      ((self.NOTICE,), False, []), ((self.ICON,), True, [icon]),
+                                      ((self.NOTICE, self.ICON), True, [notice, icon])):
+            with self.subTest(there=there, licenses=licenses):
+                target = self.target(*there, deploy={"licenses": licenses})
+                self.assertEqual(target["sources"], code + more)
+                self.assertEqual(target["settings"]["base"].get("ASSETCATALOG_COMPILER_APPICON_NAME"),
+                                 "AppIcon" if icon in more else None)
 
 
 class DocumentedTreeTest(unittest.TestCase):
@@ -11506,6 +12025,39 @@ class ConfigureEveryRejectionFiresTest(unittest.TestCase):
             cfgmod.validate(cfg, True)
         self.assertIn("refusing to build a release with placeholder identifiers",
                       str(caught.exception))
+
+    def test_a_placeholder_stops_the_release_that_would_ship_it_and_no_other(self):
+        said = {"android": "[android] application_id", "ios": "[ios] bundle_id"}
+        for target, other in (("android", "ios"), ("ios", "android")):
+            section, key = said[target][1:].split("] ")
+            cfg = base_config(targets={"enabled": [target], "disabled": []})
+            cfg[section][key] = "com.example.mygame"
+            with self.subTest(target=target):
+                with self.assertRaises(cfgmod.ConfigError) as caught, quiet():
+                    cfgmod.validate(cfg, True)
+                self.assertEqual(str(caught.exception).splitlines(), [
+                    "refusing to build a release with placeholder identifiers:",
+                    f"  {said[target]} is still the example value 'com.example.mygame'", "",
+                    "A Google Play application id is PERMANENT: once published you can never change it.",
+                    "Set real values in rmp.toml before tagging."])
+                cfg["targets"]["enabled"] = [other]
+                with quiet():
+                    cfgmod.validate(cfg, True)
+
+    def test_what_ios_does_not_take_is_said_to_who_builds_for_it(self):
+        prebuilt = "has no effect on iOS: it links the prebuilt raylib.xcframework from the pinned fork,"
+        modules = f"[raylib] disabled_modules {prebuilt} which is built without these flags."
+        batch = f"[raylib.batch] {prebuilt} whose batch is raylib's own."
+        smaller = {**cfgmod.DEFAULTS["raylib"]["batch"], "quads": 1024}
+        for target, raylib, said in (("ios", {}, []), ("ios", {"disabled_modules": ["raudio"]}, [modules]),
+                                     ("ios", {"batch": smaller}, [batch]),
+                                     ("linux-x64-glibc", {"disabled_modules": ["raudio"]}, []),
+                                     ("linux-x64-glibc", {"batch": smaller}, [])):
+            with self.subTest(target=target, raylib=raylib), quiet():
+                cfgmod._warnings.clear()
+                cfgmod.validate(base_config(targets={"enabled": [target], "disabled": []},
+                                            raylib=raylib), False)
+                self.assertEqual([w for w in cfgmod._warnings if "iOS" in w], said)
 
     def test_every_com_example_id_is_a_placeholder_on_a_release(self):
         """`rmp new` writes com.example.<name>. Only the exact
@@ -14396,6 +14948,33 @@ class NightlyJobTest(unittest.TestCase):
         self.assertIn("bash tools/fuzz.sh replay save", record[0])
         # Merged before it is recorded, whatever the run found.
         self.assertIn("tools/fuzz.sh run save 5", calls)
+
+    def test_a_module_that_does_not_finish_is_a_finding(self):
+        """Its job's limit took the runner away on 2026-12-20 with nothing written down, so
+        tools/rmp.py's floor was held by nobody and no issue said so."""
+        code, out, calls, _ = self.job("mutation", "rmp", env={"MUTATION_LIMIT": "0.01"},
+                                       stubs={"tools/mutation.sh": '[ "$1" = run ] || exit 0; '
+                                                                  'echo running; exec sleep 60'})
+        self.assertEqual(code, 1, out)
+        self.assertIn("running\nFAIL: rmp did not finish in 0.01 minutes", out)
+        self.assertIn("rmp fell below its floor, or did not finish (status 124)", out)
+        record = [c for c in calls if c.startswith("python3 tools/finding.py record mutation rmp")]
+        self.assertEqual(len(record), 1, calls)
+
+    def test_a_module_that_holds_records_nothing(self):
+        code, out, calls, _ = self.job("mutation", "app", stubs={
+            "tools/mutation.sh": 'echo "  ok    app 80.00%"'})
+        self.assertEqual(code, 0, out)
+        self.assertIn("tools/mutation.sh run app", calls)
+        self.assertFalse([c for c in calls if "finding.py" in c], calls)
+        # What survived is written beside the log however it ended, and the run keeps it.
+        self.assertIn("tools/mutation.sh survivors app", calls)
+        self.assertIn("            build/mutation/survivors.txt\n",
+                      (REPO / ".github" / "workflows" / "deep.yml").read_text())
+        code, out, calls, _ = self.job("mutation", "app", stubs={
+            "tools/mutation.sh": '[ "$1" = run ] || { echo "FAIL: app has no report"; exit 1; }'})
+        self.assertEqual(code, 0, out)
+        self.assertIn("note  nothing to list: FAIL: app has no report", out)
 
     def test_a_run_that_found_nothing_records_nothing(self):
         code, out, calls, _ = self.job("fuzz", "save", "5", stubs={
@@ -17566,6 +18145,59 @@ class GitlabPipelineTest(unittest.TestCase):
             self.assertEqual(shlex.split(line)[0], "echo")
             self.assertEqual(len(shlex.split(line)), 2, line)
 
+    # What GitLab calls the parts of a job. It refuses a word it does not know, and one in
+    # another case, when the child pipeline starts: on GitLab, where nobody is looking.
+    JOB_WORDS = {"stage", "needs", "timeout", "image", "tags", "script", "after_script", "artifacts"}
+
+    def test_every_word_of_it_is_gitlabs(self):
+        trust = 'git config --global --add safe.directory "$CI_PROJECT_DIR"'
+        checks = {"lint", "rmp_new", "not-on-gitlab-yet", *cfgmod.GITLAB_FRAMEWORK_JOBS}
+        for framework in (True, False):
+            made = self.pipeline(framework=framework)
+            jobs = {k: v for k, v in made.items() if isinstance(v, dict) and "script" in v}
+            self.assertEqual({k: v for k, v in made.items() if k not in jobs}, {
+                "stages": ["check", "build", "run"],
+                "default": {"image": made["default"]["image"], "interruptible": True,
+                            "tags": [cfgmod.GITLAB_RUNNERS["x64"]]},
+                "variables": {"RMP_REQUIRE_PROTOCOLS": "1", "GIT_DEPTH": "50"}})
+            for name, job in jobs.items():
+                with self.subTest(job=name, framework=framework):
+                    self.assertLessEqual(set(job), self.JOB_WORDS)
+                    self.assertEqual(job["stage"], "check" if name in checks else
+                                     "run" if name.endswith("-run") else "build")
+                    # Each starts at once, but for the one that plays what another built.
+                    self.assertEqual(job.get("needs", []),
+                                     [name.removesuffix("-run")] if name.endswith("-run") else [])
+                    if name != "not-on-gitlab-yet":
+                        self.assertRegex(job["timeout"], r"^[1-9][0-9]m$")
+                        self.assertIn(job.get("tags", made["default"]["tags"]),
+                                      [[runner] for runner in cfgmod.GITLAB_RUNNERS.values()])
+                    # A job of two lines asks git something, which has to trust the checkout.
+                    for script in (job["script"], job.get("after_script", [])):
+                        if len(script) > 1 and name != "not-on-gitlab-yet":
+                            self.assertEqual(script[0], trust)
+                    if "artifacts" in job:
+                        self.assertEqual({k: v for k, v in job["artifacts"].items() if k != "paths"},
+                                         {"when": "always", "expire_in": "7 days"})
+            self.assertEqual(jobs["not-on-gitlab-yet"]["tags"], ["saas-linux-small-amd64"])
+
+    def test_every_path_it_keeps_is_one_that_something_writes(self):
+        """A path spelled wrong keeps nothing, and the job is as green without it. What a
+        path names is in what GitHub uploads or in the script that writes it."""
+        said = "\n".join(p.read_text() for p in
+                         [*(REPO / ".github" / "workflows").glob("*.yml"),
+                          *(REPO / "tools" / "ci").glob("*.sh"), REPO / "tools" / "coverage_check.sh"]
+                         ).replace("$ci_dir/", "build/ci/")
+        name = base_config()["project"]["name"]
+        for job, how in self.pipeline().items():
+            for path in how.get("artifacts", {}).get("paths", []) if isinstance(how, dict) else []:
+                if name in path or path == f"{job}-build.zip":
+                    continue  # the game's own names, which the tests above hold
+                with self.subTest(job=job, path=path):
+                    # rmp_degraded() (cmake/degraded.cmake) writes its own in the tree
+                    # it configures, wherever that is.
+                    self.assertIn(path.removesuffix("rmp-degraded.txt"), said)
+
     def test_print_gitlab_is_the_pipeline_for_this_project(self):
         out, exc = run_cli("--print-gitlab")
         self.assertIsNone(exc)
@@ -17604,6 +18236,8 @@ class GitlabPipelineTest(unittest.TestCase):
         self.assertIn("$CI_COMMIT_BRANCH", on)
         self.assertNotIn("merge_request_event", off)
         self.assertNotIn("$CI_COMMIT_BRANCH", off)
+        self.assertIn("    # [ci] on_push = false: a tag v* builds every target; Build > Pipelines\n"
+                      "    # > Run pipeline runs it by hand.\n", off)
         self.assertEqual(GITLAB_CI.read_text().count(on), 1)
         with quiet():
             self.assertFalse(cfgmod.sync_gitlab_rules(cfgmod.load_config(), write_it=False))
@@ -17613,9 +18247,16 @@ class GitlabPipelineTest(unittest.TestCase):
             before = path.read_text()
             with self.assertRaises(cfgmod.ConfigError) as caught:
                 cfgmod.sync_gitlab_rules(ci_config(False), write_it=False)
-            self.assertIn("[ci] on_push = false", str(caught.exception))
-            self.assertIn(".gitlab-ci.yml", str(caught.exception))
-            self.assertTrue(cfgmod.sync_gitlab_rules(ci_config(False), write_it=True))
+            self.assertEqual(caught.exception.where, ("ci", "on_push"))
+            self.assertEqual(str(caught.exception).splitlines(), [
+                "[ci] on_push = false, and the rules in .gitlab-ci.yml are not the ones it writes.",
+                "They come from this line: run any rmp build -- or python3 tools/configure.py -- "
+                "and commit .gitlab-ci.yml with the .toml."])
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                self.assertTrue(cfgmod.sync_gitlab_rules(ci_config(False), write_it=True))
+            self.assertEqual(said.getvalue(), "configure: [ci] on_push = false: rewrote the rules of "
+                                              ".gitlab-ci.yml; commit it with the .toml\n")
             after = path.read_text()
             self.assertIn(cfgmod.gitlab_rules_block(ci_config(False)), after)
             self.assertEqual(before.split(cfgmod.GITLAB_BEGIN)[0], after.split(cfgmod.GITLAB_BEGIN)[0])
@@ -17625,13 +18266,20 @@ class GitlabPipelineTest(unittest.TestCase):
             self.assertEqual(path.read_text(), before)
 
     def test_markers_that_are_gone_are_refused(self):
-        text = GITLAB_CI.read_text()
-        for broken in (text.replace(cfgmod.GITLAB_END, "# gone"),
-                       text.replace(cfgmod.GITLAB_BEGIN, "# gone")):
-            with self.subTest(), gitlab_project(broken):
+        """At the line of the .toml that writes between them, with what is wrong with them."""
+        text, begin, end = GITLAB_CI.read_text(), cfgmod.GITLAB_BEGIN, cfgmod.GITLAB_END
+        swapped = text.replace(begin, "@@").replace(end, begin).replace("@@", end)
+        for broken, says in ((text.replace(end, "# gone"), "has 1 of the first and 0 of the second"),
+                             (text.replace(begin, "# gone"), "has 0 of the first and 1 of the second"),
+                             (text + f"# more\n    {begin}\n", "has 2 of the first and 1 of the second"),
+                             (swapped, "has them the wrong way round")):
+            with self.subTest(says=says), gitlab_project(broken):
                 with self.assertRaises(cfgmod.ConfigError) as caught:
                     cfgmod.sync_gitlab_rules(ci_config(True), write_it=True)
+                self.assertEqual(caught.exception.where, ("ci", "on_push"))
                 self.assertIn("between two lines", str(caught.exception))
+                self.assertIn(f"and the file {says}. Put them back, once each, under workflow: rules: "
+                              "-- the framework's .gitlab-ci.yml shows where.", str(caught.exception))
 
     def test_a_project_without_the_file_has_nothing_to_keep(self):
         with gitlab_project() as path:
@@ -17868,12 +18516,21 @@ class CiOnPushTest(unittest.TestCase):
             "reversed": text.replace(begin_line, "@@").replace(end_line, begin_line)
                             .replace("@@", end_line),
         }
+        says = {"no begin": "has 0 of the first and 1 of the second",
+                "no end": "has 1 of the first and 0 of the second",
+                "neither": "has 0 of the first and 0 of the second",
+                "two begins": "has 2 of the first and 1 of the second",
+                "reversed": "has them the wrong way round"}
         for label, variant in broken.items():
             with self.subTest(label), ci_project(on_push=True, ci_text=variant) as ci:
                 for write_it in (False, True):
                     with self.assertRaises(cfgmod.ConfigError) as caught:
                         cfgmod.sync_ci_triggers(ci_config(True), write_it=write_it)
                     self.assertIn(cfgmod.CI_BEGIN, str(caught.exception))
+                    self.assertIn(says[label], str(caught.exception))
+                    self.assertTrue(str(caught.exception).endswith(
+                        "pull_request: entries under `on:` -- the framework's ci.yml shows where."),
+                        str(caught.exception))
                     self.assertEqual(caught.exception.where, ("ci", "on_push"))
                 self.assertEqual(ci.read_text(), variant)
 

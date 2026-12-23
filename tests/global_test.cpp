@@ -67,6 +67,14 @@ struct Rebuilder {
     }
 };
 
+// The same, for a global no other case asks for.
+struct Returner {
+    Returner() = default;
+    Returner(const Returner &) = delete;
+    Returner &operator=(const Returner &) = delete;
+    ~Returner() { rmp::global<Marker<8>>().value = 1; }
+};
+
 struct Fixture {
     Fixture() {
         rmp::app::detail::shutdown_globals();
@@ -181,6 +189,20 @@ TEST_SUITE("globals") {
         trace.log.clear();
         rmp::app::detail::shutdown_globals();
         CHECK(trace.log.empty());
+    }
+
+    TEST_CASE(
+        "and it is the one kept from then on, whatever an earlier shutdown drained") {
+        // An entry an earlier shutdown left in the registry would take this one's
+        // pointer away as it went by, and the next to ask would get a third.
+        const Fixture fix;
+        rmp::detail::reset_reports_for_tests();
+        rmp::global<Marker<8>>();
+        rmp::app::detail::shutdown_globals();
+        rmp::global<Returner>();
+        rmp::app::detail::shutdown_globals(); // builds a Marker<8> on its way out
+        CHECK(rmp::global<Marker<8>>().value == 1);
+        rmp::detail::reset_reports_for_tests();
     }
 
 } // TEST_SUITE
