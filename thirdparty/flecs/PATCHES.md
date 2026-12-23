@@ -3,7 +3,7 @@
 Upstream: <https://github.com/SanderMertens/flecs>, tag `v4.2.0`, commit
 `6566d4b7bd`, the single-file distribution in `distr/`. MIT, `LICENSE` beside
 this file. `flecs.c` and `flecs.h` are the released files with the changes
-below (Omar, 2026-12-22): one in `flecs.h`, the rest in `flecs.c`. As released they
+below: one in `flecs.h`, the rest in `flecs.c`. As released they
 were sha256 `56aad77cf5f9c958425a1fc0a5e53ef03f32f9e93f81fcb7c41bc409c2615a60`
 (`flecs.c`) and `5cb63ed919653774b50371128c6908560f90a7fdfb7ca3f7e0fe1e0e30f6a76f`
 (`flecs.h`).

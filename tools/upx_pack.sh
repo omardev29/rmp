@@ -109,7 +109,7 @@ NAME="upx-${VERSION}-${ARCH}_linux"
 # Outside the image, a UPX that cannot be had -- no network, no curl, the
 # release gone from GitHub years from now, a file that is not the pinned one
 # -- leaves the binary unpacked and SAYS SO, and the package is still made
-# (Omar, 2026-12-08: degrade, never die, where the result is still correct).
+# (degrade, never die, where the result is still correct).
 # Packing is an optimisation: the unpacked binary is the same game, larger.
 # A download that does not match the pinned sha256 is never run.
 unpacked() {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A view, a reference or a span kept longer than what it points into is seen by
-the compiler, and nothing correct is (Omar, 2026-12-22).
+the compiler, and nothing correct is.
 
     python3 tools/lifetime_check.py            both samples, both compilers
     python3 tools/lifetime_check.py --include DIR

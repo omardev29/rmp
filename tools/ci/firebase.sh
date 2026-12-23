@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Android build started on a device in Firebase Test Lab: GitHub's job
-# alone (Omar, 2026-12-10), with gcloud as the runner has it.
+# alone, with gcloud as the runner has it.
 #
 #   rmp ci firebase check          whether this run can reach Test Lab: the
 #                                  project (PROJECT) and the service account

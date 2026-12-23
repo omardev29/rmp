@@ -496,7 +496,7 @@ TEST_SUITE("app: the window's pace") {
 }
 
 // ---------------------------------------------------------------------------
-// The vsync watch (Omar, 2026-12-11): a game whose [window] vsync nothing
+// The vsync watch: a game whose [window] vsync nothing
 // waits for -- WSLg, a remote desktop -- drew as fast as it could, and what
 // moved tore into bands. Seen 2026-12-11 on WSLg: a white box flashing as it
 // moved, on GLFW and RGFW, X11 and Wayland, while every frame read back was

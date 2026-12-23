@@ -449,7 +449,7 @@ def clang_with_strict_casts() -> bool:
 
 
 class FunctionCastCheckTest(GateTest):
-    """Omar, 2026-12-19: raylib's RGFW backend cast its key callback to
+    """raylib's RGFW backend cast its key callback to
     RGFW_genericFunc, and clang's UBSan stopped a sanitized RGFW game at its
     first key."""
 

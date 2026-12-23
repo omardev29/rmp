@@ -4,7 +4,7 @@
     python3 tools/build_warnings.py report IN OUT --targets '["linux-x64-glibc", ...]'
 
 A build degrades with a warning, and never dies, where what it makes is still
-the game (Omar, 2026-12-08): a toolchain with no link-time optimisation, a
+the game: a toolchain with no link-time optimisation, a
 hardening flag it refuses, a display protocol it cannot build, a UPX that
 cannot be had. Each of those writes one line where it happens --
 cmake/degraded.cmake's rmp_degraded() into the tree's rmp-degraded.txt,

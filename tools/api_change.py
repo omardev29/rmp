@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The API-change gate: what a pull request changes of the framework's API.
 
-The API is what every game is written against, and changing it is Omar's
+The API is what every game is written against, and changing it is the owner's
 decision, not the author's (CLAUDE.md, "How an agent works here"). Two things
 are the API here:
 
@@ -250,7 +250,7 @@ def main(argv: list[str]) -> int:
             return 0
         if args.pr is None:
             report(found, "A pull request of this is labelled api-change, and its `api` "
-                          f"check fails until Omar adds {APPROVED_LABEL}.", None)
+                          f"check fails until the owner adds {APPROVED_LABEL}.", None)
             return 0
         repo = os.environ.get("GITHUB_REPOSITORY", "")
         owner = os.environ.get("GITHUB_REPOSITORY_OWNER", "")
@@ -265,12 +265,12 @@ def main(argv: list[str]) -> int:
     if approved:
         report(found, f"PASS: approved -- {why}.", summary)
         return 0
-    report(found, f"FAIL: an API change waits for Omar, and {why}.\n"
-                  f"He reads it and adds the label {APPROVED_LABEL} -- only {owner} may; "
+    report(found, f"FAIL: an API change waits for the owner, and {why}.\n"
+                  f"The owner reads it and adds the label {APPROVED_LABEL} -- only {owner} may; "
                   "the author never does --\nthen re-runs this job: a label starts no run "
                   "of its own.", summary)
     print(f"::error title=API change::{APPROVED_LABEL} is missing: this changes a public "
-          "header or a key of the .toml, and waits for Omar")
+          "header or a key of the .toml, and waits for the owner")
     return 1
 
 

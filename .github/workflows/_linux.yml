@@ -157,9 +157,9 @@ jobs:
   #
   # A SECOND BINARY and not a flag on the first: musl and glibc are different
   # C libraries, not versions of one, so a glibc binary does not start on
-  # Alpine and this one does not start on Debian. The philosophy behind
-  # shipping it is Omar's -- leave as few people as possible without a native
-  # binary -- and the cost is one job. It builds a headless binary too, which
+  # Alpine and this one does not start on Debian. It ships so
+  # that as few people as possible are left without a native binary, and the
+  # cost is one job. It builds a headless binary too, which
   # musl-x64-run boots on Alpine beside the archive.
   musl-x64:
     if: inputs.full && contains(fromJSON(inputs.targets), 'linux-x64-musl')

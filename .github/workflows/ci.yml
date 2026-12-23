@@ -15,9 +15,8 @@
 # side. None takes over about seven minutes on the runner -- at c93818c
 # (runs 38140549914 and 38140551313) lint and tidy about six, deep three to
 # five -- and each job's timeout-minutes is a ceiling well above that, from 5
-# for config to 30 for tidy. They have grown since (Omar, 2026-12-11: lint 15,
-# tidy 30; lint 25 since 2026-12-23), and the comment on each says how long it
-# takes now.
+# for config to 30 for tidy. They have grown since (lint 25,
+# tidy 30), and the comment on each says how long it takes now.
 #
 # Every platform lives in its own `_*.yml` reusable workflow. Three things
 # routinely go wrong when splitting workflows this way, so they are worth
@@ -151,7 +150,7 @@ jobs:
     # of its 15), which is the `tidy` job's now; the gcc build of the unit
     # tests (70 s of it in run 38114100697) is the `deep` job's. The unit
     # tests, the layout test and the render check are instrumented by ASan
-    # and UBSan. 15 since 2026-12-11 (Omar): over its last 16 green runs the
+    # and UBSan. 15 since 2026-12-11: over its last 16 green runs the
     # job took 7.4 to 12.0 minutes, and run 48797262481 hit the 12 inside
     # cppcheck on a runner that took 2 minutes to start the image. 25 since
     # 2026-12-23: 9.5 to 14.7 over its last 11 green runs, and run 51362062941
@@ -218,7 +217,7 @@ jobs:
     # rmp/object.h, so every file that draws a widget reads ~18k more lines,
     # and the job took 9m59s on f6aa958 and ran into 12 minutes on bbd1f9b and
     # b447ee0 (runs 41160787228 and 41185720704).
-    # 30 since 2026-12-11 (Omar): 11.1 to 19.0 minutes over its last 13
+    # 30 since 2026-12-11: 11.1 to 19.0 minutes over its last 13
     # green runs, a minute under the 20.
     timeout-minutes: 30
     permissions:
@@ -423,7 +422,7 @@ jobs:
             build/coverage/untested_api.txt
           if-no-files-found: warn
 
-  # The performance suite (Omar, 2026-12-17): what the framework costs over
+  # The performance suite: what the framework costs over
   # plain raylib, case by case -- callgrind's instructions a frame and the wall
   # time against raylib's on the same runner -- held to tools/perf_budget.txt.
   # Eight runners, a group of tools/perf_check.py each, side by side from the
@@ -456,7 +455,7 @@ jobs:
       - name: rmp ci perf ${{ matrix.group }}
         run: ./rmp ci perf ${{ matrix.group }}
 
-  # Every test as a 32-bit program (Omar, 2026-12-22), under the sanitizers: the
+  # Every test as a 32-bit program, under the sanitizers: the
   # unit tests, the properties, the layout, the game's and every fuzz input. The
   # web and armv7 Android have 32-bit sizes, and no other job runs a test there.
   bits32:
@@ -479,7 +478,7 @@ jobs:
       - name: rmp ci bits32
         run: ./rmp ci bits32
 
-  # The framework proved (Omar, 2026-12-22): every claim of tests/prove/ asked of
+  # The framework proved: every claim of tests/prove/ asked of
   # ESBMC for every input there is, on 64 and on 32 bits, and each seen failing on
   # the code it is about, broken. A quarter a runner; `rmp ci prove PART` is one
   # anywhere (in the image), and `rmp test prove NAME` one proof.
@@ -599,9 +598,9 @@ jobs:
   # include/, a comment too, or a key of the .toml: a key or a default of
   # DEFAULTS in tools/configure.py, a key of rmp.toml -- is
   # labelled api-change here and fails until it also carries api-approved,
-  # which only the repository's owner, Omar, adds: tools/api_change.py asks
-  # the pull request's events who added it. A label starts no run, so the
-  # job is re-run after he adds it. A push, a tag and a dispatch have no pull
+  # which only the repository's owner adds: tools/api_change.py asks the
+  # pull request's events who added it. A label starts no run, so the job is
+  # re-run after it is added. A push, a tag and a dispatch have no pull
   # request and skip the job, which a required check counts as passed; in a
   # game every step is skipped. The base's own copy of the script judges: a
   # pull request cannot change the judge it is judged by.
@@ -623,7 +622,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: An API change waits for Omar
+      - name: An API change waits for the owner
         if: needs.config.outputs.framework == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -729,7 +728,7 @@ jobs:
     secrets: inherit
 
   # What every target's build left out to get built -- link-time optimisation,
-  # a hardening flag, a display protocol, UPX (Omar, 2026-12-08: a build
+  # a hardening flag, a display protocol, UPX (a build
   # degrades with a warning, and never dies, where what it makes is still the
   # game). Each job that builds a target uploads `warnings-<target>`
   # (cmake/degraded.cmake, tools/upx_pack.sh); this zips them into one

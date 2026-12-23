@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # cppcheck over src/rmp and the game's own code: the second static analyser,
-# beside clang-tidy's. In a game's copy, where it is a part of `rmp analyze`
-# (Omar, 2026-12-12 and 2026-12-23), the game's own code alone -- src/ and
-# tests/game/, and the headers of include/ they reach -- and never the
-# framework's src/rmp, include/rmp or thirdparty/, which are not the game's to
-# fix.
+# beside clang-tidy's. In a game's copy, where it is a part of `rmp analyze`,
+# the game's own code alone -- src/ and tests/game/, and the headers of include/
+# they reach -- and never the framework's src/rmp, include/rmp or thirdparty/,
+# which are not the game's to fix.
 #
 # It reads the code differently -- its own value-flow analysis, not clang's --
 # and on its first run here it found what clang-tidy had let through: a struct

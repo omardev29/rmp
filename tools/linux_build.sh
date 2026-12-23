@@ -29,8 +29,8 @@ BUILD_DIR="${1:?usage: linux_build.sh <build-dir> [cmake args...]}"
 shift || true
 
 # The build, its log kept beside it and read for a dependency's warning that
-# got through (tools/build_noise.py: Omar, 2026-12-08, a dependency's warnings
-# are not shown). In CI one fails the build, so the next is seen the day it
+# got through (tools/build_noise.py: a dependency's warnings are
+# not shown). In CI one fails the build, so the next is seen the day it
 # appears; on a laptop it is said and the build goes on.
 quiet_build() {
   cmake --build "$BUILD_DIR" 2>&1 | tee "$BUILD_DIR/build.log"

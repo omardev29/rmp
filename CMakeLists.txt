@@ -125,8 +125,8 @@ project(${TEMPLATE_PROJECT_NAME})
 # rmp_degraded(), which also writes it down for CI's warnings zip.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/degraded.cmake")
 
-# A dependency's warnings are not shown unless they are errors (Omar,
-# 2026-12-08). A vendored target compiles with -w (below, where raylib is
+# A dependency's warnings are not shown unless they are errors.
+# A vendored target compiles with -w (below, where raylib is
 # added); what -w cannot reach is said at the link -- GCC's LTO re-optimising
 # raylib's stb_image, zig building its own libc++ -- so every link goes
 # through tools/build_noise.py, which prints all of a failed link and, of one
@@ -235,7 +235,7 @@ if(RMP_MSVC_ABI)
   # has; the *_s versions Microsoft's runtime asks for instead are Annex K,
   # which no other runtime ships. clang -- either driver -- said so at every
   # call, 20 warnings in a Debug build of the demo; cl says it at /W3, which
-  # this build does not ask of it. Omar, 2026-12-08.
+  # this build does not ask of it.
   add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
   # cl reads a source file in the machine's code page, and writes its string
   # literals in that code page too, unless /utf-8 says both are UTF-8: a
@@ -245,7 +245,7 @@ if(RMP_MSVC_ABI)
   # character at 0x8D. raylib and Windows read the title as UTF-8. Only cl: clang-cl and clang already read
   # and write UTF-8, and clang's own driver would take /utf-8 for a file. On
   # every target, raylib included, since it is added below. src/rmp/app/app.cpp
-  # refuses to compile where a literal is not UTF-8. Omar, 2026-12-09.
+  # refuses to compile where a literal is not UTF-8.
   add_compile_options("$<$<COMPILE_LANG_AND_ID:C,MSVC>:/utf-8>"
                       "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/utf-8>")
 elseif(MINGW)
@@ -293,7 +293,7 @@ elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN AND TEMPLATE_LINUX_BACKEND STREQUAL
   message(STATUS "=== LINUX BACKEND: RGFW ===")
 endif()
 
-# [web] threads (Omar, 2026-12-21): the game may start threads in the
+# [web] threads: the game may start threads in the
 # browser -- Flecs's workers, std::thread. Emscripten's -pthread goes on EVERY
 # object of the module, raylib, Flecs, the framework and the game alike,
 # because wasm-ld refuses shared memory beside one object compiled without
@@ -538,8 +538,8 @@ endif()
 # bug in it is harder to turn into anything worse. Release builds only -- Debug
 # has the sanitizers instead, cmake/sanitize.cmake -- and every flag was
 # MEASURED before it went in, because a release is kept as small as it can be:
-# one costing more than 3% of the stripped binary is not here -- PIE aside, by
-# Omar's decision, below. Measured cost on
+# one costing more than 3% of the stripped binary is not here -- PIE aside,
+# below. Measured cost on
 # linux-x64-glibc as CI builds it (tools/linux_build.sh: zig cc, LTO, stripped;
 # 1 149 120 bytes before any of them, 352 524 after upx --best --lzma):
 #
@@ -551,8 +551,8 @@ endif()
 #   _LIBCPP_HARDENING_MODE=FAST    +2.9 KB  (+0.25%)  zig's C++ library is libc++
 #   all of the above together     +22.7 KB  (+2.03%)  1 172 400 bytes, 357 056 packed
 #
-#   -pie                          +61.9 KB  (+5.52%)  ADOPTED over the 3% rule, by
-#       Omar's decision of 2026-10-10: without it the executable sits at the
+#   -pie                          +61.9 KB  (+5.52%)  ADOPTED over the 3% rule:
+#       without it the executable sits at the
 #       same address on every run, and ASLR moves everything but the code an
 #       exploit most wants to find. 58.5 KB of it is .rela.dyn, one relocation
 #       per pointer the loader has to fix; their packed form (DT_RELR, -z
@@ -602,7 +602,7 @@ if(PRODUCTION_BUILD AND NOT RMP_MSVC_ABI AND NOT EMSCRIPTEN AND NOT ANDROID AND 
   set(CMAKE_REQUIRED_QUIET ON)
   set(_said "")
   # What a flag this toolchain refuses takes away from the release, said in a
-  # WARNING after the checks (Omar, 2026-12-08): the build goes on without it,
+  # WARNING after the checks: the build goes on without it,
   # and whoever reads the log knows what the binary does not have.
   set(_omitted "")
   macro(_rmp_release_lost flag loss)
@@ -845,7 +845,7 @@ endif()
 # its default level: /W4 has not been measured on this code.
 option(RMP_WERROR "Make a compiler warning in our own code an error" OFF)
 
-# Lifetimes (Omar, 2026-12-12 and 2026-12-22): every warning this compiler has
+# Lifetimes: every warning this compiler has
 # about a pointer, a reference or a view that outlives what it points at. They
 # read the attributes of rmp/config.h (RMP_LIFETIMEBOUND and the rest), which
 # say what each function of the framework hands back a view of.
@@ -1652,7 +1652,7 @@ if(BUILD_TESTS AND UNIT_TEST_SOURCES)
     target_compile_definitions(unit_test PRIVATE
       RMP_SANITIZER_CANARY="$<TARGET_FILE:sanitizer_canary>")
   endif()
-  # ThreadSanitizer's own probe (Omar, 2026-12-12), a program of its own: a
+  # ThreadSanitizer's own probe, a program of its own: a
   # thread in sanitizer_canary made its LeakSanitizer probe miss.
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/race_canary.cpp")
     add_executable(race_canary "${CMAKE_CURRENT_SOURCE_DIR}/tests/race_canary.cpp")
@@ -1821,8 +1821,7 @@ else()
   )
 endif()
 
-# --- the game's own CMake: game.cmake, beside rmp.toml (Omar, 2026-12-20 and
-# 2026-12-21) ---------------------------------------------------------------------
+# --- the game's own CMake: game.cmake, beside rmp.toml -----------------------
 # Read last, once the game and game_test exist, so that it can do anything
 # CMake does to them. RMP_GAME_TARGET, RMP_GAME_ROOT and rmp_game_link() are
 # what it is given; raymob's CMake gives Android's build the same three.

@@ -4,7 +4,7 @@
 // and broken UTF-8 in its strings and keys, members that hold nothing,
 // spines deeper than a save reads back:
 //
-//   - == is a true equality: reflexive with a NaN anywhere (Omar, 2026-10-10),
+//   - == is a true equality: reflexive with a NaN anywhere,
 //     symmetric, and yes exactly when the two say the same thing -- which
 //     tests/property/value_model.h writes down a second way, canonical();
 //   - a read never changes anything, never says anything, and reads the same

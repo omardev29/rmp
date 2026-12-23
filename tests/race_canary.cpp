@@ -1,6 +1,6 @@
 // tests/race_canary.cpp -- two threads adding to one int with nothing between
 // them, so that tests/sanitize_test.cpp can see ThreadSanitizer report it
-// under [dev] sanitize = ["thread"] (Omar, 2026-12-12).
+// under [dev] sanitize = ["thread"].
 //
 //     race_canary   a data race in race_on_purpose(), and exit 0 without TSan
 //

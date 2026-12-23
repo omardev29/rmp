@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# No function in raylib is called through a pointer of another type (Omar,
-# 2026-12-19). In C that is undefined behaviour, and UBSan's function check
+# No function in raylib is called through a pointer of another type.
+# In C that is undefined behaviour, and UBSan's function check
 # (clang's -fsanitize=function, part of "undefined") stops the program at the
 # call: raylib registered RGFW_cb_keyfunc(const RGFW_keyEvent *) with a cast to
 # RGFW_genericFunc, which RGFW calls with a const RGFW_event *, so a debug game

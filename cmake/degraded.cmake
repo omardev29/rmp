@@ -1,4 +1,4 @@
-# What a tree gave up to get built (Omar, 2026-12-08: a build degrades with a
+# What a tree gave up to get built (a build degrades with a
 # warning, and never dies, where what it makes is still the game).
 #
 # Every such warning goes through rmp_degraded(what, text...): it is said as a

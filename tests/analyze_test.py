@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/analyze.py, clang-tidy's half of `rmp analyze` (Omar, 2026-12-23): whose code it
+"""tools/analyze.py, clang-tidy's half of `rmp analyze`: whose code it
 reads, what it makes of what clang-tidy says, and every way it can have read nothing. The
 last class plants mistakes in a small game and runs the clang-tidy that is here.
 
@@ -242,7 +242,7 @@ class VerdictTest(Game):
 
 class ChecksTest(unittest.TestCase):
     """A game is asked for what the framework asks of itself, but how it names things and
-    the framework's own rules (Omar, 2026-12-23: "que un juego tenga todo tidy")."""
+    the framework's own rules."""
 
     @staticmethod
     def checks(path):

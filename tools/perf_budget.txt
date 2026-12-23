@@ -1,5 +1,5 @@
 # The performance budget: what the framework costs over plain raylib, a line
-# per case of tools/perf_check.py (Omar, 2026-12-17). `rmp test perf` and CI's
+# per case of tools/perf_check.py. `rmp test perf` and CI's
 # perf job -- eight runners, a group each -- hold every case to its line.
 #
 #   rmp_ir     instructions a frame of tests/perf/perf_rmp.cpp, counted by
@@ -9,8 +9,8 @@
 #              against: a warning when it moves, since the comparison moved
 #   ratio      perf_rmp's frame time over perf_raylib's, on the same runner,
 #              the median of five played in turn: a warning from 10 % over
-#              and when it falls 10 % (stale), never a failure (Omar,
-#              2026-12-19: a shared runner's noise is larger than any margin)
+#              and when it falls 10 % (stale), never a failure
+#              (a shared runner's noise is larger than any margin)
 #
 # `?` is a number nobody measured, and fails. After a run:
 #   gh run view RUN --log | python3 tools/perf_check.py --update -

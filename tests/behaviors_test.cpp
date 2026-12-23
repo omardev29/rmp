@@ -829,7 +829,7 @@ public:
 };
 
 TEST_CASE_FIXTURE(Fixture, "Spawner: max_alive holds when one call makes several") {
-    // Issue #92 (Omar, 2026-12-12): a positive max_alive is a strict bound,
+    // Issue #92: a positive max_alive is a strict bound,
     // a wave too. A spawn past it, inside on_spawn, comes back inert: an object
     // to write to that is never added, drawn or readied, and is not alive. Read
     // as it is handed over: like any spawn, it is good for its frame.

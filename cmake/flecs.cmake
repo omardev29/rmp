@@ -1,6 +1,6 @@
-# Flecs (thirdparty/flecs), compiled into a game that asks for it (Omar,
-# 2026-12-20): `[ecs] flecs = true` in rmp.toml, which tools/configure.py
-# writes into cmake/generated/project.cmake as TEMPLATE_ECS_FLECS. An example
+# Flecs (thirdparty/flecs), compiled into a game that asks for it:
+# `[ecs] flecs = true` in rmp.toml, which tools/configure.py writes into
+# cmake/generated/project.cmake as TEMPLATE_ECS_FLECS. An example
 # has no .toml, so one whose code includes <flecs.h> gets it.
 #
 # One static library, `flecs`, made the first time something links it and
@@ -31,7 +31,7 @@ function(rmp_flecs_library ROOT)
     endif()
   endif()
   # Under ThreadSanitizer its statistics are counted atomically, Flecs's own
-  # switch: with plain ints they are races of its own (Omar, 2026-12-22). No
+  # switch: with plain ints they are races of its own. No
   # other build pays.
   if("thread" IN_LIST RMP_SANITIZE_APPLIED)
     target_compile_definitions(flecs PUBLIC FLECS_ACCURATE_COUNTERS)

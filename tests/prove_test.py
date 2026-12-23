@@ -323,7 +323,7 @@ class RealProofsTest(unittest.TestCase):
 
 
 class GameTest(Tree):
-    """`rmp analyze esbmc` (Omar, 2026-12-23): the proofs a game's author wrote, and
+    """`rmp analyze esbmc`: the proofs a game's author wrote, and
     nothing of the framework's -- no list, no line above a proof that has to be there."""
 
     PROOF = """\

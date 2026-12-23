@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The framework's tests as a 32-bit program (Omar, 2026-12-22): the unit tests,
+# The framework's tests as a 32-bit program: the unit tests,
 # the properties, the UI layout, the demo game's tests and every committed fuzz
 # input, built with -m32 and run under the sanitizers.
 #

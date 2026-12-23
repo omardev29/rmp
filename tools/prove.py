@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Proofs, with ESBMC: a claim about the code that holds for every input there is
-(Omar, 2026-12-22), of the framework (`rmp test prove`) and of a game (`rmp analyze esbmc`).
+"""Proofs, with ESBMC: a claim about the code that holds for every input there is,
+of the framework (`rmp test prove`) and of a game (`rmp analyze esbmc`).
 
     python3 tools/prove.py                 every proof on 64 and on 32 bits, and each
                                            of them seen failing on the code it is about,
@@ -40,7 +40,7 @@ line changes is there once: a refactor that leaves a proof behind is told. And a
 that goes through a function whose code it does not #include fails, but for the few of
 UNSEEN, below: to ESBMC such a function does nothing.
 
-In a game (Omar, 2026-12-23) the proofs are the ones its author wrote, in its own
+In a game the proofs are the ones its author wrote, in its own
 tests/prove/, and nothing here is about the framework's code. No line above a proof is
 needed: a PROVES is held to what it says when it is there, and a proof with no BREAKS
 is said to have been seen failing by nobody. It is proved on 32 bits too, which the web

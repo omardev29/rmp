@@ -5,7 +5,7 @@
 # trees arranged in any viewport, Tab, the UTF-8 a field edits, and text
 # measured as DrawTextEx() draws it.
 #
-# Unmeasured (Omar, 2026-10-11: no Mull in the packages): the lead measures
+# Unmeasured (no Mull in the packages): the lead measures
 # every floor once in the weekly deep run at the end of the plan.
 # Measured by the weekly run on GitHub, 2026-10-12 (38182204715, main e2ea300):
 # 1403 of 2470, 56.80%.

@@ -691,8 +691,7 @@ TEST_SUITE("save: Value") {
 
     TEST_CASE("== is a true equality: a NaN equals a NaN, anywhere in the tree") {
         // IEEE's == made a Value holding a NaN unequal to itself and to every
-        // copy of it (defect 8 of the deep campaign; Omar, 2026-10-10: NaN ==
-        // NaN). Found by tests/property/value_prop.cpp.
+        // copy of it (defect 8 of the deep campaign). Found by tests/property/value_prop.cpp.
         const double nan = std::numeric_limits<double>::quiet_NaN();
         const Value alone = nan;
         CHECK(alone == alone);
@@ -858,7 +857,7 @@ TEST_SUITE("save: format") {
     TEST_CASE("a number that is not finite is refused, never written as nothing") {
         // JSON has no NaN and no infinity. They were written as null, so the
         // save read back as something else than what was saved -- a NaN as
-        // nothing at all (Omar, 2026-10-10: no non-finite number enters a
+        // nothing at all (no non-finite number enters a
         // save). Found by tests/property/save_prop.cpp.
         for (const double n :
              { std::nan(""), -std::nan(""), std::numeric_limits<double>::infinity(),

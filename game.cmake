@@ -1,6 +1,5 @@
-# game.cmake -- the game's own CMake (Omar, 2026-12-20; at the project's root
-# since 2026-12-21, beside rmp.toml, where it reads as the game's and not the
-# framework's).
+# game.cmake -- the game's own CMake, at the project's root beside rmp.toml,
+# where it reads as the game's and not the framework's.
 #
 # rmp.toml makes the rest of the build, and this file is yours: `rmp new` gives
 # it to the game with nothing but these comments, and the framework never

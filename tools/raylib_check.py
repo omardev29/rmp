@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""What raylib asks of whoever calls it, read off raylib.h, as code that checks it
-(Omar, 2026-12-22).
+"""What raylib asks of whoever calls it, read off raylib.h, as code that checks it.
 
     python3 tools/raylib_check.py check RAYLIB_H DIR   DIR/raylib_check.h and .c, for a
                                                        game's Debug build

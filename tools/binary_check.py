@@ -30,7 +30,7 @@ written in the file.
         executable. With --pie it must also be position-independent, so ASLR
         can move it; without, that is said and not required. CI passes --pie
         whenever the release was configured with RMP_RELEASE_PIE, which is on
-        by default (+5.5% on linux-x64-glibc, Omar's decision). A flag a
+        by default (+5.5% on linux-x64-glibc). A flag a
         toolchain silently ignores is a flag that was never there; this reads
         what the linker wrote.
 

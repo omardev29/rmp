@@ -405,8 +405,8 @@ UPX_REFUSED = {
     "web":   "it is .wasm, and the browser fetches it gzipped anyway",
 }
 
-# Packed only when named, never by a group or the default, and said when it is
-# (Omar, 2026-11-15). UPX 5.2.0's riscv64 stub dies with SIGTRAP on every
+# Packed only when named, never by a group or the default, and said when it is.
+# UPX 5.2.0's riscv64 stub dies with SIGTRAP on every
 # kernel before 6.3 -- found on a RISE board (Linux 5.10), and reproduced on
 # x86-64 with qemu-riscv64 under a seccomp filter that answers
 # memfd_create(MFD_EXEC) with EINVAL, as those kernels do. Its own upxfd_create
@@ -782,7 +782,7 @@ LINUX_PROTOCOLS = ("x11", "wayland")
 # sentence that says what to write instead, not "unknown key". (section, key).
 RETIRED_KEYS = {
     ("linux", "wayland"): (
-        "[linux] wayland was replaced by [linux] protocol (Omar, 2026-12-08).\n"
+        "[linux] wayland was replaced by [linux] protocol.\n"
         "wayland = false is protocol = [\"x11\"], the default, and wayland = true is\n"
         "protocol = [\"x11\", \"wayland\"]. Write protocol = [\"wayland\"] for Wayland alone."),
 }
@@ -842,12 +842,12 @@ LINKERS = {"auto", "mold", "lld", "default"}
 # what a test cannot see: a read past a buffer, a use after free, a leak, a
 # signed overflow, a float cast past the range of its int.
 SANITIZERS = {"address", "undefined", "valgrind", "thread"}
-# valgrind is not a flag of the compiler (Omar, 2026-12-11): the Debug build is
+# valgrind is not a flag of the compiler: the Debug build is
 # left as it is by it, and rmp starts what it built under memcheck, every leak
 # and every bad read said. It replaces malloc, as ASan does, so the two are
 # never one process; UBSan instruments code and lives beside it.
 VALGRIND_SYSTEMS = ("Linux", "FreeBSD")
-# thread (Omar, 2026-12-12): ThreadSanitizer, for the races between the game's
+# thread: ThreadSanitizer, for the races between the game's
 # thread and the audio thread miniaudio runs its callbacks on -- every night in
 # `rmp ci nightly tsan`, and a game's when it asks. It keeps its own shadow of
 # the whole heap, as ASan does, so the two are never one process, and it runs
@@ -1926,7 +1926,7 @@ def lang_columns(resources: Path, file: str, folder: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-# The Flecs addons a build that asks for it compiles (Omar, 2026-12-20): the
+# The Flecs addons a build that asks for it compiles: the
 # core -- systems, the pipeline, timers, modules and the C++ API -- and, in a
 # desktop's debug build, the REST server and the statistics the explorer at
 # flecs.dev reads (they bring HTTP, JSON and the reflection with them). Flecs

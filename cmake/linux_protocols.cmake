@@ -11,7 +11,7 @@
 # what the binary loses and which packages bring it back; the build stops only
 # when none is left. RMP_REQUIRE_PROTOCOLS=1 in the environment makes a missing
 # one an error -- CI sets it, so what CI ships always carries what the .toml
-# says (Omar, 2026-12-08: degrade with a clear warning, never die, where a
+# says (degrade with a clear warning, never die, where a
 # build can still be made).
 #
 # Sets GLFW_BUILD_X11 and GLFW_BUILD_WAYLAND in the cache, and

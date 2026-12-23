@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The future (Omar, 2026-12-08): the framework built with what the newest
+# The future: the framework built with what the newest
 # toolchains ship today, so that a compiler, a CMake or a Python about to
 # break the build says so here, years before a player's machine does. The
 # canary's `future` jobs; future_windows.ps1 is the Windows half.
@@ -194,7 +194,7 @@ web() {
 # properties' Python half: what a Python other than the image's can be asked.
 PYTHON_STAGES="config pointers gates text text-tool analyze-tool configure rmp api binaries size perf-budget lifetimes proofs raylib-check"
 
-# The Python suites on another CPython (Omar, 2026-12-12): the image is
+# The Python suites on another CPython: the image is
 # Ubuntu 24.04's 3.12, `rmp` refuses anything before 3.11, and no other job ran
 # a test on any Python but 3.12. uv fetches the CPython (python-build-standalone,
 # the pre-releases included) and the newest PyYAML and Hypothesis, as every

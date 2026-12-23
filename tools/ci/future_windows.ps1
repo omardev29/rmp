@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# The future on Windows (Omar, 2026-12-08): the newest Windows runner,
+# The future on Windows: the newest Windows runner,
 # natively -- no WSL -- with every compiler [dev] compiler offers there and
 # every [windows] backend: Visual Studio's cl and clang-cl, LLVM's newest
 # clang (Chocolatey's), and MSYS2's newest UCRT64 gcc. The release is cl, as

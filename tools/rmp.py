@@ -789,7 +789,7 @@ def refuse_sudo_for_a_window(ctx: Ctx) -> None:
                     "builds for DRM/KMS.")
 
 
-# [dev] sanitize = ["valgrind"] (Omar, 2026-12-11): what goes before every
+# [dev] sanitize = ["valgrind"]: what goes before every
 # Debug program rmp starts. A definite or indirect leak and every bad read or
 # write is the program's exit status, 99; what a system library keeps until
 # the process ends is not a leak (CLAUDE.md, "No memory is lost").
@@ -823,7 +823,7 @@ def under_valgrind(ctx: Ctx) -> list[str]:
     return []
 
 
-# rmp run rr (Omar, 2026-12-12): the game recorded by rr, the developer's own
+# rmp run rr: the game recorded by rr, the developer's own
 # tool -- not in the image, never in CI -- so a bug that happened once can be
 # replayed, backwards too, with `rr replay`. rr needs the CPU's performance
 # counters: native Linux, not WSL2, not most virtual machines.
@@ -949,7 +949,7 @@ def tee_run(ctx: Ctx, argv, env, path: Path) -> subprocess.CompletedProcess:
 
 
 # ---------------------------------------------------------------------------
-# rmp run perf (Omar, 2026-12-19): the game's release, played as the .toml
+# rmp run perf: the game's release, played as the .toml
 # says -- vsync and [window] fps as they are -- and, when it ends, how long
 # its frames took. The framework writes the frames (RMP_PERF_FRAMES, the frame
 # record in src/rmp/internal.h); the renderer is the one raylib names in the
@@ -1111,7 +1111,7 @@ def mib(count: int) -> str:
 
 def perf_details(record: FrameRecord, log: str, use: ProcessUse | None,
                  unmeasured: str = "") -> list[str]:
-    """What `rmp run perf --verbose` adds (Omar, 2026-12-20): the GPU and the
+    """What `rmp run perf --verbose` adds: the GPU and the
     window as raylib named them, what a frame drew, raylib's batch, the
     framework's resources at their most, the objects and scenes, and what the
     process used. Medians and the most over the frames the summary kept."""
@@ -1299,7 +1299,7 @@ def run_step(ctx: Ctx, step) -> None:
         # (RMP_REPORT_ONCE: a widget outside begin()/end(), an action nobody
         # defined...), counted and printed after the last frame. A report is
         # by definition a mistake in the game, in a game made with `rmp new`
-        # as in the framework (Omar, 2026-10-11): it fails here. A game in
+        # as in the framework: it fails here. A game in
         # plain C -- examples/plain_c's recipe takes src/rmp/ away -- has no
         # framework to report anything, and prints no count.
         if not (ctx.root / "src" / "rmp").is_dir():
@@ -1530,10 +1530,10 @@ STAGES = [
           [("run", ["{python}", "tools/perf_check.py", "--check-file"]),
            ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "perf_check_test.py"])]),
-    # The performance suite (tools/perf_check.py; Omar, 2026-12-17): every case
+    # The performance suite (tools/perf_check.py): every case
     # against plain raylib. This stage is this machine's frame times, on its
-    # GPU when it has one, in a game too -- a report, never a gate (Omar,
-    # 2026-12-19): the budget, tools/perf_budget.txt, is `rmp ci perf GROUP`'s,
+    # GPU when it has one, in a game too -- a report, never a gate:
+    # the budget, tools/perf_budget.txt, is `rmp ci perf GROUP`'s,
     # on the software renderer. `rmp test perf 0 3` plays groups 0 and 3, and
     # `rmp test perf bench` the framework beside raylib 6.2 as released.
     Stage("perf", "this machine's frame times: the framework's beside raylib's",
@@ -2065,7 +2065,7 @@ ANALYZERS = {
 
 
 def cmd_analyze(ctx, args):
-    """A game's own code, and never the framework's (Omar, 2026-12-23). Every part is
+    """A game's own code, and never the framework's. Every part is
     run, whatever the ones before it said. `esbmc` is asked for by its name and is in no
     `all`: the others read the code, and it proves what the author claims of it."""
     if args[:1] == ["esbmc"]:
@@ -2270,7 +2270,7 @@ def git_out(ctx, *argv) -> subprocess.CompletedProcess:
 
 
 # ---------------------------------------------------------------------------
-# [ci] riscv64 = "rise" on a private repository (Omar, 2026-11-15): RISE lends
+# [ci] riscv64 = "rise" on a private repository: RISE lends
 # its boards free to open source, and its pages say nothing of a private
 # repository's jobs -- one may wait a day in GitHub's queue before the cross
 # build takes over. Said at `rmp deploy`, never refused: the release still
@@ -2475,7 +2475,7 @@ def cmd_deploy(ctx, args):
 # rmp deploy VERSION --local / --ssh: a release made on this machine
 # ---------------------------------------------------------------------------
 #
-# Omar, 2026-12-08: a release must not depend on one CI provider. --local makes
+# A release must not depend on one CI provider. --local makes
 # every package this machine can make -- what `rmp package` makes, one kind at
 # a time -- into build/deploy/<tag>/, with a SHA256SUMS file (signed when
 # RMP_DEPLOY_SIGNING_KEY is set), says what it could not make and why, and
@@ -3717,7 +3717,7 @@ def cmd_upgrade(_ctx, args):
 # rmp update: a game's framework part, moved to this framework's commit
 # ---------------------------------------------------------------------------
 #
-# A three-way merge, and git's own (Omar, 2026-12-21). The base is the game
+# A three-way merge, and git's own. The base is the game
 # `rmp new` made at the commit this game came from, the other side the game it
 # makes at this framework's: both are made again, each by its own commit's
 # rmp.py, so a file rmp new renames, edits or leaves out is right on both
@@ -3726,7 +3726,7 @@ def cmd_upgrade(_ctx, args):
 # it on the game: a file only the framework changed is taken, one only the
 # game changed is kept and one both changed is merged.
 #
-# One conflict, and nothing changes (Omar, 2026-12-22): each file in one is
+# One conflict, and nothing changes: each file in one is
 # named, with its lines on both sides, and the game is put back as it was.
 # `force` leaves the conflicts in the files, each one git's like any other --
 # git status, git mergetool and git reset all know it. What git does not track
@@ -4311,7 +4311,7 @@ PACKAGES = {
     "rsync": {"winget": None},
     # Linux and the BSDs that port it; never macOS's or Windows's.
     "valgrind": {"brew": None, "pkg_add": None, "pkgin": None, "winget": None},
-    # x86-64 and arm64 Linux only, and packaged by these four (Omar, 2026-12-11).
+    # x86-64 and arm64 Linux only, and packaged by these four.
     "rr": {"pacman": None, "apk": None, "brew": None, "pkg": None, "pkg_add": None,
            "pkgin": None, "winget": None},
     "emsdk": dict.fromkeys(INSTALLERS),
@@ -4551,7 +4551,7 @@ def colours_on(stream) -> bool:
     return os.environ.get("TERM") != "dumb"
 
 
-# rmp doctor report (Omar, 2026-12-11): what a run on a machine nobody here can
+# rmp doctor report: what a run on a machine nobody here can
 # reach -- a classroom's WSL, a player's laptop -- needs to say, in one file to
 # paste or attach. The variables are named one by one: the environment can hold
 # a token, and nothing outside this list is written.

@@ -56,7 +56,7 @@ const char *__lsan_default_suppressions(void) {
     return "";
 }
 
-/* ThreadSanitizer suppressions: none (Omar, 2026-12-22). The two there were
+/* ThreadSanitizer suppressions: none. The two there were
  * for a day covered races inside Flecs, which are fixed in it instead
  * (thirdparty/flecs/PATCHES.md). One that ever comes names the function that
  * touches the memory, `race_top:` and never `race:` -- that would match it
