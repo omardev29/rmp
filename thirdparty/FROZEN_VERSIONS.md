@@ -173,7 +173,7 @@ sha256_cjson              5dbda89922a5a3970a9a701341190ac805fc2a0c9ffe16a735cd6b
 | Mesa (Windows render test) | mesa-dist-win 26.1.6 | GitHub release asset + sha256. Test-only; asserted absent from the release zip. |
 | Pillow (Windows icon) | 12.3.0 | PyPI wheel, `pip install --require-hashes` against the four win_amd64 hashes above, in the Windows jobs only (the image carries its own). Build-time only: it makes the `.ico`, and `tools/binary_check.py --require-icon` checks the `.exe` carries it. |
 | clang-format / clang-tidy | 23.1.8 | Installed from PyPI at the exact version in the block above, which the `lint` job reads out of this file. `tools/versions_check.sh` then compares the pin against the binary that is actually on PATH, so a local formatter that disagrees with CI is reported before it produces a diff. |
-| ESBMC | 8.9 | In the build image alone, its release zip by sha256 (Apache-2.0, with the solvers it links; no part of it is in anything we ship): `rmp test prove` runs the proofs of `tests/prove/` with it. |
+| ESBMC | 8.9 | In the build image alone, its release zip by sha256 (Apache-2.0, with the solvers it links; no part of it is in anything we ship): `rmp test prove` runs the proofs of `tests/prove/` with it, and `rmp analyze esbmc` a game's. |
 | butler (itch.io) | 15.24.0 | Downloaded from `broth.itch.zone` at that exact version. |
 | Playwright | see `package-lock.json` | `npm ci`; the Chromium build is keyed to the Playwright version. |
 | GitHub Actions | full commit SHAs | Every `uses:` in `.github/workflows/`, with the tag in a trailing comment. |

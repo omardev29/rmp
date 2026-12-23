@@ -211,10 +211,10 @@ HeaderFilterRegex: '.*/(include/rmp|src/rmp|src/scenes|src/objects|tests)/.*'
 # parameter lists, C-style casts and NULL are REQUIRED there, and every
 # modernize-* check has the opposite opinion.
 #
-# And tests/prove/std/, which is a standard library: its names and its shapes
+# And tools/prove_lib/, whose std/ is a standard library: its names and its shapes
 # are std's -- size_type, iterators that are pointers, constructors that convert
 # -- and tests/prove_std_test.cpp holds what it does to the real one.
-ExcludeHeaderFilterRegex: '.*/(thirdparty|generated|build|tests/prove/std)/.*|.*/smoke_test\.h'
+ExcludeHeaderFilterRegex: '.*/(thirdparty|generated|build|tools/prove_lib)/.*|.*/smoke_test\.h'
 
 # Not errors to clang-tidy itself: tools/lint.sh counts every warning against
 # tools/lint_debt.txt, and one that is not owed there fails `rmp lint` and the

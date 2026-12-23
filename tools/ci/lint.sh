@@ -63,6 +63,7 @@ STAGES=(
   "framework format"
   "framework cppcheck"
   "game analyze"
+  "game prove"
   "framework function_casts"
   "framework raylib_check"
   "framework proofs"
@@ -531,6 +532,17 @@ lint_analyze() {
   ci_stage "Mistakes in the game's own code"
   local -x RMP_REQUIRE_CPPCHECK=1 RMP_REQUIRE_CLANG_TIDY=1
   python3 tools/rmp.py analyze
+}
+
+# What a game's author claims in tests/prove/, asked of ESBMC, which the image
+# has. Most games claim nothing, and that is fine.
+lint_prove() {
+  ci_stage "What the game claims, proved (tests/prove/)"
+  if ! compgen -G 'tests/prove/*.cpp' > /dev/null; then
+    echo "  skip  no tests/prove/*.cpp: this game claims nothing to prove"
+    return 0
+  fi
+  RMP_REQUIRE_ESBMC=1 python3 tools/rmp.py analyze esbmc
 }
 
 # A function called through a pointer of another type is undefined

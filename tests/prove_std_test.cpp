@@ -1,5 +1,5 @@
 // ===========================================================================
-// tests/prove/std/, the C++ library the proofs run on (tools/prove.py), held to the real one:
+// tools/prove_lib/std/, the C++ library the proofs run on (tools/prove.py), held to the real one:
 // the same random calls on both, and the same answers.
 //
 // A proof is about the framework's code over that library, so a find() that is wrong there is a
@@ -41,17 +41,17 @@ int refused = 0;
 #define RMP_STD_TEXT 64
 #define RMP_STD_ITEMS 32
 // NOLINTEND(cppcoreguidelines-macro-usage)
-#include "prove/std/algorithm"
-#include "prove/std/deque"
-#include "prove/std/list"
-#include "prove/std/map"
-#include "prove/std/optional"
-#include "prove/std/set"
-#include "prove/std/span"
-#include "prove/std/string"
-#include "prove/std/string_view"
-#include "prove/std/unordered_map"
-#include "prove/std/vector"
+#include "../tools/prove_lib/std/algorithm"
+#include "../tools/prove_lib/std/deque"
+#include "../tools/prove_lib/std/list"
+#include "../tools/prove_lib/std/map"
+#include "../tools/prove_lib/std/optional"
+#include "../tools/prove_lib/std/set"
+#include "../tools/prove_lib/std/span"
+#include "../tools/prove_lib/std/string"
+#include "../tools/prove_lib/std/string_view"
+#include "../tools/prove_lib/std/unordered_map"
+#include "../tools/prove_lib/std/vector"
 
 namespace {
 

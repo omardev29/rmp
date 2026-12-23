@@ -157,7 +157,7 @@ def check(path, lifetimes, explicit):
 
 args = sys.argv[1:]
 explicit = bool(args)
-files = [pathlib.Path(a) for a in args] if explicit else tree(("include", "src", "tests", "examples"))
+files = [pathlib.Path(a) for a in args] if explicit else tree()
 lifetimes = raylib_lifetimes()
 fails = 0
 for path in files:

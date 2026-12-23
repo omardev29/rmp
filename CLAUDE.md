@@ -1401,7 +1401,16 @@ here so that nobody "fixes" one back.
     list is `tools/game.clang-tidy`, which `rmp new` puts at the top of the game
     as `.clang-tidy`, the player's to change; `ChecksTest` holds it to ours.
   - **Nothing dynamic is in it**: the sanitizers and valgrind are `[dev]
-    sanitize`. And no ESBMC, which proves what somebody wrote down to prove.
+    sanitize`.
+  - **`rmp analyze esbmc` is asked for by its name, and is in no `all`** (Omar,
+    2026-12-23): the others read the code, and it proves what the game's author
+    claims of a function, in the game's own `tests/prove/` (`YOURS`). It is the
+    framework's `tools/prove.py`, with nothing asked that is the framework's own:
+    no list of what is not proved, and `// PROVES` and `// BREAKS` when the author
+    wants them, held to the code when they are there. With no proof it shows a
+    first one and fails; with no ESBMC it fails and says where there is one. A
+    game's CI, which has it in the image, proves what there is and says when
+    there is nothing.
 - **What gives back a view says whose it is** (Omar, 2026-12-22). A function
   that returns a `std::string_view`, a `std::span`, a reference, a pointer or a
   `Ref` into an argument of its or into its own object carries
@@ -1452,7 +1461,7 @@ here so that nobody "fixes" one back.
     the proof by the name of what to raise, a loop that goes on fails it, and so
     does a function whose code the proof does not have (`UNSEEN` in the tool are
     the few it may).
-  - `tests/prove/std/` is the C++ library the proofs run on, written so that a
+  - `tools/prove_lib/std/` is the C++ library the proofs run on, a game's too, written so that a
     solver ends: elements inside the object, not on a heap. ESBMC's own did not
     decide a vector of four structs. `tests/prove_std_test.cpp` holds it to the real
     one, the same random calls on both.
@@ -1470,7 +1479,7 @@ here so that nobody "fixes" one back.
   turns it on. It needs nothing of ours: `tools/raylib_check.py check raylib.h DIR`
   writes the two files a project in plain raylib adds. The proofs link the other
   face of the same table, a raylib with nothing in it but these claims
-  (`tests/prove/raylib_rules.h`).
+  (`tools/prove_lib/raylib_rules.h`).
 - **We are built on raylib, and the copy we ship is modified.** The zlib
   licence does not ask us to say "based on" instead of "uses"; what its
   clause 2 does require is that an altered copy be plainly marked, so

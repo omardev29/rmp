@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The framework proved with ESBMC, for every input there is (Omar, 2026-12-22).
+"""Proofs, with ESBMC: a claim about the code that holds for every input there is
+(Omar, 2026-12-22), of the framework (`rmp test prove`) and of a game (`rmp analyze esbmc`).
 
     python3 tools/prove.py                 every proof on 64 and on 32 bits, and each
                                            of them seen failing on the code it is about,
@@ -12,12 +13,12 @@
 A test asks about the inputs somebody thought of, and a fuzzer about those it came
 upon. A proof asks about all of them: ESBMC turns the function into a formula and a
 solver says that no input breaks it, or gives the one that does. What it is asked
-for is in tests/prove/prove.h: the proof's own claims, and in every line it reaches
+for is in tools/prove_lib/prove.h: the proof's own claims, and in every line it reaches
 no index past an end, no overflow, no division by zero, no conversion of a number to
 a type that does not hold it.
 
 A proof is a function called prove_something() in tests/prove/*.cpp, over the
-framework's own source, #included. The comment above it says the rest:
+source it is about, #included. The comment above it says the rest:
 
     // PROVES src/rmp/app/stretch.cpp: world_viewport, set_stretch
     // BREAKS src/rmp/app/stretch.cpp: `if (!(s > 0)) return` -> `if (s < 0) return`
@@ -31,7 +32,7 @@ framework's own source, #included. The comment above it says the rest:
           contradict each other. `ON 32` after it when only the 32 bits show it, and
           \n for the end of a line. Every proof has one.
   WITH    the most characters a std::string and elements any other container hold in
-          the model (tests/prove/std/base.h), and how often a loop goes round. None
+          the model (tools/prove_lib/std/base.h), and how often a loop goes round. None
           of them can make a wrong proof: one that is too small fails, by its name.
 
 Every function named in PROVES is one that its file defines, and every text a BREAKS
@@ -39,15 +40,23 @@ line changes is there once: a refactor that leaves a proof behind is told. And a
 that goes through a function whose code it does not #include fails, but for the few of
 UNSEEN, below: to ESBMC such a function does nothing.
 
+In a game (Omar, 2026-12-23) the proofs are the ones its author wrote, in its own
+tests/prove/, and nothing here is about the framework's code. No line above a proof is
+needed: a PROVES is held to what it says when it is there, and a proof with no BREAKS
+is said to have been seen failing by nobody. It is proved on 32 bits too, which the web
+is, where the machine has what that takes; CI's image has.
+
 Exit: 0 clean, or no esbmc here, which it says -- RMP_REQUIRE_ESBMC=1, as CI sets it,
-makes that a failure; 1 a proof that failed or did not end, a broken function that was
-proved all the same, or a list that is not true.
+makes that a failure, and so does a game, where this is asked for by its name; 1 a
+proof that failed or did not end, a broken function that was proved all the same, a
+list that is not true, or a game with no proof to prove.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -61,6 +70,11 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 PROOFS = REPO / "tests" / "prove"
 NOT_PROVED = PROOFS / "not_proved.txt"
+# What a proof is written with and runs on: prove.h, raylib_rules.h and std/.
+LIBRARY = Path(__file__).resolve().parent / "prove_lib"
+# What a game with no proof is shown: a whole one, which tools/ci/rmp_new.sh asks of
+# code with the mistake it is about, and of the same code put right.
+FIRST_PROOF = LIBRARY / "first_proof.cpp"
 
 # What a proof may take, in seconds, on one processor. The longest there is takes a
 # fifth of it. And in memory: a runner has 16 GB, and four of these at once.
@@ -78,7 +92,9 @@ WORD = re.compile(r"^(?:TEXT|ITEMS|UNWIND)$")
 # but for a float that becomes infinite, which IEEE 754 defines and the framework
 # handles. Bitwuzla decides floats and arrays where Z3 does not end.
 OPTIONS = ["--std", "c++20", "--overflow-check", "--no-fp-overflow-check", "--ub-shift-check",
-           "--bitwuzla", "--memlimit", MEMORY]
+           "--bitwuzla", "--show-stacktrace"]
+if sys.platform == "linux":
+    OPTIONS += ["--memlimit", MEMORY]
 VENDORED = ["", "raylib/src", "clay", "cJSON", "cute_aseprite", "cute_tiled", "rres", "flecs",
             "raymob"]
 DEFINES = ["RMP_PRODUCTION_BUILD=0", "PLATFORM_DESKTOP", 'RMP_RESOURCES_PATH="resources/"']
@@ -98,6 +114,11 @@ UNSEEN = {
     "~Object": "an object at the end of the proof",
     "Slot": "a handle's, which is never one here",
 }
+
+
+def in_a_game() -> bool:
+    """Whether this copy is a game's, by the file that tells the two apart."""
+    return not (REPO / "tests" / "configure_test.py").is_file()
 
 
 @dataclass
@@ -159,9 +180,9 @@ def read_proofs(file: Path) -> tuple[list[Proof], list[str]]:
                     problems.append(f"{here}: WITH takes TEXT, ITEMS and UNWIND, each with a number")
                 else:
                     proof.bounds.update({k: int(v) for k, v in pairs})
-        if not proof.proves:
+        if not proof.proves and not in_a_game():
             problems.append(f"{where}: {proof.name} has no PROVES line above it")
-        if not proof.breaks:
+        if not proof.breaks and not in_a_game():
             problems.append(f"{where}: {proof.name} has no BREAKS line: a proof nobody has seen "
                             "fail may hold of anything")
         proofs.append(proof)
@@ -231,6 +252,8 @@ def check(proofs: list[Proof]) -> list[str]:
                 times = "nowhere: there is no such file" if count < 0 else f"{count} times"
                 problems.append(f"{where}: BREAKS {b.file}: `{b.old}` is there {times}, and has "
                                 "to be once")
+    if in_a_game():
+        return problems
     listed, more = read_not_proved()
     problems += more
     files = code_files()
@@ -253,6 +276,10 @@ def write_raylib(folder: Path) -> str | None:
     got = subprocess.run([sys.executable, str(REPO / "tools" / "raylib_check.py"), "stub",
                           str(REPO / "thirdparty" / "raylib" / "src" / "raylib.h"),
                           str(folder / "raylib_stub.h")], capture_output=True, text=True)
+    # The one of the C library's headers that is not there on a machine of 64 bits alone:
+    # it says which functions the library of 32 has no code of, and no code is asked here.
+    (folder / "gnu").mkdir(exist_ok=True)
+    (folder / "gnu" / "stubs-32.h").write_text("")
     return None if got.returncode == 0 else got.stdout + got.stderr
 
 
@@ -263,17 +290,49 @@ def command(esbmc: str, proof: Proof, bits: int, first: Path | None) -> list[str
             "-D", f"RMP_STD_TEXT={proof.bounds['TEXT']}",
             "-D", f"RMP_STD_ITEMS={proof.bounds['ITEMS']}"]
     if bits == 32:
-        # The C library's headers of the machine, for the types of 32 bits.
-        argv += ["--32", "--idirafter", "/usr/include/x86_64-linux-gnu"]
+        # The C library's headers of the machine, for the types of 32 bits: beside the
+        # others on Debian, among them elsewhere.
+        argv += ["--32"]
+        beside = f"/usr/include/{platform.machine()}-linux-gnu"
+        if os.path.isdir(beside):
+            argv += ["--idirafter", beside]
     if first is not None:
         argv += ["-I", str(first / "src"), "-I", str(first / "include")]
-    argv += ["-I", str(PROOFS / "std"), "-I", str(PROOFS)]
+    argv += ["-I", str(LIBRARY / "std"), "-I", str(LIBRARY)]
     if RAYLIB:
         argv += ["-I", RAYLIB[0]]
     argv += [x for d in ("include", "src") for x in ("-I", str(REPO / d))]
     argv += [x for d in VENDORED for x in ("-I", str(REPO / "thirdparty" / d))]
     argv += [x for d in DEFINES for x in ("-D", d)]
     return argv
+
+
+def counterexample(output: str) -> str:
+    """What is not so, the line of ours that it comes from -- the one that called, when it is
+    inside the proofs' library or their raylib -- and the numbers that show it, the last of
+    each name."""
+    def ours(path: str) -> bool:
+        return not path.startswith((str(LIBRARY), "/esbmc-vfs", *RAYLIB))
+
+    said = "it does not say what"
+    broken = re.search(r"^Violated property:\n((?:  .*\n|Stack trace:\n)+)", output, re.M)
+    if broken:
+        lines = [line.strip() for line in broken[1].splitlines()]
+        places = re.findall(r"file (\S+) line (\d+)", broken[1])
+        words = [x for x in lines if not re.match(r"(?:\S+ at )?file |Stack trace:|CWE: ", x)]
+        where = next((p for p in places if ours(p[0])), places[0] if places else None)
+        said = words[0] if words else said
+        if where:
+            said += f" ({where[0].replace(f'{REPO}{os.sep}', '')}:{where[1]})"
+    values: dict[str, str] = {}
+    state = (r"^State \d+ file (\S+) line \d+ [^\n]*\n-+\n"
+             r"  ([\w.\[\]>-]+) = ([-+\w.]+)(?: \([01 ]+\))?$")
+    for path, name, value in re.findall(state, output, re.M):
+        if ours(path):
+            values.pop(name, None)
+            values[name] = value
+    shown = ", ".join(f"{name} = {value}" for name, value in list(values.items())[-8:])
+    return said + (f", with {shown}" if shown else "")
 
 
 def verdict(argv: list[str]) -> tuple[str, str, float]:
@@ -294,12 +353,26 @@ def verdict(argv: list[str]) -> tuple[str, str, float]:
                                "its code: #include it, or define in the proof what it does"), took
         return "proved", "", took
     if got.returncode == 1 and re.search(r"^VERIFICATION FAILED$", output, re.M):
-        failed = [re.sub(r"\s+", " ", line).strip()
-                  for line in re.findall(r"^  FAILED .*$", output, re.M)]
-        states = re.findall(r"^  (\S+ = [^\n]{1,80})$", output, re.M)[-8:]
-        return "refuted", "; ".join(failed[:3] + states), took
+        return "refuted", counterexample(output), took
     said = [line for line in output.splitlines() if re.search(r"error:|ERROR", line)]
     return "nothing", " | ".join(said[:3]) or output.strip()[-300:], took
+
+
+# What fails when a proof is too small for the code it is about, the word of WITH that
+# makes it larger, and what that is to a person.
+SMALL = (("unwinding assertion", "UNWIND", "a loop goes round more often than it allows for"),
+         ("RMP_STD_TEXT", "TEXT", "a text is longer than it allows for"),
+         ("RMP_STD_ITEMS", "ITEMS", "a list holds more than it allows for"))
+
+
+def too_small(proof: Proof, said: str) -> str | None:
+    """What to write above a proof that its own bounds stopped, or None when it was not that."""
+    for words, name, what in SMALL:
+        if words in said:
+            where = re.search(r" \(\S+:\d+\)", said)
+            return (f"{what}{where[0] if where else ''}. `// WITH {name} "
+                    f"{proof.bounds[name] * 2}` above it allows more, and takes longer")
+    return None
 
 
 def run_proof(esbmc: str, proof: Proof, bits: int) -> tuple[bool, str]:
@@ -307,15 +380,19 @@ def run_proof(esbmc: str, proof: Proof, bits: int) -> tuple[bool, str]:
     line = f"{proof.label} [{bits} bits, {took:.0f} s]"
     if answer == "proved":
         return True, f"  ok    {line}"
-    word = "is not so" if answer == "refuted" else "was not proved"
-    return False, f"  FAIL  {line} {word}: {said}"
+    small = too_small(proof, said)
+    word = "is not so" if answer == "refuted" and not small else "was not proved"
+    return False, f"  FAIL  {line} {word}: {small or said}"
 
 
 def run_break(esbmc: str, proof: Proof, b: Break) -> tuple[bool, str]:
     with tempfile.TemporaryDirectory(prefix="rmp-prove-") as tmp:
         # All of src/rmp and not the broken file alone: a .cpp's #include "x_internal.h"
-        # is the one beside it, whatever the -I say, and has to be the broken one.
-        shutil.copytree(REPO / "src" / "rmp", Path(tmp) / "src" / "rmp")
+        # is the one beside it, whatever the -I say, and has to be the broken one. A
+        # game's are all of src/ and include/, for the same.
+        for folder in ("src", "include") if in_a_game() else ("src/rmp",):
+            if (REPO / folder).is_dir():
+                shutil.copytree(REPO / folder, Path(tmp) / folder)
         broken = Path(tmp) / b.file
         broken.parent.mkdir(parents=True, exist_ok=True)
         broken.write_text((REPO / b.file).read_text().replace(b.old, b.new))
@@ -325,6 +402,22 @@ def run_break(esbmc: str, proof: Proof, b: Break) -> tuple[bool, str]:
         return True, f"  ok    {line}: not of `{b.new or 'nothing'}`"
     word = "holds of broken code too" if answer == "proved" else f"did not answer ({said})"
     return False, f"  FAIL  {line} {word}: {b.file} with `{b.new}` for `{b.old}`"
+
+
+def pinned() -> str:
+    """The ESBMC the build image has, as thirdparty/FROZEN_VERSIONS.md says it."""
+    said = re.search(r"^\| ESBMC \| ([\d.]+) \|",
+                     (REPO / "thirdparty" / "FROZEN_VERSIONS.md").read_text(), re.M)
+    return said[1] if said else "the build image's"
+
+
+def reads(esbmc: str, bits: int, folder: Path) -> str | None:
+    """Whether ESBMC can read this machine's C headers for so many bits: None, or why not."""
+    probe = folder / "probe.cpp"
+    probe.write_text('#include "prove.h"\n#include <cmath>\n#include <string>\n'
+                     'void prove_nothing() {\n    RMP_HOLDS(true, "so");\n}\n')
+    answer, said, _ = verdict(command(esbmc, Proof(probe, "prove_nothing"), bits, None))
+    return None if answer == "proved" else said
 
 
 def main(argv: list[str]) -> int:
@@ -348,10 +441,18 @@ def main(argv: list[str]) -> int:
         print(f"  FAIL  {problem}")
     if problems:
         return 1
+    if in_a_game() and not proofs:
+        print("  FAIL  there is nothing to prove: no tests/prove/*.cpp. A first one:\n")
+        print("\n".join(f"          {line}".rstrip()
+                        for line in FIRST_PROOF.read_text().splitlines()))
+        return 1
     functions = len({(path, n) for p in proofs for path, names in p.proves.items() for n in names})
     files = len({path for p in proofs for path in p.proves})
-    print(f"  ok    {len(proofs)} proof(s) about {functions} function(s) of {files} file(s); "
-          f"{len(read_not_proved()[0])} file(s) in tests/prove/not_proved.txt, each with why")
+    if in_a_game():
+        print(f"  read  {len(proofs)} proof(s) of your game, in tests/prove/")
+    else:
+        print(f"  ok    {len(proofs)} proof(s) about {functions} function(s) of {files} file(s); "
+              f"{len(read_not_proved()[0])} file(s) in tests/prove/not_proved.txt, each with why")
     if args.names == ["check"]:
         return 0
     if args.names:
@@ -359,7 +460,9 @@ def main(argv: list[str]) -> int:
         proofs = [p for p in proofs if asked & {p.file.stem, p.name, p.label}]
         missing = asked - {name for p in proofs for name in (p.file.stem, p.name, p.label)}
         if missing:
-            print(f"  FAIL  no proof called {', '.join(sorted(missing))}")
+            there = sorted({p.stem for p in PROOFS.glob("*.cpp")})
+            print(f"  FAIL  no proof called {', '.join(sorted(missing))}: there is "
+                  f"{', '.join(there)}")
             return 1
 
     esbmc = os.environ.get("ESBMC", "esbmc")
@@ -367,13 +470,14 @@ def main(argv: list[str]) -> int:
         if os.environ.get("RMP_REQUIRE_ESBMC") == "1":
             print(f"  FAIL  no {esbmc} here, and RMP_REQUIRE_ESBMC=1")
             return 1
+        if in_a_game():  # asked for by its name, so nothing proved is not a pass
+            print(f"  FAIL  no {esbmc} here, so nothing was proved. `rmp doctor` says where to get "
+                  "it, and the build image has it: tools/dev_shell.sh ./rmp analyze esbmc")
+            return 1
         print(f"  skip  no {esbmc} here: the build image has it, and CI runs this "
               "(tools/dev_shell.sh ./rmp test prove)")
         return 0
 
-    jobs = [(run_proof, p, bits) for p in proofs for bits in (64, 32)]
-    jobs += [(run_break, p, b) for p in proofs for b in p.breaks]
-    jobs = jobs[int(shard[1])::int(shard[2])]
     level = os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "")
     workers = int(level) if level.isdigit() and int(level) > 0 else (os.cpu_count() or 2)
     start = time.monotonic()
@@ -385,9 +489,31 @@ def main(argv: list[str]) -> int:
             print(f"  FAIL  tools/raylib_check.py wrote no raylib for the proofs: {wrong}")
             return 1
         RAYLIB[:] = [tmp]
+        widths = [64, 32]
+        if in_a_game() and os.environ.get("RMP_REQUIRE_ESBMC") != "1":
+            why = reads(esbmc, 64, Path(tmp))
+            if why:
+                wrong = f"is too old, and {pinned()} is the one this is made with" \
+                    if "unrecognised option" in why else "does not read this machine's C headers"
+                print(f"  FAIL  {esbmc} {wrong}: {why}\n"
+                      "        The build image has all it takes: tools/dev_shell.sh ./rmp analyze esbmc")
+                return 1
+            if reads(esbmc, 32, Path(tmp)):
+                print("  skip  32 bits, which the web is: this machine has no C headers for them, and "
+                      "the build image has")
+                widths = [64]
+        jobs = [(run_proof, p, bits) for p in proofs for bits in widths]
+        jobs += [(run_break, p, b) for p in proofs for b in p.breaks if b.bits in widths]
+        jobs = jobs[int(shard[1])::int(shard[2])]
         for good, line in pool.map(lambda job: job[0](esbmc, job[1], job[2]), jobs):
             print(line, flush=True)
             failed += not good
+    unseen = [p.label for p in proofs if not p.breaks]
+    if unseen and not failed:  # a game's alone: the framework's have to have one
+        print(f"  note  nobody has seen {'it' if len(unseen) == 1 else 'these'} fail: "
+              f"{'; '.join(unseen)}. A line above a proof that breaks the code on purpose shows "
+              "that it can:\n"
+              "          // BREAKS src/objects/health.cpp: `the code` -> `the code, wrong`")
     print(f"  {'FAIL' if failed else 'ok  '}  {len(jobs)} question(s) in "
           f"{time.monotonic() - start:.0f} s, {failed} with the wrong answer")
     return 1 if failed else 0

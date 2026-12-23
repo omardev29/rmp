@@ -909,9 +909,6 @@ class GeneratedFallbacksTest(unittest.TestCase):
             for path in sorted((REPO / root).rglob("*")):
                 if path.suffix not in (".h", ".c", ".cpp") or "generated" in path.parts:
                     continue
-                # The sizes of the proofs' library, which tools/prove.py hands ESBMC.
-                if path.is_relative_to(REPO / "tests" / "prove" / "std"):
-                    continue
                 for name in re.findall(r"^\s*#\s*ifndef\s+(RMP_\w+)",
                                        path.read_text(errors="replace"), re.M):
                     guarded.setdefault(name, path.relative_to(REPO).as_posix())
@@ -10614,7 +10611,7 @@ class NoAbsoluteIncludeTest(unittest.TestCase):
     repository can promise exists.
     """
 
-    ROOTS = ("src", "include", "tests", "examples")
+    ROOTS = ("src", "include", "tests", "examples", "tools/prove_lib")
 
     def test_every_include_is_relative(self):
         offenders = []

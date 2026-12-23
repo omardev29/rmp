@@ -117,7 +117,7 @@ case, so it is checked on every run and not only when the dice find it again:
 
 ## Writing a proof
 
-`tests/prove/<file>.cpp` includes the framework's own source and asks about it; `prove.h` says how
+`tests/prove/<file>.cpp` includes the framework's own source and asks about it; `tools/prove_lib/prove.h` says how
 (`any<T>()`, `any_of(lo, hi)`, `RMP_GIVEN()`, `RMP_HOLDS()`) and `tools/prove.py` what the comments above
 each one mean. What makes the difference between two seconds and no answer:
 

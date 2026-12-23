@@ -124,7 +124,7 @@ CLEAN_PATHS = (BUILD_ROOT, "raymob/app/generated", "raymob/generated.properties"
 
 # What `rmp fmt` formats. A game formats its own code and not the framework's:
 # a different clang-format would rewrite src/rmp/ for no reason of its own.
-FMT_ROOTS = {"framework": ("include", "src", "tests", "examples"),
+FMT_ROOTS = {"framework": ("include", "src", "tests", "examples", "tools/prove_lib"),
              "game": ("include", "src", "tests")}
 FMT_SKIP = ("src/rmp/", "include/rmp/", "tests/smoke_test.h")
 
@@ -2066,8 +2066,15 @@ ANALYZERS = {
 
 def cmd_analyze(ctx, args):
     """A game's own code, and never the framework's (Omar, 2026-12-23). Every part is
-    run, whatever the ones before it said."""
-    what = one_of(args, ("all", "tidy", "csa", "cppcheck"), "all")
+    run, whatever the ones before it said. `esbmc` is asked for by its name and is in no
+    `all`: the others read the code, and it proves what the author claims of it."""
+    if args[:1] == ["esbmc"]:
+        # The generated config a proof may include, and nothing said of it but a failure.
+        ctx.run([ctx.python, "tools/configure.py"], capture=True)
+        if ctx.run([ctx.python, "tools/prove.py", *args[1:]], check=False).returncode != 0:
+            raise Refused("not everything in tests/prove/ is proved (above).")
+        return OK
+    what = one_of(args, ("all", "tidy", "csa", "cppcheck", "esbmc"), "all")
     parts = ["cppcheck", "tidy"] if what == "all" else [what]
     lacks = [ANALYZERS[p][0] for p in parts if shutil.which(ANALYZERS[p][0]) is None]
     if len(lacks) == len(parts):
@@ -2891,7 +2898,7 @@ INCLUDE = (
     "tools/render_check.sh", "tools/shipped_check.sh", "tools/ship_resources.sh",
     "tools/versions_check.sh", "tools/cppcheck_check.sh", "tools/perf_check.py",
     "tools/dev_shell.sh",
-    "tools/raylib_check.py", "tools/analyze.py",
+    "tools/raylib_check.py", "tools/analyze.py", "tools/prove.py", "tools/prove_lib/",
     "tools/android_release_check.py", "tools/binary_check.py", "tools/build_noise.py",
     "tools/build_warnings.py",
     "tools/size_check.py", "tools/toml_check.py", "tools/vkms_display.py",
@@ -2918,7 +2925,7 @@ MADE_FROM = "thirdparty/rmp/COMMIT"
 # yours -- and what inside those folders is still the framework's. `rmp
 # update` never touches the first: it moves the framework's part alone.
 YOURS = ("README.md", TOML, "game.cmake", "src/", "include/", "resources/", "branding/",
-         "tests/game/")
+         "tests/game/", "tests/prove/")
 NOT_YOURS = ("src/rmp/", "include/rmp/")
 
 FRAMEWORK_ONLY = {
@@ -2929,7 +2936,8 @@ FRAMEWORK_ONLY = {
     "tools/ci/e2e.sh": "CI's e2e job: the framework's examples played from tests/e2e/",
     "tools/ci/coverage.sh": "CI's coverage job: src/rmp against the framework's floors",
     "tools/ci/bits32.sh": "CI's bits32 job: the framework's tests as a 32-bit program",
-    "tools/ci/prove.sh": "CI's prove job: tests/prove/, with ESBMC",
+    "tools/ci/prove.sh": "CI's prove job: the framework's tests/prove/, with ESBMC; a game's "
+                         "is a stage of tools/ci/lint.sh",
     "tools/ci/deep.sh": "CI's deep job: the framework's test campaign",
     "tools/ci/docs.sh": "CI's docs job: rmp-docs against the framework's commit",
     "README.md": "a game gets its own, written by rmp new",
@@ -3063,6 +3071,7 @@ What is yours:
     include/         your headers, when the game has some
     resources/       the art, sounds, fonts and levels the game loads
     tests/game/      your tests, with no window: rmp test unit
+    tests/prove/     your proofs, if you write some: rmp analyze esbmc
     branding/icon.png  the app icon on Android, iOS and Windows
     {TOML}  the name, the app ids, the platforms
 
@@ -3078,7 +3087,9 @@ main menu. Delete the folder and nothing asks for them.
 
 `rmp analyze` reads what you wrote, and nothing of the framework's, with
 clang-tidy, clang's static analyzer and cppcheck. What clang-tidy asks for is
-`.clang-tidy`: take out what you do not want to hear.
+`.clang-tidy`: take out what you do not want to hear. `rmp analyze esbmc` is
+another thing: it proves what you claim of a function, for every input there
+is, and shows how to write the first claim.
 """
 
 
@@ -4306,6 +4317,7 @@ PACKAGES = {
     "emsdk": dict.fromkeys(INSTALLERS),
     "android": dict.fromkeys(INSTALLERS),
     "xwin": dict.fromkeys(INSTALLERS),
+    "esbmc": {**dict.fromkeys(INSTALLERS), "brew": "esbmc"},
     "clang-cl": {"apt-get": "clang lld", "dnf": "clang lld", "pacman": "clang lld",
                  "zypper": "clang lld", "apk": "clang lld", "brew": "llvm lld", "pkg": "llvm",
                  "pkg_add": None, "pkgin": None, "winget": None},
@@ -4322,6 +4334,8 @@ LINKS = {
     "android": "https://developer.android.com/studio#command-line-tools-only",
     "xwin": "https://github.com/Jake-Shadle/xwin (rmp build windows clang-cl offers to fetch it)",
     "gh": "https://cli.github.com",
+    "esbmc": "https://github.com/esbmc/esbmc/releases (or none: the build image has it, "
+             "tools/dev_shell.sh ./rmp analyze esbmc)",
     "wine": "https://www.winehq.org/download",
     "valgrind": "https://valgrind.org/downloads/",
     "rr": "https://rr-project.org (Linux on the machine itself: WSL2 and most virtual "
@@ -4517,6 +4531,7 @@ def doctor_findings(system: str, session: Session, protocols: list[str]):
     tool("clang-format", ("clang-format",), "clang-format", "rmp fmt")
     tool("clang-tidy", ("clang-tidy",), "clang-tidy", "rmp analyze: mistakes in your code, read off it")
     tool("cppcheck", ("cppcheck",), "cppcheck", "rmp analyze too: a second reader finds others")
+    tool("ESBMC", ("esbmc",), "esbmc", "rmp analyze esbmc: a function proved for every input")
     if not windows:
         both = shutil.which("rsync") and shutil.which("ssh")
         optional.append(Finding("rsync and ssh", bool(both),
@@ -4969,18 +4984,21 @@ COMMANDS = {
          ("rmp lint fix", "apply what clang-tidy is sure of, then format")],
         cmd_lint, framework_only=True, instead="`rmp analyze` reads your game's code."),
     "analyze": Command(
-        "analyze [all|tidy|csa|cppcheck]", "look for mistakes in your game's code, without running it",
+        "analyze [all|tidy|csa|cppcheck|esbmc]", "look for mistakes in your game's code, without running it",
         "Read your game's own code -- src/, include/ and tests/game/ -- and say what is wrong "
         "in it, at the line, without running it. The framework's code and the libraries under it "
         "are not read: they are checked where they are made. With no word, or all, it is everything: "
         "cppcheck, and clang-tidy with clang's static analyzer. csa is that analyzer alone, "
         "which follows each path through a function. What clang-tidy asks for is .clang-tidy, "
         "which is yours to change. A finding fails; one that is not a mistake is said on its "
-        "line, with why: // NOLINT(the-check): why, and // cppcheck-suppress the-id ; why.",
+        "line, with why: // NOLINT(the-check): why, and // cppcheck-suppress the-id ; why. "
+        "esbmc is not in all: it reads nothing for you, and proves what you claim of a function "
+        "in tests/prove/, for every input there is, on 64 and on 32 bits. With no proof there "
+        "it shows a first one. The build image has it: tools/dev_shell.sh ./rmp analyze esbmc.",
         [("rmp analyze", "all of it"),
-         ("rmp analyze tidy", "clang-tidy, with the static analyzer in it"),
-         ("rmp analyze csa", "clang's static analyzer alone"),
-         ("rmp analyze cppcheck", "cppcheck alone, which takes seconds")],
+         ("rmp analyze tidy", "one part of it"),
+         ("rmp analyze esbmc", "every proof of tests/prove/"),
+         ("rmp analyze esbmc health", "those of tests/prove/health.cpp")],
         cmd_analyze, game_only=True,
         instead="Here `rmp lint`, `rmp test cppcheck` and `rmp test prove` read the code."),
     "example": Command(

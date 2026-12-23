@@ -275,7 +275,8 @@ class AnalyzeTest(unittest.TestCase):
                 path.unlink()
 
         def run(argv, **kwargs):
-            part = "cppcheck" if "cppcheck_check.sh" in argv[-1] else argv[-1]
+            part = "cppcheck" if "cppcheck_check.sh" in argv[-1] else " ".join(argv[1:]) \
+                if {"tools/prove.py", "tools/configure.py"} & set(argv) else argv[-1]
             self.ran.append(part)
             return subprocess.CompletedProcess(argv, self.status.get(part, 0))
         ctx = types.SimpleNamespace(root=self.root, python=sys.executable, bash=lambda: "bash", run=run)
@@ -291,9 +292,21 @@ class AnalyzeTest(unittest.TestCase):
                 code, out = self.analyze(*args)
                 self.assertEqual((code, self.ran), (0, ran), out)
                 self.assertEqual(re.findall(r"^== (\w+) ==$", out, re.M), ran)
-        for args in (("fix",), ("tidy", "csa"), ("esbmc",)):
+        for args in (("fix",), ("tidy", "csa"), ("tidy", "esbmc"), ("all", "damage")):
             with self.subTest(args=args), self.assertRaises(rmp.Usage):
                 self.analyze(*args)
+
+    def test_esbmc_is_asked_for_by_its_name(self):
+        """It proves what the author claims, so it is in no `all` (Omar, 2026-12-23), and
+        what follows it is the proofs that are asked for."""
+        for args, asked in ((("esbmc",), "tools/prove.py"),
+                            (("esbmc", "damage", "bag"), "tools/prove.py damage bag")):
+            with self.subTest(args=args):
+                code, out = self.analyze(*args)
+                self.assertEqual((code, self.ran), (0, ["tools/configure.py", asked]), out)
+        self.status = {"tools/prove.py": 1}
+        with self.assertRaisesRegex(rmp.Refused, "^not everything in tests/prove/ is proved"):
+            self.analyze("esbmc")
 
     def test_every_part_is_run_whatever_the_first_found(self):
         self.status = {"cppcheck": 1}
@@ -322,7 +335,7 @@ class AnalyzeTest(unittest.TestCase):
         self.assertIn("rmp: analyze is a game's command; this is the framework", err)
         self.assertIn("`rmp lint`, `rmp test cppcheck` and `rmp test prove`", err)
         self.assertNotIn("analyze", rmp.usage_text("framework"))
-        self.assertIn("analyze [all|tidy|csa|cppcheck]", rmp.usage_text("game"))
+        self.assertIn("analyze [all|tidy|csa|cppcheck|esbmc]", rmp.usage_text("game"))
         said = json.loads(call(["help", "--json"])[1])["commands"]
         self.assertEqual([c["name"] for c in said if c["game_only"]], ["analyze"])
 
@@ -338,6 +351,31 @@ class AnalyzeTest(unittest.TestCase):
         self.assertEqual(scopes["analyze"][0], "game")
         self.assertIn("RMP_REQUIRE_CPPCHECK=1 RMP_REQUIRE_CLANG_TIDY=1", scopes["analyze"][1])
         self.assertIn("python3 tools/rmp.py analyze", scopes["analyze"][1])
+        self.assertEqual(scopes["prove"][0], "game")
+        self.assertIn("RMP_REQUIRE_ESBMC=1 python3 tools/rmp.py analyze esbmc", scopes["prove"][1])
+
+    def test_a_games_ci_proves_what_the_game_claims_when_it_claims_something(self):
+        """Most games have no tests/prove/, and their CI says so and goes on."""
+        (self.root / "tools" / "ci").mkdir(parents=True)
+        for name in ("lib.sh", "stages.sh", "lint.sh"):
+            shutil.copy(REPO / "tools" / "ci" / name, self.root / "tools" / "ci" / name)
+        (self.root / "tools" / "rmp.py").write_text(
+            "import os, sys\n"
+            "print('game' if sys.argv[1:] == ['--mode'] else\n"
+            "      f\"ran {' '.join(sys.argv[1:])} {os.environ.get('RMP_REQUIRE_ESBMC')}\")\n")
+
+        def stage():
+            return subprocess.run(["bash", "tools/ci/lint.sh", "prove"], cwd=self.root,
+                                  capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        got = stage()
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        self.assertIn("skip  no tests/prove/*.cpp", got.stdout)
+        self.assertNotIn("ran ", got.stdout)
+        (self.root / "tests" / "prove").mkdir(parents=True)
+        (self.root / "tests" / "prove" / "damage.cpp").write_text("void prove_it() {\n}\n")
+        got = stage()
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        self.assertIn("ran analyze esbmc 1", got.stdout)
 
 
 class DoctorTest(unittest.TestCase):
@@ -4298,10 +4336,15 @@ class CiModeTest(unittest.TestCase):
     the game."""
 
     # Named by an ungated step and absent from a game, on purpose: each is
-    # only ever probed for, and the reason says what happens without it.
+    # only ever probed for, with these words, and the reason says what happens
+    # without it.
     OPTIONAL = {
-        "tests/fixtures/render_hash.txt":
-            "the framework's golden frame: compared only where it exists",
+        "tests/fixtures/render_hash.txt": (
+            "-f tests/fixtures/render_hash.txt",
+            "the framework's golden frame: compared only where it exists"),
+        "tests/prove": (
+            "compgen -G 'tests/prove/*.cpp'",
+            "a game's own proofs: proved where its author wrote some"),
     }
 
     PATH_RE = re.compile(r"(?<![\w.$/-])((?:tools|tests|cmake|examples|\.github/scripts)"
@@ -4454,7 +4497,7 @@ class CiModeTest(unittest.TestCase):
                     for path in self.PATH_RE.findall(code):
                         path = path.replace("\\", "/").rstrip("/")
                         if path in self.OPTIONAL:
-                            if f"-f {path}" not in code:
+                            if self.OPTIONAL[path][0] not in code:
                                 found.append(f"{where} reads {path} without asking if it is there")
                             continue
                         under = [t for t in tracked if t == path or t.startswith(path + "/")]
@@ -4489,6 +4532,9 @@ class CiModeTest(unittest.TestCase):
             ("tools/ci/apple.sh", "  is_framework || return 0\n", "",
              "_apple.yml: macos / rmp ci apple macos uses tools/install.sh, "
              "which a game does not get", 1),
+            ("tools/ci/lint.sh", "if ! compgen -G 'tests/prove/*.cpp' > /dev/null; then",
+             "if false; then",
+             "lint / rmp ci lint reads tests/prove without asking if it is there", 2),
             ("tools/ci/alpine.sh", "if [ -f tests/fixtures/render_hash.txt ]; then",
              "if true; then",
              "reads tests/fixtures/render_hash.txt without asking if it is there", 9),
@@ -4731,6 +4777,24 @@ class ClangdConfigTest(unittest.TestCase):
             with self.subTest(flag=flag):
                 self.assertIn(f'- "{flag}"\n', added[1])
         self.assertIn(" ".join(flags), " ".join(cmake.split()))
+
+    def test_the_editor_finds_what_a_proof_is_written_with(self):
+        """No build compiles tests/prove/, so clangd takes the flags of the file it is most
+        like, and said "'prove.h' file not found" and every name after it. Its folders are
+        written from build/debug, where the commands are run (seen with clangd 23 on a game
+        made by `rmp new`: 7 errors, then none)."""
+        fragment = next(f for f in self.TEXT.split("\n---\n") if "PathMatch: tests/prove/.*" in f)
+        folders = re.findall(r'- "-I(\S+)"', fragment)
+        self.assertEqual(folders, ["../../src", "../../tools/prove_lib"])
+        for folder in folders:
+            with self.subTest(folder=folder):
+                self.assertTrue((REPO / "build" / "debug" / folder).resolve().is_dir())
+        self.assertIn("CompilationDatabase: build/debug", self.TEXT)
+        self.assertTrue((REPO / "tools" / "prove_lib" / "prove.h").is_file())
+        # A proof includes a .cpp on purpose, and is the author's: nothing else is hushed.
+        self.assertIn("Remove: bugprone-suspicious-include", fragment)
+        self.assertNotIn("Suppress", fragment)
+        self.assertFalse(self.quiet("tests/prove/damage.cpp"))
 
     def ignored_headers(self):
         """IgnoreHeader's regexes, as clangd uses them: a match at the end of

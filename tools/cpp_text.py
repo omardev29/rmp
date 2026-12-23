@@ -104,7 +104,7 @@ class Lines:
 SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cpp"}
 
 
-def tree(roots=("include", "src", "tests", "examples")) -> list[pathlib.Path]:
+def tree(roots=("include", "src", "tests", "examples", "tools/prove_lib")) -> list[pathlib.Path]:
     """Our C and C++ under `roots`, minus generated headers and tests/fixtures/
     (third-party-shaped files kept for the licence tests)."""
     files = []

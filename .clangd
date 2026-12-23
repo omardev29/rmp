@@ -90,3 +90,18 @@ Diagnostics:
   MissingIncludes: None
 Index:
   Background: Skip
+
+---
+
+# The proofs of tests/prove/ (`rmp analyze esbmc`), which no build compiles: they
+# #include the very source they are about, by its path under src/, and prove.h,
+# which is in tools/prove_lib/. From build/debug, where the commands are run.
+If:
+  PathMatch: tests/prove/.*
+CompileFlags:
+  Add:
+    - "-I../../src"
+    - "-I../../tools/prove_lib"
+Diagnostics:
+  ClangTidy:
+    Remove: bugprone-suspicious-include

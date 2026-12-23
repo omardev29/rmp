@@ -144,6 +144,41 @@ rm -r src/objects src/rmp/app/planted.cpp
 echo "PASS: rmp analyze reads the game's code, and nothing else"
 
 # ---------------------------------------------------------------------------
+# What a game's author claims, proved, by the command and by the game's CI.
+# With nothing claimed the CI goes on, and the command shows a first proof: that
+# one, as it is shown, fails over a function with the mistake it is about --
+# more armour than the blow has power, and the blow heals -- with the numbers
+# that show it, and holds once the mistake is gone.
+ci_stage "rmp analyze esbmc, in the game"
+OUT=$(bash tools/ci/lint.sh prove 2>&1) || {
+  printf '%s\n' "$OUT"; ci_fail "the game's CI failed with nothing to prove"; }
+grep -q 'skip  no tests/prove' <<< "$OUT" || {
+  printf '%s\n' "$OUT"; ci_fail "the game's CI did not say there was nothing to prove"; }
+OUT=$(./rmp analyze esbmc 2>&1) && {
+  printf '%s\n' "$OUT"; ci_fail "rmp analyze esbmc passed with nothing to prove"; }
+mkdir -p src/objects tests/prove
+sed -n '/tests\/prove\/health.cpp/,/^ *}$/p' <<< "$OUT" | sed 's/^          //' > tests/prove/health.cpp
+grep -q '^void prove_a_hit_never_heals() {' tests/prove/health.cpp || {
+  printf '%s\n' "$OUT"; ci_fail "rmp analyze esbmc showed no first proof"; }
+life_after() {
+  printf '%s\n' '#include <algorithm>' 'int life_after(int life, int power, int armour) {' \
+    "    const int hurt = $1;" '    return std::max(life - hurt, 0);' '}' > src/objects/health.cpp
+}
+life_after 'power - armour'
+OUT=$(bash tools/ci/lint.sh prove 2>&1) && {
+  printf '%s\n' "$OUT"; ci_fail "a blow that heals was proved never to"; }
+for said in 'never heals \[64 bits.*a hit gives no life (tests/prove/health.cpp:11), with life = .*left = ' \
+            'never heals \[32 bits.*a hit gives no life' \
+            'not everything in tests/prove/ is proved'; do
+  grep -q "$said" <<< "$OUT" || {
+    printf '%s\n' "$OUT"; ci_fail "rmp analyze esbmc did not say: $said"; }
+done
+life_after 'std::max(power - armour, 0)'
+bash tools/ci/lint.sh prove
+rm -r src/objects tests/prove
+echo "PASS: what the game claims is proved, and what is not so is shown"
+
+# ---------------------------------------------------------------------------
 # The way out of the framework, followed as documented: the recipe at the top
 # of examples/plain_c/src/main.c, read out of that file and run in a copy of
 # the game, then the game's own render check -- built, booted, its asset

@@ -1,6 +1,7 @@
-// What a proof is written with. A proof is a function called prove_something() in a file of this
-// folder, with the framework's own source included above it, so that what is proved is the code that
-// ships and not a copy of it. tools/prove.py runs each one with ESBMC, on 64 and on 32 bits.
+// What a proof is written with. A proof is a function called prove_something() in a file of
+// tests/prove/, with the source it is about included above it, so that what is proved is the code
+// that ships and not a copy of it. `rmp analyze esbmc` in a game, and `rmp test prove` in the
+// framework, run each one with ESBMC, on 64 and on 32 bits.
 //
 //     void prove_a_page_is_never_past_the_last() {
 //         const int pages = any<int>();          // every int there is
@@ -30,6 +31,9 @@ long long nondet_longlong();
 unsigned long long nondet_ulonglong();
 float nondet_float();
 double nondet_double();
+// ESBMC's own. It knows them; an editor does not.
+void __ESBMC_assume(bool);
+void __ESBMC_assert(bool, const char *);
 }
 
 // Every value a type has: for a float, the infinities, the NaNs and the denormals too.
