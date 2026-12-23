@@ -304,6 +304,9 @@ Android NDK and no Xcode are needed; the code for other platforms sits behind `#
 - **The framework and what it vendors** (`include/rmp/`, `src/rmp/`, `thirdparty/`, `raymob/`,
   `ios/`) give completion, hover and go-to-declaration, and clangd reports nothing in them and does
   not index their sources: they are built and checked by the framework's own CI.
+- **A view kept too long is a warning while it is typed.** The framework's functions say whose what
+  they hand back is (`RMP_LIFETIMEBOUND`, `rmp/config.h`), so any clangd says the plain ones, and one
+  from Clang 23 follows the rest through a function (`-Wlifetime-safety`), whatever builds the game.
 - A Visual Studio newer than the clangd that reads it, a gcc or MinGW flag clang does not know:
   neither is an error in the editor.
 - **The include cleaner says nothing about the framework's headers** in the game's files
@@ -1521,6 +1524,31 @@ of the `deep` job) builds the unit tests and the UI layout test a second time wi
 int overflow that wraps somewhere harmless or a float cast that lands in range is what it cannot.
 The first run found the LDtk reader's casts and three tests reading objects already freed.
 Third-party code it must not report is listed, with the reason, in `cmake/sanitize_ignore.txt`.
+
+**In 32 bits** -- `tools/bits32_check.sh` (`rmp test bits32`, the `bits32` job) builds the unit tests,
+the properties, the layout test, the game's tests and the fuzz targets with `-m32`, under the same
+sanitizers, and replays every committed fuzz input. The web and armv7 Android have 32-bit sizes and
+nothing ran there. The arithmetic is SSE's (`-msse2 -mfpmath=sse`), as every target's is; `-latomic`
+because a 64-bit atomic is a call there. It needs the 32-bit C and C++ libraries, which the image has
+(`g++-multilib` on Debian and Ubuntu); without them it says so, and `RMP_REQUIRE_BITS32=1` makes that
+a failure.
+
+**Asked of raylib** -- `[dev] check_raylib` (`cmake/raylib_check.cmake`), on in the framework's Debug
+builds: `raylib_check.h` is included before every file of ours and of the game, and calls each of
+raylib's functions that needs something -- a window, a frame, an audio device, its `Begin`, a resource
+not yet unloaded -- by another name, whose body asks first. `tools/raylib_check.py` writes it from
+`raylib.h` (`table` prints what each function is held to) and `cmake/raylib_check_rules.h` is the part
+a person wrote. raylib is compiled as ever.
+
+**Proved, where it can be** -- `tools/prove.py` (`rmp test prove`, the `prove` job in four parts) hands
+the framework's own functions to ESBMC, on 64 and on 32 bits: every claim of `tests/prove/*.cpp` for
+every input there is, and no undefined behaviour in what it reaches. Its docstring says what the
+comments above a proof mean: what it is about (`PROVES`), and a change to that code which has to make
+it fail (`BREAKS`). The proofs include `tests/prove/std/`, a C++ library whose containers keep their
+elements inside -- ESBMC does not end with a heap in them -- and `tests/prove_std_test.cpp` holds it to
+the real one. `tests/prove/not_proved.txt` is the rest, with why, and only shrinks. Without ESBMC it
+says so and passes; `RMP_REQUIRE_ESBMC=1` makes that a failure. In the image,
+`rmp test prove tilemap` runs one file's.
 
 **Covered, by a ratchet** — `tools/coverage_check.sh` (`rmp test coverage`, the `coverage` job)
 builds the unit tests, the layout test and `tests/input_play.cpp` with clang's source-based

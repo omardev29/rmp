@@ -11,7 +11,7 @@
 # runner time. Paying that on every commit means either a slow loop or (much
 # worse) people learning to ignore CI. The subset below covers the four targets
 # that catch most regressions, beside the framework's own jobs (lint, tidy,
-# examples, e2e, coverage, deep, docs, rmp_new), every one of them side by
+# examples, e2e, coverage, deep, bits32, prove, docs, rmp_new), every one side by
 # side. None takes over about seven minutes on the runner -- at c93818c
 # (runs 38140549914 and 38140551313) lint and tidy about six, deep three to
 # five -- and each job's timeout-minutes is a ceiling well above that, from 5
@@ -453,6 +453,57 @@ jobs:
       - name: rmp ci perf ${{ matrix.group }}
         run: ./rmp ci perf ${{ matrix.group }}
 
+  # Every test as a 32-bit program (Omar, 2026-12-22), under the sanitizers: the
+  # unit tests, the properties, the layout, the game's and every fuzz input. The
+  # web and armv7 Android have 32-bit sizes, and no other job runs a test there.
+  bits32:
+    needs: config
+    if: needs.config.outputs.framework == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.config.outputs.build_image }}
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: rmp ci bits32
+        run: ./rmp ci bits32
+
+  # The framework proved (Omar, 2026-12-22): every claim of tests/prove/ asked of
+  # ESBMC for every input there is, on 64 and on 32 bits, and each seen failing on
+  # the code it is about, broken. A quarter a runner; `rmp ci prove PART` is one
+  # anywhere (in the image), and `rmp test prove NAME` one proof.
+  prove:
+    needs: config
+    if: needs.config.outputs.framework == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    container:
+      image: ${{ needs.config.outputs.build_image }}
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: rmp ci prove ${{ matrix.part }}
+        run: ./rmp ci prove ${{ matrix.part }}
+
   # The deep test campaign, the short runs, on every push -- what is
   # deterministic: the same seed, the same examples, the same inputs on every
   # run, so a red is the commit's and never the dice's.
@@ -723,13 +774,13 @@ jobs:
   # [targets] reports `skipped`, and demanding success would mean disabling any
   # platform silently disables releases too.
   #
-  # tidy, examples, e2e, rmp_new, coverage, deep and docs are the framework's own; a game
-  # skips them. Skipped passes ONLY in a game: in the framework a skipped job is one that did
+  # tidy, examples, e2e, rmp_new, coverage, deep, docs, perf, bits32 and prove are the framework's
+  # own; a game skips them. Skipped passes ONLY in a game: in the framework a skipped job is one that did
   # not run, and a release it did not check.
   # ---------------------------------------------------------------------------
   release:
-    needs: [config, lint, tidy, examples, e2e, rmp_new, coverage, deep, docs, perf, linux, web,
-            windows, android, apple, bsd]
+    needs: [config, lint, tidy, examples, e2e, rmp_new, coverage, deep, docs, perf, bits32, prove,
+            linux, web, windows, android, apple, bsd]
     if: >
       always() &&
       github.ref_type == 'tag' &&
@@ -750,6 +801,10 @@ jobs:
        (needs.config.outputs.framework == 'false' && needs.docs.result == 'skipped')) &&
       (needs.perf.result == 'success' ||
        (needs.config.outputs.framework == 'false' && needs.perf.result == 'skipped')) &&
+      (needs.bits32.result == 'success' ||
+       (needs.config.outputs.framework == 'false' && needs.bits32.result == 'skipped')) &&
+      (needs.prove.result == 'success' ||
+       (needs.config.outputs.framework == 'false' && needs.prove.result == 'skipped')) &&
       needs.linux.result != 'failure'   && needs.linux.result != 'cancelled' &&
       needs.web.result != 'failure'     && needs.web.result != 'cancelled' &&
       needs.windows.result != 'failure' && needs.windows.result != 'cancelled' &&

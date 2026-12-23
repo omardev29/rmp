@@ -54,6 +54,10 @@ Follow them; a second way to spell the same thing ages badly.
 - **Containers take their body as a lambda.** No matching close call exists, so
   it cannot be forgotten. An RAII guard closes it even on an early return (the
   framework does not throw, so that is the case that matters).
+- **What a call gives back says whose it is.** A view or a reference into the object
+  or an argument carries `RMP_LIFETIMEBOUND`, so the compiler tells the game that kept
+  it too long; and what a TEMPORARY would hand out a view of, it hands over instead
+  (`Value::operator[] &&`). A copy is right only where neither is possible.
 - **Controls take the caller's variable by reference** and write to it, and
   return `true` on the frame it changed. There is no state of ours to
   synchronise — that is the entire state model.

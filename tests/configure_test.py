@@ -909,6 +909,9 @@ class GeneratedFallbacksTest(unittest.TestCase):
             for path in sorted((REPO / root).rglob("*")):
                 if path.suffix not in (".h", ".c", ".cpp") or "generated" in path.parts:
                     continue
+                # The sizes of the proofs' library, which tools/prove.py hands ESBMC.
+                if path.is_relative_to(REPO / "tests" / "prove" / "std"):
+                    continue
                 for name in re.findall(r"^\s*#\s*ifndef\s+(RMP_\w+)",
                                        path.read_text(errors="replace"), re.M):
                     guarded.setdefault(name, path.relative_to(REPO).as_posix())
@@ -11425,10 +11428,10 @@ class ConfigureEveryRejectionFiresTest(unittest.TestCase):
         "has to be a whole number from": ("raylib", ("batch", "draw_calls"), 1),
         "[dev] linker":               ("dev", ("linker",), "gold"),
         "[dev] c_compiler":           ("dev", ("c_compiler",), "gcc"),
+        "[dev] check_raylib":         ("dev", ("check_raylib",), "yes"),
         "[icon] adaptive_background": ("icon", ("adaptive_background",), "blue"),
         "[resources] rres_password":  ("resources", ("rres_password",), ""),
         "[deploy] credits_note":      ("deploy", ("credits_note",), 5),
-        "[dev] check_raylib":         ("dev", ("check_raylib",), "yes"),
         'or "" to leave it unset':    ("deploy", ("itch", "user"), "not a slug!"),
         "[input] deadzone":           ("input", ("deadzone",), 0.99),
         "[ui] font":                  ("ui", ("font",), 12),
@@ -15195,9 +15198,6 @@ class NamingCheckTest(unittest.TestCase):
 
     def test_a_foreign_trailing_underscore_is_allowed(self):
         """cute_tiled's own field is `class_`; tilemap.cpp reads layer->class_.ptr."""
-        self.assert_green("const char *c = layer->class_.ptr;")
-
-    def test_a_local_runtime_constant_stays_snake_case(self):
     def test_r6_an_attribute_after_a_methods_const_is_no_constant(self):
         self.assert_green("struct S { const int &get() const RMP_LIFETIMEBOUND { return n; } int n; };",
                           "struct S { const int &get() const &RMP_LIFETIMEBOUND; int n; };",
@@ -15205,6 +15205,9 @@ class NamingCheckTest(unittest.TestCase):
                           "void f(const int &a RMP_LIFETIMEBOUND, std::string_view b "
                           "RMP_LIFETIMEBOUND_VIEW = \"\");")
 
+        self.assert_green("const char *c = layer->class_.ptr;")
+
+    def test_a_local_runtime_constant_stays_snake_case(self):
         self.assert_green("void f(float w) { const float half = w / 2; (void)half; }")
 
     def test_the_vendored_macro_names_are_read(self):
@@ -16304,9 +16307,6 @@ class LintDebtTest(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertIn("lower the line", got[0])
         self.assertEqual(lowered, {})
-        out = self.out("src/rmp/a.cpp:3:5: warning: m [misc-const-correctness]")
-        got, lowered = self.verdict(out, "misc-const-correctness src/rmp/a.cpp 2\n")
-        self.assertIn("1 are left", got[0])
     def test_the_framework_s_own_attributes_are_asked_about(self):
         """Clang 23 names a function that has to say RMP_LIFETIMEBOUND, and one
         that says it and is wrong: for src/rmp and what it includes."""
@@ -16317,6 +16317,9 @@ class LintDebtTest(unittest.TestCase):
             with self.subTest(file=other):
                 self.assertEqual(self.mod.lifetime_args(23, other), self.mod.lifetime_args(23))
 
+        out = self.out("src/rmp/a.cpp:3:5: warning: m [misc-const-correctness]")
+        got, lowered = self.verdict(out, "misc-const-correctness src/rmp/a.cpp 2\n")
+        self.assertIn("1 are left", got[0])
         self.assertEqual(lowered, {("misc-const-correctness", "src/rmp/a.cpp"): 1})
 
     def test_a_header_two_files_reach_counts_once(self):
@@ -17409,7 +17412,11 @@ class GitlabPipelineTest(unittest.TestCase):
             if "framework == 'true'" not in str(job.get("if", "")):
                 continue
             runs = [str(s.get("run", "")).strip() for s in job.get("steps", [])]
-            if f"./rmp ci {name}" in runs:
+            # GitHub's four runners take a quarter of the proofs each, and
+            # `rmp ci prove` alone is all of them. (`rmp ci perf` is nothing
+            # without a group: GitHub's alone.)
+            shares = {"prove": "./rmp ci prove ${{ matrix.part }}"}
+            if f"./rmp ci {name}" in runs or shares.get(name) in runs:
                 uploads = [line.strip() for s in job["steps"]
                            if "upload-artifact" in str(s.get("uses", ""))
                            for line in str(s["with"]["path"]).splitlines() if line.strip()]

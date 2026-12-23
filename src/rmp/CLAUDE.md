@@ -66,7 +66,9 @@ handed over twice (the corner-cell rule in `candidate_pairs()`).
   `b`; reusing `broad.firsts` or `broad.ordered` from inside a callback (they
   are the pass's scratch, like `broad.pairs`).
 - **Holds it:** "the pairs come out in (a, b) order, exactly as a sort puts
-  them" (`order_pairs_for_tests()`).
+  them" (`order_pairs_for_tests()`); and proved, for every list of up to three
+  pairs, no index outside of `broad.firsts` or `broad.ordered` included
+  (`rmp test prove collision`).
 
 ## The index and its grid (`scene/collision.cpp`, `Index`, `built_grid()`)
 
@@ -114,7 +116,9 @@ at once when theirs is not in it. An Orbit has no `_collision`, so a dense scene
   to call calls nothing and leaves nothing" (`tests/behavior_test.cpp`); the
   property "a skipped walk never skips a hook, whatever is attached, removed or
   paused" (`tests/property/behavior_prop.cpp`), which plays random attaches,
-  removes, pauses and walks against a model and checks every call.
+  removes, pauses and walks against a model and checks every call. `compact()`
+  and `rehook()` are proved: whichever of three behaviors are dead and whatever
+  hooks each has (`rmp test prove behavior_slots`).
 
 **`compact()` runs only when a walk left a dead entry (`dirty`).** Dead entries
 exist only between a `detach()` inside a walk and that walk's end.

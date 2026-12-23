@@ -94,6 +94,7 @@ BUILD_DIRS = {
     "lint": "the lint preset: the compile database clang-tidy reads",
     "sanitize": "tools/sanitize_check.sh: the unit tests under gcc's ASan and UBSan",
     "coverage": "tools/coverage_check.sh: the tests under clang's coverage, and its report",
+    "bits32": "tools/bits32_check.sh: the tests as a 32-bit program, under ASan and UBSan",
     "examples": "rmp example",
     "examples-drm": "rmp example on a Linux console",
     "examples-check": "tools/examples_build.sh: every example, built, booted and played",
@@ -1399,10 +1400,17 @@ STAGES = [
           [("run", ["{python}", "tools/pointer_check.py"]),
            ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "pointer_check_test.py"])]),
+    Stage("lifetimes", "a view kept past what it points into is seen by the compiler",
+          [("run", ["{python}", "tools/lifetime_check.py"]),
+           ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
+                    "lifetime_check_test.py"])]),
     Stage("cppcheck", "cppcheck: no finding in our code, every suppression says why",
           [("run", ["bash", "tools/cppcheck_check.sh"])], scope="both"),
     Stage("casts", "raylib calls no function through a pointer of another type",
           [("run", ["bash", "tools/function_cast_check.sh"])]),
+    Stage("raylib-check", "[dev] check_raylib: each of raylib's own rules, broken",
+          [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
+                    "raylib_check_test.py"])]),
     Stage("headers", "every public header stands alone",
           [("run", ["bash", "tools/header_check.sh"])]),
     Stage("cost", "what each public header costs to include",
@@ -1497,6 +1505,17 @@ STAGES = [
     Stage("sanitize", "the unit and layout tests again, under gcc's ASan and UBSan",
           [("run", ["bash", "tools/test_locales.sh", "build/test-locales"]),
            ("run", ["bash", "tools/sanitize_check.sh"])], in_all=False),
+    # The web's and armv7's: a tree of its own (build/bits32), and the 32-bit libraries.
+    Stage("bits32", "every test as a 32-bit program, under ASan and UBSan",
+          [("run", ["bash", "tools/test_locales.sh", "build/test-locales"]),
+           ("run", ["bash", "tools/bits32_check.sh"])], in_all=False),
+    # What the proofs say they are about, held to the code; and, by name, the proofs.
+    Stage("proofs", "every proof is about code that is there; what runs them",
+          [("run", ["{python}", "tools/prove.py", "check"]),
+           ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
+                    "prove_test.py"])]),
+    Stage("prove", "ESBMC proves tests/prove/, or one file of it (build image)",
+          [("run", ["{python}", "tools/prove.py", "{args}"])], in_all=False, takes_args=True),
     # A second instrumented tree (build/fuzz) and minutes of Mull: by name.
     Stage("fuzz", "every fuzz target built, and every committed input replayed",
           [("run", ["bash", "tools/fuzz.sh", "build"]),
@@ -2828,7 +2847,7 @@ INCLUDE = (
     "CMakeLists.txt", "CMakePresets.json", "THIRD_PARTY_LICENSES.md", TOML,
     "branding/", "cmake/configure_hook.cmake", "cmake/degraded.cmake", "cmake/find_python.cmake",
     "cmake/flecs.cmake", "cmake/game_resources.cmake", "cmake/game_tests.cmake",
-    "cmake/linux_protocols.cmake",
+    "cmake/linux_protocols.cmake", "cmake/raylib_check.cmake", "cmake/raylib_check_rules.h",
     "cmake/sanitize.cmake",
     "cmake/sanitizer_hooks.c", "cmake/sanitize_ignore.txt", "cmake/tcc.cmake", "game.cmake",
     "cmake/tcc_fixup.c", "cmake/windows_clang_cl.cmake", "cmake/windows_cross.cmake",
@@ -2841,6 +2860,7 @@ INCLUDE = (
     "tools/render_check.sh", "tools/shipped_check.sh", "tools/ship_resources.sh",
     "tools/versions_check.sh", "tools/cppcheck_check.sh", "tools/perf_check.py",
     "tools/dev_shell.sh",
+    "tools/raylib_check.py",
     "tools/android_release_check.py", "tools/binary_check.py", "tools/build_noise.py",
     "tools/build_warnings.py",
     "tools/size_check.py", "tools/toml_check.py", "tools/vkms_display.py",
@@ -2877,6 +2897,8 @@ FRAMEWORK_ONLY = {
     "tools/ci/examples.sh": "CI's examples job: the framework's examples, built and booted",
     "tools/ci/e2e.sh": "CI's e2e job: the framework's examples played from tests/e2e/",
     "tools/ci/coverage.sh": "CI's coverage job: src/rmp against the framework's floors",
+    "tools/ci/bits32.sh": "CI's bits32 job: the framework's tests as a 32-bit program",
+    "tools/ci/prove.sh": "CI's prove job: tests/prove/, with ESBMC",
     "tools/ci/deep.sh": "CI's deep job: the framework's test campaign",
     "tools/ci/docs.sh": "CI's docs job: rmp-docs against the framework's commit",
     "README.md": "a game gets its own, written by rmp new",
@@ -3214,6 +3236,9 @@ def make_game(framework: Path, target: Path, name: str, app_id: str, bundle_id: 
         # turns them on, and a fresh clone builds on a compiler without the
         # runtime without a warning to explain.
         (setting_in("dev", "sanitize"), assign_raw("[]")),
+        # raylib's rules, asked of every call: the framework keeps it on, so every
+        # example and every e2e script runs under it; a game turns it on.
+        (setting_in("dev", "check_raylib"), assign_raw("false")),
         # tcc for the C of a Debug build, where it is installed and can work:
         # raylib and GLFW in a second instead of ten. The framework keeps
         # "same", so its Debug builds sanitize raylib too.

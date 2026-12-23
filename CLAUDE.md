@@ -1378,22 +1378,11 @@ here so that nobody "fixes" one back.
   still finds is `tools/lint_debt.txt` (`check file count`): `rmp lint` fails a
   warning nobody owes, a count that grew and a count above what is left; `bash
   tools/lint.sh debt` lowers it, and nothing is ever added. A new warning is
-  fixed, or carries `NOLINT(check)` with its reason. Clang's lifetime safety
-  analysis is part of it (Omar, 2026-12-12): `tools/lint_debt.py` hands the
-  image's clang-tidy 22 `-Xclang -fexperimental-lifetime-safety
-  -Wexperimental-lifetime-safety`, `.clang-tidy` reports it with
-  `-Wdangling*` and `-Wreturn-stack-address`, and what it finds is fixed --
-  its first run found `Scene::spawn` returning a reference it read through a
-  local, now the one `detail_spawn()` hands back. Every build of our code
-  asks the compiler for each lifetime warning it takes (Clang's `-Wdangling`
-  family, gcc's `-Wdangling-pointer=2` and `-Wdangling-reference`), and from
-  Clang 22 for the analysis too, once a probe shows it catching a dangling
-  pointer; under RMP_WERROR, errors like every warning
-  (`LifetimeWarningsTest`). cppcheck has zero findings
+  fixed, or carries `NOLINT(check)` with its reason. cppcheck has zero findings
   in `src/rmp`; a suppression is inline, `// cppcheck-suppress id ; why`, and
   one that matches nothing fails -- but for the few checks
   `tools/cppcheck_check.sh` turns off whole, each with its reason there. Two rules have no check, and are review
-  questions: `const` on a by-value parameter in a definition (clang-tidy 22
+  questions: `const` on a by-value parameter in a definition (clang-tidy
   does not look at parameters), and `constexpr`/`consteval`/`constinit`
   wherever possible. The game's own code is not held to any of it but
   cppcheck: a game gets `.clang-format`, not this `.clang-tidy`, and
@@ -1401,6 +1390,75 @@ here so that nobody "fixes" one back.
   but `src/rmp/`, `tests/game/` and the headers they reach, never
   `include/rmp/` or `thirdparty/` -- failing on a finding as the framework's
   does, required in its CI.
+- **What gives back a view says whose it is** (Omar, 2026-12-22). A function
+  that returns a `std::string_view`, a `std::span`, a reference, a pointer or a
+  `Ref` into an argument of its or into its own object carries
+  `RMP_LIFETIMEBOUND` there -- on the parameter, or after the `const` of the
+  method -- and every compiler that knows the attribute then says, on the line
+  that writes it, that `std::string_view key = rmp::Text("Play").key();` looks into
+  a text that is gone. The macros are in `rmp/config.h`, and only there is anybody asked which compiler
+  has what: `RMP_LIFETIMEBOUND`; `RMP_LIFETIMEBOUND_VIEW` for a parameter that is
+  itself a view, taken by value, about which MSVC warns wrongly and so gets
+  nothing; `RMP_LIFETIME_CAPTURED` for what an object keeps (`Dialogue::bind()`);
+  `RMP_POINTER` on a type of ours that points and does not own (`Ref`). No
+  `NOESCAPE`: it is a promise the optimiser uses, and nobody checks it.
+  - **The gate is clang-tidy 23's own analysis**, over every function of
+    `src/rmp`: `-Wlifetime-safety-suggestions` fails one that lacks the attribute
+    and `-Wlifetime-safety-validations` one that has it and should not
+    (`attribute_flags()` in `tools/lint_debt.py`). A return it is wrong about is a
+    `NOLINT` with the reason. `Value::Ref`'s reads have none on purpose: it is a
+    path, and what they give back is the value's.
+  - **`rmp test lifetimes`** (`tools/lifetime_check.py`) compiles
+    `tests/fixtures/lifetimes/mistakes.cpp`, a mistake a game makes of each kind,
+    and holds each compiler here to how many it says; `right.cpp`, the same
+    calls done well, has to be silent.
+  - **The compiler's flags go by its version**, and one program is compiled to
+    ask, once a tree (`CMakeLists.txt`): Clang's `-Wdangling` family always,
+    22's experimental analysis, 23's `-Wlifetime-safety`; gcc's by number.
+    `.clangd` asks for 23's too, so a game's author sees them while typing.
+  - **`[]` on a `Value` nobody keeps gives the member itself**:
+    `rmp::assets::load_value("waves.json")["first"]` was a path into a value that
+    died on that line.
+- **Every test runs as a 32-bit program too** (Omar, 2026-12-22). `rmp test
+  bits32` (`tools/bits32_check.sh`, a CI job of its own) builds the unit tests, the
+  properties, the layout, the game's tests and the fuzz replays with `-m32` and the
+  sanitizers. The web and armv7 Android have 32-bit sizes and pointers and no test
+  ran there: a count times a size in the dialogue reader overflowed and asked for
+  536 million nodes, and a slider of more than 2^31 steps jumped to its start --
+  on Windows as well, whose `long` has 32 bits.
+- **The framework is proved where it can be** (Omar, 2026-12-22). `rmp test prove`
+  (`tools/prove.py`, a CI job in four parts) hands ESBMC the framework's own functions, on 64
+  and on 32 bits: the claims of `tests/prove/*.cpp`, for every input there is, and
+  beside them no index past an end, no overflow, no division by zero and no
+  conversion of a number that does not fit. It is the framework's alone and apart
+  from the sanitizers.
+  - **A proof says what it is about and is seen failing.** `// PROVES` names the
+    functions, and each `// BREAKS` a change to them that has to make it fail: a
+    claim that holds of broken code too says nothing, and neither does one whose
+    assumptions contradict each other.
+  - **Nothing is assumed in silence.** A container that outgrows the model fails
+    the proof by the name of what to raise, a loop that goes on fails it, and so
+    does a function whose code the proof does not have (`UNSEEN` in the tool are
+    the few it may).
+  - `tests/prove/std/` is the C++ library the proofs run on, written so that a
+    solver ends: elements inside the object, not on a heap. ESBMC's own did not
+    decide a vector of four structs. `tests/prove_std_test.cpp` holds it to the real
+    one, the same random calls on both.
+  - `tests/prove/not_proved.txt` is every file with code that no proof is about,
+    with why. It only shrinks.
+- **raylib's own rules are asked of every call in a Debug build** (Omar,
+  2026-12-22). `[dev] check_raylib` (`cmake/raylib_check.cmake`): a window before
+  what needs one, `BeginDrawing()` before what is drawn, an open device for a
+  sound, an `End` for each `Begin`, and nothing used or unloaded after it was
+  unloaded -- each of which raylib lets by. `tools/raylib_check.py` reads which
+  function needs what off `raylib.h`, so a new raylib is asked too, and
+  `cmake/raylib_check_rules.h` is the part a person wrote; a broken rule is a
+  report like the framework's own. The framework keeps it on, so every example's
+  boot and every e2e script runs under it; `rmp new` writes `false`, and a game
+  turns it on. It needs nothing of ours: `tools/raylib_check.py check raylib.h DIR`
+  writes the two files a project in plain raylib adds. The proofs link the other
+  face of the same table, a raylib with nothing in it but these claims
+  (`tests/prove/raylib_rules.h`).
 - **We are built on raylib, and the copy we ship is modified.** The zlib
   licence does not ask us to say "based on" instead of "uses"; what its
   clause 2 does require is that an altered copy be plainly marked, so
@@ -2043,7 +2101,8 @@ render and smoke), `rmp test examples` before touching the public API (it builds
 and boots all of them with a screenshot each, plays the platformer to the flag at 60 and
 240 Hz, and plays `tests/e2e/` -- compared exactly only inside the image), `rmp test coverage`
 after adding or testing framework code, `rmp test fuzz` after touching a parser (every committed input replayed under libFuzzer and the
-sanitizers), `rmp test sanitize` after touching anything that parses, casts or frees (`rmp test`
+sanitizers), `rmp test bits32` after a size or a count, `rmp test prove NAME` after a function a proof is
+about, `rmp test sanitize` after touching anything that parses, casts or frees (`rmp test`
 already runs the unit tests under ASan and UBSan with the default compiler, because every
 framework Debug build is sanitized; `sanitize` is the same under gcc, with `RMP_WERROR` -- the
 first run found UB the tests passed over and three tests reading freed memory), and a screenshot
@@ -2051,7 +2110,7 @@ when the
 change is visual — looking at pixels is how most of the bugs above were
 found. Every stage of `rmp test` has a step in CI -- in the `lint` job (one a game's CI runs too,
 for the stages a game has), or in the job of its own that `StagesAgreeWithLintTest.JOBS` names
-(`examples`, `coverage`, `deep`; `mutation` is `deep.yml`'s weekly job, a shard a module:
+(`examples`, `coverage`, `deep`, `bits32`, `prove`; `mutation` is `deep.yml`'s weekly job, a shard a module:
 `SHARDED`), or, for one step of a stage, `STEP_JOBS` (`examples_build.sh e2e`, the `e2e` job)
 -- and the test checks each stage against that job. `rmp lint` is the `tidy` job. In the image, run
 `xvfb-run -a ./rmp test` as CI's lint job does: with no display the desktop smoke dies in
@@ -2126,7 +2185,7 @@ not — is a backgrounded command with an `until` loop instead, which notifies
 once and exits.
 
 **Formatting is enforced.** `.clang-format` and `.clang-tidy` are committed and
-pinned to clang 22.1.8 in `thirdparty/FROZEN_VERSIONS.md`; CI runs clang-format in
+pinned to clang 23.1.8 in `thirdparty/FROZEN_VERSIONS.md`; CI runs clang-format in
 the `lint` job and clang-tidy in the `tidy` job, and `versions_check.sh` tells you
 if your local clang-format is a different version (it would reformat files that
 were already correct). Do not hand-format, and do not reformat a file you are not

@@ -3574,6 +3574,8 @@ GITLAB_FRAMEWORK_JOBS = {
 GITLAB_NOT_YET = {
     "apple": "`rmp ci apple macos` and `ios` run on GitHub's macOS runners; GitLab's are "
              "paid, and their jobs, where [ci] gitlab_paid_runners says so, are not wired yet",
+    "bits32": {"timeout": "30m", "artifacts": []},
+    "prove": {"timeout": "60m", "artifacts": []}, # all four parts of GitHub's, one after another
     "bsd": "a QEMU VM per BSD, and the runners GitLab hosts have no KVM: "
            "`rmp ci bsd prepare` refuses them",
 }

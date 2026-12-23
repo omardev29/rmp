@@ -47,6 +47,7 @@ STAGES=(
   "framework header_cost"
   "framework ownership"
   "framework pointers"
+  "framework lifetimes"
   "framework portable"
   "framework shell_patterns"
   "framework naming"
@@ -61,6 +62,8 @@ STAGES=(
   "framework format"
   "all cppcheck"
   "framework function_casts"
+  "framework raylib_check"
+  "framework proofs"
 )
 
 unit() {
@@ -297,6 +300,19 @@ lint_pointers() {
   unit 'pointer_check_test.py'
 }
 
+# rmp/config.h's lifetime attributes say what each function of the framework
+# hands back a view of. One left off compiles and warns about nothing, so what
+# proves them is a file of mistakes a game could make, each of which has to be
+# reported on its line -- by the clang++ that builds a game and by the newer
+# Clang inside clang-tidy -- and one of correct uses, about which nothing may be
+# said.
+lint_lifetimes() {
+  ci_stage "A view kept past what it points into is seen"
+  local -x RMP_REQUIRE_CLANG=1
+  python3 tools/lifetime_check.py
+  unit 'lifetime_check_test.py'
+}
+
 # The Linux jobs have GNU everything, so they are exactly the wrong place
 # to notice that a script only works with GNU everything. `mapfile` was in
 # the tree and would have died on every Mac — bash 4 against macOS's 3.2 —
@@ -509,6 +525,24 @@ lint_function_casts() {
   ci_stage "No function called through a pointer of another type"
   local -x RMP_REQUIRE_CLANG=1
   bash tools/function_cast_check.sh
+}
+
+# [dev] check_raylib: raylib's own rules, read off raylib.h, each of them broken
+# once in a program over a raylib that does nothing. The examples and the e2e
+# jobs run every example with it on, and a rule broken there is a report.
+lint_raylib_check() {
+  ci_stage "What raylib asks of its caller is asked"
+  unit 'raylib_check_test.py'
+}
+
+# What tests/prove/ says it is about, held to the code: a function that is gone,
+# a text to break that is not there, a file with no proof and no reason. And the
+# program that runs them, against a stand-in for ESBMC; the proofs themselves
+# are the prove job's.
+lint_proofs() {
+  ci_stage "The proofs are about code that is there"
+  python3 tools/prove.py check
+  unit 'prove_test.py'
 }
 
 # ---------------------------------------------------------------------------
