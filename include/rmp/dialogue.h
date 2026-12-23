@@ -41,6 +41,7 @@
 #include <rmp/object.h> // rmp::Callback
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -165,13 +166,28 @@ template <class T> constexpr DialogueType dialogue_type() {
     }
 }
 
+// A script's number as the type the game keeps it in, cut to what that holds: a
+// conversion past its ends has no result in C++, and a script may multiply as
+// long as it likes. Not a number is 0. The highest of a type rounds up to a
+// float it does not hold, which is why the ends are asked for with an equals.
+template <class U> constexpr U dialogue_number(float n) {
+    if constexpr (std::is_floating_point_v<U>) {
+        return static_cast<U>(n);
+    } else {
+        using Limits = std::numeric_limits<U>;
+        if (n >= static_cast<float>(Limits::max())) return Limits::max();
+        if (n > static_cast<float>(Limits::min())) return static_cast<U>(n);
+        return n <= static_cast<float>(Limits::min()) ? Limits::min() : U{ 0 };
+    }
+}
+
 // A function's argument in the type its parameter asks for.
 template <class T> auto dialogue_arg(const DialogueValue &v) {
     using U = std::remove_cvref_t<T>;
     if constexpr (std::is_same_v<U, bool>)
         return v.as_bool();
     else if constexpr (std::is_arithmetic_v<U>)
-        return static_cast<U>(v.as_number());
+        return dialogue_number<U>(v.as_number());
     else if constexpr (std::is_same_v<U, std::string> ||
                        std::is_same_v<U, std::string_view>)
         return v

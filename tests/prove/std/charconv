@@ -1,0 +1,45 @@
+// What a number reads as is the library's to get right, not ours: a digit string gives any number, and
+// a number any digits that fit. What the framework does with either has to hold whatever they are.
+#pragma once
+#include "base.h"
+#include "string"
+#include "system_error"
+
+extern "C" int nondet_int();
+extern "C" float nondet_float();
+extern "C" double nondet_double();
+extern "C" char nondet_char();
+
+namespace RMP_STD {
+
+enum class chars_format { scientific = 1, fixed = 2, hex = 4, general = 3 };
+struct from_chars_result {
+    const char *ptr;
+    errc ec;
+};
+struct to_chars_result {
+    char *ptr;
+    errc ec;
+};
+
+template <class T, class... More>
+from_chars_result from_chars(const char *first, const char *last, T &value, More...) {
+    const int read = nondet_int();
+    if (read <= 0 || read > last - first) return { first, errc::invalid_argument };
+    if (nondet_int() == 0) return { first + read, errc::result_out_of_range };
+    if constexpr (std::is_floating_point_v<T>) {
+        value = static_cast<T>(nondet_double());
+    } else {
+        value = static_cast<T>(nondet_int());
+    }
+    return { first + read, errc{} };
+}
+template <class T, class... More>
+to_chars_result to_chars(char *first, char *last, T, More...) {
+    const int written = nondet_int();
+    if (written <= 0 || written > last - first) return { last, errc::result_out_of_range };
+    for (int i = 0; i < written; ++i) first[i] = nondet_char();
+    return { first + written, errc{} };
+}
+
+} // namespace RMP_STD

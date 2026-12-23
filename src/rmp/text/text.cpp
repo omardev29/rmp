@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <set>
@@ -196,11 +197,14 @@ struct Whole {
     std::int64_t mod100;
 };
 
-Whole whole(double n) {
 // Past what an std::int64_t holds -- the gold of an idle game -- it is the most
 // one holds: as plural as a number gets in every language, where a conversion
 // that has no result made it negative on x86, and one of them in French.
-    const auto i = static_cast<std::int64_t>(std::fabs(n));
+Whole whole(double n) {
+    constexpr double END = 9223372036854775808.0; // 2^63
+    const double size = std::fabs(n);
+    const std::int64_t i = size < END ? static_cast<std::int64_t>(size)
+                                      : std::numeric_limits<std::int64_t>::max();
     return { i, i % 10, i % 100 };
 }
 
@@ -486,8 +490,11 @@ std::string normalize(std::string_view locale) {
             }
         }
         if (first && (part.size() < 2 || part.size() > 3)) return {};
-        // A script (Hant) keeps its capital.
-        if (!first && part.size() == 4) part[0] = static_cast<char>(part[0] - 'a' + 'A');
+        // A script (Hant) keeps its capital. A variant has four too, and begins
+        // with a digit: de-1901.
+        if (!first && part.size() == 4 && part[0] >= 'a' && part[0] <= 'z') {
+            part[0] = static_cast<char>(part[0] - 'a' + 'A');
+        }
         if (!first) out += '-';
         out += part;
         first = false;

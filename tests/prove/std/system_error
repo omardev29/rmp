@@ -1,0 +1,21 @@
+#pragma once
+#include "base.h"
+#include "string"
+
+namespace RMP_STD {
+
+enum class errc { ok = 0, invalid_argument = 22, result_out_of_range = 34 };
+
+class error_code {
+public:
+    constexpr explicit operator bool() const { return _value != 0; }
+    constexpr int value() const { return _value; }
+    constexpr void clear() { _value = 0; }
+    constexpr void set(int value) { _value = value; }
+    string message() const { return {}; }
+
+private:
+    int _value = 0;
+};
+
+} // namespace RMP_STD

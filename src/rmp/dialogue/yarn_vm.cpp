@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -283,7 +284,7 @@ bool Machine::jump_to(std::string_view node, bool detour) {
 
 int Machine::visits(std::string_view node) const {
     const auto it = _vars.find(std::string(VISITING) + std::string(node));
-    return it == _vars.end() ? 0 : static_cast<int>(it->second.as_number());
+    return it == _vars.end() ? 0 : whole(it->second.as_number());
 }
 
 Value Machine::read(std::string_view name) const {
@@ -403,14 +404,14 @@ Value Machine::call(const std::string &name, std::span<const Value> args) {
     }
     if (name == "random") return Value::of(rmp::random::value());
     if (name == "random_range" || name == "random_range_float") {
-        const auto lo = static_cast<int>(num(0));
-        const auto hi = static_cast<int>(num(1));
-        return Value::of(static_cast<float>(rmp::random::range(0, std::max(0, hi - lo))) +
-                         num(0));
+        const std::int64_t apart = std::int64_t{ whole(num(1)) } - whole(num(0));
+        const auto most = static_cast<int>(
+            std::clamp<std::int64_t>(apart, 0, std::numeric_limits<int>::max()));
+        return Value::of(static_cast<float>(rmp::random::range(0, most)) + num(0));
     }
     if (name == "dice") {
-        return Value::of(static_cast<float>(
-            rmp::random::range(1, std::max(1, static_cast<int>(num(0))))));
+        return Value::of(
+            static_cast<float>(rmp::random::range(1, std::max(1, whole(num(0))))));
     }
     if (name == "min") return Value::of(std::min(num(0), num(1)));
     if (name == "max") return Value::of(std::max(num(0), num(1)));
@@ -544,8 +545,7 @@ void Machine::step(const Instruction &i) {
             f.pc = i.a;
             return;
         case Op::PEEK_AND_JUMP:
-            f.pc =
-                _stack.empty() ? f.pc + 1 : static_cast<int>(_stack.back().as_number());
+            f.pc = _stack.empty() ? f.pc + 1 : whole(_stack.back().as_number());
             return;
         case Op::RUN_LINE:
             _event = Event{ Event::Is::LINE };
@@ -678,7 +678,7 @@ void Machine::step(const Instruction &i) {
             break;
         }
         case Op::REPLACE_NODE: {
-            const int target = static_cast<int>(pop().as_number());
+            const int target = whole(pop().as_number());
             if (target < 0 || static_cast<std::size_t>(target) >= _program.nodes.size()) {
                 fault("a node group chose a node that is not there");
                 stop();

@@ -224,6 +224,10 @@ TEST_SUITE("text: the pieces") {
         CHECK(d::normalize("").empty());
         CHECK(d::normalize("x").empty());
         CHECK(d::normalize("e$").empty());
+        // A part of four that begins with a digit, as German's spelling reform of 1901 and 1996 is
+        // written: only a letter has a capital.
+        CHECK(d::normalize("de-1901") == "de-1901");
+        CHECK(d::normalize("de_CH-1996") == "de-CH-1996");
     }
 
     TEST_CASE("the fallback chain walks down to the default, each once") {
@@ -312,6 +316,17 @@ TEST_SUITE("text: the pieces") {
         CHECK(d::plural_form("ru", 101, true) == 0);
         CHECK(d::plural_form("ru", 2.5, false) == 3);
         CHECK(d::plural_form("xx", 1, true) == -1);
+        // An idle game's gold, past what an std::int64_t holds: as many as there can be, and never
+        // the one that a conversion with no defined result made of it.
+        for (const double gold : { 9223372036854775808.0, 1e19, 1e30, -1e30, 1.7e308 }) {
+            CAPTURE(gold);
+            CHECK(d::plural_form("fr", gold, true) == 1);
+            CHECK(d::plural_form("en", gold, true) == 1);
+            CHECK(d::plural_form("ru", gold, true) == 2);
+            CHECK(d::plural_form("pl", gold, true) == 2);
+            CHECK(d::plural_form("cs", gold, true) == 3);
+            CHECK(d::ordinal_category("en", gold) == "other");
+        }
         CHECK(d::plural_form("en", std::numeric_limits<double>::quiet_NaN(), false) ==
               -1);
     }

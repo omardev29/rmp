@@ -210,7 +210,11 @@ HeaderFilterRegex: '.*/(include/rmp|src/rmp|src/scenes|src/objects|tests)/.*'
 # review: it is compiled as C99 by examples/plain_c/src/main.c, so `(void)`
 # parameter lists, C-style casts and NULL are REQUIRED there, and every
 # modernize-* check has the opposite opinion.
-ExcludeHeaderFilterRegex: '.*/(thirdparty|generated|build)/.*|.*/smoke_test\.h'
+#
+# And tests/prove/std/, which is a standard library: its names and its shapes
+# are std's -- size_type, iterators that are pointers, constructors that convert
+# -- and tests/prove_std_test.cpp holds what it does to the real one.
+ExcludeHeaderFilterRegex: '.*/(thirdparty|generated|build|tests/prove/std)/.*|.*/smoke_test\.h'
 
 # Not errors to clang-tidy itself: tools/lint.sh counts every warning against
 # tools/lint_debt.txt, and one that is not owed there fails `rmp lint` and the
@@ -285,13 +289,13 @@ CustomChecks:
         Message: "a constant in a header is `inline constexpr`: one object for the program, known when it compiles"
 
 CheckOptions:
+  # Clay calls the function that measures a text with a pointer to one of these,
+  # and a function pointer's type is the one it is declared with.
+  - { key: misc-const-correctness.AllowedTypes, value: 'Clay_TextElementConfig' }
   # The naming rule, checked instead of remembered. CLAUDE.md, "Naming", has
   # the table and the reasons; this is the part a compiler can check.
   #
   #   Types (class, struct, enum, alias)   PascalCase      rmp::ui::ButtonOptions
-  # Clay calls the function that measures a text with a pointer to one of these,
-  # and a function pointer's type is the one it is declared with.
-  - { key: misc-const-correctness.AllowedTypes, value: 'Clay_TextElementConfig' }
   #   Enum members                         CONSTANT_CASE   rmp::ui::Align::TOP_LEFT
   #   Constants                            CONSTANT_CASE   MAX_LABELS
   #   Functions and methods                snake_case      rmp::ui::current_theme()

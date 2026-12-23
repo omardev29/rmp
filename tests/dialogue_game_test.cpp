@@ -16,6 +16,8 @@
 #include <rmp/save.h>
 
 #include <algorithm>
+#include <climits>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -277,6 +279,38 @@ TEST_SUITE("dialogue: the game's C++") {
         d.save(saved);
         CHECK_FALSE(saved.contains("$gold"));
         CHECK_FALSE(saved.contains("$name"));
+    }
+
+    // A script multiplies its gold as long as it likes, and a conversion to a type that cannot
+    // hold the number has no result in C++: a debug build stopped there, and a release gave the
+    // game whatever its processor makes of it. rmp::Value::as_int() cuts a save's the same way.
+    TEST_CASE("a number past what the game's type holds stops at the end of it") {
+        rmp::Dialogue d = script("title: Start\n---\n<<declare $gold = 0>>\n"
+                                 "<<signed 10000000000>>\n<<signed -10000000000>>\n"
+                                 "<<signed 2147483520>>\n<<signed 7.9>>\n"
+                                 "<<unsigned -1>>\n<<unsigned 10000000000>>\n"
+                                 "<<small 40000>>\n<<small -40000>>\n"
+                                 "<<set $gold = 10000000000>>\nRich.\n"
+                                 "<<set $gold = -10000000000>>\nPoor.\n"
+                                 "<<set $gold = 2.5>>\nDone.\n===\n");
+        std::vector<int> signed_ones;
+        std::vector<unsigned> unsigned_ones;
+        std::vector<int> small_ones;
+        int gold = 0;
+        d.on_command("signed", [&](int n) { signed_ones.push_back(n); });
+        d.on_command("unsigned", [&](unsigned n) { unsigned_ones.push_back(n); });
+        d.on_command("small", [&](std::int16_t n) { small_ones.push_back(n); });
+        d.bind("$gold", gold);
+        REQUIRE(d.start());
+        CHECK(signed_ones == std::vector<int>{ INT_MAX, INT_MIN, 2147483520, 7 });
+        CHECK(unsigned_ones == std::vector<unsigned>{ 0U, UINT_MAX });
+        CHECK(small_ones == std::vector<int>{ 32767, -32768 });
+        CHECK(d.line().text == "Rich.");
+        CHECK(gold == INT_MAX);
+        d.advance();
+        CHECK(gold == INT_MIN);
+        d.advance();
+        CHECK(gold == 3);
     }
 
     TEST_CASE("a variable bound through two functions") {

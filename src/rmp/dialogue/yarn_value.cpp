@@ -12,6 +12,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <string>
 
 namespace rmp::yarn {
@@ -34,6 +35,14 @@ bool word_is(std::string_view a, std::string_view b) {
 } // namespace
 
 // --- values ------------------------------------------------------------------
+
+int whole(float n) {
+    constexpr float PAST = 2147483648.0f; // the first a float has that an int does not
+    if (std::isnan(n)) return 0;
+    if (n >= PAST) return std::numeric_limits<int>::max();
+    if (n < -PAST) return std::numeric_limits<int>::min();
+    return static_cast<int>(n);
+}
 
 std::string number_text(float n) {
     if (std::isnan(n)) return "NaN";

@@ -1,0 +1,32 @@
+#pragma once
+#include "keyed.h"
+
+namespace RMP_STD {
+
+template <class T> class list : public rmp_model::Places<T> {
+public:
+    using iterator = typename rmp_model::Places<T>::iterator;
+    using const_iterator = typename rmp_model::Places<T>::const_iterator;
+
+    constexpr T &front() { return this->element(0); }
+    constexpr const T &front() const { return this->element(0); }
+    constexpr T &back() { return this->element(this->size() - 1); }
+    constexpr const T &back() const { return this->element(this->size() - 1); }
+    constexpr void push_back(T item) { this->put(this->size(), std::move(item)); }
+    constexpr void push_front(T item) { this->put(0, std::move(item)); }
+    template <class... A> constexpr T &emplace_back(A &&...args) {
+        if constexpr (std::is_constructible_v<T, A &&...>) {
+            return this->put(this->size(), T(std::forward<A>(args)...));
+        } else {
+            return this->put(this->size(), T{ std::forward<A>(args)... });
+        }
+    }
+    constexpr void pop_back() { this->remove(this->size() - 1); }
+    constexpr void pop_front() { this->remove(0); }
+    constexpr iterator erase(const_iterator at) {
+        this->remove(at.at());
+        return iterator(this, at.at());
+    }
+};
+
+} // namespace RMP_STD

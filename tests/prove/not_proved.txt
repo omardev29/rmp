@@ -1,0 +1,45 @@
+# The files of the framework with code in them that no proof is about, and why. The list
+# only shrinks: tools/prove.py (`rmp test prove`) fails on a file that is in neither, and
+# on a line here whose file has a proof. A file with a proof is not proved whole: the
+# PROVES lines of tests/prove/*.cpp say which of its functions are.
+#
+# What reads or writes the machine -- a file, a clock, a terminal, the GPU -- does with what
+# it is given, and ESBMC has no machine: the tests and the sanitizers ask those.
+
+src/rmp/ads/ads.cpp -- calls into the ads SDK of Android, a line each
+src/rmp/app/app.cpp -- the loop: raylib's window, the clock and the scenes, played by the e2e scripts
+src/rmp/app/console.cpp -- a terminal's modes and signals: tests/console_test.cpp
+src/rmp/app/global.cpp -- fetches a program's callbacks and calls them
+src/rmp/app/report.cpp -- writes to the log, and keeps the texts it has said
+src/rmp/app/watch.cpp -- a file's size, time and bytes: tests/property/watch_prop.cpp
+src/rmp/assets/assets.cpp -- opens files; what is read off them is proved where it is read (pack, aseprite)
+src/rmp/assets/loader_hook.cpp -- raylib's way of asking for a file, over the pack
+src/rmp/assets/pack_internal.h -- the pack's sources: a file, and one in memory, which pack's proof reads
+src/rmp/behavior/behaviors_talk.cpp -- starts a dialogue when somebody is near
+src/rmp/dialogue/dialogue.cpp -- the game's side of the machine: maps and texts, one call each
+src/rmp/dialogue/yarn.h -- the machine's types, and one-line questions
+src/rmp/dialogue/yarn_compile.cpp -- ESBMC's front end does not finish with it; tests/fuzz/yarn.cpp and Yarn's own cases do
+src/rmp/dialogue/yarn_parse.cpp -- ESBMC stops at its tables ("infinite sized array"); tests/fuzz/yarn.cpp reads it anything
+src/rmp/dialogue/yarn_vm.cpp -- a map of texts and closures: no answer in five minutes. Its numbers are yarn_value's, which are proved
+src/rmp/input/input_internal.h -- hands an event over, a line each
+src/rmp/save/json_internal.h -- declares what frees cJSON's memory
+src/rmp/save/number_internal.h -- printf and strtod, which ESBMC takes to answer anything: tests/property/save_prop.cpp
+src/rmp/save/save_internal.h -- hands a value's private half over, a line each
+src/rmp/scene/object.cpp -- a scene of whole objects: no answer in a minute for one. tests/property/object_prop.cpp has the handles
+src/rmp/ui/containers.cpp -- describes boxes to Clay
+src/rmp/ui/dialogue_ui.cpp -- describes a conversation to Clay
+src/rmp/ui/internal.h -- one-line questions of the pass
+src/rmp/ui/kept.cpp -- the widgets a scene keeps, each a call of the ones below
+src/rmp/ui/look.cpp -- ESBMC's front end does not finish with it; tests/property/ui_look_prop.cpp
+src/rmp/ui/sound.cpp -- plays what a widget's sound is
+src/rmp/ui/widgets.cpp -- describes a widget to Clay
+include/rmp/app.h -- the entry point: a macro and what it calls
+include/rmp/behavior.h -- fields, and one-line questions of them
+include/rmp/ecs.h -- a vector's own calls, a line each
+include/rmp/input.h -- a key made into a binding, a line each: tests/input_test.cpp
+include/rmp/object.h -- templates over what the game defines, and closures: tests/object_test.cpp and behavior_test.cpp
+include/rmp/save.h -- one-line questions of a value, which value.cpp answers
+include/rmp/scene.h -- makes the game's own scene and hands it over
+include/rmp/text.h -- one-line questions of a text
+include/rmp/tilemap.h -- one-line questions of a map, which tilemap.cpp answers
+include/rmp/ui.h -- option structs, and closures handed to the calls below

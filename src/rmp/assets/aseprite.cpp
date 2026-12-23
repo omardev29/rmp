@@ -411,6 +411,15 @@ struct Cel {
     int link = -1; // the frame a linked cel shows, or -1
 };
 
+// What a sheet costs before a single chunk is read: every frame's entry in
+// cute_aseprite's table (room for 64 cels), and its picture, RGBA. The three are
+// 16 bits in the file, and past what an int counts together.
+std::int64_t bytes_of(int frames, int width, int height) {
+    const std::int64_t picture = std::int64_t{ width } * height * 4;
+    return std::int64_t{ frames } *
+        (static_cast<std::int64_t>(sizeof(ase_frame_t)) + picture);
+}
+
 class Walk {
 public:
     Walk(std::span<const unsigned char> file RMP_LIFETIMEBOUND_VIEW,
@@ -453,11 +462,7 @@ private:
             return "a colour depth Aseprite does not write";
         _bpp = static_cast<int>(depth / 8);
         _indexed = depth == 8;
-        // Every frame's entry in cute_aseprite's table (room for 64 cels), and
-        // its picture, RGBA, before a single chunk is read.
-        const std::int64_t picture = std::int64_t{ _width } * _height * 4;
-        return charge(std::int64_t{ _frames } *
-                      (static_cast<std::int64_t>(sizeof(ase_frame_t)) + picture));
+        return charge(bytes_of(_frames, _width, _height));
     }
 
     std::string_view charge(std::int64_t bytes) {

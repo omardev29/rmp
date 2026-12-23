@@ -1,0 +1,185 @@
+#pragma once
+#include "base.h"
+
+namespace RMP_STD {
+
+class string_view {
+public:
+    using value_type = char;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using iterator = const char *;
+    using const_iterator = const char *;
+    using reference = const char &;
+    using const_reference = const char &;
+    static constexpr size_type npos = static_cast<size_type>(-1);
+
+    constexpr string_view() noexcept = default;
+    constexpr string_view(const char *text, size_type size) : _data(text), _size(size) {}
+    // A literal is as long as it is written: nothing to count.
+    template <size_type N>
+    constexpr string_view(const char (&text)[N]) : _data(text), _size(N - 1) {}
+    template <size_type N> constexpr string_view(char (&text)[N]) : _data(text) {
+        while (_size < N && text[_size] != '\0') ++_size;
+    }
+    // Anything else ends at its NUL. A template, or it would be chosen before the two above.
+    template <class P>
+    constexpr string_view(const P &text)
+        requires(std::is_same_v<P, const char *> || std::is_same_v<P, char *>)
+        : _data(text) {
+        while (text[_size] != '\0') ++_size;
+    }
+    constexpr string_view(std::nullptr_t) = delete;
+    constexpr string_view(const char *first, const char *last)
+        : _data(first), _size(static_cast<size_type>(last - first)) {
+        RMP_STD_NEEDS(first <= last, "a view's end is not before its beginning");
+    }
+
+    constexpr const char *data() const noexcept { return _data; }
+    constexpr size_type size() const noexcept { return _size; }
+    constexpr size_type length() const noexcept { return _size; }
+    constexpr bool empty() const noexcept { return _size == 0; }
+    constexpr const char *begin() const noexcept { return _data; }
+    constexpr const char *end() const noexcept { return _data + _size; }
+    constexpr const char *cbegin() const noexcept { return _data; }
+    constexpr const char *cend() const noexcept { return _data + _size; }
+
+    constexpr const char &operator[](size_type at) const {
+        RMP_STD_NEEDS(at < _size, "string_view index out of bounds");
+        return _data[at];
+    }
+    constexpr const char &at(size_type at) const { return (*this)[at]; }
+    constexpr const char &front() const { return (*this)[0]; }
+    constexpr const char &back() const { return (*this)[_size - 1]; }
+
+    constexpr void remove_prefix(size_type count) {
+        RMP_STD_NEEDS(count <= _size, "remove_prefix() of more than there is");
+        _data += count;
+        _size -= count;
+    }
+    constexpr void remove_suffix(size_type count) {
+        RMP_STD_NEEDS(count <= _size, "remove_suffix() of more than there is");
+        _size -= count;
+    }
+    // The real one throws, in a framework that catches nothing.
+    constexpr string_view substr(size_type from = 0, size_type count = npos) const {
+        RMP_STD_NEEDS(from <= _size, "substr() from past the end throws std::out_of_range");
+        return string_view(_data + from, count < _size - from ? count : _size - from);
+    }
+
+    constexpr int compare(string_view other) const {
+        const size_type both = _size < other._size ? _size : other._size;
+        for (size_type i = 0; i < both; ++i) {
+            if (_data[i] != other._data[i]) {
+                return static_cast<unsigned char>(_data[i]) <
+                               static_cast<unsigned char>(other._data[i])
+                           ? -1
+                           : 1;
+            }
+        }
+        return _size == other._size ? 0 : (_size < other._size ? -1 : 1);
+    }
+
+    constexpr bool starts_with(string_view with) const {
+        return _size >= with._size && string_view(_data, with._size).same(with);
+    }
+    constexpr bool starts_with(char with) const { return _size > 0 && _data[0] == with; }
+    constexpr bool ends_with(string_view with) const {
+        return _size >= with._size &&
+               string_view(_data + (_size - with._size), with._size).same(with);
+    }
+    constexpr bool ends_with(char with) const { return _size > 0 && _data[_size - 1] == with; }
+
+    constexpr size_type find(char what, size_type from = 0) const {
+        for (size_type i = from; i < _size; ++i) {
+            if (_data[i] == what) return i;
+        }
+        return npos;
+    }
+    constexpr size_type find(string_view what, size_type from = 0) const {
+        for (size_type i = from; i <= _size && what._size <= _size - i; ++i) {
+            if (string_view(_data + i, what._size).same(what)) return i;
+        }
+        return npos;
+    }
+    constexpr size_type rfind(char what, size_type from = npos) const {
+        for (size_type i = _size; i > 0; --i) {
+            if (i - 1 <= from && _data[i - 1] == what) return i - 1;
+        }
+        return npos;
+    }
+    constexpr size_type rfind(string_view what, size_type from = npos) const {
+        if (what._size > _size) return npos;
+        for (size_type i = _size - what._size + 1; i > 0; --i) {
+            if (i - 1 <= from && string_view(_data + (i - 1), what._size).same(what)) return i - 1;
+        }
+        return npos;
+    }
+    constexpr size_type find_first_of(string_view any, size_type from = 0) const {
+        for (size_type i = from; i < _size; ++i) {
+            if (any.find(_data[i]) != npos) return i;
+        }
+        return npos;
+    }
+    constexpr size_type find_first_not_of(string_view any, size_type from = 0) const {
+        for (size_type i = from; i < _size; ++i) {
+            if (any.find(_data[i]) == npos) return i;
+        }
+        return npos;
+    }
+    constexpr size_type find_last_of(string_view any, size_type from = npos) const {
+        for (size_type i = _size; i > 0; --i) {
+            if (i - 1 <= from && any.find(_data[i - 1]) != npos) return i - 1;
+        }
+        return npos;
+    }
+    constexpr size_type find_last_not_of(string_view any, size_type from = npos) const {
+        for (size_type i = _size; i > 0; --i) {
+            if (i - 1 <= from && any.find(_data[i - 1]) == npos) return i - 1;
+        }
+        return npos;
+    }
+
+    constexpr size_type find_first_of(char any, size_type from = 0) const { return find(any, from); }
+    constexpr size_type find_last_of(char any, size_type from = npos) const {
+        return rfind(any, from);
+    }
+    constexpr size_type find_first_not_of(char any, size_type from = 0) const {
+        return find_first_not_of(string_view(&any, 1), from);
+    }
+    constexpr size_type find_last_not_of(char any, size_type from = npos) const {
+        return find_last_not_of(string_view(&any, 1), from);
+    }
+
+    friend constexpr bool operator==(string_view a, string_view b) { return a.same(b); }
+    friend constexpr std::strong_ordering operator<=>(string_view a, string_view b) {
+        const int order = a.compare(b);
+        return order < 0   ? std::strong_ordering::less
+               : order > 0 ? std::strong_ordering::greater
+                           : std::strong_ordering::equal;
+    }
+
+private:
+    constexpr bool same(string_view other) const {
+        if (_size != other._size) return false;
+        for (size_type i = 0; i < _size; ++i) {
+            if (_data[i] != other._data[i]) return false;
+        }
+        return true;
+    }
+
+    const char *_data = nullptr;
+    size_type _size = 0;
+};
+
+#ifdef RMP_STD_IS_STD // no other namespace may have a suffix without an underscore
+inline namespace literals {
+inline namespace string_view_literals {
+constexpr string_view operator""sv(const char *text, std::size_t size) {
+    return string_view(text, size);
+}
+} // namespace string_view_literals
+} // namespace literals
+#endif
+
+} // namespace RMP_STD

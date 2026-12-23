@@ -558,7 +558,7 @@ void Dialogue::bind(std::string_view name, int &variable) {
         name, DialogueValue::Kind::NUMBER,
         [&variable](DialogueValue &out) { out = variable; },
         [&variable](const DialogueValue &in) {
-            variable = static_cast<int>(std::lround(in.as_number()));
+            variable = detail::dialogue_number<int>(std::round(in.as_number()));
         });
 }
 

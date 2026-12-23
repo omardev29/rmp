@@ -1,0 +1,78 @@
+#pragma once
+#include <array>
+#include "base.h"
+
+namespace RMP_STD {
+
+inline constexpr std::size_t dynamic_extent = static_cast<std::size_t>(-1);
+
+template <class T, std::size_t N = dynamic_extent> class span {
+public:
+    using element_type = T;
+    using value_type = std::remove_cv_t<T>;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using iterator = T *;
+    using reference = T &;
+    static constexpr std::size_t extent = N;
+
+    constexpr span() noexcept = default;
+    constexpr span(T *data, size_type size) : _data(data), _size(size) {
+        RMP_STD_NEEDS(N == dynamic_extent || size == N, "a span of another size");
+    }
+    constexpr span(T *first, T *last)
+        : _data(first), _size(static_cast<size_type>(last - first)) {}
+    template <std::size_t M> constexpr span(T (&items)[M]) : _data(items), _size(M) {}
+    // Whatever has a data() and a size(): an array, a vector, a string, another span.
+    template <class R>
+    constexpr span(R &&items)
+        requires(!std::is_same_v<std::remove_cvref_t<R>, span> &&
+                 !std::is_array_v<std::remove_cvref_t<R>> &&
+                 std::is_convertible_v<decltype(items.data()), T *>)
+        : _data(items.data()), _size(items.size()) {}
+
+    constexpr T *data() const noexcept { return _data; }
+    constexpr size_type size() const noexcept { return _size; }
+    constexpr size_type size_bytes() const noexcept { return _size * sizeof(T); }
+    constexpr bool empty() const noexcept { return _size == 0; }
+    constexpr T *begin() const noexcept { return _data; }
+    constexpr T *end() const noexcept { return _data + _size; }
+
+    constexpr T &operator[](size_type at) const {
+        RMP_STD_NEEDS(at < _size, "span index out of bounds");
+        return _data[at];
+    }
+    constexpr T &front() const {
+        RMP_STD_NEEDS(_size > 0, "front() of an empty span");
+        return _data[0];
+    }
+    constexpr T &back() const {
+        RMP_STD_NEEDS(_size > 0, "back() of an empty span");
+        return _data[_size - 1];
+    }
+    constexpr span<T> first(size_type count) const {
+        RMP_STD_NEEDS(count <= _size, "first() of more than there is");
+        return span<T>(_data, count);
+    }
+    constexpr span<T> last(size_type count) const {
+        RMP_STD_NEEDS(count <= _size, "last() of more than there is");
+        return span<T>(_data + (_size - count), count);
+    }
+    constexpr span<T> subspan(size_type from, size_type count = dynamic_extent) const {
+        RMP_STD_NEEDS(from <= _size, "subspan() from past the end");
+        RMP_STD_NEEDS(count == dynamic_extent || count <= _size - from,
+                      "subspan() of more than there is");
+        return span<T>(_data + from, count == dynamic_extent ? _size - from : count);
+    }
+
+private:
+    T *_data = nullptr;
+    size_type _size = 0;
+};
+
+template <class T, std::size_t M> span(T (&)[M]) -> span<T>;
+template <class T> span(T *, std::size_t) -> span<T>;
+template <class R>
+span(R &&) -> span<std::remove_reference_t<decltype(*std::declval<R &>().data())>>;
+
+} // namespace RMP_STD

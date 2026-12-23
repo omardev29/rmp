@@ -1,0 +1,97 @@
+#pragma once
+#include "base.h"
+
+namespace RMP_STD {
+
+struct nullopt_t {
+    constexpr explicit nullopt_t(int) {}
+};
+inline constexpr nullopt_t nullopt{ 0 };
+
+template <class T> class optional {
+public:
+    using value_type = T;
+
+    constexpr optional() noexcept = default;
+    constexpr optional(nullopt_t) noexcept {}
+    template <class U = T>
+    constexpr optional(U &&value)
+        requires(!std::is_same_v<std::remove_cvref_t<U>, optional> &&
+                 !std::is_same_v<std::remove_cvref_t<U>, nullopt_t> &&
+                 std::is_constructible_v<T, U &&>)
+        : _value(std::forward<U>(value)), _has(true) {}
+
+    constexpr optional &operator=(nullopt_t) noexcept {
+        reset();
+        return *this;
+    }
+    template <class U = T>
+    constexpr optional &operator=(U &&value)
+        requires(!std::is_same_v<std::remove_cvref_t<U>, optional> &&
+                 !std::is_same_v<std::remove_cvref_t<U>, nullopt_t> &&
+                 std::is_constructible_v<T, U &&>)
+    {
+        _value = T(std::forward<U>(value));
+        _has = true;
+        return *this;
+    }
+
+    constexpr bool has_value() const noexcept { return _has; }
+    constexpr explicit operator bool() const noexcept { return _has; }
+    constexpr void reset() noexcept {
+        if constexpr (!std::is_trivially_destructible_v<T>) _value = T{};
+        _has = false;
+    }
+    template <class... A> constexpr T &emplace(A &&...args) {
+        if constexpr (std::is_constructible_v<T, A &&...>) {
+            _value = T(std::forward<A>(args)...);
+        } else {
+            _value = T{ std::forward<A>(args)... };
+        }
+        _has = true;
+        return _value;
+    }
+
+    constexpr T &operator*() & { return held(); }
+    constexpr const T &operator*() const & { return held(); }
+    constexpr T &&operator*() && { return std::move(held()); }
+    constexpr T *operator->() { return &held(); }
+    constexpr const T *operator->() const { return &held(); }
+    constexpr T &value() & { return held(); }
+    constexpr const T &value() const & { return held(); }
+    constexpr T &&value() && { return std::move(held()); }
+    template <class U> constexpr T value_or(U &&other) const {
+        return _has ? _value : static_cast<T>(std::forward<U>(other));
+    }
+
+    friend constexpr bool operator==(const optional &a, const optional &b) {
+        return a._has == b._has && (!a._has || a._value == b._value);
+    }
+    friend constexpr bool operator==(const optional &a, nullopt_t) { return !a._has; }
+    template <class U>
+    friend constexpr bool operator==(const optional &a, const U &b)
+        requires(!std::is_same_v<U, optional> && !std::is_same_v<U, nullopt_t>)
+    {
+        return a._has && a._value == b;
+    }
+
+private:
+    constexpr T &held() {
+        RMP_STD_NEEDS(_has, "the value of an empty optional");
+        return _value;
+    }
+    constexpr const T &held() const {
+        RMP_STD_NEEDS(_has, "the value of an empty optional");
+        return _value;
+    }
+
+    T _value{};
+    bool _has = false;
+};
+
+template <class T> optional(T) -> optional<T>;
+template <class T> constexpr optional<std::decay_t<T>> make_optional(T &&value) {
+    return optional<std::decay_t<T>>(std::forward<T>(value));
+}
+
+} // namespace RMP_STD

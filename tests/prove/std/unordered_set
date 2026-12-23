@@ -1,0 +1,7 @@
+#pragma once
+#include "keyed.h"
+
+namespace RMP_STD {
+template <class K, class Hash = void, class Equal = void>
+using unordered_set = rmp_model::Set<K, std::less<>, false>;
+} // namespace RMP_STD

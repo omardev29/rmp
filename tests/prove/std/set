@@ -1,0 +1,6 @@
+#pragma once
+#include "keyed.h"
+
+namespace RMP_STD {
+template <class K, class Less = std::less<K>> using set = rmp_model::Set<K, Less, true>;
+} // namespace RMP_STD

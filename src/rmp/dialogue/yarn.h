@@ -57,6 +57,10 @@ struct Value {
 // for the numbers a game uses.
 std::string number_text(float n);
 
+// The whole part of a script's number. An int has an end and a float goes on: past it, the
+// end, and 0 for NaN. Converted straight, random_range(1, 99999999999) had no answer in C++.
+int whole(float n);
+
 // --- the tree ----------------------------------------------------------------
 
 struct Position {
