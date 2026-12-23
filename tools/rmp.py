@@ -1515,7 +1515,8 @@ STAGES = [
            ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "prove_test.py"])]),
     Stage("prove", "ESBMC proves tests/prove/, or one file of it (build image)",
-          [("run", ["{python}", "tools/prove.py", "{args}"])], in_all=False, takes_args=True),
+          [("run", ["{python}", "tools/configure.py"]),
+           ("run", ["{python}", "tools/prove.py", "{args}"])], in_all=False, takes_args=True),
     # A second instrumented tree (build/fuzz) and minutes of Mull: by name.
     Stage("fuzz", "every fuzz target built, and every committed input replayed",
           [("run", ["bash", "tools/fuzz.sh", "build"]),

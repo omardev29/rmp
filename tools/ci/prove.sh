@@ -16,11 +16,18 @@ cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ci_trap
 
 STAGES=(
+  "framework configure"
   "framework run"
 )
 
 PARTS=4
 SHARD=0/1
+
+# rmp/config.h, in every header a proof reads, includes what this writes.
+prove_configure() {
+  ci_stage "Generate configuration"
+  python3 tools/configure.py
+}
 
 prove_run() {
   ci_stage "The framework proved, part $SHARD"
@@ -34,7 +41,7 @@ case "${1:-}" in
     [ "$1" -lt "$PARTS" ] 2> /dev/null || ci_fail "no part $1: 0 to $((PARTS - 1))"
     SHARD="$1/$PARTS"
     shift
-    ci_stages prove run "$@"
+    ci_stages prove "$@"
     ;;
   *) ci_stages prove "$@" ;;
 esac

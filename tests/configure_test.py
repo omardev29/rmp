@@ -14578,6 +14578,42 @@ class FirebaseJobTest(unittest.TestCase):
                       "gs://bucket/ci-1-1", out)
 
 
+class ProveJobTest(unittest.TestCase):
+    """tools/ci/prove.sh: a part of the proofs, on a runner that has just cloned."""
+
+    def job(self, *argv, fails=False):
+        """(exit code, what it said, the calls of python3 that are not lib.sh's own)."""
+        python = ('case "$*" in\n'
+                  '  "tools/rmp.py --mode") echo framework ;;\n'
+                  f'  tools/prove.py*) exit {int(fails)} ;;\n'
+                  'esac')
+        box = CiSandbox({"python3": python})
+        try:
+            code, out = box.run("tools/ci/prove.sh", *argv)
+            calls = [c.removeprefix("python3 ") for c in box.calls()]
+        finally:
+            box.close()
+        return code, out, [c for c in calls if c != "tools/rmp.py --mode"]
+
+    def test_what_the_headers_include_is_written_before_a_proof_reads_them(self):
+        """rmp/generated/config.h is not in the repository. Every proof of the first run on
+        GitHub was "file not found", where each run by hand had configured the tree."""
+        for argv, shard in (((), "0/1"), (("0",), "0/4"), (("3",), "3/4")):
+            with self.subTest(argv=argv):
+                code, out, calls = self.job(*argv)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(calls, ["tools/configure.py", f"tools/prove.py --shard {shard}"])
+
+    def test_a_proof_that_failed_and_a_part_that_is_not_there(self):
+        code, out, _ = self.job("1", fails=True)
+        self.assertNotEqual(code, 0)
+        self.assertIn("tests/prove/ did not pass", out)
+        code, out, calls = self.job("4")
+        self.assertNotEqual(code, 0)
+        self.assertIn("no part 4: 0 to 3", out)
+        self.assertEqual(calls, [])
+
+
 class CanaryJobTest(unittest.TestCase):
     """tools/ci/canary.sh config: what the canary builds, narrowed when asked,
     and what it floats, written down for triage."""
