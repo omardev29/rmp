@@ -41,6 +41,7 @@
 #include <rmp/object.h> // rmp::Callback
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -165,13 +166,28 @@ template <class T> constexpr DialogueType dialogue_type() {
     }
 }
 
+// A script's number as the type the game keeps it in, cut to what that holds: a
+// conversion past its ends has no result in C++, and a script may multiply as
+// long as it likes. Not a number is 0. The highest of a type rounds up to a
+// float it does not hold, which is why the ends are asked for with an equals.
+template <class U> constexpr U dialogue_number(float n) {
+    if constexpr (std::is_floating_point_v<U>) {
+        return static_cast<U>(n);
+    } else {
+        using Limits = std::numeric_limits<U>;
+        if (n >= static_cast<float>(Limits::max())) return Limits::max();
+        if (n > static_cast<float>(Limits::min())) return static_cast<U>(n);
+        return n <= static_cast<float>(Limits::min()) ? Limits::min() : U{ 0 };
+    }
+}
+
 // A function's argument in the type its parameter asks for.
 template <class T> auto dialogue_arg(const DialogueValue &v) {
     using U = std::remove_cvref_t<T>;
     if constexpr (std::is_same_v<U, bool>)
         return v.as_bool();
     else if constexpr (std::is_arithmetic_v<U>)
-        return static_cast<U>(v.as_number());
+        return dialogue_number<U>(v.as_number());
     else if constexpr (std::is_same_v<U, std::string> ||
                        std::is_same_v<U, std::string_view>)
         return v
@@ -233,7 +249,7 @@ public:
     // Whether a script is loaded and compiled; when not, errors() says why,
     // a line each, as file:line:column: what is wrong.
     [[nodiscard]] bool loaded() const;
-    [[nodiscard]] std::span<const std::string> errors() const;
+    [[nodiscard]] std::span<const std::string> errors() const RMP_LIFETIMEBOUND;
     [[nodiscard]] bool has_node(std::string_view node) const;
 
     // Run from a node's first line. False when there is no such node.
@@ -245,11 +261,13 @@ public:
     // What it is waiting for: a line to be read, a choice, or a command the
     // game did not handle. Nothing of the three when it is not running.
     [[nodiscard]] bool has_line() const;
-    [[nodiscard]] const DialogueLine &line() const; // empty when there is none
+    // Empty when there is none.
+    [[nodiscard]] const DialogueLine &line() const RMP_LIFETIMEBOUND;
     [[nodiscard]] bool has_options() const;
-    [[nodiscard]] std::span<const DialogueOption> options() const;
+    [[nodiscard]] std::span<const DialogueOption> options() const RMP_LIFETIMEBOUND;
     [[nodiscard]] bool has_command() const;
-    [[nodiscard]] std::string_view command() const; // its text, {expressions} filled
+    // Its text, {expressions} filled.
+    [[nodiscard]] std::string_view command() const RMP_LIFETIMEBOUND;
 
     // On, past the line or the command.
     void advance();
@@ -346,10 +364,10 @@ public:
     // variables out: they are the game's to save. The variable must outlive
     // the dialogue.
     //     talk.bind("$gold", player.gold);
-    void bind(std::string_view name, int &variable);
-    void bind(std::string_view name, float &variable);
-    void bind(std::string_view name, bool &variable);
-    void bind(std::string_view name, std::string &variable);
+    void bind(std::string_view name, int &variable RMP_LIFETIME_CAPTURED);
+    void bind(std::string_view name, float &variable RMP_LIFETIME_CAPTURED);
+    void bind(std::string_view name, bool &variable RMP_LIFETIME_CAPTURED);
+    void bind(std::string_view name, std::string &variable RMP_LIFETIME_CAPTURED);
     // Or through two functions, for a value the game works out.
     void bind(std::string_view name, rmp::Callback<DialogueValue &> get,
               rmp::Callback<const DialogueValue &> set);

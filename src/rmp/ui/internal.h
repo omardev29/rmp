@@ -1015,7 +1015,8 @@ struct Edges {
 // `into`: a record the element already has -- an image's picture -- to put the
 // shadow and the motion on, instead of a skin.
 rmp::Ref<DrawRecord> decorate(Clay_ElementDeclaration &d, Clay_ElementId id,
-                              const Interaction &now, rmp::Ref<DrawRecord> into = {});
+                              const Interaction &now,
+                              rmp::Ref<DrawRecord> into RMP_LIFETIMEBOUND_VIEW = {});
 // A record that draws `picture` in its element's box, tinted: image() and
 // friends. Empty for an empty picture.
 rmp::Ref<DrawRecord> picture_record(const Picture &picture, Color tint);
@@ -1069,7 +1070,8 @@ struct Extra {
 };
 
 // The label to draw: the translation, or the label.
-inline std::string_view drawn(std::string_view label, const Extra &x) {
+inline std::string_view drawn(std::string_view label RMP_LIFETIMEBOUND_VIEW,
+                              const Extra &x) {
     return x.shown ? *x.shown : label;
 }
 

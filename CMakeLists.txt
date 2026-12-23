@@ -333,9 +333,11 @@ endif()
 # and left out with a warning when this machine cannot build it
 # (cmake/linux_protocols.cmake). NOT applied to DRM or RGFW: DRM talks to the
 # kernel directly and has no compositor at all, and RGFW brings its own
-# windowing.
+# windowing. Nor to Memory, which opens no window: it draws into its own memory,
+# on a machine that may have none of these libraries -- or have them for 64 bits
+# alone, in the 32-bit build of `rmp test bits32`.
 if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN AND NOT ANDROID
-   AND NOT RMP_TARGET_DRM AND NOT PLATFORM STREQUAL "RGFW")
+   AND NOT RMP_TARGET_DRM AND NOT PLATFORM MATCHES "^(RGFW|Memory)$")
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/linux_protocols.cmake")
 endif()
 
@@ -843,51 +845,74 @@ endif()
 # its default level: /W4 has not been measured on this code.
 option(RMP_WERROR "Make a compiler warning in our own code an error" OFF)
 
-# Lifetimes (Omar, 2026-12-12): every warning this compiler has about a
-# pointer, a reference or a view that outlives what it points at, each asked
-# for only once the compiler is seen to take it, so no other compiler is left
-# out. Clang's -Wdangling family and -Wreturn-stack-address, gcc's
-# -Wdangling-pointer, -Wdangling-reference and -Wreturn-local-addr.
+# Lifetimes (Omar, 2026-12-12 and 2026-12-22): every warning this compiler has
+# about a pointer, a reference or a view that outlives what it points at. They
+# read the attributes of rmp/config.h (RMP_LIFETIMEBOUND and the rest), which
+# say what each function of the framework hands back a view of.
 #
-# And Clang's flow-sensitive lifetime analysis, experimental and the best of
-# them: it follows a pointer through assignments and scopes, which -Wdangling
-# does not. Clang 22 is the first to have it; an older Clang is not asked at
-# all, and a newer one is asked only after a probe shows the analysis catching
-# a pointer to a local that has gone out of scope -- a probe proves only what
-# it exercises. Like every warning here, an error under RMP_WERROR.
+# The compiler's version is read first, and it is asked only about what a
+# compiler of that version has, so a configure tries one program at most:
+#
+#   gcc          -Wreturn-local-addr; from 12 -Wdangling-pointer=2, and from 13
+#                -Wdangling-reference. No attribute: gcc guesses from the types.
+#   Clang        -Wdangling, one group for the whole family in every version.
+#   Clang 22     and its flow-sensitive analysis, experimental there: it follows
+#                a pointer through assignments and scopes.
+#   Clang 23 on  the same analysis, an ordinary warning with another name.
+#
+# The one program is for the analysis: a pointer to a local that has gone out of
+# scope, which it has to report -- a probe proves only what it exercises -- so a
+# version that renames it again builds without it, and says so. Its warning
+# about an iterator or a view of a container that changed since is off
+# (-Wlifetime-safety-invalidation): experimental in 23, where each of the 26 it
+# gave on this code was about correct code, and out of the group in 24.
+#
+# Apple's Clang is numbered by Xcode's versions, and none has the analysis yet.
+# Like every warning here, an error under RMP_WERROR.
 set(RMP_LIFETIME_FLAGS "")
-if(NOT MSVC)
-  include(CheckCXXCompilerFlag)
-  foreach(_flag -Wdangling -Wdangling-gsl -Wdangling-field -Wdangling-initializer-list
-                -Wdangling-assignment -Wdangling-assignment-gsl -Wdangling-capture
-                -Wreturn-stack-address -Wdangling-pointer=2 -Wdangling-reference
-                -Wreturn-local-addr)
-    string(MAKE_C_IDENTIFIER "RMP_HAS${_flag}" _known)
-    check_cxx_compiler_flag("${_flag}" ${_known})
-    if(${_known})
-      list(APPEND RMP_LIFETIME_FLAGS "${_flag}")
-    endif()
-  endforeach()
-  set(_rmp_safety -Xclang -fexperimental-lifetime-safety -Wexperimental-lifetime-safety)
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 22)
-    include(CheckCXXSourceCompiles)
-    set(CMAKE_REQUIRED_QUIET ON)
-    set(CMAKE_REQUIRED_FLAGS "${_rmp_safety};-Werror")
-    list(JOIN CMAKE_REQUIRED_FLAGS " " CMAKE_REQUIRED_FLAGS)
-    check_cxx_source_compiles("int main() { return 0; }" RMP_LIFETIME_SAFETY_TAKEN)
-    check_cxx_source_compiles(
-      "int main() { int *p = nullptr; { int local = 3; p = &local; } return *p; }"
-      RMP_LIFETIME_SAFETY_MISSES)
-    unset(CMAKE_REQUIRED_FLAGS)
-    unset(CMAKE_REQUIRED_QUIET)
-    if(RMP_LIFETIME_SAFETY_TAKEN AND NOT RMP_LIFETIME_SAFETY_MISSES)
-      list(APPEND RMP_LIFETIME_FLAGS ${_rmp_safety})
-      message(STATUS "=== LIFETIMES: Clang's lifetime safety analysis is on ===")
-    else()
-      message(STATUS "=== LIFETIMES: Clang ${CMAKE_CXX_COMPILER_VERSION} has no lifetime "
-        "safety analysis that catches the probe's dangling pointer; -Wdangling and the rest only ===")
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  list(APPEND RMP_LIFETIME_FLAGS -Wreturn-local-addr)
+  if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 12)
+    list(APPEND RMP_LIFETIME_FLAGS -Wdangling-pointer=2)
+  endif()
+  if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13)
+    list(APPEND RMP_LIFETIME_FLAGS -Wdangling-reference)
+  endif()
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
+  list(APPEND RMP_LIFETIME_FLAGS -Wdangling)
+  set(_analysis "")
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 23)
+      set(_analysis -Wlifetime-safety -Wno-lifetime-safety-invalidation)
+    elseif(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 22)
+      set(_analysis -Xclang -fexperimental-lifetime-safety -Wexperimental-lifetime-safety)
     endif()
   endif()
+  if(_analysis)
+    if(NOT DEFINED RMP_LIFETIME_ANALYSIS) # once per tree: a reconfigure asks nothing
+      try_compile(_taken
+        SOURCE_FROM_CONTENT lifetimes.cpp
+        "int main() { int *p = nullptr; { int local = 3; p = &local; } return *p; }"
+        COMPILE_DEFINITIONS ${_analysis}
+        OUTPUT_VARIABLE _said NO_CACHE)
+      if(_said MATCHES "unknown warning option '-Wno-lifetime-safety-invalidation'")
+        list(REMOVE_ITEM _analysis -Wno-lifetime-safety-invalidation)
+      endif()
+      # The warning by its name, in brackets: an option Clang does not know is
+      # named as well, in a warning about the option.
+      if(NOT _taken OR NOT _said MATCHES "\\[-W[a-z-]*lifetime-safety")
+        set(_analysis "")
+      endif()
+      set(RMP_LIFETIME_ANALYSIS "${_analysis}" CACHE INTERNAL "Clang's lifetime analysis, as this one takes it")
+    endif()
+    list(APPEND RMP_LIFETIME_FLAGS ${RMP_LIFETIME_ANALYSIS})
+    if(NOT RMP_LIFETIME_ANALYSIS)
+      message(STATUS "=== LIFETIMES: Clang ${CMAKE_CXX_COMPILER_VERSION}'s lifetime analysis did "
+        "not report the probe's dangling pointer, so it is off ===")
+    endif()
+  endif()
+endif()
+if(RMP_LIFETIME_FLAGS)
   list(JOIN RMP_LIFETIME_FLAGS " " _said)
   message(STATUS "=== LIFETIMES: ${_said} ===")
 endif()
@@ -1169,6 +1194,10 @@ endif()
 # nothing else, which is the whole point of that example.
 include(cmake/game_resources.cmake)
 include(cmake/flecs.cmake)
+include(cmake/raylib_check.cmake)
+if(TARGET rmp)
+  rmp_check_raylib(rmp)
+endif()
 function(rmp_add_game NAME DIR)
   file(GLOB_RECURSE _game_sources CONFIGURE_DEPENDS
     "${DIR}/src/*.cpp"
@@ -1225,6 +1254,8 @@ function(rmp_add_game NAME DIR)
   else()
     rmp_game_flecs(${NAME} "${DIR}" "${CMAKE_CURRENT_SOURCE_DIR}" FALSE)
   endif()
+
+  rmp_check_raylib(${NAME})
 
   rmp_game_resources("${DIR}" _res _res_dir)
   target_compile_definitions(${NAME} PRIVATE RMP_RESOURCES_PATH="${_res}")

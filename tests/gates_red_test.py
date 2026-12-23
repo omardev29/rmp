@@ -60,6 +60,7 @@ GATES = {
                          "another release); its floors are coverage_report.py's, seen red "
                          "in FloorTest. A clean run is a full instrumented build: the "
                          "coverage job runs it on every push",
+    "bits32_check.sh": "here",
     "cppcheck_check.sh": "configure_test.py::CppcheckCheckTest: a finding, a suppression "
                          "without its reason and one that matches nothing, each on a probe; "
                          "the tree needs cppcheck and the lint preset's compile database",
@@ -835,7 +836,7 @@ class GlibcCheckTest(GateTest):
 
 
 # ---------------------------------------------------------------------------
-# The two gates that build: their verdict, with a cmake that only pretends
+# The gates that build: their verdict, with a cmake that only pretends
 # ---------------------------------------------------------------------------
 
 # A cmake that configures nothing and "builds" a game that does what
@@ -857,7 +858,10 @@ STUB_CMAKE = textwrap.dedent("""\
     case " $STUB_GAME " in *" done "*) echo "RAY_TEST_DONE_FRAMES 5" ;; esac
     case " $STUB_GAME " in *" ui-pass "*) echo "PASS" ;; esac
     case " $STUB_GAME " in *" doctest-pass "*)
-        echo "[doctest] test cases: 1 | 1 passed"; echo "[doctest] Status: SUCCESS!" ;; esac
+        echo "[doctest] test cases: 1 | 1 passed | 0 failed | 0 skipped"
+        echo "[doctest] Status: SUCCESS!" ;; esac
+    case " $STUB_GAME " in *" fuzz-ran "*)
+        for f in "$@"; do if [ -f "$f" ]; then echo "Executed $f in 0 ms"; fi; done ;; esac
     exit "${STUB_EXIT:-0}"
     GAME
             chmod +x "$dir/$t"
@@ -966,6 +970,64 @@ class SanitizeCheckTest(StubbedBuildTest):
 
     def test_planted_a_report_and_its_exit_status(self):
         code, out = self.sanitized(self.GOOD, status=1)
+        self.assertEqual(code, 1, out)
+        self.assertIn("(exit 1)", out)
+
+
+class Bits32CheckTest(StubbedBuildTest):
+    """bits32_check.sh's verdict on the compilers of the machine, on what the
+    build says and on what each 32-bit program does."""
+
+    SCRIPT = "bits32_check.sh"
+    PATHS = ("tools/fuzz.sh", "tests/fuzz")
+    GOOD = "sanitized doctest-pass ui-pass fuzz-ran"
+
+    def bits32(self, game, status=0, compiles=True, **env):
+        # A compiler that makes a program that ends well, or none at all.
+        makes = ('out=; for a in "$@"; do [ "$out" = next ] && out=$a; [ "$a" = -o ] && out=next; done\n'
+                 '[ -n "$out" ] && { printf "#!/bin/sh\\nexit 0\\n" > "$out"; chmod +x "$out"; }\n'
+                 "echo 'clang (stub) 18.1.3'\n") if compiles else "exit 1\n"
+        for name in ("clang", "clang++", "gcc", "g++"):
+            (self.bin / name).write_text("#!/bin/sh\n" + makes)
+            (self.bin / name).chmod(0o755)
+        return self.check(env={**self.stubbed(game, status), **env})
+
+    def test_the_tree_as_it_is_passes(self):
+        code, out = self.bits32(self.GOOD)
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS: every test runs clean as a 32-bit program", out)
+        self.assertIn("ok    fuzz_yarn: ", out)
+
+    def test_a_machine_with_no_32_bits_says_so_and_ci_does_not_let_it(self):
+        code, out = self.bits32(self.GOOD, compiles=False)
+        self.assertEqual(code, 0, out)
+        self.assertIn("skip  no compiler here builds and runs a sanitized 32-bit program", out)
+        code, out = self.bits32(self.GOOD, compiles=False, RMP_REQUIRE_BITS32="1")
+        self.assertEqual(code, 1, out)
+
+    def test_planted_a_build_that_is_not_instrumented(self):
+        code, out = self.bits32("doctest-pass ui-pass fuzz-ran")
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL: the 32-bit build is not instrumented with address and undefined", out)
+
+    def test_planted_tests_that_exit_0_and_never_said_success(self):
+        code, out = self.bits32("sanitized ui-pass fuzz-ran")
+        self.assertEqual(code, 1, out)
+        for name in ("unit_test", "property_test", "game_test"):
+            self.assertIn(f"FAIL: {name} is not clean as a 32-bit program (exit 0)", out)
+
+    def test_planted_a_layout_test_that_says_nothing(self):
+        code, out = self.bits32("sanitized doctest-pass fuzz-ran")
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL: ui_layout_test is not clean as a 32-bit program", out)
+
+    def test_planted_a_fuzz_target_that_ran_none_of_its_inputs(self):
+        code, out = self.bits32("sanitized doctest-pass ui-pass")
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"FAIL: fuzz_yarn ran 0 of [1-9][0-9]* inputs as a 32-bit program")
+
+    def test_planted_a_report_and_its_exit_status(self):
+        code, out = self.bits32(self.GOOD, status=1)
         self.assertEqual(code, 1, out)
         self.assertIn("(exit 1)", out)
 

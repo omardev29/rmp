@@ -120,14 +120,14 @@ struct Fixture {
 constexpr float STEP = 1.0f / 60;
 
 // A whole frame of a scene, the way the scene stack drives it.
-void frame(rmp::Scene &scene, float delta = STEP) {
+void frame(const rmp::Scene &scene, float delta = STEP) {
     rmp::input::detail::begin_frame();
     rmp::objects::detail::update(scene, delta);
     rmp::objects::detail::collide(scene);
     rmp::objects::detail::collect();
 }
 
-void frames(rmp::Scene &scene, int n, float delta = STEP) {
+void frames(const rmp::Scene &scene, int n, float delta = STEP) {
     for (int i = 0; i < n; ++i) frame(scene, delta);
 }
 
@@ -142,7 +142,7 @@ std::string tiled(const std::vector<std::string> &rows) {
     std::string data;
     for (const std::string &row : rows) {
         for (const char c : row) {
-            if (!data.empty()) data += ",";
+            if (!data.empty()) data += ',';
             data += c == '#' ? "1" : "0";
         }
     }
@@ -381,7 +381,7 @@ TEST_CASE_FIXTURE(Fixture, "Area: the last pass is what a frame starts with") {
     zone.add<Area>({ .on_enter = [&](rmp::Object &, rmp::Object &) { ++enters; },
                      .on_exit = [&](rmp::Object &, rmp::Object &) { ++exits; } });
     rmp::Object &visitor = box(world, { 0, 0 }, { 10, 10 });
-    const auto area = [&zone]() { return zone.get<Area>(); };
+    const auto area = [&zone] { return zone.get<Area>(); };
 
     frame(world); // the first pass sees it
     REQUIRE(enters == 1);
@@ -623,11 +623,11 @@ TEST_CASE_FIXTURE(Fixture, "Collectible: no allocation per magnet after warm-up"
     for (int i = 0; i < 100; ++i) {
         world.spawn().add<Collectible>({ .collected_by = 2, .magnet = 50 });
     }
-    const auto tick = [&]() { rmp::objects::detail::update(world, STEP); };
+    const auto tick = [&] { rmp::objects::detail::update(world, STEP); };
     tick();
     // A snapshot really allocates. A disconnected hook must fail this test.
     const auto control =
-        count_allocations([&]() { (void)rmp::objects::detail::live_objects(world); });
+        count_allocations([&] { (void)rmp::objects::detail::live_objects(world); });
     REQUIRE(control > 0);
     const auto calls = count_allocations(tick);
     CHECK(calls == 0);
@@ -640,10 +640,10 @@ TEST_CASE_FIXTURE(Fixture, "Animator: keeping a long tag does not allocate") {
     const std::string idle(128, 'a');
     hero.sprite.sheet = sheet_with({ idle });
     hero.add<Animator>({ .idle = idle });
-    const auto tick = [&]() { rmp::objects::detail::late_update_behaviors(hero, STEP); };
+    const auto tick = [&] { rmp::objects::detail::late_update_behaviors(hero, STEP); };
     tick();
     const auto control =
-        count_allocations([&]() { (void)rmp::objects::detail::live_objects(world); });
+        count_allocations([&] { (void)rmp::objects::detail::live_objects(world); });
     REQUIRE(control > 0);
     const auto calls = count_allocations(tick);
     CHECK(calls == 0);
@@ -1363,7 +1363,7 @@ TEST_CASE_FIXTURE(Fixture,
         .states = {},
         .initial = "idle",
     });
-    auto machine = enemy.get<StateMachine>();
+    const auto machine = enemy.get<StateMachine>();
     machine->states.push_back(State{ .name = "patrol", .enables = kinds<Counter>() });
     machine->states.push_back(
         State{ .name = "idle",
@@ -1659,7 +1659,7 @@ TEST_CASE_FIXTURE(Fixture,
     fake.devices.keys[KEY_E] = false;
     CHECK(talks == 1);
     CHECK(said == "Hi!");
-    auto t = npc.get<Talker>();
+    const auto t = npc.get<Talker>();
     CHECK(t->talking());
     t->conversation().advance();
     frame(world);

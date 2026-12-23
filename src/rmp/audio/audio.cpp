@@ -167,7 +167,7 @@ Effect *find_effect(std::string_view name) {
 // otherwise the one that has been playing LONGEST. By counting starts rather
 // than rotating: a rotation that skips voices that happened to be free cuts
 // a voice that started a moment ago while an older one plays on.
-Voice &pick_voice(Effect &e) {
+Voice &pick_voice(Effect &e RMP_LIFETIMEBOUND) {
     for (int i = 0; i < e.voice_count; ++i) {
         Voice &v = e.voices[static_cast<std::size_t>(i)];
         if (!IsSoundPlaying(v.sound)) return v;

@@ -1,0 +1,38 @@
+#pragma once
+#include <deque>
+#include <functional>
+#include <vector>
+#include "base.h"
+
+namespace RMP_STD {
+
+// The one to come out next is looked for when it is asked for.
+template <class T, class Items = vector<T>, class Less = std::less<T>> class priority_queue {
+public:
+    constexpr std::size_t size() const { return _items.size(); }
+    constexpr bool empty() const { return _items.empty(); }
+    constexpr const T &top() const {
+        RMP_STD_NEEDS(!_items.empty(), "top() of an empty queue");
+        return _items[next()];
+    }
+    constexpr void push(T item) { _items.push_back(std::move(item)); }
+    template <class... A> constexpr void emplace(A &&...args) {
+        _items.emplace_back(std::forward<A>(args)...);
+    }
+    constexpr void pop() {
+        RMP_STD_NEEDS(!_items.empty(), "pop() of an empty queue");
+        _items.erase(_items.begin() + next());
+    }
+
+private:
+    constexpr std::size_t next() const {
+        std::size_t best = 0;
+        for (std::size_t i = 1; i < _items.size(); ++i) {
+            if (Less{}(_items[best], _items[i])) best = i;
+        }
+        return best;
+    }
+    Items _items;
+};
+
+} // namespace RMP_STD

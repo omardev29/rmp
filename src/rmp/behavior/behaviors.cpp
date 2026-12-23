@@ -162,7 +162,8 @@ using detail::seconds_of;
 
 // The action name a behavior was given, or the standard one when it was left
 // empty. Empty means "the defaults", and the defaults are what rmp::input ships.
-std::string_view or_default(std::string_view given, std::string_view fallback) {
+std::string_view or_default(std::string_view given RMP_LIFETIMEBOUND_VIEW,
+                            std::string_view fallback RMP_LIFETIMEBOUND_VIEW) {
     return given.empty() ? fallback : given;
 }
 
@@ -237,7 +238,7 @@ int TopDown::sector() const {
     if (!std::isfinite(angle)) return 0;
     if (angle < 0) angle += 2 * std::numbers::pi_v<float>;
     const float eighth = 2 * std::numbers::pi_v<float> / 8;
-    auto index = static_cast<int>((angle + eighth / 2) / eighth);
+    const auto index = static_cast<int>((angle + eighth / 2) / eighth);
     return index % 8;
 }
 

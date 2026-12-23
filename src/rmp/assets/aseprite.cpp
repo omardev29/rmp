@@ -109,7 +109,8 @@ std::uint32_t le32(std::span<const unsigned char> bytes, std::size_t at) {
 // that a chunk's reads add up to its size.
 class Cursor {
 public:
-    explicit Cursor(std::span<const unsigned char> bytes) : _bytes(bytes) {}
+    explicit Cursor(std::span<const unsigned char> bytes RMP_LIFETIMEBOUND_VIEW)
+        : _bytes(bytes) {}
 
     unsigned u8() { return take(1) ? _bytes[_at - 1] : 0U; }
     unsigned u16() { return take(2) ? le16(_bytes, _at - 2) : 0U; }
@@ -168,7 +169,7 @@ private:
 // wrong, and harmlessly so only away from the end).
 class Bits {
 public:
-    Bits(std::span<const unsigned char> bytes, std::uint64_t limit)
+    Bits(std::span<const unsigned char> bytes RMP_LIFETIMEBOUND_VIEW, std::uint64_t limit)
         : _bytes(bytes), _limit(limit) {}
 
     // The next `count` (at most 16) bits without taking them; zeros past the
@@ -410,9 +411,19 @@ struct Cel {
     int link = -1; // the frame a linked cel shows, or -1
 };
 
+// What a sheet costs before a single chunk is read: every frame's entry in
+// cute_aseprite's table (room for 64 cels), and its picture, RGBA. The three are
+// 16 bits in the file, and past what an int counts together.
+std::int64_t bytes_of(int frames, int width, int height) {
+    const std::int64_t picture = std::int64_t{ width } * height * 4;
+    return std::int64_t{ frames } *
+        (static_cast<std::int64_t>(sizeof(ase_frame_t)) + picture);
+}
+
 class Walk {
 public:
-    Walk(std::span<const unsigned char> file, std::vector<unsigned char> &out)
+    Walk(std::span<const unsigned char> file RMP_LIFETIMEBOUND_VIEW,
+         std::vector<unsigned char> &out RMP_LIFETIMEBOUND)
         : _file(file), _out(out) {}
 
     // The slices it read on the way: cute_aseprite never sees them (see the
@@ -451,11 +462,7 @@ private:
             return "a colour depth Aseprite does not write";
         _bpp = static_cast<int>(depth / 8);
         _indexed = depth == 8;
-        // Every frame's entry in cute_aseprite's table (room for 64 cels), and
-        // its picture, RGBA, before a single chunk is read.
-        const std::int64_t picture = std::int64_t{ _width } * _height * 4;
-        return charge(std::int64_t{ _frames } *
-                      (static_cast<std::int64_t>(sizeof(ase_frame_t)) + picture));
+        return charge(bytes_of(_frames, _width, _height));
     }
 
     std::string_view charge(std::int64_t bytes) {

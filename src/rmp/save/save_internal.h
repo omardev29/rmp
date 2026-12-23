@@ -48,10 +48,12 @@ struct ValueAccess {
     // over them. Read only: an object is built through object[key] = ...,
     // which keeps the index beside them (value.cpp) that a write straight
     // into these would leave behind.
-    static const std::vector<std::string> &keys(const Value &value) {
+    static const std::vector<std::string> &keys(const Value &value RMP_LIFETIMEBOUND) {
         return value.keys();
     }
-    static const std::vector<Value> &items(const Value &value) { return value.items(); }
+    static const std::vector<Value> &items(const Value &value RMP_LIFETIMEBOUND) {
+        return value.items();
+    }
 };
 
 } // namespace rmp::detail

@@ -3696,7 +3696,8 @@ class FutureCanaryTest(unittest.TestCase):
         # A stage whose Python tool builds C++ and starts it is not a Python
         # suite, whatever its steps start with; each with why.
         builds = {"perf": "perf_check.py builds a release and measures it under "
-                          "valgrind: the framework's speed, not Python's"}
+                          "valgrind: the framework's speed, not Python's",
+                  "prove": "prove.py runs ESBMC over the framework, minutes of it"}
         pythonic = {s.name for s in rmp.STAGES
                     if s.steps and s.name not in builds
                     and all(step[0] == "run" and step[1][0] == "{python}"
@@ -3923,6 +3924,9 @@ class StagesAgreeWithLintTest(unittest.TestCase):
         "sanitize": "deep",
         "property": "deep",
         "fuzz": "deep",
+        # A tree of its own, of 32-bit programs, and ESBMC's minutes: a job each.
+        "bits32": "bits32",
+        "prove": "prove",
         # Hours of Mull and mutmut: every Sunday, one job a module.
         "mutation": "deep.yml/mutation",
     }
@@ -3960,7 +3964,7 @@ class StagesAgreeWithLintTest(unittest.TestCase):
                         # `examples_build.sh boot` is not `examples_build.sh e2e`.
                         words = []
                         for w in argv[i + 1:]:
-                            if w.startswith("-"):
+                            if w.startswith("-") or w == "{args}":
                                 break
                             words.append(w)
                         out.append(" ".join([a, *words]) if a.startswith("tools/") else a)
@@ -4301,8 +4305,8 @@ class CiModeTest(unittest.TestCase):
         # Every job of the framework's own, read off the file: a new one that
         # the release does not wait for is a check a tag can skip.
         own = sorted(name for name, job in jobs.items() if gated(job.get("if")))
-        self.assertEqual(own, ["coverage", "deep", "docs", "e2e", "examples", "perf", "rmp_new",
-                               "tidy"])
+        self.assertEqual(own, ["bits32", "coverage", "deep", "docs", "e2e", "examples", "perf",
+                               "prove", "rmp_new", "tidy"])
         for name in own:
             with self.subTest(job=name):
                 self.assertTrue(gated(jobs[name].get("if")))
@@ -4623,6 +4627,19 @@ class ClangdConfigTest(unittest.TestCase):
         self.assertIn("-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH", self.TEXT)
         self.assertRegex(self.TEXT, r'Remove:\n(?:\s+(?:#.*|- .+)\n)*\s+- "-Werror"\n')
 
+    def test_the_editor_follows_lifetimes(self):
+        """What a Debug build with clang 23 asks for (CMakeLists.txt), in the editor whatever
+        compiler builds the game. On tests/fixtures/lifetimes/mistakes.cpp clangd 23 says 19 more
+        with them, and 22 the same 15 as without: a flag it does not know is not an error."""
+        flags = ("-Wlifetime-safety", "-Wno-lifetime-safety-invalidation")
+        added = re.search(r"\n  Add:\n((?:    .+\n)+)", self.TEXT)
+        self.assertIsNotNone(added)
+        cmake = (REPO / "CMakeLists.txt").read_text()
+        for flag in (*flags, "-Wno-unknown-warning-option"):
+            with self.subTest(flag=flag):
+                self.assertIn(f'- "{flag}"\n', added[1])
+        self.assertIn(" ".join(flags), " ".join(cmake.split()))
+
     def ignored_headers(self):
         """IgnoreHeader's regexes, as clangd uses them: a match at the end of
         the header's path, its slashes forward."""
@@ -4688,6 +4705,7 @@ class ClangdConfigTest(unittest.TestCase):
                 "option(BUILD_TESTS \"\" OFF)\nadd_library(rmp INTERFACE)\n"
                 "function(rmp_apply_compile_flags t)\nendfunction()\n"
                 "function(rmp_apply_warnings t)\nendfunction()\n"
+                "function(rmp_check_raylib t)\nendfunction()\n"
                 "include(game_tests.cmake)\n")
             for tests, in_all in (("OFF", False), ("ON", True)):
                 with self.subTest(BUILD_TESTS=tests):
@@ -5116,6 +5134,9 @@ class NewTest(unittest.TestCase):
         # tcc for a game's Debug C where it can work; the framework keeps its own.
         self.assertEqual(base["dev"]["c_compiler"], "same")
         self.assertEqual(mine["dev"]["c_compiler"], "auto")
+        # raylib's rules, asked of every call: on in the framework, a game's choice.
+        self.assertIs(base["dev"]["check_raylib"], True)
+        self.assertIs(mine["dev"]["check_raylib"], False)
         # RISE needs its GitHub App on the repository; a game starts on the
         # cross build, the framework on RISE (Omar, 2026-11-14).
         self.assertEqual(base["ci"]["riscv64"], "rise")
@@ -5129,6 +5150,7 @@ class NewTest(unittest.TestCase):
         mine["android"]["gl_version"] = base["android"]["gl_version"]
         mine["dev"]["sanitize"] = base["dev"]["sanitize"]
         mine["dev"]["c_compiler"] = base["dev"]["c_compiler"]
+        mine["dev"]["check_raylib"] = base["dev"]["check_raylib"]
         mine["ci"]["riscv64"] = base["ci"]["riscv64"]
         for key in ("name",):
             mine["project"][key] = base["project"][key]
@@ -5399,7 +5421,9 @@ class MakeGameInProcessTest(unittest.TestCase):
         # Nothing else moved: every other line is the framework's.
         changed = [a for a, b in zip(framework.splitlines(), toml.splitlines()) if a != b]
         self.assertEqual(len(framework.splitlines()), len(toml.splitlines()))
-        self.assertEqual(len(changed), 10, changed)
+        self.assertRegex(toml.split("\n[dev]")[1].split("\n[")[0],
+                         r"(?m)^check_raylib\s*= false")
+        self.assertEqual(len(changed), 11, changed)
 
     def test_the_licence_records_credit_the_framework_and_forget_rapidcheck(self):
         licences = self.text("THIRD_PARTY_LICENSES.md")

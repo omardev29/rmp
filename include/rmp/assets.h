@@ -129,7 +129,7 @@ public:
     // it. The Slot constructor is how the loaders in rmp::assets make a full
     // one, from a reference the resource table has already counted.
     Resource() = default;
-    explicit Resource(Slot *slot) : _slot(slot) {}
+    explicit Resource(Slot *slot RMP_LIFETIMEBOUND) : _slot(slot) {}
 
     // A copy is one more reference to the same resource; a move takes this
     // reference over and leaves `other` empty.
@@ -160,7 +160,8 @@ public:
 
     // The name it was loaded under -- "ui.ttf", "player.aseprite" -- or "" for
     // an empty handle. Valid while this handle holds it.
-    [[nodiscard]] std::string_view name() const {
+    // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): the slot, held by this
+    [[nodiscard]] std::string_view name() const RMP_LIFETIMEBOUND {
         return payload(_slot) != nullptr ? name_of(*_slot) : std::string_view{};
     }
 
@@ -189,7 +190,8 @@ public:
     // An empty resource yields a zeroed raylib struct rather than a crash.
     // raylib draws nothing for one of those, which is the behaviour a missing
     // asset should have: a hole in the picture, not a dead process.
-    const T &raw() const {
+    // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): the slot, held by this
+    const T &raw() const RMP_LIFETIMEBOUND {
         static const T EMPTY{};
         const void *p = payload(_slot);
         return p ? *static_cast<const T *>(p) : EMPTY;
@@ -203,7 +205,7 @@ public:
     // on its own would still accept one, because a const reference binds to
     // an rvalue.
     // NOLINTNEXTLINE(google-explicit-constructor): a handle passes where raylib takes T
-    operator const T &() const & { return raw(); }
+    operator const T &() const &RMP_LIFETIMEBOUND { return raw(); }
     operator const T &() const && = delete;
 
 private:
@@ -286,7 +288,7 @@ struct SheetData {
     [[nodiscard]] int frame_count() const { return static_cast<int>(frames.size()); }
     [[nodiscard]] int tag_count() const { return static_cast<int>(tags.size()); }
     // The frame at `index`, or an empty one (no source, 0 seconds) out of range.
-    [[nodiscard]] const SheetFrame &frame(int index) const {
+    [[nodiscard]] const SheetFrame &frame(int index) const RMP_LIFETIMEBOUND {
         static const SheetFrame EMPTY{};
         if (index < 0 || index >= frame_count()) return EMPTY;
         return frames[static_cast<std::size_t>(index)];
@@ -295,14 +297,14 @@ struct SheetData {
     [[nodiscard]] int slice_count() const { return static_cast<int>(slices.size()); }
     // The slice called `name`, or an empty one (no name, no bounds) when there
     // is none. The first one, when two share a name.
-    [[nodiscard]] const SheetSlice &slice(std::string_view name) const {
+    [[nodiscard]] const SheetSlice &slice(std::string_view name) const RMP_LIFETIMEBOUND {
         static const SheetSlice EMPTY{};
         for (const SheetSlice &one : slices)
             if (one.name == name) return one;
         return EMPTY;
     }
     // The tag at `index`, or an empty one (no name, frames 0 to 0) out of range.
-    [[nodiscard]] const SheetTag &tag(int index) const {
+    [[nodiscard]] const SheetTag &tag(int index) const RMP_LIFETIMEBOUND {
         static const SheetTag EMPTY{};
         if (index < 0 || index >= tag_count()) return EMPTY;
         return tags[static_cast<std::size_t>(index)];

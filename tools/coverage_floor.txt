@@ -31,7 +31,7 @@ src/rmp/dialogue/yarn_compile.cpp 91
 src/rmp/dialogue/yarn_markup.cpp 92
 src/rmp/dialogue/yarn_parse.cpp  86
 src/rmp/dialogue/yarn_value.cpp  88
-src/rmp/dialogue/yarn_vm.cpp     87
+src/rmp/dialogue/yarn_vm.cpp     89
 src/rmp/ecs/ecs.cpp              86
 src/rmp/input/input.cpp          93
 src/rmp/input/input_internal.h   100

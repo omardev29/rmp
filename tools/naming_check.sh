@@ -156,6 +156,10 @@ def vendored_macros():
 
 CONSTANT_DECL = re.compile(
     r"\b(?:constexpr|constinit|const)\b[^;={}()]*?\b([A-Za-z_]\w*)\s*(?:=|\{|;|\[)")
+# What rmp/config.h spells as a macro because it is an attribute, read from there:
+# `int size() const RMP_LIFETIMEBOUND {` declares no constant of that name.
+ATTRIBUTES = re.compile(r"\b(?:%s)\b" % "|".join(sorted(set(re.findall(
+    r"^#\s*define (RMP_\w+) \[\[", pathlib.Path("include/rmp/config.h").read_text(), re.M)))))
 ENUM_BODY = re.compile(r"\benum\b(?:\s+(?:class|struct))?(?:\s+\w+)?(?:\s*:\s*[\w:\s]+)?\s*\{([^}]*)\}")
 
 
@@ -190,7 +194,8 @@ def check(path, rules, forbidden_macros):
         name = m.group(1)
         if not name.startswith("RMP_") and name not in VENDOR_KNOBS.get(posix, ()):
             hit("R5", m.start(1), f"#define {name}")
-    names = [(m.group(1), m.start(1)) for m in CONSTANT_DECL.finditer(code)]
+    bare = ATTRIBUTES.sub(lambda m: " " * len(m.group(0)), code)
+    names = [(m.group(1), m.start(1)) for m in CONSTANT_DECL.finditer(bare)]
     for body in ENUM_BODY.finditer(code):
         for m in re.finditer(r"(?:^|,)\s*([A-Za-z_]\w*)", body.group(1)):
             names.append((m.group(1), body.start(1) + m.start(1)))

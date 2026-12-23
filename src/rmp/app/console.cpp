@@ -119,7 +119,7 @@ bool faults_again(int signal, int code) {
 // The handler: put the terminal back, give the signal back to whoever had it
 // -- the default, a core dump; ASan's handler, its report -- and let it land.
 // Indexing and not at(), which may throw, and nothing may here.
-// NOLINTNEXTLINE(custom-rmp-raw-pointer): the signature sigaction() calls
+// NOLINTNEXTLINE(custom-rmp-raw-pointer,misc-const-correctness): the signature sigaction() calls
 void on_fatal_signal(int signal, siginfo_t *info, void * /*context*/) {
     put_back();
     for (std::size_t i = 0; i < FATAL_SIGNALS.size(); ++i) {

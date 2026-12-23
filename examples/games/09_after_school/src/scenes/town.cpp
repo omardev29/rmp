@@ -70,7 +70,7 @@ void walk(rmp::Dialogue &talk, std::string_view who, std::string_view where) {
     const rmp::Handle<rmp::Object> them = walker->second;
     const Vector2 to = place->second;
     if (const auto o = them.get()) {
-        if (auto path = o->get<rmp::behavior::Pathfind>()) path->goal = to;
+        if (const auto path = o->get<rmp::behavior::Pathfind>()) path->goal = to;
     }
     talk.wait_until([them, to, asked = 0]() mutable {
         const auto o = them.get();
@@ -286,7 +286,7 @@ void TownScene::_draw() {
     DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), dusk(story()));
     draw_clock();
     const auto them = _speaker.get();
-    auto talker =
+    const auto talker =
         them ? them->get<rmp::behavior::Talker>() : rmp::Ref<rmp::behavior::Talker>{};
     if (!talker && !_seven.running()) {
         draw_prompts();

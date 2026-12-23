@@ -1,0 +1,104 @@
+#pragma once
+#include "base.h"
+#include "items.h"
+
+namespace RMP_STD {
+
+// Round and round one array, so that nothing moves when the first one goes.
+template <class T> class deque {
+    template <class V, class Of> class Iterator {
+    public:
+        using value_type = std::remove_cv_t<V>;
+        using difference_type = std::ptrdiff_t;
+        using reference = V &;
+        constexpr Iterator() = default;
+        constexpr Iterator(Of *of, std::size_t at) : _of(of), _at(at) {}
+        constexpr V &operator*() const { return (*_of)[_at]; }
+        constexpr V *operator->() const { return &(*_of)[_at]; }
+        constexpr Iterator &operator++() {
+            ++_at;
+            return *this;
+        }
+        constexpr Iterator operator+(std::ptrdiff_t by) const {
+            return Iterator(_of, _at + static_cast<std::size_t>(by));
+        }
+        constexpr std::ptrdiff_t operator-(const Iterator &other) const {
+            return static_cast<std::ptrdiff_t>(_at) - static_cast<std::ptrdiff_t>(other._at);
+        }
+        constexpr bool operator==(const Iterator &other) const { return _at == other._at; }
+        constexpr std::size_t at() const { return _at; }
+
+    private:
+        Of *_of = nullptr;
+        std::size_t _at = 0;
+    };
+
+public:
+    using value_type = T;
+    using size_type = std::size_t;
+    using iterator = Iterator<T, deque>;
+    using const_iterator = Iterator<const T, const deque>;
+
+    constexpr size_type size() const noexcept { return _size; }
+    constexpr bool empty() const noexcept { return _size == 0; }
+    constexpr iterator begin() { return iterator(this, 0); }
+    constexpr iterator end() { return iterator(this, _size); }
+    constexpr const_iterator begin() const { return const_iterator(this, 0); }
+    constexpr const_iterator end() const { return const_iterator(this, _size); }
+    constexpr T &operator[](size_type at) {
+        RMP_STD_NEEDS(at < _size, "deque index out of bounds");
+        return _items.v[(_first + at) % RMP_STD_ITEMS];
+    }
+    constexpr const T &operator[](size_type at) const {
+        RMP_STD_NEEDS(at < _size, "deque index out of bounds");
+        return _items.v[(_first + at) % RMP_STD_ITEMS];
+    }
+    constexpr T &front() { return (*this)[0]; }
+    constexpr const T &front() const { return (*this)[0]; }
+    constexpr T &back() { return (*this)[_size - 1]; }
+    constexpr const T &back() const { return (*this)[_size - 1]; }
+    constexpr void push_back(T item) {
+        RMP_STD_ROOM(_size < RMP_STD_ITEMS, "RMP_STD_ITEMS");
+        ++_size;
+        back() = std::move(item);
+    }
+    constexpr void push_front(T item) {
+        RMP_STD_ROOM(_size < RMP_STD_ITEMS, "RMP_STD_ITEMS");
+        _first = (_first + RMP_STD_ITEMS - 1) % RMP_STD_ITEMS;
+        ++_size;
+        front() = std::move(item);
+    }
+    template <class... A> constexpr T &emplace_back(A &&...args) {
+        if constexpr (std::is_constructible_v<T, A &&...>) {
+            push_back(T(std::forward<A>(args)...));
+        } else {
+            push_back(T{ std::forward<A>(args)... });
+        }
+        return back();
+    }
+    constexpr void pop_back() {
+        RMP_STD_NEEDS(_size > 0, "pop_back() of an empty deque");
+        if constexpr (!std::is_trivially_destructible_v<T>) back() = T{};
+        --_size;
+    }
+    constexpr void pop_front() {
+        RMP_STD_NEEDS(_size > 0, "pop_front() of an empty deque");
+        if constexpr (!std::is_trivially_destructible_v<T>) front() = T{};
+        _first = (_first + 1) % RMP_STD_ITEMS;
+        --_size;
+    }
+    constexpr void clear() {
+        while (_size > 0) pop_back();
+    }
+    constexpr void resize(size_type size) {
+        while (_size > size) pop_back();
+        while (_size < size) push_back(T{});
+    }
+
+private:
+    typename rmp_model::Held<T, true>::type _items{};
+    size_type _first = 0;
+    size_type _size = 0;
+};
+
+} // namespace RMP_STD

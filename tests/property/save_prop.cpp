@@ -56,7 +56,7 @@ namespace {
 
 using rmp::Value;
 using rmp::save::Status;
-using Bytes = rmp::save::detail::Bytes;
+using rmp::save::detail::Bytes;
 namespace model = rmp::test::model;
 namespace fs = std::filesystem;
 

@@ -57,6 +57,10 @@ struct Value {
 // for the numbers a game uses.
 std::string number_text(float n);
 
+// The whole part of a script's number. An int has an end and a float goes on: past it, the
+// end, and 0 for NaN. Converted straight, random_range(1, 99999999999) had no answer in C++.
+int whole(float n);
+
 // --- the tree ----------------------------------------------------------------
 
 struct Position {
@@ -364,7 +368,7 @@ public:
     Machine() = default;
     explicit Machine(Program program);
 
-    [[nodiscard]] const Program &program() const { return _program; }
+    [[nodiscard]] const Program &program() const RMP_LIFETIMEBOUND { return _program; }
 
     // Run from `node`'s first line; false (and nothing runs) when there is no
     // such node.
@@ -372,7 +376,7 @@ public:
     void advance(); // past a line or a command
     void choose(int index); // an option, by its place; -1 when none can be chosen
     void stop();
-    [[nodiscard]] const Event &event() const { return _event; }
+    [[nodiscard]] const Event &event() const RMP_LIFETIMEBOUND { return _event; }
     [[nodiscard]] bool running() const { return !_frames.empty(); }
     [[nodiscard]] std::string node() const; // the node running now, or empty
 
@@ -390,7 +394,10 @@ public:
 
     [[nodiscard]] Value variable(std::string_view name) const; // smart ones computed
     void set_variable(std::string_view name, Value value);
-    [[nodiscard]] const std::map<std::string, Value> &variables() const { return _vars; }
+    [[nodiscard]] const std::map<std::string, Value> &
+    variables() const RMP_LIFETIMEBOUND {
+        return _vars;
+    }
     void set_variables(std::map<std::string, Value> vars) { _vars = std::move(vars); }
 
     void set_saliency(Saliency s) { _saliency = s; }
@@ -399,7 +406,9 @@ public:
 
     // What went wrong while it ran: a function nobody registered, a node not
     // there. Each said once.
-    [[nodiscard]] const std::vector<std::string> &errors() const { return _errors; }
+    [[nodiscard]] const std::vector<std::string> &errors() const RMP_LIFETIMEBOUND {
+        return _errors;
+    }
 
 private:
     struct Frame {

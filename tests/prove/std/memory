@@ -1,0 +1,166 @@
+#pragma once
+#include <new>
+#include "base.h"
+
+namespace RMP_STD {
+
+template <class T, class... A> constexpr T *construct_at(T *at, A &&...args) {
+    return ::new (static_cast<void *>(at)) T(std::forward<A>(args)...);
+}
+template <class T> constexpr void destroy_at(T *at) { at->~T(); }
+
+template <class T> struct default_delete {
+    constexpr void operator()(T *gone) const { delete gone; }
+};
+
+template <class T, class D = default_delete<T>> class unique_ptr {
+public:
+    using element_type = T;
+    using pointer = T *;
+
+    constexpr unique_ptr() noexcept = default;
+    constexpr unique_ptr(std::nullptr_t) noexcept {}
+    constexpr explicit unique_ptr(T *to) noexcept : _to(to) {}
+    constexpr unique_ptr(T *to, D deleter) noexcept : _to(to), _deleter(deleter) {}
+    constexpr unique_ptr(unique_ptr &&other) noexcept
+        : _to(other.release()), _deleter(other._deleter) {}
+    template <class U, class E>
+    constexpr unique_ptr(unique_ptr<U, E> &&other) noexcept
+        requires(std::is_convertible_v<U *, T *> && !std::is_same_v<U, T>)
+        : _to(other.release()) {}
+    unique_ptr(const unique_ptr &) = delete;
+    unique_ptr &operator=(const unique_ptr &) = delete;
+    constexpr unique_ptr &operator=(unique_ptr &&other) noexcept {
+        reset(other.release());
+        _deleter = other._deleter;
+        return *this;
+    }
+    constexpr unique_ptr &operator=(std::nullptr_t) noexcept {
+        reset();
+        return *this;
+    }
+    constexpr ~unique_ptr() { reset(); }
+
+    constexpr T *get() const noexcept { return _to; }
+    constexpr explicit operator bool() const noexcept { return _to != nullptr; }
+    constexpr T &operator*() const {
+        RMP_STD_NEEDS(_to != nullptr, "what an empty unique_ptr points at");
+        return *_to;
+    }
+    constexpr T *operator->() const {
+        RMP_STD_NEEDS(_to != nullptr, "what an empty unique_ptr points at");
+        return _to;
+    }
+    constexpr T *release() noexcept {
+        T *had = _to;
+        _to = nullptr;
+        return had;
+    }
+    constexpr void reset(T *to = nullptr) noexcept {
+        T *had = _to;
+        _to = to;
+        if (had != nullptr) _deleter(had);
+    }
+    constexpr D &get_deleter() noexcept { return _deleter; }
+
+    friend constexpr bool operator==(const unique_ptr &a, std::nullptr_t) { return !a; }
+    friend constexpr bool operator==(const unique_ptr &a, const unique_ptr &b) {
+        return a._to == b._to;
+    }
+
+private:
+    T *_to = nullptr;
+    D _deleter{};
+};
+
+template <class T, class... A> constexpr unique_ptr<T> make_unique(A &&...args) {
+    if constexpr (std::is_constructible_v<T, A &&...>) {
+        return unique_ptr<T>(new T(std::forward<A>(args)...));
+    } else {
+        return unique_ptr<T>(new T{ std::forward<A>(args)... });
+    }
+}
+
+namespace rmp_model {
+// How many hold it, and how it goes: a shared_ptr<void> lets go of the type it was made with.
+struct Held_by {
+    long count = 1;
+    void *what = nullptr;
+    void (*let_go)(void *) = nullptr;
+};
+} // namespace rmp_model
+
+template <class T> class shared_ptr {
+public:
+    using element_type = T;
+
+    constexpr shared_ptr() noexcept = default;
+    constexpr shared_ptr(std::nullptr_t) noexcept {}
+    template <class U>
+    constexpr explicit shared_ptr(U *to)
+        requires(std::is_convertible_v<U *, T *>)
+        : _to(to), _by(new rmp_model::Held_by{
+                       1, to, [](void *gone) { delete static_cast<U *>(gone); } }) {}
+    constexpr shared_ptr(const shared_ptr &other) noexcept { hold(other.get(), other.held_by()); }
+    template <class U>
+    constexpr shared_ptr(const shared_ptr<U> &other) noexcept
+        requires(std::is_convertible_v<U *, T *> && !std::is_same_v<U, T>)
+    {
+        hold(other.get(), other.held_by());
+    }
+    constexpr shared_ptr &operator=(const shared_ptr &other) noexcept {
+        const shared_ptr held(other);
+        reset();
+        hold(held._to, held._by);
+        return *this;
+    }
+    constexpr shared_ptr &operator=(std::nullptr_t) noexcept {
+        reset();
+        return *this;
+    }
+    constexpr ~shared_ptr() { reset(); }
+
+    constexpr T *get() const noexcept { return _to; }
+    constexpr explicit operator bool() const noexcept { return _to != nullptr; }
+    constexpr std::add_lvalue_reference_t<T> operator*() const {
+        RMP_STD_NEEDS(_to != nullptr, "what an empty shared_ptr points at");
+        return *_to;
+    }
+    constexpr T *operator->() const {
+        RMP_STD_NEEDS(_to != nullptr, "what an empty shared_ptr points at");
+        return _to;
+    }
+    constexpr long use_count() const noexcept { return _by == nullptr ? 0 : _by->count; }
+    constexpr void reset() noexcept {
+        if (_by != nullptr && --_by->count == 0) {
+            _by->let_go(_by->what);
+            delete _by;
+        }
+        _to = nullptr;
+        _by = nullptr;
+    }
+    constexpr rmp_model::Held_by *held_by() const noexcept { return _by; }
+    friend constexpr bool operator==(const shared_ptr &a, std::nullptr_t) { return !a; }
+    friend constexpr bool operator==(const shared_ptr &a, const shared_ptr &b) {
+        return a._to == b._to;
+    }
+
+private:
+    constexpr void hold(T *to, rmp_model::Held_by *by) noexcept {
+        _to = to;
+        _by = by;
+        if (_by != nullptr) ++_by->count;
+    }
+    T *_to = nullptr;
+    rmp_model::Held_by *_by = nullptr;
+};
+
+template <class T, class... A> constexpr shared_ptr<T> make_shared(A &&...args) {
+    if constexpr (std::is_constructible_v<T, A &&...>) {
+        return shared_ptr<T>(new T(std::forward<A>(args)...));
+    } else {
+        return shared_ptr<T>(new T{ std::forward<A>(args)... });
+    }
+}
+
+} // namespace RMP_STD

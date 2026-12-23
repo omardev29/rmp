@@ -1,0 +1,15 @@
+#pragma once
+#include_next <cmath>
+#include "base.h"
+#include "whole_abs.h"
+
+namespace RMP_STD {
+
+template <class T>
+constexpr T lerp(T from, T to, T by)
+    requires(std::is_floating_point_v<T>)
+{
+    return from + (by * (to - from));
+}
+
+} // namespace RMP_STD

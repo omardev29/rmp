@@ -1,0 +1,205 @@
+#pragma once
+#include "base.h"
+#include "items.h"
+
+namespace RMP_STD {
+
+template <class T> class vector {
+public:
+    using value_type = T;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using iterator = T *;
+    using const_iterator = const T *;
+    using reference = T &;
+    using const_reference = const T &;
+
+    constexpr vector() = default;
+    constexpr explicit vector(size_type size) { resize(size); }
+    constexpr vector(size_type size, const T &filled) { resize(size, filled); }
+    template <class It>
+    constexpr vector(It first, It last)
+        requires(!std::is_integral_v<It>)
+    {
+        for (; first != last; ++first) push_back(*first);
+    }
+    constexpr vector(std::initializer_list<T> items) {
+        for (const T &item : items) push_back(item);
+    }
+
+    constexpr size_type size() const noexcept { return _size; }
+    constexpr size_type capacity() const noexcept { return RMP_STD_ITEMS; }
+    constexpr bool empty() const noexcept { return _size == 0; }
+    constexpr void reserve(size_type) {}
+    constexpr void shrink_to_fit() {}
+    constexpr T *data() noexcept { return _items.v; }
+    constexpr const T *data() const noexcept { return _items.v; }
+    constexpr T *begin() noexcept { return _items.v; }
+    constexpr T *end() noexcept { return _items.v + _size; }
+    constexpr const T *begin() const noexcept { return _items.v; }
+    constexpr const T *end() const noexcept { return _items.v + _size; }
+    constexpr const T *cbegin() const noexcept { return _items.v; }
+    constexpr const T *cend() const noexcept { return _items.v + _size; }
+
+    constexpr T &operator[](size_type at) {
+        RMP_STD_NEEDS(at < _size, "vector index out of bounds");
+        return _items.v[at];
+    }
+    constexpr const T &operator[](size_type at) const {
+        RMP_STD_NEEDS(at < _size, "vector index out of bounds");
+        return _items.v[at];
+    }
+    constexpr T &at(size_type at) { return (*this)[at]; }
+    constexpr const T &at(size_type at) const { return (*this)[at]; }
+    constexpr T &front() {
+        RMP_STD_NEEDS(_size > 0, "front() of an empty vector");
+        return _items.v[0];
+    }
+    constexpr const T &front() const {
+        RMP_STD_NEEDS(_size > 0, "front() of an empty vector");
+        return _items.v[0];
+    }
+    constexpr T &back() {
+        RMP_STD_NEEDS(_size > 0, "back() of an empty vector");
+        return _items.v[_size - 1];
+    }
+    constexpr const T &back() const {
+        RMP_STD_NEEDS(_size > 0, "back() of an empty vector");
+        return _items.v[_size - 1];
+    }
+
+    constexpr void push_back(const T &item) { grow() = item; }
+    constexpr void push_back(T &&item) { grow() = std::move(item); }
+    template <class... A> constexpr T &emplace_back(A &&...args) {
+        T &made = grow();
+        if constexpr (std::is_constructible_v<T, A &&...>) {
+            made = T(std::forward<A>(args)...);
+        } else {
+            made = T{ std::forward<A>(args)... };
+        }
+        return made;
+    }
+    constexpr void pop_back() {
+        RMP_STD_NEEDS(_size > 0, "pop_back() of an empty vector");
+        cut(_size - 1);
+    }
+    constexpr void clear() noexcept { cut(0); }
+    constexpr void resize(size_type size)
+        requires(std::is_default_constructible_v<T>)
+    {
+        while (_size < size) grow() = T{};
+        cut(size);
+    }
+    constexpr void resize(size_type size, const T &filled) {
+        const T one = filled;
+        while (_size < size) grow() = one;
+        cut(size);
+    }
+    constexpr void assign(size_type size, const T &filled) {
+        const T one = filled;
+        cut(0);
+        while (_size < size) grow() = one;
+    }
+    template <class It>
+    constexpr void assign(It first, It last)
+        requires(!std::is_integral_v<It>)
+    {
+        cut(0);
+        for (; first != last; ++first) push_back(*first);
+    }
+    constexpr void assign(std::initializer_list<T> items) { assign(items.begin(), items.end()); }
+
+    constexpr T *insert(const T *at, T item) {
+        const size_type place = place_of(at);
+        grow();
+        for (size_type i = _size - 1; i > place; --i) _items.v[i] = std::move(_items.v[i - 1]);
+        _items.v[place] = std::move(item);
+        return _items.v + place;
+    }
+    template <class... A> constexpr T *emplace(const T *at, A &&...args) {
+        if constexpr (std::is_constructible_v<T, A &&...>) {
+            return insert(at, T(std::forward<A>(args)...));
+        } else {
+            return insert(at, T{ std::forward<A>(args)... });
+        }
+    }
+    template <class It>
+    constexpr T *insert(const T *at, It first, It last)
+        requires(!std::is_integral_v<It> && !std::is_convertible_v<It, T>)
+    {
+        const size_type place = place_of(at);
+        size_type here = place;
+        for (; first != last; ++first) insert(_items.v + here++, *first);
+        return _items.v + place;
+    }
+    constexpr T *erase(const T *at) {
+        const size_type place = place_of(at);
+        RMP_STD_NEEDS(place < _size, "erase() of the end");
+        return erase(at, at + 1);
+    }
+    constexpr T *erase(const T *first, const T *last) {
+        const size_type place = place_of(first);
+        RMP_STD_NEEDS(place_of(last) >= place, "erase() of a range that ends before it begins");
+        const size_type gone = static_cast<size_type>(last - first);
+        if (gone > 0) {
+            for (size_type i = place; i + gone < _size; ++i) {
+                _items.v[i] = std::move(_items.v[i + gone]);
+            }
+            cut(_size - gone);
+        }
+        return _items.v + place;
+    }
+    constexpr void swap(vector &other) noexcept {
+        vector mine = std::move(*this);
+        *this = std::move(other);
+        other = std::move(mine);
+    }
+
+    friend constexpr bool operator==(const vector &a, const vector &b) {
+        if (a._size != b._size) return false;
+        for (size_type i = 0; i < a._size; ++i) {
+            if (!(a._items.v[i] == b._items.v[i])) return false;
+        }
+        return true;
+    }
+
+private:
+    // One more place, whatever it held before.
+    constexpr T &grow() {
+        RMP_STD_ROOM(_size < RMP_STD_ITEMS, "RMP_STD_ITEMS");
+        if constexpr (!WHOLE) _items.room();
+        return _items.v[_size++];
+    }
+    // The places past the end let go of what they hold, as a destructor would.
+    constexpr void cut(size_type size) {
+        if constexpr (!std::is_trivially_destructible_v<T> &&
+                      std::is_default_constructible_v<T>) {
+            for (size_type i = size; i < _size; ++i) _items.v[i] = T{};
+        }
+        _size = size;
+    }
+    constexpr size_type place_of(const T *at) const {
+        RMP_STD_NEEDS(at >= _items.v && at <= _items.v + _size, "an iterator of another vector");
+        return static_cast<size_type>(at - _items.v);
+    }
+
+    // Asked once, where the vector is first needed: false in the middle of T itself.
+    static constexpr bool WHOLE = requires { sizeof(T); };
+    typename rmp_model::Held<T, WHOLE>::type _items{};
+    size_type _size = 0;
+};
+
+template <class T, class P> constexpr std::size_t erase_if(vector<T> &from, P gone) {
+    const std::size_t before = from.size();
+    T *kept = from.begin();
+    for (T &item : from) {
+        if (!gone(item)) {
+            if (kept != &item) *kept = std::move(item);
+            ++kept;
+        }
+    }
+    from.erase(kept, from.end());
+    return before - from.size();
+}
+
+} // namespace RMP_STD

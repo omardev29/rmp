@@ -13,7 +13,7 @@ CI checks is documentation that stays true.
 
 ```versions
 # key                     value
-build_image_digest        sha256:4c05cec094826da3ecf3915e0fb1a7e46e6a13892c2cd3e61889d58f214d2706
+build_image_digest        sha256:5d6660c5e0d20903771074570dc1bf854cf838b181a222638698ef453bd03406
 # The Alpine musl-x64-run starts the musl binary on: ghcr.io/omardev29/
 # rmp-image-run-alpine, built from alpine/ in the image repository (Alpine 3.20.10
 # by digest, Xvfb, Mesa, the X libraries GLFW opens), amd64 only. Pinned here
@@ -52,6 +52,7 @@ llvm                      18.1.3
 cppcheck                  2.13.0
 valgrind                  3.22.0
 mull                      0.34.1
+esbmc                     8.9
 hypothesis                6.168.5
 mutmut                    3.8.0
 pytest                    9.1.1
@@ -111,8 +112,8 @@ upx_sha256_win64          b471ebf1b7f20f4a89150264ed9a008a2a5bfd247f3c6d1184a75b
 zig                       0.16.0
 zig_sha256_x86_64         70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
 zig_sha256_aarch64        ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17
-clang_format              22.1.8
-clang_tidy                22.1.8
+clang_format              23.1.8
+clang_tidy                23.1.8
 # The build image's OWN toolchain. These are rows rather than prose because
 # /etc/rmp-image-build.json bakes the same numbers into the image, and a
 # number nobody compares is a number that drifts: the manifest section of
@@ -149,7 +150,7 @@ sha256_cjson              5dbda89922a5a3970a9a701341190ac805fc2a0c9ffe16a735cd6b
 | raylib-iOS | tag `6.0.3-iOS` (commit `29ce933d`) | Git submodule `thirdparty/raylib-ios`, pinned to that commit, pointing at **our fork** `omardev29/raylib-iOS`. |
 | rres | master @ `5f2a731019` (2026-06-13) | Vendored headers committed under `thirdparty/rres/` (`rres.h`, `rres-raylib.h`, `external/`). Verified byte for byte against that upstream commit on 2026-09-27, `external/` included (aes, lz4, monocypher, qoi); the only later commit (`694a9201e7`) changes whitespace in a comment. Pinned by content as `sha256_rres`, subdirectories included, so the monocypher `rmp::save` seals with cannot change unmarked. |
 | cJSON | 1.7.19 (tag `v1.7.19`, commit `c859b25da0`) | Vendored unmodified under `thirdparty/cJSON/` (`cJSON.c`, `cJSON.h`, `LICENSE`), MIT, no dependencies. Compiled once by `src/rmp/save/cjson_impl.c`; included by `src/rmp/save/save.cpp` only and by no public header, so `rmp::Value` is all a game sees of it. sha256 `298581a0…` (`cJSON.c`), `25b01451…` (`cJSON.h`); pinned together as `sha256_cjson`. |
-| Flecs | 4.2.0 (tag `v4.2.0`, commit `6566d4b7bd`) | Vendored under `thirdparty/flecs/` (`flecs.c`, `flecs.h`, `LICENSE`): the single-file distribution of the tag's `distr/`, MIT, no dependencies, with this framework's patches to its threads in `flecs.c` (`thirdparty/flecs/PATCHES.md`: every place and why). Compiled only into a game whose `rmp.toml` says `[ecs] flecs = true`, and into the examples that use it, by `cmake/flecs.cmake` (raymob's CMake and the iOS project from `tools/configure.py` the same way), with the addons that file names; no `src/rmp` file includes it. The exact committed files ARE the pin; the released `flecs.c` was sha256 `56aad77c…`, and `flecs.h` is it still, `5cb63ed9…`. |
+| Flecs | 4.2.0 (tag `v4.2.0`, commit `6566d4b7bd`) | Vendored under `thirdparty/flecs/` (`flecs.c`, `flecs.h`, `LICENSE`): the single-file distribution of the tag's `distr/`, MIT, no dependencies, with this framework's patches to its threads in `flecs.c` and to one macro of `flecs.h` (`thirdparty/flecs/PATCHES.md`: every place and why). Compiled only into a game whose `rmp.toml` says `[ecs] flecs = true`, and into the examples that use it, by `cmake/flecs.cmake` (raymob's CMake and the iOS project from `tools/configure.py` the same way), with the addons that file names; no `src/rmp` file includes it. The exact committed files ARE the pin; as released `flecs.c` was sha256 `56aad77c…` and `flecs.h` `5cb63ed9…`. |
 | cute_tiled | committed snapshot, **patched**, sha256 `d8877447898a3f07…` | Vendored under `thirdparty/cute_tiled/cute_tiled.h`, ~3 320 lines, zlib **or** public domain, no external dependencies. **Patched:** the six `default:` branches of the layer, object, tileset, map and property parsers skip an unknown JSON value instead of failing. Upstream is verified against the Tiled 1.5 schema and Tiled is on 1.12, so a map saved by any recent editor contains keys it has never heard of and the whole load fails with `Unknown identifier found`. The patch is commented at the site; re-apply it when bumping. `tests/fixtures/map_modern.json` is the proof rather than the claim -- it is rejected by the unpatched parser and accepted by this one. And hardened for any bytes (phase 16, `tests/fuzz/tiled.cpp`): an owned NUL-terminated copy of the input, readers that stop at its end instead of trapping, bounded scans, every grown array a page of the map (no leak on refusal), a chunk cleared with its own size, group layers 32 deep, `offsetof` for `OFFSET_OF` -- each site `/* rmp patch */`, listed in `PATCHES.md`. `cmake/sanitize_ignore.txt` no longer hides it. |
 | cute_aseprite | committed snapshot, sha256 `1c2c71f68151b854…` | Vendored under `thirdparty/cute_aseprite/cute_aseprite.h`, 1 374 lines, zlib **or** public domain, and no external dependencies -- it brings its own inflate. The committed file IS the pin, like Clay and rres. It reads the binary `.ase`/`.aseprite` directly, which is what removes a whole step from the workflow: you save in Aseprite and the game has the new animation, with no PNG and no JSON to export and keep in sync. |
 | Clay | 0.14 (patched: the version guard; the sizing loops) | Vendored snapshot committed under `thirdparty/clay/clay.h`. The committed file IS the pin — Clay is pre-1.0 and its API has moved between minor versions, so updating is a decision, never an accident. **Patched:** the C++ version guard accepts `201709L`, because NetBSD's system GCC 10 reports that under `-std=c++20` and would otherwise refuse to build; and the two sizing loops of `Clay__SizeContainersAlongAxis` stop after a pass that moved nothing (a layout too large for a float's precision froze). The patches are commented at their sites; re-apply them when bumping. |
@@ -171,7 +172,8 @@ sha256_cjson              5dbda89922a5a3970a9a701341190ac805fc2a0c9ffe16a735cd6b
 | Xcode | 26.6 on `macos-26` | Selected explicitly with `xcode-select`, with a guard that fails if the pin is gone. |
 | Mesa (Windows render test) | mesa-dist-win 26.1.6 | GitHub release asset + sha256. Test-only; asserted absent from the release zip. |
 | Pillow (Windows icon) | 12.3.0 | PyPI wheel, `pip install --require-hashes` against the four win_amd64 hashes above, in the Windows jobs only (the image carries its own). Build-time only: it makes the `.ico`, and `tools/binary_check.py --require-icon` checks the `.exe` carries it. |
-| clang-format / clang-tidy | 22.1.8 | Installed from PyPI at the exact version in the block above, which the `lint` job reads out of this file. `tools/versions_check.sh` then compares the pin against the binary that is actually on PATH, so a local formatter that disagrees with CI is reported before it produces a diff. |
+| clang-format / clang-tidy | 23.1.8 | Installed from PyPI at the exact version in the block above, which the `lint` job reads out of this file. `tools/versions_check.sh` then compares the pin against the binary that is actually on PATH, so a local formatter that disagrees with CI is reported before it produces a diff. |
+| ESBMC | 8.9 | In the build image alone, its release zip by sha256 (Apache-2.0, with the solvers it links; no part of it is in anything we ship): `rmp test prove` runs the proofs of `tests/prove/` with it. |
 | butler (itch.io) | 15.24.0 | Downloaded from `broth.itch.zone` at that exact version. |
 | Playwright | see `package-lock.json` | `npm ci`; the Chromium build is keyed to the Playwright version. |
 | GitHub Actions | full commit SHAs | Every `uses:` in `.github/workflows/`, with the tag in a trailing comment. |

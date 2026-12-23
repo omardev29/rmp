@@ -443,6 +443,8 @@ class NamesTest(unittest.TestCase):
                             "(std::string_view, const Options &) const"),
                            ("auto (int) -> int", "(int)"),
                            ("std::function<void (int)> (int &&) &&", "(int &&) &&"),
+                           ("std::string_view () const [[clang::lifetimebound]]", "() const"),
+                           ("Value::Ref (int) & [[clang::lifetimebound]]", "(int) &"),
                            ("void ()", "()")):
             with self.subTest(spelt=spelt):
                 self.assertEqual(report.signature(spelt), sig)

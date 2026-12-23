@@ -1,0 +1,6 @@
+#pragma once
+#include_next <array>
+
+namespace std {
+template <class T, class... More> array(T, More...) -> array<T, 1 + sizeof...(More)>;
+} // namespace std

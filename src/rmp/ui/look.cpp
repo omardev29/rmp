@@ -216,7 +216,7 @@ void merge(Style &base, const Style &top) {
     over(base.sounds.volume, top.sounds.volume);
 }
 
-const Style &kind_style(const Theme &t, WidgetKind kind) {
+const Style &kind_style(const Theme &t RMP_LIFETIMEBOUND, WidgetKind kind) {
     switch (kind) {
         case WidgetKind::BUTTON:
             return t.styles.button;
@@ -422,8 +422,8 @@ bool moves(const Motion &m) {
 }
 
 // The picture a skin shows in this state: its own, or `normal` lit or shaded.
-const Picture &skin_picture(const Skin &skin, const Interaction &now, float &brighten,
-                            Color &tint) {
+const Picture &skin_picture(const Skin &skin RMP_LIFETIMEBOUND, const Interaction &now,
+                            float &brighten, Color &tint) {
     brighten = 0;
     tint = WHITE;
     if (now.disabled) {
@@ -446,7 +446,7 @@ const Picture &skin_picture(const Skin &skin, const Interaction &now, float &bri
 }
 
 Color times(Color a, Color b) {
-    auto m = [](unsigned char x, unsigned char y) {
+    const auto m = [](unsigned char x, unsigned char y) {
         return static_cast<unsigned char>((static_cast<unsigned>(x) * y + 127U) / 255U);
     };
     return Color{ m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a) };

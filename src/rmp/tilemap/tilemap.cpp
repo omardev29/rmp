@@ -91,7 +91,7 @@ cute_tiled_map_t *load_external_tileset(const char *source, const std::string_vi
 
 // The tileset a gid belongs to, or nullptr. The ranges never overlap: Tiled
 // hands out firstgid in order and each set claims tilecount of them.
-const Tileset *tileset_for(const MapData &data, int gid) {
+const Tileset *tileset_for(const MapData &data RMP_LIFETIMEBOUND, int gid) {
     for (const Tileset &set : data.tilesets) {
         if (gid >= set.first_gid && gid <= set.last_gid) return &set;
     }
@@ -136,7 +136,8 @@ Vector2 origin_in(const MapData &data, const Tileset *set, int column, int row) 
                                  overhang) };
 }
 
-const Property *find_property(Ref<const ObjectInfo> info, std::string_view key) {
+const Property *find_property(Ref<const ObjectInfo> info RMP_LIFETIMEBOUND_VIEW,
+                              std::string_view key) {
     if (!info) return nullptr;
     for (const Property &p : info->properties) {
         if (p.key == key) return &p;
@@ -965,7 +966,7 @@ void Tilemap::spawn_objects(Scene &into) {
     MapData *data = _data.get();
     for (const MapObject &object : data->objects) {
         bool made = false;
-        for (auto &entry : data->factories) {
+        for (const auto &entry : data->factories) {
             if (entry.first != object.type) continue;
             entry.second(into, object);
             made = true;

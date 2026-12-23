@@ -188,7 +188,7 @@ struct rmp::tilemap::detail::MapData {
     std::vector<LevelInfo> levels; // the levels of its world, for neighbour_at()
 
     // Hands back a MapObject whose strings and properties live in `info`.
-    MapObject &add_object(std::unique_ptr<ObjectInfo> info);
+    MapObject &add_object(std::unique_ptr<ObjectInfo> info) RMP_LIFETIMEBOUND;
 };
 
 namespace rmp::tilemap::detail {
@@ -199,7 +199,9 @@ struct Access {
     // Owned by the map from here, and whatever was there goes; null empties it.
     static void adopt(Tilemap &map, MapPtr data) { map.adopt(std::move(data)); }
     // The parsed map, or null for an empty one.
-    static const MapData *data(const Tilemap &map) { return map.data(); }
+    static const MapData *data(const Tilemap &map RMP_LIFETIMEBOUND) {
+        return map.data();
+    }
 };
 
 // The bytes of a map file into a MapData: an LDtk project when `name` ends in
@@ -235,7 +237,7 @@ MapPtr parse_ldtk(const void *bytes, int size, const char *name, std::string_vie
 
 // The object layers, flattened, for a test that wants to look before spawning.
 int object_count(const MapData *data);
-const MapObject *object_at(const MapData *data, int index);
+const MapObject *object_at(const MapData *data RMP_LIFETIMEBOUND, int index);
 
 // The smallest cell of any layer, 0 for a map with none: how far a moving
 // object may step before the collision pass looks at the map again.

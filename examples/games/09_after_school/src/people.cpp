@@ -30,8 +30,8 @@ void Character::_update(rmp::Object &self, float /*delta*/) {
     self.layer = static_cast<int>(self.position.y);
 }
 
-void face(rmp::Object &who, Vector2 at) {
-    if (auto character = who.get<Character>()) {
+void face(const rmp::Object &who, Vector2 at) {
+    if (const auto character = who.get<Character>()) {
         character->facing = { at.x - who.position.x, at.y - who.position.y };
     }
 }

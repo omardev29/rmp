@@ -1,0 +1,9 @@
+#pragma once
+#include "keyed.h"
+
+namespace RMP_STD {
+template <class K, class V, class Hash = void, class Equal = void>
+using unordered_map = rmp_model::Map<K, V, std::less<>, false, false>;
+template <class K, class V, class Hash = void, class Equal = void>
+using unordered_multimap = rmp_model::Map<K, V, std::less<>, false, true>;
+} // namespace RMP_STD

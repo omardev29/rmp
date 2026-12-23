@@ -1,0 +1,330 @@
+#pragma once
+#include <functional>
+#include "base.h"
+
+namespace RMP_STD {
+
+template <class T> constexpr const T &min(const T &a, const rmp_model::given_t<T> &b) {
+    return b < a ? b : a;
+}
+template <class T> constexpr const T &max(const T &a, const rmp_model::given_t<T> &b) {
+    return a < b ? b : a;
+}
+template <class T, class Less> constexpr const T &min(const T &a, const T &b, Less less) {
+    return less(b, a) ? b : a;
+}
+template <class T, class Less> constexpr const T &max(const T &a, const T &b, Less less) {
+    return less(a, b) ? b : a;
+}
+template <class T> constexpr T min(std::initializer_list<T> items) {
+    T best = *items.begin();
+    for (const T &item : items) best = item < best ? item : best;
+    return best;
+}
+template <class T> constexpr T max(std::initializer_list<T> items) {
+    T best = *items.begin();
+    for (const T &item : items) best = best < item ? item : best;
+    return best;
+}
+template <class T>
+constexpr const T &clamp(const T &value, const rmp_model::given_t<T> &low,
+                         const rmp_model::given_t<T> &high) {
+    RMP_STD_NEEDS(!(high < low), "clamp() with its limits the wrong way round");
+    return value < low ? low : high < value ? high : value;
+}
+
+template <class It, class T> constexpr void fill(It first, It last, const T &value) {
+    for (; first != last; ++first) *first = value;
+}
+template <class It, class N, class T> constexpr It fill_n(It first, N count, const T &value) {
+    for (N i = 0; i < count; ++i, ++first) *first = value;
+    return first;
+}
+template <class It, class Out> constexpr Out copy(It first, It last, Out out) {
+    for (; first != last; ++first, ++out) *out = *first;
+    return out;
+}
+template <class It, class N, class Out> constexpr Out copy_n(It first, N count, Out out) {
+    for (N i = 0; i < count; ++i, ++first, ++out) *out = *first;
+    return out;
+}
+template <class It, class Out> constexpr Out move(It first, It last, Out out) {
+    for (; first != last; ++first, ++out) *out = std::move(*first);
+    return out;
+}
+template <class It, class Other> constexpr bool equal(It first, It last, Other other) {
+    for (; first != last; ++first, ++other) {
+        if (!(*first == *other)) return false;
+    }
+    return true;
+}
+template <class It, class T> constexpr It find(It first, It last, const T &value) {
+    for (; first != last; ++first) {
+        if (*first == value) return first;
+    }
+    return last;
+}
+template <class It, class P> constexpr It find_if(It first, It last, P wanted) {
+    for (; first != last; ++first) {
+        if (wanted(*first)) return first;
+    }
+    return last;
+}
+template <class It, class P> constexpr bool any_of(It first, It last, P wanted) {
+    return find_if(first, last, wanted) != last;
+}
+template <class It, class P> constexpr bool none_of(It first, It last, P wanted) {
+    return !any_of(first, last, wanted);
+}
+template <class It, class P> constexpr bool all_of(It first, It last, P wanted) {
+    for (; first != last; ++first) {
+        if (!wanted(*first)) return false;
+    }
+    return true;
+}
+template <class It> constexpr void reverse(It first, It last) {
+    while (first != last && first != --last) {
+        auto held = std::move(*first);
+        *first = std::move(*last);
+        *last = std::move(held);
+        ++first;
+    }
+}
+// By insertion, and stable, as the equal ones of sort() may come out and stable_sort()'s must.
+template <class It, class Less> constexpr void stable_sort(It first, It last, Less less) {
+    if (first == last) return;
+    for (It next = first + 1; next != last; ++next) {
+        auto held = std::move(*next);
+        It hole = next;
+        while (hole != first && less(held, *(hole - 1))) {
+            *hole = std::move(*(hole - 1));
+            --hole;
+        }
+        *hole = std::move(held);
+    }
+}
+template <class It, class Less> constexpr void sort(It first, It last, Less less) {
+    RMP_STD::stable_sort(first, last, less);
+}
+template <class It> constexpr void sort(It first, It last) { RMP_STD::stable_sort(first, last, std::less<>{}); }
+template <class It, class Less>
+constexpr void nth_element(It first, It nth, It last, Less less) {
+    RMP_STD_NEEDS(nth - first >= 0 && last - nth >= 0, "nth_element() outside its range");
+    RMP_STD::stable_sort(first, last, less);
+}
+template <class It> constexpr void nth_element(It first, It nth, It last) {
+    nth_element(first, nth, last, std::less<>{});
+}
+
+namespace ranges {
+
+struct identity {
+    template <class T> constexpr T &&operator()(T &&value) const {
+        return static_cast<T &&>(value);
+    }
+};
+struct less {
+    template <class A, class B> constexpr bool operator()(const A &a, const B &b) const {
+        return a < b;
+    }
+};
+struct greater {
+    template <class A, class B> constexpr bool operator()(const A &a, const B &b) const {
+        return b < a;
+    }
+};
+
+template <class It> class subrange {
+public:
+    constexpr subrange(It first, It last) : _first(first), _last(last) {}
+    constexpr It begin() const { return _first; }
+    constexpr It end() const { return _last; }
+    constexpr bool empty() const { return _first == _last; }
+
+private:
+    It _first;
+    It _last;
+};
+
+// A member or a function, called the same way: the projections are &Item::key as often as not.
+template <class P, class T> constexpr decltype(auto) seen(P &through, T &&item) {
+    if constexpr (std::is_member_object_pointer_v<P>) {
+        return (std::forward<T>(item).*through);
+    } else if constexpr (std::is_member_function_pointer_v<P>) {
+        return (std::forward<T>(item).*through)();
+    } else {
+        return through(std::forward<T>(item));
+    }
+}
+
+template <class R, class T, class P = identity>
+constexpr auto find(R &&range, const T &value, P through = {}) {
+    auto at = rmp_model::first_of(range);
+    const auto end = rmp_model::last_of(range);
+    while (at != end && !(seen(through, *at) == value)) ++at;
+    return at;
+}
+template <class It, class T>
+constexpr It find(It first, It last, const T &value)
+    requires(requires { *first; })
+{
+    return RMP_STD::find(first, last, value);
+}
+template <class R, class W, class P = identity>
+constexpr auto find_if(R &&range, W wanted, P through = {}) {
+    auto at = rmp_model::first_of(range);
+    const auto end = rmp_model::last_of(range);
+    while (at != end && !seen(wanted, seen(through, *at))) ++at;
+    return at;
+}
+template <class R, class W, class P = identity>
+constexpr bool any_of(R &&range, W wanted, P through = {}) {
+    return find_if(range, wanted, through) != rmp_model::last_of(range);
+}
+template <class R, class W, class P = identity>
+constexpr bool none_of(R &&range, W wanted, P through = {}) {
+    return !any_of(range, wanted, through);
+}
+template <class R, class W, class P = identity>
+constexpr bool all_of(R &&range, W wanted, P through = {}) {
+    const auto end = rmp_model::last_of(range);
+    for (auto at = rmp_model::first_of(range); at != end; ++at) {
+        if (!seen(wanted, seen(through, *at))) return false;
+    }
+    return true;
+}
+template <class R, class Out> constexpr void copy(R &&range, Out out) {
+    RMP_STD::copy(rmp_model::first_of(range), rmp_model::last_of(range), out);
+}
+template <class R, class T> constexpr void fill(R &&range, const T &value) {
+    RMP_STD::fill(rmp_model::first_of(range), rmp_model::last_of(range), value);
+}
+template <class R, class A, class B>
+constexpr void replace(R &&range, const A &old_value, const B &new_value) {
+    const auto end = rmp_model::last_of(range);
+    for (auto at = rmp_model::first_of(range); at != end; ++at) {
+        if (*at == old_value) *at = new_value;
+    }
+}
+template <class R> constexpr void reverse(R &&range) {
+    RMP_STD::reverse(rmp_model::first_of(range), rmp_model::last_of(range));
+}
+template <class R, class Less = less, class P = identity>
+constexpr void stable_sort(R &&range, Less order = {}, P through = {}) {
+    RMP_STD::stable_sort(rmp_model::first_of(range), rmp_model::last_of(range),
+                         [&](const auto &a, const auto &b) {
+                             return order(seen(through, a), seen(through, b));
+                         });
+}
+template <class R, class Less = less, class P = identity>
+constexpr void sort(R &&range, Less order = {}, P through = {}) {
+    stable_sort(range, order, through);
+}
+template <class R, class Less = less, class P = identity>
+constexpr bool is_sorted(R &&range, Less order = {}, P through = {}) {
+    auto at = rmp_model::first_of(range);
+    const auto end = rmp_model::last_of(range);
+    if (at == end) return true;
+    for (auto next = at + 1; next != end; ++at, ++next) {
+        if (order(seen(through, *next), seen(through, *at))) return false;
+    }
+    return true;
+}
+template <class R, class T, class Less = less, class P = identity>
+constexpr auto lower_bound(R &&range, const T &value, Less order = {}, P through = {}) {
+    auto at = rmp_model::first_of(range);
+    const auto end = rmp_model::last_of(range);
+    while (at != end && order(seen(through, *at), value)) ++at;
+    return at;
+}
+template <class R, class T, class Less = less, class P = identity>
+constexpr auto upper_bound(R &&range, const T &value, Less order = {}, P through = {}) {
+    auto at = rmp_model::first_of(range);
+    const auto end = rmp_model::last_of(range);
+    while (at != end && !order(value, seen(through, *at))) ++at;
+    return at;
+}
+template <class R, class T, class Less = less, class P = identity>
+constexpr bool binary_search(R &&range, const T &value, Less order = {}, P through = {}) {
+    const auto at = lower_bound(range, value, order, through);
+    return at != rmp_model::last_of(range) && !order(value, seen(through, *at));
+}
+template <class R, class Less = less, class P = identity>
+constexpr auto min_element(R &&range, Less order = {}, P through = {}) {
+    auto best = rmp_model::first_of(range);
+    const auto end = rmp_model::last_of(range);
+    for (auto at = best; at != end; ++at) {
+        if (order(seen(through, *at), seen(through, *best))) best = at;
+    }
+    return best;
+}
+template <class R, class Less = less, class P = identity>
+constexpr auto max_element(R &&range, Less order = {}, P through = {}) {
+    auto best = rmp_model::first_of(range);
+    const auto end = rmp_model::last_of(range);
+    for (auto at = best; at != end; ++at) {
+        if (order(seen(through, *best), seen(through, *at))) best = at;
+    }
+    return best;
+}
+// What is left goes first and what is gone is the subrange handed back, as the real two do.
+template <class R, class W, class P = identity>
+constexpr auto remove_if(R &&range, W gone, P through = {}) {
+    auto kept = rmp_model::first_of(range);
+    const auto end = rmp_model::last_of(range);
+    for (auto at = kept; at != end; ++at) {
+        if (!seen(gone, seen(through, *at))) {
+            if (kept != at) *kept = std::move(*at);
+            ++kept;
+        }
+    }
+    return subrange(kept, end);
+}
+template <class R, class Same = std::equal_to<>, class P = identity>
+constexpr auto unique(R &&range, Same same = {}, P through = {}) {
+    auto kept = rmp_model::first_of(range);
+    const auto end = rmp_model::last_of(range);
+    if (kept == end) return subrange(kept, end);
+    for (auto at = kept + 1; at != end; ++at) {
+        if (!same(seen(through, *kept), seen(through, *at))) {
+            ++kept;
+            if (kept != at) *kept = std::move(*at);
+        }
+    }
+    return subrange(kept + 1, end);
+}
+
+template <class R> class reverse_view {
+public:
+    class Iterator {
+    public:
+        constexpr Iterator(R *of, std::size_t left) : _of(of), _left(left) {}
+        constexpr auto &operator*() const { return *(rmp_model::first_of(*_of) + (_left - 1)); }
+        constexpr Iterator &operator++() {
+            --_left;
+            return *this;
+        }
+        constexpr bool operator==(const Iterator &other) const { return _left == other._left; }
+
+    private:
+        R *_of;
+        std::size_t _left;
+    };
+    constexpr explicit reverse_view(R &of) : _of(&of) {}
+    constexpr Iterator begin() const { return Iterator(_of, size()); }
+    constexpr Iterator end() const { return Iterator(_of, 0); }
+
+private:
+    constexpr std::size_t size() const {
+        return static_cast<std::size_t>(rmp_model::last_of(*_of) - rmp_model::first_of(*_of));
+    }
+    R *_of;
+};
+
+} // namespace ranges
+
+namespace views {
+template <class R> constexpr auto reverse(R &of) { return ranges::reverse_view<R>(of); }
+} // namespace views
+
+} // namespace RMP_STD

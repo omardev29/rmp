@@ -320,6 +320,13 @@ void begin_run() {
 #if !defined(NDEBUG)
     rmp::detail::set_report_sink(rmp::ui::detail::show_report);
 #endif
+    // [dev] check_raylib: what raylib is asked wrong is a mistake of the game's like
+    // the framework's own, said, shown and -- with strict -- fatal like them. In C,
+    // which hands over a C string.
+#ifdef RMP_CHECK_RAYLIB
+    // NOLINTNEXTLINE(custom-rmp-raw-pointer)
+    rmp_raylib_report = [](const char *what) { RMP_REPORT_ONCE_KEYED(what, "%s", what); };
+#endif
     SmokeTest_Begin();
     guard_console(); // DRM/KMS: the terminal back however the game ends (console.cpp)
 #if defined(PLATFORM_IOS)
@@ -554,7 +561,8 @@ void open_window() {
     // that one is the test's, and a tiling window manager stretches a window
     // that can be resized over the screen -- `rmp test perf` measured the
     // framework at 1916x1008 beside plain raylib at 1280x720.
-    const unsigned resizable = wanted.size ? 0U : FLAG_WINDOW_RESIZABLE;
+    const unsigned resizable =
+        wanted.size ? 0U : static_cast<unsigned>(FLAG_WINDOW_RESIZABLE);
     // [window] vsync: wait for the screen's refresh. raylib's default is not
     // to, and then a desktop game draws as fast as the GPU allows.
     SetConfigFlags(RMP_WINDOW_VSYNC != 0 ? resizable | FLAG_VSYNC_HINT : resizable);

@@ -219,7 +219,7 @@ void advance(Sprite &sprite, float delta) {
     // Three things can reverse the run and they compose: the tag's own
     // direction from Aseprite, the leg of a ping-pong we are on, and the sign
     // of speed. An odd number of them means backwards.
-    const auto going_back = [&sprite, &tag]() {
+    const auto going_back = [&sprite, &tag] {
         return (tag.reverse != sprite.ours.back) != (sprite.speed < 0);
     };
     const bool bounces = tag.ping_pong && last > first;

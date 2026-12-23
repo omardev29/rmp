@@ -100,7 +100,7 @@ std::vector<std::vector<Step>> read_plan(const std::string &source) {
             if (w.starts_with("//")) break;
             if (w == "[disabled]") {
                 s.disabled = true;
-            } else if (w.starts_with("#")) {
+            } else if (w.starts_with('#')) {
                 s.tags.push_back(w.substr(1));
             } else if (s.kind == "select") {
                 s.number = std::stoi(w);
@@ -174,7 +174,7 @@ std::string play(const y::Program &program, const std::vector<std::vector<Step>>
         if (run.empty()) continue;
         std::string node = "Start";
         bool started = false;
-        const auto ensure = [&]() {
+        const auto ensure = [&] {
             if (started) return;
             m.start(node);
             started = true;

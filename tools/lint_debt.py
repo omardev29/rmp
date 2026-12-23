@@ -177,12 +177,18 @@ def schedule(files: list[str], database: Path) -> list[str]:
     return sorted(files, key=cost)
 
 
-# Clang's lifetime safety analysis (Omar, 2026-12-12): experimental, and in
-# clang-tidy from 22, the clang-tidy the image pins -- the one place the
-# framework meets a Clang that has it, since the image compiles with 18. An
-# older clang-tidy is not handed the flags, which it would refuse; it says so.
-LIFETIME_SAFETY_FROM = 22
-LIFETIME_SAFETY = ["-Xclang", "-fexperimental-lifetime-safety", "-Wexperimental-lifetime-safety"]
+# Clang's lifetime safety analysis (Omar, 2026-12-12 and 2026-12-22), by the
+# version that is asked, as CMakeLists.txt does for a build: an ordinary warning
+# from 23, experimental and behind two flags in 22, and nothing before, where a
+# flag it does not know would be refused. The one part left out is 23's warning
+# about a container that changed under a view of it: experimental, and wrong each
+# of the 26 times it spoke about this code.
+def lifetime_flags(major: int) -> list[str]:
+    if major >= 23:
+        return ["-Wlifetime-safety", "-Wno-lifetime-safety-invalidation"]
+    if major == 22:
+        return ["-Xclang", "-fexperimental-lifetime-safety", "-Wexperimental-lifetime-safety"]
+    return []
 
 
 def tidy_major() -> int:
@@ -192,8 +198,22 @@ def tidy_major() -> int:
     return int(found.group(1)) if found else 0
 
 
-def lifetime_args(major: int) -> list[str]:
-    return [f"--extra-arg={a}" for a in LIFETIME_SAFETY] if major >= LIFETIME_SAFETY_FROM else []
+# And the attributes of the framework's own code (rmp/config.h): Clang 23 says
+# which parameter or method has to carry RMP_LIFETIMEBOUND and does not, and
+# which one carries it though what it returns does not come from there. For
+# src/rmp and the headers it reads, and not for the tests or the examples, whose
+# helpers are nobody's API.
+def attribute_flags(major: int) -> list[str]:
+    return ["-Wlifetime-safety-suggestions", "-Wlifetime-safety-validations"] if major >= 23 else []
+
+
+def lifetime_args(major: int, file: str = "") -> list[str]:
+    """clang-tidy's arguments for the analysis, and for `file` the attributes'
+    when it is one of the framework's own."""
+    flags = lifetime_flags(major)
+    if file.startswith("src/rmp/"):
+        flags += attribute_flags(major)
+    return [f"--extra-arg={flag}" for flag in flags]
 
 
 def tidy(file: str, extra: tuple[str, ...] = ()) -> tuple[str, int, str]:
@@ -217,14 +237,17 @@ def main(argv: list[str]) -> int:
     results: dict[str, tuple[int, str]] = {}
     order = schedule(files, REPO / "build/lint/compile_commands.json")
     major = tidy_major()
-    extra = tuple(lifetime_args(major))
-    if extra:
-        print(f"  with  Clang's lifetime safety analysis (clang-tidy {major})")
+    if attribute_flags(major):
+        print(f"  with  Clang's lifetime safety analysis, and src/rmp's lifetime attributes, each "
+              f"one missing or false (clang-tidy {major})")
+    elif lifetime_flags(major):
+        print(f"  with  Clang's lifetime safety analysis (clang-tidy {major}); 23 is the first that "
+              "reads src/rmp's attributes too (the image's is one)")
     else:
         print(f"  skip  Clang's lifetime safety analysis: clang-tidy {major or '?'} is older than "
-              f"{LIFETIME_SAFETY_FROM}, the first that has it (the image's has it)")
+              "22, the first that has it (the image's has it)")
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        for file, code, text in pool.map(lambda f: tidy(f, extra), order):
+        for file, code, text in pool.map(lambda f: tidy(f, tuple(lifetime_args(major, f))), order):
             results[file] = (code, text)
     # Read back in the order asked for, whatever order they ran in.
     output = [results[file][1] for file in files]

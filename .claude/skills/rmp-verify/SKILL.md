@@ -33,6 +33,16 @@ rmp test gates        # (in `rmp test`) each tools/*_check.sh seen red: copied i
                       # whose GATES names every one: a new gate fails there until it is planted)
 rmp test property     # (in `rmp test`) the campaign's gates, RapidCheck at its fixed seed, Hypothesis
                       # derandomized -- skipped with a message without hypothesis installed.
+rmp test lifetimes    # (in `rmp test`) the mistakes of tests/fixtures/lifetimes/: how many each
+                      # compiler here says, and none about the same calls done well
+rmp test raylib-check # (in `rmp test`) [dev] check_raylib: each of raylib's rules broken once
+rmp test bits32       # every test and fuzz input as a 32-bit program, in build/bits32: after a change
+                      # to a size, a count, a hash or a conversion. The image, or g++-multilib
+rmp test proofs       # (in `rmp test`) what tests/prove/ says it is about, held to the code
+rmp test prove [NAME] # ESBMC proves tests/prove/ for every input, on 64 and 32 bits, and each proof is
+                      # seen failing on the code it is about, broken. The image; NAME is a file of
+                      # tests/prove/ or one proof. A new function that computes gets one (the next
+                      # section says how), or its file a line in not_proved.txt with why
 rmp test fuzz         # every fuzz target built in build/fuzz (libFuzzer where clang has compiler-rt)
                       # and every committed input replayed; fails unless every file ran. After
                       # touching a parser: save, Value, LDtk, Tiled, Aseprite, rres, the loader.
@@ -104,6 +114,21 @@ case, so it is checked on every run and not only when the dice find it again:
   floor in the commit that earned it (`bash tools/mutation.sh update <module>`).
 - Issues labelled `nightly-finding` are what `deep.yml` found overnight, one per
   signature, each with the command that plays it again. Take them first.
+
+## Writing a proof
+
+`tests/prove/<file>.cpp` includes the framework's own source and asks about it; `prove.h` says how
+(`any<T>()`, `any_of(lo, hi)`, `RMP_GIVEN()`, `RMP_HOLDS()`) and `tools/prove.py` what the comments above
+each one mean. What makes the difference between two seconds and no answer:
+
+- **One function, not a subsystem.** What computes -- an index, a size, a conversion, a parser's
+  step -- and not what walks whole objects or calls raylib.
+- **Leave to the solver what is a number, and go through the shapes yourself.** How many there are and
+  which are dead, in a `for` over every case; what is in them, `any<>()`.
+- **A product or a quotient of two floats that can be anything is not decided.** One of the two from a
+  small set (`any_of(0, 64) / 64.0f`) is.
+- **The smallest `ITEMS`, `TEXT` and `UNWIND` that hold it**: one too small says so by its name.
+- **Every `// BREAKS` is a mistake somebody could make**: the `<=` for a `<`, the check left out.
 
 ## When the change is visual, look at it
 

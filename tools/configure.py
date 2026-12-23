@@ -550,7 +550,7 @@ DEFAULTS: dict = {
     "ui": {"theme": "dark", "font": "", "font_size": 20, "scale": 0,
            "max_elements": 512},
     "dev": {"compiler": "clang", "c_compiler": "same", "linker": "auto", "strict": False,
-            "sanitize": []},
+            "sanitize": [], "check_raylib": False},
     "resources": {"rres_password": "raylib-template"},
     "deploy": {"licenses": True, "credits_note": "",
                "destinations": ["github"],
@@ -582,6 +582,7 @@ RESERVED_NAMES = {
     "ui_layout_test", "ui_render_test", "input_tap_test", "platformer_play", "input_play", "assembler", "rmp_yarnc",
     "pack_resources", "unpack_resources", "game_test", "sanitizer_canary", "race_canary",
     "rmp_e2e_driver", "console_canary", "tcc_runtime", "tcc_fixup_lint", "flecs",
+    "rmp_raylib_check",
 }
 WINDOWS_DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)),
                    *(f"lpt{i}" for i in range(1, 10))}
@@ -1047,6 +1048,11 @@ def validate_dev_compiler(cfg: dict) -> None:
             f"[dev] strict = {cfg['dev']['strict']!r} must be true or false.\n"
             "true makes a framework warning fatal in a debug build; release builds never "
             "read it.")
+    if not isinstance(cfg["dev"]["check_raylib"], bool):
+        raise ConfigError(
+            f"[dev] check_raylib = {cfg['dev']['check_raylib']!r} must be true or false.\n"
+            "true asks every raylib call of a debug build what raylib does not -- a window, a "
+            "frame, a texture that has not been unloaded; release builds never read it.")
 
 
 def validate_web(cfg: dict) -> None:
@@ -2361,6 +2367,7 @@ set(TEMPLATE_LINUX_BACKEND "{cfg["linux"]["backend"]}")
 set(TEMPLATE_LINUX_PROTOCOLS "{";".join(cfg["linux"]["protocol"])}")
 set(TEMPLATE_DIALOGUE_BUILD "{cfg["dialogue"]["build"]}")
 set(TEMPLATE_ECS_FLECS {"ON" if cfg["ecs"]["flecs"] else "OFF"})
+set(TEMPLATE_DEV_CHECK_RAYLIB {"ON" if cfg["dev"]["check_raylib"] else "OFF"})
 set(TEMPLATE_FLECS_ADDONS "{";".join(FLECS_ADDONS)}")
 set(TEMPLATE_FLECS_DEBUG_ADDONS "{";".join(FLECS_DEBUG_ADDONS)}")
 """)
@@ -3051,8 +3058,13 @@ targets:
     platform: iOS
     deploymentTarget: "{dt}"
     sources:
+      # Code and nothing else: what Xcode does not compile it copies into the
+      # app, and two files of one name are two commands that write it, and no
+      # build (src/rmp/CLAUDE.md and include/rmp/CLAUDE.md).
       - path: ../src
+        excludes: ["**/*.md"]
       - path: ../include
+        excludes: ["**/*.md"]
       # Folder reference (not a group): the whole directory is copied into the
       # bundle as `resources/`, so RMP_RESOURCES_PATH="./resources/" resolves once
       # the app chdir's to its bundle (see RMP_IOS_FUNCS in rmp/app.h).
@@ -3562,6 +3574,8 @@ GITLAB_FRAMEWORK_JOBS = {
                                "build/coverage/coverage.lcov", "build/coverage/summary.md",
                                "build/coverage/untested_api.txt", "build/ci/summary.md"]},
     "deep": {"timeout": "45m", "artifacts": []},
+    "bits32": {"timeout": "30m", "artifacts": []},
+    "prove": {"timeout": "60m", "artifacts": []}, # all four parts of GitHub's, one after another
     "docs": {"timeout": "30m", "artifacts": ["build/ci/summary.md"]},
 }
 GITLAB_NOT_YET = {

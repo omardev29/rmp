@@ -396,7 +396,7 @@ void Dialogue::raw_command(std::string_view name,
                            rmp::Callback<std::span<const std::string>> handler,
                            const std::optional<detail::DialogueSignature> &signature) {
     if (!_state) return;
-    auto shared =
+    const auto shared =
         std::make_shared<rmp::Callback<std::span<const std::string>>>(std::move(handler));
     detail::DialogueState &state = *_state;
     _state->machine.on_command(
@@ -415,7 +415,7 @@ void Dialogue::raw_function(
     const std::optional<detail::DialogueSignature> &signature) {
     if (!_state) return;
     // The game's function in the game's types, around the machine's.
-    auto shared =
+    const auto shared =
         std::make_shared<rmp::Callback<DialogueValue &, std::span<const DialogueValue>>>(
             std::move(function));
     _state->machine.on_function(
@@ -539,8 +539,9 @@ void Dialogue::bind_kind(std::string_view name, DialogueValue::Kind kind,
             says.data(), static_cast<int>(given.size()), given.data());
         return;
     }
-    auto g = std::make_shared<rmp::Callback<DialogueValue &>>(std::move(get));
-    auto st = std::make_shared<rmp::Callback<const DialogueValue &>>(std::move(set));
+    const auto g = std::make_shared<rmp::Callback<DialogueValue &>>(std::move(get));
+    const auto st =
+        std::make_shared<rmp::Callback<const DialogueValue &>>(std::move(set));
     _state->machine.bind(name,
                          yarn::Binding{
                              [g](yarn::Value &out) {
@@ -557,7 +558,7 @@ void Dialogue::bind(std::string_view name, int &variable) {
         name, DialogueValue::Kind::NUMBER,
         [&variable](DialogueValue &out) { out = variable; },
         [&variable](const DialogueValue &in) {
-            variable = static_cast<int>(std::lround(in.as_number()));
+            variable = detail::dialogue_number<int>(std::round(in.as_number()));
         });
 }
 

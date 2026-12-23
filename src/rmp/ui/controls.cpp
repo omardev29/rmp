@@ -60,7 +60,7 @@ Clay_SizingAxis grow() {
 void focus_border(Clay_ElementDeclaration &d, bool on) {
     if (!on || !detail::focus_visible()) return;
     const Theme &t = current_theme();
-    auto w = px16(t.focus_ring);
+    const auto w = px16(t.focus_ring);
     d.border.color = to_clay(t.focus);
     d.border.width = Clay_BorderWidth{ w, w, w, w, 0 };
 }
@@ -170,7 +170,7 @@ bool detail::checkbox_with(std::string_view label, bool &value, const CheckboxOp
             !o.enabled ? t.disabled : detail::mix_color(t.surface, t.primary, on));
         const float r = px(t.corner_radius * 0.5f);
         box.cornerRadius = Clay_CornerRadius{ r, r, r, r };
-        auto bw = px16(1.5f);
+        const auto bw = px16(1.5f);
         box.border.color = to_clay(value ? t.primary : t.border);
         box.border.width = Clay_BorderWidth{ bw, bw, bw, bw, 0 };
 
@@ -323,11 +323,13 @@ bool detail::slider_with(std::string_view label, float &value, float min, float 
     }
 
     if (stepped) {
-        // std::lround, not (int)(x + 0.5f): the second rounds the wrong way for
-        // negative values, and a slider whose range crosses zero has them. The
-        // clamps below still put the result back inside [min, max].
+        // std::round, not (int)(x + 0.5f): the second rounds the wrong way for
+        // negative values, and a slider whose range crosses zero has them. Nor
+        // std::lround, whose long has 32 bits on Windows and the web: past
+        // 2^31 steps it answered anything. The clamps below still put the
+        // result back inside [min, max].
         const float steps = (value - min) / o.step;
-        value = min + static_cast<float>(std::lround(steps)) * o.step;
+        value = min + std::round(steps) * o.step;
     }
     if (value < min) value = min;
     if (value > max) value = max;
@@ -570,7 +572,7 @@ bool detail::dropdown_with(std::string_view label, int &selected,
                 menu.floating.attachPoints =
                     Clay_FloatingAttachPoints{ CLAY_ATTACH_POINT_LEFT_TOP,
                                                CLAY_ATTACH_POINT_LEFT_BOTTOM };
-                auto bw = px16(1);
+                const auto bw = px16(1);
                 menu.border.color = to_clay(t.border);
                 menu.border.width = Clay_BorderWidth{ bw, bw, bw, bw, 0 };
 

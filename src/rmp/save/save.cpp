@@ -615,6 +615,7 @@ namespace {
 
 // Next to the executable, where [save] portable asks for it and the OS has
 // such a place. Empty otherwise.
+// NOLINTNEXTLINE(modernize-use-string-view): it is built where there is one
 std::string portable_folder() {
 #if RMP_SAVE_PORTABLE && defined(_WIN32)
     std::wstring name(32768, L'\0');

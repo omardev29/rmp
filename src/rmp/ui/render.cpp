@@ -99,7 +99,7 @@ Corners corners_of(Clay_CornerRadius r, Clay_BoundingBox b) {
     // so a panel rounded only along its bottom came out rounded everywhere or
     // nowhere.
     const float half = (b.width < b.height ? b.width : b.height) * 0.5f;
-    auto clamp = [half](float radius) {
+    const auto clamp = [half](float radius) {
         if (radius < 0.0f || half <= 0.0f) return 0.0f;
         return radius > half ? half : radius;
     };
@@ -109,7 +109,7 @@ Corners corners_of(Clay_CornerRadius r, Clay_BoundingBox b) {
 
 void box_outline(Clay_BoundingBox b, Corners c, Clay_BorderWidth inset, Outline &out) {
     // A side wider than half the box would turn the inside out.
-    auto side = [](uint16_t width, float span) {
+    const auto side = [](uint16_t width, float span) {
         const auto w = static_cast<float>(width);
         return w > span * 0.5f ? span * 0.5f : w;
     };
@@ -472,7 +472,7 @@ void draw(Clay_RenderCommandArray commands) {
                     break;
                 }
                 const float rn = roundness(corners, cmd.boundingBox);
-                auto w = static_cast<float>(b.width.left);
+                const auto w = static_cast<float>(b.width.left);
                 if (rn > 0.0f) {
                     DrawRectangleRoundedLinesEx(rect, rn, 8, w, color);
                 } else {
@@ -484,7 +484,7 @@ void draw(Clay_RenderCommandArray commands) {
             case CLAY_RENDER_COMMAND_TYPE_TEXT: {
                 const auto &t = cmd.renderData.text;
                 if (t.stringContents.length <= 0) break; // see cstr()
-                auto size = static_cast<float>(t.fontSize);
+                const auto size = static_cast<float>(t.fontSize);
                 // Baked at exactly this size, in the font this text asked for: sharp.
                 const ::Font f = ui_font(size, t.fontId);
                 draw_text(f, t.stringContents, Vector2{ rect.x, rect.y }, size,

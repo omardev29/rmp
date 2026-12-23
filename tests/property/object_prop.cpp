@@ -445,9 +445,12 @@ TEST_SUITE("property: object") {
                     RC_ASSERT(object.has<Kind<0>>() == (model[0] != 0));
                     RC_ASSERT(object.has<Kind<1>>() == (model[1] != 0));
                     RC_ASSERT(object.has<Kind<2>>() == (model[2] != 0));
-                    if (auto k = object.get<Kind<0>>()) RC_ASSERT(k->made == model[0]);
-                    if (auto k = object.get<Kind<1>>()) RC_ASSERT(k->made == model[1]);
-                    if (auto k = object.get<Kind<2>>()) RC_ASSERT(k->made == model[2]);
+                    if (const auto k = object.get<Kind<0>>())
+                        RC_ASSERT(k->made == model[0]);
+                    if (const auto k = object.get<Kind<1>>())
+                        RC_ASSERT(k->made == model[1]);
+                    if (const auto k = object.get<Kind<2>>())
+                        RC_ASSERT(k->made == model[2]);
                     int count = 0;
                     for (const int m : model) count += m != 0 ? 1 : 0;
                     RC_ASSERT(rmp::objects::detail::behavior_count(object) == count);
@@ -641,7 +644,7 @@ TEST_SUITE("property: object") {
                 };
                 t.size = { either(t.size.x), either(t.size.y) };
                 t.radius = either(t.radius);
-                auto &object = world::spawn(scene, t, 0);
+                const auto &object = world::spawn(scene, t, 0);
                 const Rectangle box = object.world_bounds();
                 const float cx = t.position.x + t.offset.x;
                 const float cy = t.position.y + t.offset.y;
@@ -840,8 +843,8 @@ TEST_SUITE("property: object") {
                 const world::Fresh fresh;
                 world::World one;
                 world::World two;
-                auto &a = one.spawn();
-                auto &b = two.spawn();
+                const auto &a = one.spawn();
+                const auto &b = two.spawn();
                 RC_ASSERT(&a.scene() == &one);
                 RC_ASSERT(&b.scene() == &two);
                 rmp::detail::reset_reports_for_tests();

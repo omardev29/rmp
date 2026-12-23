@@ -279,6 +279,7 @@ if [ -r "$IMAGE_MANIFEST" ]; then
     check "image cppcheck"            cppcheck            "$(m cppcheck)"
     check "image valgrind"            valgrind            "$(m valgrind)"
     check "image mull"                mull                "$(m mull)"
+    check "image esbmc"               esbmc               "$(m esbmc)"
     check "image hypothesis"          hypothesis          "$(m hypothesis)"
     check "image mutmut"              mutmut              "$(m mutmut)"
     check "image pytest"              pytest              "$(m pytest)"

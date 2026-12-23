@@ -290,7 +290,7 @@ void run_interaction() {
     float volume = 0.5f;
     int clicks = 0;
 
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::begin();
         rmp::ui::panel([&] {
             if (rmp::ui::button("Apply")) ++clicks;
@@ -401,7 +401,7 @@ void run_dropdown() {
     int quality = 0;
     int shadows = 0;
 
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::begin();
         rmp::ui::panel([&] {
             rmp::ui::dropdown("Quality", quality, QUALITIES);
@@ -460,7 +460,7 @@ void run_dropdown() {
 void run_grid() {
     rmp::ui::detail::set_test_viewport(1280, 720);
 
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::begin();
         rmp::ui::grid(3, [&] {
             for (int i = 0; i < 7; ++i) {
@@ -658,7 +658,7 @@ void run_slider_nav() {
     rmp::ui::detail::set_test_viewport(1280, 720);
 
     float quality = 2.0f;
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::begin();
         rmp::ui::slider("Quality", quality, 0.0f, 4.0f, { .step = 1.0f });
         rmp::ui::end();
@@ -698,6 +698,16 @@ void run_slider_nav() {
     }
     check_near(quality, 0.0f, 0.001f, "and it stops at min instead of running past it");
 
+    // An idle game's gold, one by one: more steps than an int counts, or a long
+    // where it has 32 bits (Windows, the web, armv7).
+    fake_nav.state.x = 0;
+    float gold = 3.2e9f;
+    rmp::ui::begin();
+    rmp::ui::slider("Gold", gold, 0.0f, 4.0e9f, { .step = 1.0f });
+    rmp::ui::end();
+    check_near(gold, 3.2e9f, 256.0f,
+               "a slider of three thousand million steps keeps its value");
+
     fake_nav.state = rmp::ui::detail::NavState{};
 }
 
@@ -712,7 +722,7 @@ void run_two_sliders() {
     float music = 0.5f;
     float sfx = 0.5f;
     bool sliders_on_screen = true;
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::begin();
         rmp::ui::panel([&] {
             if (sliders_on_screen) {
@@ -844,7 +854,7 @@ void run_nested_grids() {
     // is about the two cells AFTER it: they used to be shuffled onto the wrong
     // row, because the fifth grid's cells were counted against the fourth
     // grid's column index.
-    auto frame = [] {
+    const auto frame = [] {
         rmp::ui::begin();
         rmp::ui::grid(2, [] {
             rmp::ui::cell([] {
@@ -921,7 +931,7 @@ void run_two_passes() {
     int menu_clicks = 0;
     // The shape rmp::app drives: ONE frame boundary around a pass per scene.
     // Pass 0 is the HUD underneath, pass 1 the pause menu over it.
-    auto frame = [&](bool hud_reachable) {
+    const auto frame = [&](bool hud_reachable) {
         rmp::ui::detail::begin_frame();
         rmp::ui::detail::set_pass_input(hud_reachable);
         rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT });
@@ -1044,7 +1054,7 @@ void run_two_pass_clicks() {
         rmp::ui::detail::end_frame();
     };
 
-    auto click_at = [&](Clay_BoundingBox box) {
+    const auto click_at = [&](Clay_BoundingBox box) {
         fake_pointer.position =
             Clay_Vector2{ box.x + box.width / 2, box.y + box.height / 2 };
         fake_pointer.down = true;
@@ -1105,7 +1115,7 @@ void run_idle_frame() {
     rmp::ui::detail::set_pointer_provider(pointer_scripted);
     rmp::ui::detail::set_test_viewport(1280, 720);
 
-    auto frame = [] {
+    const auto frame = [] {
         rmp::ui::detail::begin_frame();
         rmp::ui::begin();
         rmp::ui::button("Pause");
@@ -1139,7 +1149,7 @@ void run_zero_area() {
     rmp::ui::detail::set_pointer_provider(pointer_scripted);
     rmp::ui::detail::set_test_viewport(1280, 720);
 
-    auto frame = [] {
+    const auto frame = [] {
         rmp::ui::begin();
         rmp::ui::panel({ .box = { .padding = 0, .id = "empty" } }, [] {});
         rmp::ui::button("Solid");
@@ -1173,7 +1183,7 @@ void run_dropdown_occlusion() {
 
     int quality = 0;
     int clicks = 0;
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::begin();
         rmp::ui::panel([&] {
             rmp::ui::dropdown("Quality", quality, { "Off", "Low", "High" });
@@ -1227,7 +1237,7 @@ void run_scroll_moves() {
     rmp::ui::detail::set_pointer_provider(pointer_scripted);
     rmp::ui::detail::set_test_viewport(1280, 720);
 
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT });
         rmp::ui::scroll({ .height = 80, .id = "moving" }, [&] {
             for (int i = 0; i < 8; ++i) rmp::ui::button(TextFormat("item%d", i));
@@ -1291,10 +1301,10 @@ void run_scroll_follows_focus() {
         });
         rmp::ui::end();
     };
-    auto inside = [](const Box &b, const Box &area) {
+    const auto inside = [](const Box &b, const Box &area) {
         return b.y >= area.y - 0.5f && b.y + b.h <= area.y + area.h + 0.5f;
     };
-    auto down = [&] {
+    const auto down = [&] {
         fake_nav.state.y = 1;
         frame();
         fake_nav.state.y = 0;
@@ -1362,13 +1372,13 @@ void run_scroll_follows_focus() {
 void run_out_of_reach() {
     rmp::ui::detail::set_test_viewport(800, 450);
     rmp::ui::detail::set_scale_override(1.0f);
-    auto names = [] {
+    const auto names = [] {
         std::string all;
         for (const std::string &n : rmp::ui::detail::controls_out_of_reach())
             all += n + ";";
         return all;
     };
-    auto frame = [&](int rows) {
+    const auto frame = [&](int rows) {
         rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT });
         rmp::ui::button("Top");
         rmp::ui::scroll({ .height = 80, .id = "list" }, [] {
@@ -1405,7 +1415,7 @@ void run_scroll_clip() {
     rmp::ui::detail::set_test_viewport(1280, 720);
 
     int clicks = 0;
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT });
         rmp::ui::scroll({ .height = 80, .id = "list" }, [&] {
             for (int i = 0; i < 8; ++i) {
@@ -1520,7 +1530,7 @@ void run_default_focus_two_passes() {
     rmp::ui::detail::set_test_viewport(1280, 720);
 
     bool hud_reachable = false;
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::detail::begin_frame();
         rmp::ui::detail::set_pass_input(hud_reachable);
         rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT });
@@ -1559,7 +1569,7 @@ void run_activate() {
 
     int played = 0;
     int quit = 0;
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::begin();
         if (rmp::ui::button("Play again")) ++played;
         if (rmp::ui::button("Quit")) ++quit;
@@ -1736,7 +1746,7 @@ void run_press_starts_on_control() {
         });
         rmp::ui::end();
     };
-    auto show = [&](int which) {
+    const auto show = [&](int which) {
         showing = which;
         rmp::ui::focus("");
         fake_pointer.position = Clay_Vector2{ -1, -1 };
@@ -1745,7 +1755,7 @@ void run_press_starts_on_control() {
         frame();
     };
     // Pressed out in the open, dragged onto the control, let go there.
-    auto drag_onto = [&](const char *label) {
+    const auto drag_onto = [&](const char *label) {
         const Box b = box_of(label);
         fake_pointer.position = Clay_Vector2{ 4, 4 };
         fake_pointer.down = true;
@@ -1756,7 +1766,7 @@ void run_press_starts_on_control() {
         frame();
         frame();
     };
-    auto click_on = [&](const char *label) {
+    const auto click_on = [&](const char *label) {
         const Box b = box_of(label);
         fake_pointer.position = Clay_Vector2{ b.x + b.w * 0.8f, b.y + b.h / 2 };
         fake_pointer.down = true;
@@ -1766,7 +1776,7 @@ void run_press_starts_on_control() {
         frame();
     };
     const Clay_ElementId pick = rmp::ui::detail::peek_element_id("Pick", 0, 0);
-    auto list_open = [&] {
+    const auto list_open = [&] {
         return rmp::ui::detail::bounds_of_id(rmp::ui::detail::peek_sub_id(pick, 1),
                                              nullptr);
     };
@@ -1805,7 +1815,7 @@ void run_press_starts_on_control() {
 template <class Frame> void press_nav(Frame &&frame, rmp::ui::detail::NavState state);
 void run_walk_between_passes() {
     rmp::ui::detail::set_test_viewport(1280, 720);
-    auto frame = [] {
+    const auto frame = [] {
         rmp::ui::detail::begin_frame();
         rmp::ui::detail::set_pass_input(true); // input_below
         rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT });
@@ -1862,7 +1872,7 @@ void run_text_field_focus() {
 
     std::string name;
     int before = 0;
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::begin();
         rmp::ui::panel([&] {
             if (rmp::ui::button("Before")) ++before;
@@ -1920,7 +1930,7 @@ void run_text_field_focus() {
     // Nobody asked for the focus a screen gives itself, so a field that gets
     // it that way does not take the keyboard: a HUD whose first control is a
     // chat box would otherwise silence the game from its first frame.
-    auto field_first = [&] {
+    const auto field_first = [&] {
         rmp::ui::begin();
         rmp::ui::text_input("Chat", name);
         rmp::ui::end();
@@ -2027,7 +2037,7 @@ void run_dropdown_nav() {
                                                             "Ultra" };
     int quality = 0;
     int changes = 0;
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::begin();
         rmp::ui::panel([&] {
             rmp::ui::button("Before");
@@ -2037,7 +2047,7 @@ void run_dropdown_nav() {
         rmp::ui::end();
     };
     const Clay_ElementId list = rmp::ui::detail::peek_element_id("Quality", 0, 0);
-    auto open = [&] {
+    const auto open = [&] {
         return rmp::ui::detail::bounds_of_id(rmp::ui::detail::peek_sub_id(list, 1),
                                              nullptr);
     };
@@ -2092,14 +2102,14 @@ void run_focus_between_frames() {
 
     // The game alone, then the game with a menu pushed over it: the menu's
     // _ready() runs between the two, after a frame of ONE pass.
-    auto game_only = [] {
+    const auto game_only = [] {
         rmp::ui::detail::begin_frame();
         rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT });
         rmp::ui::text("score 0");
         rmp::ui::end();
         rmp::ui::detail::end_frame();
     };
-    auto with_menu = [] {
+    const auto with_menu = [] {
         rmp::ui::detail::begin_frame();
         rmp::ui::detail::set_pass_input(false);
         rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT });
@@ -2126,7 +2136,7 @@ void run_focus_between_frames() {
     // The other way round: the frame before had MORE passes than the one the
     // control is in.
     rmp::ui::focus("First");
-    auto menu_alone = [] {
+    const auto menu_alone = [] {
         rmp::ui::detail::begin_frame();
         rmp::ui::begin();
         rmp::ui::button("First");
@@ -2144,7 +2154,7 @@ void run_focus_between_frames() {
     menu_alone();
     check(rmp::ui::focused() == "First",
           "a name nothing carries falls back to the first");
-    auto with_nowhere = [] {
+    const auto with_nowhere = [] {
         rmp::ui::detail::begin_frame();
         rmp::ui::begin();
         rmp::ui::button("First");
@@ -2166,7 +2176,7 @@ void run_grid_fit() {
     // A cell is min_cell plus a gap: 96 + 12 = 108 design units by default.
     // Unnamed, on purpose: an unnamed grid is measured too, by its order.
     float width = 50;
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::begin();
         rmp::ui::column({ .width = width }, [] {
             rmp::ui::grid({ .columns = 0 }, [] {
@@ -2241,7 +2251,7 @@ void run_pointer_over_interface() {
         });
         rmp::ui::end();
     };
-    auto pointer_at = [&](float x, float y) {
+    const auto pointer_at = [&](float x, float y) {
         fake_pointer.position = Clay_Vector2{ x, y };
         fake_pointer.down = false;
         frame();
@@ -2337,7 +2347,7 @@ void run_pointer_lands_on_interface() {
     fake_pointer.down = false;
     game_frame(before);
 
-    auto lands_on = [&](float x, float y) {
+    const auto lands_on = [&](float x, float y) {
         fake_pointer.position = Clay_Vector2{ x, y };
         fake_pointer.down = true;
         bool at = false;
@@ -2366,7 +2376,7 @@ void run_pointer_lands_on_interface() {
 void run_frame_grow() {
     rmp::ui::detail::set_test_viewport(1280, 720);
 
-    auto filled = [&](rmp::ui::Align placement) {
+    const auto filled = [&](rmp::ui::Align placement) {
         for (int i = 0; i < 2; ++i) {
             rmp::ui::begin({ .placement = placement, .padding = 10, .grow = true });
             rmp::ui::row({ .grow_x = true, .grow_y = true, .id = "filler" },
@@ -2454,7 +2464,7 @@ void run_font_sizes() {
     rmp::ui::detail::set_font_provider(fake_bake, "fake-ui.ttf");
     font_bakes.count = 0;
 
-    auto frame = [] {
+    const auto frame = [] {
         rmp::ui::begin();
         rmp::ui::text("small", { .size = rmp::ui::Size::SMALL });
         rmp::ui::text("medium");
@@ -2467,7 +2477,7 @@ void run_font_sizes() {
     frame();
     // The pixel size each one is laid out at, exactly as text() works it out.
     const rmp::ui::Theme &t = rmp::ui::current_theme();
-    auto pixels = [](float units) {
+    const auto pixels = [](float units) {
         return static_cast<int>(static_cast<uint16_t>(units * rmp::ui::scale()));
     };
     std::printf("  baked %d face(s):", font_bakes.count);
@@ -2551,7 +2561,7 @@ void run_corner_radii() {
     using rmp::ui::detail::CORNER_POINTS;
     rmp::ui::detail::Outline edge{};
     rmp::ui::detail::box_outline(box, c, Clay_BorderWidth{}, edge);
-    auto arc_radius = [&](int corner, Vector2 centre, float want) {
+    const auto arc_radius = [&](int corner, Vector2 centre, float want) {
         bool all = true;
         for (int i = 0; i < CORNER_POINTS; ++i) {
             const Vector2 p = edge[corner * CORNER_POINTS + i];
@@ -2800,7 +2810,7 @@ void run_runner_frame() {
     fake_pointer.down = false;
 
     int resumed = 0;
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::detail::runner_begin_frame();
         rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT });
         rmp::ui::button("Hud");
@@ -2924,7 +2934,7 @@ void run_letterbox() {
 void run_scissor_stack() {
     using rmp::ui::detail::pop_scissor;
     using rmp::ui::detail::push_scissor;
-    auto same = [](Clay_BoundingBox a, Clay_BoundingBox b) {
+    const auto same = [](Clay_BoundingBox a, Clay_BoundingBox b) {
         return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
     };
     rmp::ui::detail::ScissorStack s{};
@@ -3061,7 +3071,7 @@ void run_typed() {
     rmp::ui::detail::set_text_provider(typed_scripted);
     fake_nav.state = rmp::ui::detail::NavState{};
     std::string name = "ab";
-    auto frame = [&] {
+    const auto frame = [&] {
         rmp::ui::begin();
         rmp::ui::text_input("Name", name);
         rmp::ui::end();
@@ -4103,7 +4113,7 @@ TEST_CASE("the element ceiling") { run_element_ceiling(); }
 
 } // namespace
 
-// NOLINTNEXTLINE(custom-rmp-raw-pointer): main's signature is the language's
+// NOLINTNEXTLINE(custom-rmp-raw-pointer,misc-const-correctness): main's signature is the language's
 int main(int argc, char **argv) {
     // Every position below is measured against the whole viewport: the world
     // at 1:1, whatever [window] stretch says in the .toml.

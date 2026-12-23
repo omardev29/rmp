@@ -14,6 +14,7 @@
 #include <rmp/dialogue.h>
 #include <rmp/save.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -242,6 +243,29 @@ TEST_SUITE("dialogue: rmp::Dialogue") {
         CHECK_FALSE(dd::from_program(std::span(bytes).first(9)).loaded());
     }
 
+    // Where a size has 32 bits -- the web, armv7 Android, `rmp test bits32` --
+    // 0x80000000 nodes of forty bytes at least came to 0 bytes, which fits in
+    // any file, and the reader asked for two thousand million of them:
+    // std::length_error, in a framework that throws nothing.
+    TEST_CASE_FIXTURE(Clean,
+                      "a count of more items than the file could hold is refused") {
+        for (const std::uint32_t nodes :
+             { 0x80000000U, 0x20000000U, 0x1999999AU, 0xFFFFFFFFU, 2U }) {
+            std::vector<std::uint8_t> bytes;
+            const auto u32 = [&bytes](std::uint32_t v) {
+                for (int k = 0; k < 4; ++k) {
+                    bytes.push_back(static_cast<std::uint8_t>(v >> (8 * k)));
+                }
+            };
+            u32(0x4E524159); // "YARN"
+            u32(1); // the format's version
+            u32(nodes);
+            bytes.resize(bytes.size() + 40); // room for one node, no more
+            CAPTURE(nodes);
+            CHECK_FALSE(rmp::yarn::from_bytes(bytes).has_value());
+        }
+    }
+
     TEST_CASE_FIXTURE(Clean,
                       "load_dialogue takes the embedded program by its name first") {
         const std::vector<rmp::yarn::Source> sources{ { "s.yarn", std::string(SCRIPT) } };
@@ -254,6 +278,32 @@ TEST_SUITE("dialogue: rmp::Dialogue") {
         REQUIRE(d.loaded());
         d.start("Bye");
         CHECK(d.line().text == "Goodbye.");
+    }
+
+    // An idle game's prices, a tycoon's dice: a script counts in floats, and a chance is an int's.
+    TEST_CASE_FIXTURE(
+        Clean, "a chance between numbers past what an int holds is one between them") {
+        rmp::Dialogue d = rmp::dialogue::detail::compile_text(
+            "title: Start\n---\n<<declare $far = 0>>\n<<declare $wide = 0>>\n"
+            "<<declare $die = 0>>\n<<declare $none = 0>>\n"
+            "<<set $far = random_range(1, 99999999999)>>\n"
+            "<<set $wide = random_range(-3000000000, 3000000000)>>\n"
+            "<<set $die = dice(1000000000000)>>\n"
+            "<<set $none = random_range(5, -99999999999)>>\n"
+            "Rolled.\n<<jump Start>>\n===\n",
+            "chances.yarn");
+        REQUIRE(d.start());
+        float highest = 0;
+        for (int i = 0; i < 16; ++i) {
+            const float far = d.variable("$far").as_number();
+            CHECK(far >= 1);
+            CHECK(d.variable("$wide").as_number() >= -3000000000.0f);
+            CHECK(d.variable("$die").as_number() >= 1);
+            CHECK(d.variable("$none").as_number() == 5);
+            highest = std::max({ highest, far, d.variable("$die").as_number() });
+            d.advance();
+        }
+        CHECK(highest > 1000);
     }
 
     TEST_CASE_FIXTURE(Clean, "a file that is not there is an error, not a crash") {

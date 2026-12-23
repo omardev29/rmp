@@ -1197,7 +1197,10 @@ typedef struct ecs_allocator_t ecs_allocator_t;
 #elif defined(ECS_TARGET_MSVC)
 #define ECS_ALIGNOF(T) (int64_t)__alignof(T)
 #else
-#define ECS_ALIGNOF(T) ((int64_t)(size_t)&((struct { char c; T d; } *)0)->d)
+/* PATCHED (rmp): offsetof(), and not the address of a member of a null pointer,
+ * which is undefined and stopped a sanitized 32-bit build. PATCHES.md. */
+#include <stddef.h>
+#define ECS_ALIGNOF(T) ((int64_t)offsetof(struct { char c; T d; }, d))
 #if defined(ECS_TARGET_GNU) || defined(ECS_TARGET_CLANG)
 #if __SIZEOF_POINTER__ == 8
 #undef ECS_ALIGNOF

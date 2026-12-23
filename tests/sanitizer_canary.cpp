@@ -52,6 +52,7 @@ namespace {
 
 } // namespace
 
+// NOLINTNEXTLINE(misc-const-correctness): main()'s own signature
 int main(int argc, char **argv) {
     const std::string_view mode = argc > 1 ? argv[1] : "";
     // 4 for "leak", 8 for "overflow", 2 for "ub": never 0, never known early.

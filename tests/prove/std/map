@@ -1,0 +1,7 @@
+#pragma once
+#include "keyed.h"
+
+namespace RMP_STD {
+template <class K, class V, class Less = std::less<K>>
+using map = rmp_model::Map<K, V, Less, true, false>;
+} // namespace RMP_STD

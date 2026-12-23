@@ -128,6 +128,7 @@ namespace {
 // before every object of the next frame (issue #89) -- and the pass before it
 // is kept in `now`, for _update() to tell who left. A paused Area keeps what
 // it knew, as every paused behavior does.
+// NOLINTNEXTLINE(misc-const-correctness): a PassEnded, whose type is its own
 void publish_pass(Object &object) {
     const Ref<Area> area = object.get<Area>();
     if (!area || !object.enabled<Area>()) return;

@@ -103,8 +103,9 @@ struct MapObject {
     [[nodiscard]] int property_int(std::string_view key, int fallback = 0) const;
     [[nodiscard]] float property_float(std::string_view key, float fallback = 0) const;
     // The map's text, or `fallback` as it was given: its lifetime is yours.
-    [[nodiscard]] std::string_view property_string(std::string_view key,
-                                                   std::string_view fallback = "") const;
+    [[nodiscard]] std::string_view
+    property_string(std::string_view key,
+                    std::string_view fallback RMP_LIFETIMEBOUND_VIEW = "") const;
 
     // An LDtk Point field, as the WORLD position of the centre of the cell it
     // names -- the same units as `position`, so a patrol route or a platform's
@@ -122,7 +123,7 @@ private:
     // Made by the map, from what it parsed, and by nothing else.
     friend struct tilemap::detail::MapData;
     friend class Tilemap; // spawn_objects() asks the parsed object about its shape
-    explicit MapObject(const tilemap::detail::ObjectInfo &parsed);
+    explicit MapObject(const tilemap::detail::ObjectInfo &parsed RMP_LIFETIMEBOUND);
     [[nodiscard]] Ref<const tilemap::detail::ObjectInfo> info() const { return _info; }
 
     // The parsed object this came from: what the property lookups read.
@@ -173,8 +174,9 @@ public:
     // was: the coordinates are the world's, so they still mean the same place.
     // Tiled maps and LDtk's linear layouts have no world, and always say "".
     // Views of the parsed map, each followed by a NUL: valid while it is loaded.
-    [[nodiscard]] std::string_view level() const;
-    [[nodiscard]] std::string_view neighbour_at(Vector2 world_position) const;
+    [[nodiscard]] std::string_view level() const RMP_LIFETIMEBOUND;
+    [[nodiscard]] std::string_view
+    neighbour_at(Vector2 world_position) const RMP_LIFETIMEBOUND;
 
     // ---- object layers -> objects in the scene -----------------------------
     //
@@ -218,7 +220,9 @@ private:
     // itself, for the detail entry points that take it rather than the class.
     friend struct tilemap::detail::Access;
     void adopt(tilemap::detail::MapPtr data);
-    [[nodiscard]] const tilemap::detail::MapData *data() const { return _data.get(); }
+    [[nodiscard]] const tilemap::detail::MapData *data() const RMP_LIFETIMEBOUND {
+        return _data.get();
+    }
 
     tilemap::detail::MapPtr _data{ nullptr, &tilemap::detail::free_map };
 };

@@ -1,0 +1,360 @@
+#pragma once
+#include "base.h"
+#include "string_view"
+
+namespace RMP_STD {
+
+class string {
+public:
+    using value_type = char;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using iterator = char *;
+    using const_iterator = const char *;
+    using reference = char &;
+    using const_reference = const char &;
+    static constexpr size_type npos = static_cast<size_type>(-1);
+
+    constexpr string() noexcept = default;
+    template <class T>
+    constexpr string(const T &text)
+        requires(std::is_convertible_v<const T &, const char *>)
+    {
+        append(string_view(text));
+    }
+    template <class T>
+    constexpr explicit string(const T &text)
+        requires(std::is_convertible_v<const T &, string_view> &&
+                 !std::is_convertible_v<const T &, const char *>)
+    {
+        append(string_view(text));
+    }
+    constexpr string(const char *text, size_type size) { append(string_view(text, size)); }
+    constexpr string(size_type count, char filled) { append(count, filled); }
+    template <class It>
+    constexpr string(It first, It last)
+        requires(!std::is_integral_v<It>)
+    {
+        append(first, last);
+    }
+    constexpr string(std::initializer_list<char> letters) {
+        append(letters.begin(), letters.end());
+    }
+
+    constexpr string &operator=(string_view text) { return assign(text); }
+    template <class T>
+    constexpr string &operator=(const T &text)
+        requires(std::is_convertible_v<const T &, const char *>)
+    {
+        return assign(string_view(text));
+    }
+    constexpr string &operator=(char letter) { return assign(1, letter); }
+
+    constexpr operator string_view() const noexcept { return string_view(_text.c, _size); }
+
+    constexpr const char *data() const noexcept { return _text.c; }
+    constexpr char *data() noexcept { return _text.c; }
+    constexpr const char *c_str() const noexcept { return _text.c; }
+    constexpr size_type size() const noexcept { return _size; }
+    constexpr size_type length() const noexcept { return _size; }
+    constexpr size_type capacity() const noexcept { return RMP_STD_TEXT; }
+    constexpr bool empty() const noexcept { return _size == 0; }
+    constexpr void reserve(size_type) {}
+    constexpr void shrink_to_fit() {}
+    constexpr char *begin() noexcept { return _text.c; }
+    constexpr char *end() noexcept { return _text.c + _size; }
+    constexpr const char *begin() const noexcept { return _text.c; }
+    constexpr const char *end() const noexcept { return _text.c + _size; }
+    constexpr const char *cbegin() const noexcept { return _text.c; }
+    constexpr const char *cend() const noexcept { return _text.c + _size; }
+
+    // s[s.size()] is the NUL, and the caller's to read.
+    constexpr char &operator[](size_type at) {
+        RMP_STD_NEEDS(at <= _size, "string index out of bounds");
+        return _text.c[at];
+    }
+    constexpr const char &operator[](size_type at) const {
+        RMP_STD_NEEDS(at <= _size, "string index out of bounds");
+        return _text.c[at];
+    }
+    constexpr char &at(size_type at) {
+        RMP_STD_NEEDS(at < _size, "string::at() past the end throws std::out_of_range");
+        return _text.c[at];
+    }
+    constexpr const char &at(size_type at) const {
+        RMP_STD_NEEDS(at < _size, "string::at() past the end throws std::out_of_range");
+        return _text.c[at];
+    }
+    constexpr char &front() {
+        RMP_STD_NEEDS(_size > 0, "front() of an empty string");
+        return _text.c[0];
+    }
+    constexpr const char &front() const {
+        RMP_STD_NEEDS(_size > 0, "front() of an empty string");
+        return _text.c[0];
+    }
+    constexpr char &back() {
+        RMP_STD_NEEDS(_size > 0, "back() of an empty string");
+        return _text.c[_size - 1];
+    }
+    constexpr const char &back() const {
+        RMP_STD_NEEDS(_size > 0, "back() of an empty string");
+        return _text.c[_size - 1];
+    }
+
+    constexpr void clear() noexcept { cut(0); }
+    constexpr void push_back(char letter) {
+        RMP_STD_ROOM(_size < RMP_STD_TEXT, "RMP_STD_TEXT");
+        _text.c[_size] = letter;
+        cut(_size + 1);
+    }
+    constexpr void pop_back() {
+        RMP_STD_NEEDS(_size > 0, "pop_back() of an empty string");
+        cut(_size - 1);
+    }
+    constexpr void resize(size_type size, char filled = '\0') {
+        while (_size < size) push_back(filled);
+        cut(size);
+    }
+
+    // Of this very string too: the letters are read before the end moves.
+    constexpr string &append(string_view text) {
+        const size_type size = text.size();
+        RMP_STD_ROOM(size <= RMP_STD_TEXT - _size, "RMP_STD_TEXT");
+        for (size_type i = 0; i < size; ++i) _text.c[_size + i] = text.data()[i];
+        cut(_size + size);
+        return *this;
+    }
+    constexpr string &append(const char *text, size_type size) {
+        return append(string_view(text, size));
+    }
+    constexpr string &append(size_type count, char filled) {
+        for (size_type i = 0; i < count; ++i) push_back(filled);
+        return *this;
+    }
+    template <class It>
+    constexpr string &append(It first, It last)
+        requires(!std::is_integral_v<It>)
+    {
+        for (; first != last; ++first) push_back(static_cast<char>(*first));
+        return *this;
+    }
+    constexpr string &operator+=(string_view text) { return append(text); }
+    template <class T>
+    constexpr string &operator+=(const T &text)
+        requires(std::is_convertible_v<const T &, const char *>)
+    {
+        return append(string_view(text));
+    }
+    constexpr string &operator+=(char letter) {
+        push_back(letter);
+        return *this;
+    }
+
+    constexpr string &assign(string_view text) {
+        const string whole(text);
+        return *this = whole;
+    }
+    constexpr string &assign(const char *text, size_type size) {
+        return assign(string_view(text, size));
+    }
+    constexpr string &assign(size_type count, char filled) {
+        cut(0);
+        return append(count, filled);
+    }
+    template <class It>
+    constexpr string &assign(It first, It last)
+        requires(!std::is_integral_v<It>)
+    {
+        const string whole(first, last);
+        return *this = whole;
+    }
+
+    constexpr string &insert(size_type at, string_view text) {
+        RMP_STD_NEEDS(at <= _size, "insert() past the end throws std::out_of_range");
+        const string tail(substr(at));
+        const string put(text);
+        cut(at);
+        append(put);
+        return append(tail);
+    }
+    constexpr string &insert(size_type at, size_type count, char filled) {
+        return insert(at, string(count, filled));
+    }
+    constexpr char *insert(const char *at, char letter) {
+        const size_type place = static_cast<size_type>(at - _text.c);
+        insert(place, 1, letter);
+        return _text.c + place;
+    }
+    template <class It> constexpr char *insert(const char *at, It first, It last) {
+        const size_type place = static_cast<size_type>(at - _text.c);
+        insert(place, string(first, last));
+        return _text.c + place;
+    }
+    constexpr string &erase(size_type at = 0, size_type count = npos) {
+        RMP_STD_NEEDS(at <= _size, "erase() from past the end throws std::out_of_range");
+        const size_type gone = count < _size - at ? count : _size - at;
+        for (size_type i = at; i + gone < _size; ++i) _text.c[i] = _text.c[i + gone];
+        cut(_size - gone);
+        return *this;
+    }
+    constexpr char *erase(const char *at) {
+        const size_type place = static_cast<size_type>(at - _text.c);
+        RMP_STD_NEEDS(place < _size, "erase() of the end");
+        erase(place, 1);
+        return _text.c + place;
+    }
+    constexpr char *erase(const char *first, const char *last) {
+        const size_type place = static_cast<size_type>(first - _text.c);
+        RMP_STD_NEEDS(first <= last && last <= _text.c + _size, "erase() of a range of another string");
+        erase(place, static_cast<size_type>(last - first));
+        return _text.c + place;
+    }
+    constexpr string &replace(size_type at, size_type count, string_view text) {
+        const string put(text);
+        erase(at, count);
+        return insert(at, put);
+    }
+
+    constexpr string substr(size_type from = 0, size_type count = npos) const {
+        return string(view().substr(from, count));
+    }
+    constexpr int compare(string_view other) const { return view().compare(other); }
+    constexpr bool starts_with(string_view with) const { return view().starts_with(with); }
+    constexpr bool starts_with(char with) const { return view().starts_with(with); }
+    constexpr bool ends_with(string_view with) const { return view().ends_with(with); }
+    constexpr bool ends_with(char with) const { return view().ends_with(with); }
+    constexpr size_type find(string_view what, size_type from = 0) const {
+        return view().find(what, from);
+    }
+    constexpr size_type find(char what, size_type from = 0) const {
+        return view().find(what, from);
+    }
+    constexpr size_type rfind(string_view what, size_type from = npos) const {
+        return view().rfind(what, from);
+    }
+    constexpr size_type rfind(char what, size_type from = npos) const {
+        return view().rfind(what, from);
+    }
+    constexpr size_type find_first_of(string_view any, size_type from = 0) const {
+        return view().find_first_of(any, from);
+    }
+    constexpr size_type find_first_of(char any, size_type from = 0) const {
+        return view().find_first_of(any, from);
+    }
+    constexpr size_type find_first_not_of(string_view any, size_type from = 0) const {
+        return view().find_first_not_of(any, from);
+    }
+    constexpr size_type find_first_not_of(char any, size_type from = 0) const {
+        return view().find_first_not_of(any, from);
+    }
+    constexpr size_type find_last_of(string_view any, size_type from = npos) const {
+        return view().find_last_of(any, from);
+    }
+    constexpr size_type find_last_of(char any, size_type from = npos) const {
+        return view().find_last_of(any, from);
+    }
+    constexpr size_type find_last_not_of(string_view any, size_type from = npos) const {
+        return view().find_last_not_of(any, from);
+    }
+    constexpr size_type find_last_not_of(char any, size_type from = npos) const {
+        return view().find_last_not_of(any, from);
+    }
+
+    constexpr void swap(string &other) noexcept {
+        const string mine = *this;
+        *this = other;
+        other = mine;
+    }
+
+    friend constexpr bool operator==(const string &a, const string &b) {
+        return a.view() == b.view();
+    }
+    template <class T>
+    friend constexpr bool operator==(const string &a, const T &b)
+        requires(std::is_convertible_v<const T &, const char *>)
+    {
+        return a.view() == string_view(b);
+    }
+    friend constexpr bool operator==(const string &a, string_view b) { return a.view() == b; }
+    friend constexpr std::strong_ordering operator<=>(const string &a, const string &b) {
+        return a.view() <=> b.view();
+    }
+    friend constexpr std::strong_ordering operator<=>(const string &a, string_view b) {
+        return a.view() <=> b;
+    }
+    template <class T>
+    friend constexpr std::strong_ordering operator<=>(const string &a, const T &b)
+        requires(std::is_convertible_v<const T &, const char *>)
+    {
+        return a.view() <=> string_view(b);
+    }
+
+    friend constexpr string operator+(const string &a, const string &b) {
+        string both = a;
+        both.append(b.view());
+        return both;
+    }
+    template <class T>
+    friend constexpr string operator+(const string &a, const T &b)
+        requires(std::is_convertible_v<const T &, const char *>)
+    {
+        string both = a;
+        both.append(string_view(b));
+        return both;
+    }
+    template <class T>
+    friend constexpr string operator+(const T &a, const string &b)
+        requires(std::is_convertible_v<const T &, const char *>)
+    {
+        string both(a);
+        both.append(b.view());
+        return both;
+    }
+    friend constexpr string operator+(const string &a, char b) {
+        string both = a;
+        both.push_back(b);
+        return both;
+    }
+    friend constexpr string operator+(char a, const string &b) {
+        string both(1, a);
+        both.append(b.view());
+        return both;
+    }
+
+private:
+    constexpr string_view view() const noexcept { return string_view(_text.c, _size); }
+    constexpr void cut(size_type size) {
+        _size = size;
+        _text.c[size] = '\0';
+    }
+
+    struct Text {
+        char c[RMP_STD_TEXT + 1] = {};
+    };
+    Text _text{};
+    size_type _size = 0;
+};
+
+// Exact for a whole number. A number with decimals prints as text this does not work out: any,
+// of the shape std::to_string gives ("-3.250000"), so a proof holds whatever its digits are.
+template <class T>
+constexpr string to_string(T value)
+    requires(std::is_integral_v<T>)
+{
+    char digits[24] = {};
+    int count = 0;
+    const bool negative = value < 0;
+    // Digit by digit from the value itself: the lowest number has no opposite.
+    do {
+        const int digit = static_cast<int>(value % 10);
+        digits[count++] = static_cast<char>('0' + (digit < 0 ? -digit : digit));
+        value = static_cast<T>(value / 10);
+    } while (value != 0);
+    string text;
+    if (negative) text.push_back('-');
+    while (count > 0) text.push_back(digits[--count]);
+    return text;
+}
+
+} // namespace RMP_STD

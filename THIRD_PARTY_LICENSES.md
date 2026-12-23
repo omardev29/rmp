@@ -182,8 +182,9 @@ changing fails the build.
 - **Flecs** (Sander Mertens, portions Meta Platforms; MIT) is the
   entity-component system a game asks for with `[ecs] flecs = true`:
   compiled into that game alone, by `cmake/flecs.cmake`. **Modified**: its
-  threads, `thirdparty/flecs/PATCHES.md`. Every family's notice names it, as it can reach every
-  one.
+  threads, and how it asks for a type's alignment
+  (`thirdparty/flecs/PATCHES.md`). Every family's notice names it, as it can
+  reach every one.
 - **Clay** (Nic Barker, zlib) is the layout engine behind `rmp::ui`.
 - **raylib-cpp** (Rob Loach, zlib): the math subset only, header-only, behind
   `rmp/math.h`.

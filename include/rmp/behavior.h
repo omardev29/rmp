@@ -561,7 +561,7 @@ struct Area {
 
     // Who touched it in the last collision pass, as handles: one destroyed
     // since then reads empty.
-    [[nodiscard]] std::span<const Handle<Object>> overlapping() const {
+    [[nodiscard]] std::span<const Handle<Object>> overlapping() const RMP_LIFETIMEBOUND {
         return ours.touching;
     }
     // Whether `other` touched it in the last collision pass.
@@ -646,7 +646,8 @@ struct Talker {
     [[nodiscard]] bool talking() const {
         return ours.talking;
     } // a conversation is running
-    [[nodiscard]] Dialogue &conversation() { return ours.talk; } // what it says
+    // What it says.
+    [[nodiscard]] Dialogue &conversation() RMP_LIFETIMEBOUND { return ours.talk; }
 
     // A Talker with the fields the map's entity has by these names --
     // dialogue, node, range, once -- and the defaults for the rest.
@@ -829,7 +830,8 @@ struct Pathfind {
     float repath_every = 0.5f; // seconds between two searches while it walks
 
     // The cells still ahead, the last one the goal.
-    [[nodiscard]] std::span<const Vector2> path() const {
+    // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): a span of a span of ours
+    [[nodiscard]] std::span<const Vector2> path() const RMP_LIFETIMEBOUND {
         return std::span<const Vector2>(ours.path).subspan(
             static_cast<std::size_t>(ours.next) < ours.path.size()
                 ? static_cast<std::size_t>(ours.next)
@@ -961,7 +963,9 @@ struct Animator {
     std::vector<AnimationRule> rules; // asked first, in order
 
     // The tag it chose at its last update; "" when it chose none.
-    [[nodiscard]] std::string_view playing() const { return ours.chosen; }
+    [[nodiscard]] std::string_view playing() const RMP_LIFETIMEBOUND {
+        return ours.chosen;
+    }
 
     void _late_update(Object &self, float delta);
 
@@ -1057,7 +1061,7 @@ struct StateMachine {
     // have is said once and changes nothing.
     void go(std::string_view name) { ours.pending = std::string(name); }
     // The state it is in; "" before its first update.
-    [[nodiscard]] std::string_view state() const;
+    [[nodiscard]] std::string_view state() const RMP_LIFETIMEBOUND;
     // How long it has been in it, in seconds.
     [[nodiscard]] float seconds_in_state() const { return ours.seconds; }
 

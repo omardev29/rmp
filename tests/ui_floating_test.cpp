@@ -524,7 +524,7 @@ TEST_SUITE("ui: floating") {
     TEST_CASE_FIXTURE(HeadlessUi,
                       "what at() paints does not take the pointer, and a control in it "
                       "does") {
-        auto frame = [](bool &clicked) {
+        const auto frame = [](bool &clicked) {
             rmp::ui::begin();
             rmp::ui::at(Vector2{ 300, 300 }, { .id = "bar" }, [] {
                 rmp::ui::progress(0.5f, { .width = 100, .height = 20, .id = "hp" });
@@ -560,7 +560,7 @@ TEST_SUITE("ui: floating") {
 
         // The same bar outside at() is a wall like any panel: what proves the
         // first answer was at()'s doing.
-        auto plain = [] {
+        const auto plain = [] {
             rmp::ui::begin({ .placement = Align::TOP_LEFT });
             rmp::ui::progress(0.5f, { .width = 100, .height = 20, .id = "plain" });
             rmp::ui::end();
@@ -576,7 +576,7 @@ TEST_SUITE("ui: floating") {
                       "a control over the world is clicked where it is drawn, even when "
                       "it is described inside a scroll area") {
         bool clicked = false;
-        auto frame = [&] {
+        const auto frame = [&] {
             rmp::ui::begin({ .placement = Align::TOP_LEFT });
             rmp::ui::scroll({ .width = 200, .height = 100, .id = "list" }, [&] {
                 rmp::ui::text("row");
@@ -1074,7 +1074,7 @@ TEST_SUITE("ui: floating") {
         // tooltip(item.description) for an item that has none: nothing shown,
         // by the pointer or by the focus, and no mistake.
         rmp::detail::reset_reports_for_tests();
-        auto empty_frame = [] {
+        const auto empty_frame = [] {
             rmp::ui::begin();
             rmp::ui::button("Sell");
             rmp::ui::tooltip("", { .delay = 0 });
@@ -1096,7 +1096,7 @@ TEST_SUITE("ui: floating") {
     TEST_CASE_FIXTURE(
         HeadlessUi, "a tooltip does not show by the focus in a pass input cannot reach") {
         keys.x = 1; // a key touched: the focus is shown
-        auto frame = [](bool reachable) {
+        const auto frame = [](bool reachable) {
             rmp::ui::detail::begin_frame();
             rmp::ui::detail::set_pass_input(reachable);
             rmp::ui::begin();
@@ -1121,7 +1121,7 @@ TEST_SUITE("ui: floating") {
     TEST_CASE_FIXTURE(HeadlessUi, "a long tooltip wraps at its width") {
         std::string line;
         for (int i = 0; i < 40; ++i) line += "word ";
-        auto frame = [&] {
+        const auto frame = [&] {
             rmp::ui::begin();
             rmp::ui::button("Sell");
             rmp::ui::tooltip(line, { .delay = 0 });
@@ -1281,7 +1281,7 @@ TEST_SUITE("ui: floating") {
 
     TEST_CASE_FIXTURE(HeadlessUi, "a tooltip at the edge of the screen stays on it") {
         // A button against the top edge, its tooltip asked for above it.
-        auto top_frame = [] {
+        const auto top_frame = [] {
             rmp::ui::begin({ .placement = Align::TOP_LEFT, .padding = 0 });
             rmp::ui::button("Sell");
             rmp::ui::tooltip("A rather long line about selling things",
@@ -1489,7 +1489,9 @@ TEST_SUITE("ui: floating") {
     TEST_CASE_FIXTURE(HeadlessUi,
                       "the newest eight are kept, oldest first, newest lowest") {
         // Each one longer than the one before, so its box says which it is.
-        auto line = [](int i) { return std::string(static_cast<size_t>(i + 1), 'a'); };
+        const auto line = [](int i) {
+            return std::string(static_cast<size_t>(i + 1), 'a');
+        };
         for (int i = 0; i < 10; ++i) rmp::ui::notify(line(i));
         REQUIRE(rmp::ui::detail::notice_count() == rmp::ui::detail::NOTICE_RING);
         for (int i = 0; i < rmp::ui::detail::NOTICE_RING; ++i) {
@@ -1519,10 +1521,10 @@ TEST_SUITE("ui: floating") {
         // And what each one painted: the first at once, unfaded, and every
         // one of its 1 s of frames -- eight of 0.125 -- the last at a quarter.
         const std::array<float, 8> painted{ 1, 1, 1, 1, 1, 0.75f, 0.5f, 0.25f };
-        auto ink_alpha = [&](float a) {
+        const auto ink_alpha = [&](float a) {
             return static_cast<unsigned char>(std::lround(t.text.a * a));
         };
-        auto fill_alpha = [&](float a) {
+        const auto fill_alpha = [&](float a) {
             return static_cast<unsigned char>(std::lround(t.panel.a * a));
         };
         for (size_t frame = 0; frame < painted.size(); ++frame) {
@@ -1560,7 +1562,7 @@ TEST_SUITE("ui: floating") {
         // the UI after the frame began -- too late for the frame to have set
         // the scale. Once in a window of the design size, once in one twice
         // as big.
-        auto first_notice_height = [](float width, float height) {
+        const auto first_notice_height = [](float width, float height) {
             rmp::ui::shutdown();
             rmp::ui::detail::forget_notices();
             rmp::ui::detail::set_test_viewport(width, height);
@@ -1602,7 +1604,7 @@ TEST_SUITE("ui: floating") {
         rmp::ui::detail::set_test_frame_time(0.125f);
         rmp::ui::notify("Once", { .seconds = 1 });
         // Two passes a frame, as a screen and its overlay(): aged once.
-        auto two_passes = [] {
+        const auto two_passes = [] {
             rmp::ui::detail::begin_frame();
             rmp::ui::begin();
             rmp::ui::button("Screen");
@@ -1727,7 +1729,7 @@ TEST_SUITE("ui: floating") {
         rmp::detail::set_report_sink(rmp::ui::detail::show_report);
         // A full ring, of lines too long for a string to keep inline: the one
         // a report pushed out would be freed while Clay was reading it.
-        auto line = [](int i) {
+        const auto line = [](int i) {
             return "A line long enough to live on the heap, number " + std::to_string(i);
         };
         constexpr int RING = rmp::ui::detail::NOTICE_RING;

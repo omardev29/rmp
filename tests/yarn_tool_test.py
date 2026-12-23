@@ -55,11 +55,15 @@ void setup(rmp::Dialogue &talk) {
 
 
 def yarnc() -> str:
-    """The framework's compiler, built if it is not there yet."""
+    """The framework's compiler, built if it is not there yet -- in a tree configured for it
+    where there is none, as in a job of Python alone (the canary's)."""
     exe = REPO / "build" / "debug" / ("rmp_yarnc.exe" if os.name == "nt" else "rmp_yarnc")
     if not exe.is_file():
-        subprocess.run(["cmake", "--build", "--preset", "debug", "--target", "rmp_yarnc"],
-                       cwd=REPO, check=True, stdin=subprocess.DEVNULL)
+        steps = [["cmake", "--build", "--preset", "debug", "--target", "rmp_yarnc"]]
+        if not (REPO / "build" / "debug" / "CMakeCache.txt").is_file():
+            steps.insert(0, ["cmake", "--preset", "debug"])
+        for step in steps:
+            subprocess.run(step, cwd=REPO, check=True, stdin=subprocess.DEVNULL)
     return str(exe)
 
 

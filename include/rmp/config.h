@@ -34,3 +34,63 @@
 // ---------------------------------------------------------------------------
 
 #include <rmp/generated/config.h>
+
+// ---------------------------------------------------------------------------
+// Lifetimes, told to the compiler.
+//
+// A reference, a view or a span that a function hands back points into
+// something else, and is gone the moment that something is. These say what it
+// points into, and a compiler that reads them warns where one is kept longer:
+//
+//     const rmp::ui::Panel &best = pick(make_panels()); // the panels died here
+//
+// They are attributes: the code that is generated is the same with them and
+// without, and each one is empty where the compiler has nothing to read it with
+// (gcc has none). A game writes them on its own functions the same way.
+//
+// Here and nowhere else is a compiler's own spelling written: the day one of
+// them changes, or the standard has its own, this is the file that changes.
+// ---------------------------------------------------------------------------
+#ifdef __cplusplus
+
+#if __has_cpp_attribute(clang::lifetimebound)
+// What comes back points into this parameter; after a member function's
+// parentheses, into the object it is called on. On a constructor's parameter,
+// the object that is made does.
+//
+//     const Item &best(const Bag &bag RMP_LIFETIMEBOUND);
+//     std::string_view name() const RMP_LIFETIMEBOUND;
+#define RMP_LIFETIMEBOUND [[clang::lifetimebound]]
+// The same, for a parameter that is itself a view and is taken by value --
+// std::string_view, std::span, rmp::Ref. What comes back points at what the
+// view does, not into the parameter: Clang knows, and MSVC, which would warn
+// about correct code, is not told.
+#define RMP_LIFETIMEBOUND_VIEW [[clang::lifetimebound]]
+#elif __has_cpp_attribute(msvc::lifetimebound)
+#define RMP_LIFETIMEBOUND [[msvc::lifetimebound]]
+#define RMP_LIFETIMEBOUND_VIEW
+#else
+#define RMP_LIFETIMEBOUND
+#define RMP_LIFETIMEBOUND_VIEW
+#endif
+
+// Clang 23 gave it a name of its own, and warns about the one it had.
+#if __has_cpp_attribute(clang::lifetime_capture_by_this)
+// The object this is called on keeps the parameter, which has to outlive it.
+// Clang 24 is the first to warn; before, it says so to whoever reads it.
+#define RMP_LIFETIME_CAPTURED [[clang::lifetime_capture_by_this]]
+#elif __has_cpp_attribute(clang::lifetime_capture_by)
+#define RMP_LIFETIME_CAPTURED [[clang::lifetime_capture_by(this)]]
+#else
+#define RMP_LIFETIME_CAPTURED
+#endif
+
+#if __has_cpp_attribute(gsl::Pointer)
+// On a class that only points at what it was made from, as a view does:
+// `class RMP_POINTER Ref`.
+#define RMP_POINTER [[gsl::Pointer]]
+#else
+#define RMP_POINTER
+#endif
+
+#endif // __cplusplus

@@ -64,7 +64,7 @@ struct Character {
     void _update(rmp::Object &self, float delta);
 };
 // Turns `who` to look at `at`.
-void face(rmp::Object &who, Vector2 at);
+void face(const rmp::Object &who, Vector2 at);
 
 // ---------------------------------------------------------------------------
 // The scenes

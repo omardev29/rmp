@@ -1368,7 +1368,7 @@ Clay_Dimensions measure_text(const ::Font &face, Clay_StringSlice text, float fo
 
 Clay_Dimensions measure_with_raylib(Clay_StringSlice text, Clay_TextElementConfig *config,
                                     void * /*unused*/) {
-    auto size = static_cast<float>(config->fontSize);
+    const auto size = static_cast<float>(config->fontSize);
     // Measured before it is drawn, so this is where a letter no face has yet
     // is noticed: the face below is baked with it.
     if (!font_file(config->fontId).empty() && text.length > 0)
@@ -1732,7 +1732,7 @@ void claim_pointer_over_painted(Clay_RenderCommandArray commands) {
         for (int i = 0; i < depth; ++i) b = cut_to(b, open_clips[i]);
         return b;
     };
-    auto surface = [&](const Clay_RenderCommand &cmd) {
+    const auto surface = [&](const Clay_RenderCommand &cmd) {
         // Painted inside at(): over the world, and not a wall in front of it.
         if (world_passthrough(cmd)) return;
         const Clay_BoundingBox &b = cmd.boundingBox;

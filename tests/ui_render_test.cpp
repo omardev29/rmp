@@ -159,7 +159,7 @@ bool identical(const Shot &actual, const Shot &expected, std::string_view name) 
             const Color e = expected.at(x, y);
             if (same(a, e)) continue;
             ++differ;
-            auto scaled = [](int d) {
+            const auto scaled = [](int d) {
                 return static_cast<unsigned char>(d * 4 > 255 ? 255 : d * 4);
             };
             ImageDrawPixel(&diff, x, y,
@@ -270,7 +270,7 @@ void untouched_without_an_overlay() {
 // clipped to the outer one. raylib has ONE scissor: the inner area used to
 // replace the outer clip, and its end switched clipping off for the rest.
 void nested_scrolls_clip_to_both() {
-    auto draw = [] {
+    const auto draw = [] {
         ClearBackground(BLACK);
         rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT, .padding = 0 });
         rmp::ui::scroll({ .horizontal = true,
@@ -306,7 +306,7 @@ void nested_scrolls_clip_to_both() {
     const Shot shot = frame(draw);
     // A point of the design, in the picture's pixels.
     const float s = rmp::ui::scale();
-    auto at = [&](float x, float y) {
+    const auto at = [&](float x, float y) {
         return shot.at(static_cast<int>(x * s), static_cast<int>(y * s));
     };
     check(same(at(50, 25), RED), "inside both areas, the inner one's content shows");
@@ -511,7 +511,7 @@ void leaves_the_blend_factors() {
     rmp::ui::detail::set_test_blur_shader(std::nullopt);
     // Multiply: black stays black, white turns the grey drawn over it.
     rlSetBlendFactors(RL_DST_COLOR, RL_ZERO, RL_FUNC_ADD);
-    auto draw = [] {
+    const auto draw = [] {
         draw_split(true);
         BeginBlendMode(BLEND_CUSTOM);
         DrawRectangle(0, 0, WIDTH, HEIGHT, Color{ 128, 128, 128, 255 });
@@ -575,7 +575,7 @@ void keeps_every_pixel() {
                 const std::string name = "lines_" +
                     std::to_string(static_cast<int>(blur)) + "_" + std::to_string(every) +
                     "_" + std::to_string(phase) + (across ? "_across" : "_down");
-                auto draw = [&] {
+                const auto draw = [&] {
                     draw_lines(every, phase, across);
                     rmp::ui::overlay({ .blur = blur, .dim = 0 }, [] {});
                 };
@@ -603,7 +603,7 @@ void keeps_every_pixel() {
     }
     // Wider than the screen: the frame halved down to one texel, and that
     // one colour all over.
-    auto widest = [] {
+    const auto widest = [] {
         draw_split(true);
         rmp::ui::overlay({ .blur = 1.0e6f, .dim = 0 }, [] {});
     };
@@ -629,7 +629,7 @@ void keeps_every_pixel() {
 // blur at twice the scale is twice as wide on screen.
 void scales_with_the_interface() {
     rmp::ui::detail::set_test_blur_shader(std::nullopt);
-    auto width_at = [](float scale) {
+    const auto width_at = [](float scale) {
         rmp::ui::set_scale(scale);
         split_under({ .blur = 8, .dim = 0 }, true); // asks
         const Shot shot = split_under({ .blur = 8, .dim = 0 }, true);
@@ -852,7 +852,7 @@ void follows_a_resize() {
     if (!check(window_is(WIDTH * 2, HEIGHT * 2), "the window doubled its size")) return;
     // Black on the left, white from x = 320 of 640; the blur is 8 x the
     // scale at 640 x 360 (0.8) = 6.4 pixels.
-    auto split = [] {
+    const auto split = [] {
         ClearBackground(BLACK);
         DrawRectangle(WIDTH, 0, WIDTH, HEIGHT * 2, WHITE);
         rmp::ui::overlay({ .blur = 8, .dim = 0 }, [] {});
@@ -893,7 +893,7 @@ void follows_an_odd_size() {
     if (!check(window_is(ODD_WIDTH, ODD_HEIGHT), "the window took an odd size")) return;
     for (const bool across : { true, false }) {
         const int edge = (across ? ODD_WIDTH : ODD_HEIGHT) / 2; // the first white pixel
-        auto split = [&] {
+        const auto split = [&] {
             ClearBackground(BLACK);
             if (across) {
                 DrawRectangle(edge, 0, ODD_WIDTH - edge, ODD_HEIGHT, WHITE);
@@ -905,7 +905,7 @@ void follows_an_odd_size() {
         frame(split);
         const Shot shot = frame(split);
         const int length = across ? ODD_WIDTH : ODD_HEIGHT;
-        auto level = [&](int i) {
+        const auto level = [&](int i) {
             return across ? shot.at(i, ODD_HEIGHT / 2).r : shot.at(ODD_WIDTH / 2, i).r;
         };
         const int before = level(edge - 1);
@@ -1148,7 +1148,7 @@ void a_nine_slice_keeps_its_corners() {
     const Shot shot = frame(draw);
     const Rectangle r = drawn(CLAY_RENDER_COMMAND_TYPE_IMAGE);
     const float corner = 8 * rmp::ui::scale();
-    auto at = [&](float x, float y) {
+    const auto at = [&](float x, float y) {
         return shot.at(static_cast<int>(r.x + x), static_cast<int>(r.y + y));
     };
     check(r.width > 2 * corner, "the nine-slice is wider than its two corners");

@@ -1051,7 +1051,7 @@ struct {
 
 void on_pass_ended(PassEnded hook) { pass_end.hook = hook; }
 
-void collide(Scene &scene) {
+void collide(const Scene &scene) {
     // Every object of this scene has just been integrated, one at a time, so
     // whatever the index was built from -- including a ground-check raycast
     // issued halfway through that pass -- is a snapshot of the world partway
@@ -1317,7 +1317,7 @@ void let_go(const Vector2 at) {
 }
 } // namespace
 
-void pointer(Scene &scene) {
+void pointer(const Scene &scene) {
     // The UI gets first refusal. Without this, a button drawn over the world
     // fires the gun underneath it, which is the single most common complaint
     // about hand-rolled input in a game with a HUD.

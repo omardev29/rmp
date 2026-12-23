@@ -1,0 +1,28 @@
+#pragma once
+#include_next <utility>
+#include "base.h"
+
+namespace RMP_STD {
+
+template <class T, class U = T> constexpr T exchange(T &value, U &&with) {
+    T was = std::move(value);
+    value = std::forward<U>(with);
+    return was;
+}
+
+// The comparisons that are right whatever the signs are.
+template <class A, class B> constexpr bool cmp_equal(A a, B b) {
+    return (a < 0) == (b < 0) &&
+           static_cast<unsigned long long>(a) == static_cast<unsigned long long>(b);
+}
+template <class A, class B> constexpr bool cmp_not_equal(A a, B b) { return !cmp_equal(a, b); }
+template <class A, class B> constexpr bool cmp_less(A a, B b) {
+    if ((a < 0) != (b < 0)) return a < 0;
+    return a < 0 ? static_cast<long long>(a) < static_cast<long long>(b)
+                 : static_cast<unsigned long long>(a) < static_cast<unsigned long long>(b);
+}
+template <class A, class B> constexpr bool cmp_greater(A a, B b) { return cmp_less(b, a); }
+template <class A, class B> constexpr bool cmp_less_equal(A a, B b) { return !cmp_less(b, a); }
+template <class A, class B> constexpr bool cmp_greater_equal(A a, B b) { return !cmp_less(a, b); }
+
+} // namespace RMP_STD

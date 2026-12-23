@@ -483,6 +483,7 @@ TEST_SUITE("ldtk") {
         REQUIRE(e != nullptr);
         const std::string_view hp = std::string_view("hpx").substr(0, 2);
         CHECK(e->property_int(hp) == 3);
+        // NOLINTNEXTLINE(performance-string-view-conversions): a std::string is the case
         CHECK(e->property_int(std::string("hp")) == 3);
         CHECK(e->property_int(std::string_view("hp\0", 3), -1) == -1);
     }
@@ -825,7 +826,7 @@ TEST_SUITE("ldtk") {
         const Quiet quiet;
         std::string layers;
         for (int i = 0; i < 6; ++i) {
-            if (!layers.empty()) layers += ",";
+            if (!layers.empty()) layers += ',';
             layers += R"({"__identifier":"L)" + std::to_string(i) +
                 R"(","__type":"IntGrid","__gridSize":16,"__cWid":2048,"__cHei":2048})";
         }
@@ -839,7 +840,7 @@ TEST_SUITE("ldtk") {
 
         std::string sets;
         for (int i = 0; i < 600; ++i) {
-            if (!sets.empty()) sets += ",";
+            if (!sets.empty()) sets += ',';
             sets += R"({"uid":)" + std::to_string(i + 1) +
                 R"(,"__cWid":2048,"__cHei":2048,"tileGridSize":16})";
         }

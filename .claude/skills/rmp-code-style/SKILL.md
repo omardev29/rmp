@@ -61,7 +61,7 @@ there has to call, and a game never names it. `include/` is the user's world.
 ## Formatting
 
 **It is enforced, so do not hand-format.** `.clang-format` and `.clang-tidy` are
-committed at the repo root, pinned to clang 22.1.8 in
+committed at the repo root, pinned to clang 23.1.8 in
 `thirdparty/FROZEN_VERSIONS.md`, and both run in CI: clang-format in the `lint`
 job, clang-tidy in the `tidy` job.
 
@@ -179,5 +179,8 @@ reason. What the tree still owes is `tools/lint_debt.txt`, and it only shrinks.
 reference that may be empty, `T &` for one that may not. No raw pointer and no
 C string in a declaration a game can name (`tools/pointer_check.py`); one in
 `detail::` or a private member is listed in `tools/pointer_ratchet.txt` with
-its reason. `tools/ownership_check.sh` greps for
+its reason. **A function that gives back a view, a reference or a `Ref` into an
+argument of its or into its object says so** with `RMP_LIFETIMEBOUND`
+(`rmp/config.h`), on the parameter or after the method's `const`: clang-tidy asks
+for the ones missing and refuses the ones that are not so. `tools/ownership_check.sh` greps for
 `new`/`delete`/`malloc`/`free` under `include/rmp/` and `src/rmp/`.

@@ -99,7 +99,9 @@ Clay_RenderCommandArray detail::last_pass_commands() { return last_pass.commands
 
 Clay_Padding detail::root_padding(const float pixels) {
     const detail::Insets in = detail::content_insets();
-    auto side = [pixels](float inset) { return detail::whole_pixels(pixels + inset); };
+    const auto side = [pixels](float inset) {
+        return detail::whole_pixels(pixels + inset);
+    };
     return Clay_Padding{ side(in.left), side(in.right), side(in.top), side(in.bottom) };
 }
 
@@ -456,7 +458,7 @@ bool detail::button_with(std::string_view label, const ButtonOptions &o, const E
         // a controller build where one widget forgot it is a controller build
         // that gets stuck. It replaces the ordinary outline rather than sitting
         // next to it: two rings on one control reads as a rendering bug.
-        auto w = px16(t.focus_ring);
+        const auto w = px16(t.focus_ring);
         decl.border.color = to_clay(t.focus);
         decl.border.width = Clay_BorderWidth{ w, w, w, w, 0 };
     } else if (outline_w > 0.0f) {
@@ -554,7 +556,7 @@ void detail::text_with(std::string_view s, const TextOptions &o, const Extra &x)
         const float r = look.radius ? px(*look.radius) : 0.0f;
         box.cornerRadius = Clay_CornerRadius{ r, r, r, r };
         if (look.border && look.border_width && *look.border_width > 0) {
-            auto w = px16(*look.border_width);
+            const auto w = px16(*look.border_width);
             box.border.color = to_clay(*look.border);
             box.border.width = Clay_BorderWidth{ w, w, w, w, 0 };
         }

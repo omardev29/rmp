@@ -192,6 +192,7 @@ TEST_CASE_FIXTURE(Fixture, "play takes a view: the tag is its characters and no 
     const std::string source = "walking";
     sprite.play(std::string_view(source).substr(0, 4));
     CHECK(sprite.playing() == "walk");
+    // NOLINTNEXTLINE(performance-string-view-conversions): a std::string is the case
     sprite.play(std::string("idle"));
     CHECK(sprite.playing() == "idle");
 }

@@ -2,11 +2,13 @@
 
 Upstream: <https://github.com/SanderMertens/flecs>, tag `v4.2.0`, commit
 `6566d4b7bd`, the single-file distribution in `distr/`. MIT, `LICENSE` beside
-this file. `flecs.h` is the released file, byte for byte; `flecs.c` is it with
-the changes below (Omar, 2026-12-22). As released it was sha256
-`56aad77cf5f9c958425a1fc0a5e53ef03f32f9e93f81fcb7c41bc409c2615a60`.
+this file. `flecs.c` and `flecs.h` are the released files with the changes
+below (Omar, 2026-12-22): one in `flecs.h`, the rest in `flecs.c`. As released they
+were sha256 `56aad77cf5f9c958425a1fc0a5e53ef03f32f9e93f81fcb7c41bc409c2615a60`
+(`flecs.c`) and `5cb63ed919653774b50371128c6908560f90a7fdfb7ca3f7e0fe1e0e30f6a76f`
+(`flecs.h`).
 
-All of them but the last are about systems on several threads (`set_threads()`,
+All of them but the last two are about systems on several threads (`set_threads()`,
 `multi_threaded()`). Each site carries `PATCHED (rmp)`; re-apply them when
 bumping, or drop them when Flecs has fixed what each one says, which
 `tests/flecs_test.cpp` tells: it plays six worlds on two, four and seven
@@ -38,6 +40,12 @@ Each of them also did, at once and unguarded, what has to be done once a walk.
 | Line | Change | Why |
 |---|---|---|
 | 92346 | a member added to a struct starts as zeros | its old size and offset were compared with the new ones before anything had written them. The answer is not used for a member that is new, so nothing came out wrong; valgrind's nightly run stopped at each read (issue #123), in a desktop's debug build, whose explorer describes components with it |
+
+## An alignment, where a pointer has 32 bits
+
+| Line | Change | Why |
+|---|---|---|
+| `flecs.h` 1200 | `ECS_ALIGNOF()` asks `offsetof()` for the place of a `T` after a `char`, in C on a 32-bit gcc or clang | it took the address of a member of a null pointer: undefined, and clang's UBSan stopped the 32-bit tests (`rmp test bits32`) in `flecs_bootstrap()`, before the first world was made. The number is the same |
 
 ## Not covered
 

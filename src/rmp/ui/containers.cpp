@@ -81,7 +81,7 @@ Clay_ChildAlignment alignment_of(Align a) {
 }
 
 Clay_Padding pad(float p) {
-    auto v = px16(p);
+    const auto v = px16(p);
     return Clay_Padding{ v, v, v, v };
 }
 
@@ -219,7 +219,7 @@ void open_panel_with(const PanelOptions &o, rmp::Ref<const Style> own,
     d.cornerRadius = Clay_CornerRadius{ r, r, r, r };
 
     if (!transparent(o.border)) {
-        auto w = px16(o.border_width < 0 ? 1.0f : o.border_width);
+        const auto w = px16(o.border_width < 0 ? 1.0f : o.border_width);
         d.border.color = to_clay(o.border);
         d.border.width = Clay_BorderWidth{ w, w, w, w, 0 };
     } else if (look.border && look.border_width && *look.border_width > 0) {
@@ -647,7 +647,7 @@ void detail::progress_with(float fraction, const ProgressOptions &o,
     track.backgroundColor = to_clay(transparent(o.track) ? t.surface : o.track);
     track.cornerRadius = Clay_CornerRadius{ px(r), px(r), px(r), px(r) };
     if (look.border && look.border_width && *look.border_width > 0) {
-        auto w = px16(*look.border_width);
+        const auto w = px16(*look.border_width);
         track.border.color = to_clay(*look.border);
         track.border.width = Clay_BorderWidth{ w, w, w, w, 0 };
     }

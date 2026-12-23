@@ -1,0 +1,18 @@
+// ESBMC 8.9's std::decay leaves a function as it is, and rmp::Callback keeps a pointer to one.
+#pragma once
+#include_next <type_traits>
+
+namespace std {
+template <class R, class... A> struct decay<R(A...)> {
+    using type = R (*)(A...);
+};
+template <class R, class... A> struct decay<R (&)(A...)> {
+    using type = R (*)(A...);
+};
+template <class R, class... A> struct decay<R(A...) noexcept> {
+    using type = R (*)(A...) noexcept;
+};
+template <class R, class... A> struct decay<R (&)(A...) noexcept> {
+    using type = R (*)(A...) noexcept;
+};
+} // namespace std
