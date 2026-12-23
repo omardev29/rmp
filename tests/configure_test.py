@@ -5942,6 +5942,35 @@ class ConfigureMessagesSayWhatHappenedTest(unittest.TestCase):
                     cfgmod.validate(cfg, False)
                 self.assertIn(named, str(caught.exception))
 
+    def test_an_id_says_what_it_does_not_take_and_what_to_write(self):
+        """Word for word, on both platforms. `com.my_game.app` in [ios] was still answered
+        with "it needs at least one dot", which it has two of."""
+        shape = ("It needs at least one dot and each segment must start with a letter, "
+                 "e.g. com.yourname.yourgame.")
+        android = "is not a valid Android application id."
+        ios = "is not a valid bundle identifier."
+        for section, key, value, *says in (
+                ("ios", "bundle_id", "com.my_game.app", ios,
+                 "It contains '_': a bundle id takes letters, digits, '-' and '.', and nothing else.",
+                 "A '_' is fine in an Android application id and refused here: write 'com.my-game.app'.",
+                 shape),
+                ("ios", "bundle_id", "com.my game!.app", ios,
+                 "It contains ' ', '!': a bundle id takes letters, digits, '-' and '.', and nothing else.",
+                 shape),
+                ("ios", "bundle_id", "com.2d.app", ios, shape),
+                ("android", "application_id", "com.my-game.app", android,
+                 "It contains '-': an Android id takes letters, digits, '_' and '.', and nothing else.",
+                 "A '-' is fine in an iOS bundle id and refused here: write 'com.my_game.app'.", shape),
+                ("android", "application_id", "mygame", android, shape)):
+            with self.subTest(value=value, section=section):
+                cfg = base_config()
+                cfg[section][key] = value
+                with self.assertRaises(cfgmod.ConfigError) as caught, quiet():
+                    cfgmod.validate(cfg, False)
+                says[0] = f"[{section}] {key} = {value!r} {says[0]}"
+                self.assertEqual(str(caught.exception).splitlines(), says)
+                self.assertIsNotNone(cfgmod.locate_from(caught.exception))
+
     def test_the_pillow_warning_names_the_configured_icon(self):
         """It said resources/icon.png whatever [icon] source said -- and the
         default is branding/icon.png, so it named a file that does not exist."""

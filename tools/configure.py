@@ -1274,6 +1274,22 @@ def validate_admob(cfg: dict) -> None:
                 ("android.admob", key))
 
 
+def refused_in_an_id(value: str, joins: str, whose: str, other: str) -> str:
+    """The characters an id cannot have, named, and what to write instead: `joins` is the
+    one it takes between words, '_' or '-', and the one it refuses is the `other` id's.
+    Empty when every character is one it takes."""
+    refused = sorted({c for c in value if not (c.isascii() and (c.isalnum() or c in "." + joins))})
+    if not refused:
+        return ""
+    named = (f"It contains {', '.join(repr(c) for c in refused)}: {whose} takes letters, "
+             f"digits, {joins!r} and '.', and nothing else.\n")
+    theirs = "-" if joins == "_" else "_"
+    if theirs in refused:
+        named += (f"A {theirs!r} is fine in {other} and refused here: write "
+                  f"{value.replace(theirs, joins)!r}.\n")
+    return named
+
+
 def validate_application_id(cfg: dict) -> None:
     """[android] application_id: a Java package name, and not raymob's."""
     appid = cfg["android"]["application_id"]
@@ -1282,19 +1298,9 @@ def validate_application_id(cfg: dict) -> None:
         # Name the characters Android refuses: a hyphen above all, which Apple
         # takes in a bundle id and Android does not, and which the general
         # sentence below never mentioned.
-        refused = sorted({c for c in appid
-                          if not (c.isascii() and (c.isalnum() or c in "._"))})
-        named = ""
-        if refused:
-            named = ("It contains " + ", ".join(repr(c) for c in refused)
-                     + ": an Android id takes letters, digits, '_' and '.', and nothing "
-                     "else.\n")
-        if "-" in refused:
-            named += (f"A '-' is fine in an iOS bundle id and refused here: write "
-                      f"{appid.replace('-', '_')!r}.\n")
         raise ConfigError(
             f"[android] application_id = {appid!r} is not a valid Android application id.\n"
-            + named +
+            + refused_in_an_id(appid, "_", "an Android id", "an iOS bundle id") +
             "It needs at least one dot and each segment must start with a letter, "
             "e.g. com.yourname.yourgame.")
     # The Gradle preBuild hook rewrites sources by string-substituting this id and
@@ -1314,7 +1320,9 @@ def validate_ios(cfg: dict) -> None:
     if not BUNDLE_RE.match(bundle):
         raise ConfigError(
             f"[ios] bundle_id = {bundle!r} is not a valid bundle identifier.\n"
-            "It needs at least one dot, e.g. com.yourname.yourgame.")
+            + refused_in_an_id(bundle, "-", "a bundle id", "an Android application id") +
+            "It needs at least one dot and each segment must start with a letter, "
+            "e.g. com.yourname.yourgame.")
 
     # [0-9], not \d: that is any Unicode digit, and int() reads ١٥ as 15.
     if not re.match(r"^[0-9]+\.[0-9]+(\.[0-9]+)?\Z", str(cfg["ios"]["deployment_target"])):
