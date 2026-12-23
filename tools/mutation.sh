@@ -251,16 +251,53 @@ run_py() {
   # ("failed to collect stats", every mutant without a verdict). Started as
   # a program its functions are __main__'s, which no mutant names, so without
   # the variable it runs exactly what it ran in every other phase.
+  #
+  # And nothing a mutant starts outlives it. One that takes a word `rmp lint` does
+  # not runs clang-tidy over the whole tree, on every processor, and its test is
+  # over in a second: what it left ran on for half an hour, beside every mutant
+  # after it. While a session of tests lasts, a process whose parent is gone comes to
+  # it instead of to init, and it ends and waits for every one. Only while it lasts:
+  # mutmut's own process waits for its mutants, and one it did not start stops it.
   cat > "$dir/conftest.py" <<'PY'
 # Written by tools/mutation.sh, in mutmut's copy of the tree only.
+import contextlib
+import ctypes
 import os
+import signal
 
 import pytest
+
+PR_SET_CHILD_SUBREAPER = 36
+
+
+def take_orphans(yes):
+    ctypes.CDLL(None).prctl(PR_SET_CHILD_SUBREAPER, int(yes), 0, 0, 0)
+
+
+def started_by(pid):
+    children = []
+    with contextlib.suppress(OSError), open(f"/proc/{pid}/task/{pid}/children") as file:
+        children = [int(child) for child in file.read().split()]
+    return children + [more for child in children for more in started_by(child)]
+
+
+def pytest_sessionstart(session):
+    take_orphans(True)
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtest_setup(item):
     os.environ.pop("MUTANT_UNDER_TEST", None)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    with contextlib.suppress(ChildProcessError):  # there is none left
+        while True:
+            for pid in started_by(os.getpid()):
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+            os.waitpid(-1, 0)
+    take_orphans(False)
 PY
   sources=$(report "$module" --print sources)
   tests=$(report "$module" --print tests)

@@ -1082,6 +1082,32 @@ class MutationScriptTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("no mull-runner here", out)
 
+    @unittest.skipUnless(sys.platform == "linux", "mutmut runs in the build image")
+    def test_nothing_a_mutant_starts_outlives_it(self):
+        """The conftest.py that mutation.sh writes, under a test that starts a program that
+        starts two more and ends. A mutant that took a word `rmp lint` refuses left
+        clang-tidy on every processor for half an hour that way."""
+        if importlib.util.find_spec("pytest") is None:
+            self.assertFalse(Path("/etc/rmp-image-build.json").is_file(), "no pytest in the image")
+            self.skipTest("no pytest")
+        script = (TOOLS / "mutation.sh").read_text()
+        conftest = script.partition("<<'PY'\n")[2].partition("\nPY\n")[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "conftest.py").write_text(conftest + "\n")
+            (root / "left_test.py").write_text(
+                "import os, subprocess\n\n\ndef test_it():\n"
+                "    subprocess.run(['sh', '-c', 'for i in 1 2; do sleep 600 & echo $! >> left; done'])\n"
+                "    assert 'MUTANT_UNDER_TEST' not in os.environ\n")
+            got = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+                                 cwd=root, capture_output=True, text=True, timeout=60,
+                                 env={**os.environ, "MUTANT_UNDER_TEST": "x"})
+            self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+            left = (root / "left").read_text().split()
+        self.assertEqual(len(left), 2)
+        # Gone, and waited for: not even a zombie, which mutmut would find.
+        self.assertEqual([pid for pid in left if Path(f"/proc/{pid}").exists()], [])
+
     def test_a_mutant_cannot_take_the_machine(self):
         """A mutant that takes a bound away grows without end, and on GitHub's
         runner two shards lost the runner itself that way. Mull and mutmut
