@@ -17,12 +17,11 @@
 # ToolsReadBackTest starts a compiler, CMake or a JVM for each example: it is
 # what vouches for the readers BuildFilesTest uses, which kill the same mutants.
 #
-# Measured in the image on 2026-10-11, mutmut 3.8.0: 3577 selected mutants,
-# 2520 detected, 1057 survived, none without a test = 70.45%, 94 min with 3
-# children (82 s of it generating). The most survivors: gen_dev_linker (138 of
-# 157) and gen_dev_toolchain (86 of 111), CMake written as string literals that
-# only a configure with a real compiler judges; then gen_ios_project's template
-# (47), validate_deploy's messages (46), narrow_to's (34).
+# Measured on GitHub's runner on 2026-12-23, mutmut 3.8.0: 5278 selected mutants,
+# 4366 detected, 912 survived = 82.72 %, 64 min. It was 70.45 % of 3577 in October
+# and 69.12 % on 2026-12-20. The most survivors: gen_dev_toolchain (65), which CMake
+# judges but for tcc's part and the comments it writes, then the messages of
+# validate_deploy (59), validate_sanitize (57) and validate_dev_toolchain (48).
 kind     py
 sources  tools/configure.py
 tests    tests/configure_property_test.py::TotalTest tests/configure_property_test.py::TakenTest
@@ -58,5 +57,20 @@ tests    tests/configure_test.py::ConfigureLangTest tests/configure_test.py::Con
 tests    tests/configure_test.py::ConfigureMessagesSayWhatHappenedTest tests/configure_test.py::AndroidGlVersionTest
 tests    tests/configure_test.py::ConfigureCCompilerTest tests/configure_test.py::ConfigTablesTest
 tests    tests/configure_test.py::CiRiscv64Test
-select   tools.configure.x_validate* tools.configure.x_deep_merge* tools.configure.x_load_config* tools.configure.x_list_of_strings* tools.configure.x_a_string* tools.configure.x_one_of* tools.configure.x_on_windows* tools.configure.x_on_macos* tools.configure.x_admob_on* tools.configure.x_expand_* tools.configure.x_narrow_to* tools.configure.x_resolve_version* tools.configure.x_locate* tools.configure.x__key_of* tools.configure.x__header_of* tools.configure.x__names* tools.configure.x_toml_comments* tools.configure.x__comment_start* tools.configure.x_frozen_versions* tools.configure.x_parse_raylib_config* tools.configure.x_raylib_defs* tools.configure.x_gen_* tools.configure.x_cmake_escape* tools.configure.x__c_* tools.configure.x_setting* tools.configure.x_app_defines* tools.configure.x__java_property* tools.configure.x_yaml_scalar* tools.configure.x_ci_trigger_block* tools.configure.x_sync_ci_triggers* tools.configure.x_licenses_text*
-floor    70
+# And since then: raylib's batch, [web] threads, Flecs and game.cmake, what a GitLab
+# pipeline is made of, where a release is copied over ssh, clang-cl's and macOS's
+# linkers, the targets UPX packs, --only and the notices each family ships (2026-12-23).
+# Nobody had listed them here, so their checks were mutated and asked of no test. The
+# functions only they reach are selected with them: gitlab_pipeline(), deploy_list()...
+tests    tests/configure_test.py::RaylibBatchTest tests/configure_test.py::ConfigureWebThreadsTest
+tests    tests/configure_test.py::ConfigureEcsTest tests/configure_test.py::GameCmakeTest
+tests    tests/configure_test.py::GitlabPipelineTest tests/configure_test.py::GitlabPaidRunnersTest
+tests    tests/configure_test.py::DeploySshConfigTest tests/configure_test.py::ClangClDevCompilerTest
+tests    tests/configure_test.py::MacosAutoLinkerTest tests/configure_test.py::UpxDefaultIsWhatCiStartsTest
+tests    tests/configure_test.py::LicenceGuardTest tests/configure_test.py::ConfigureOnlyFilterTest
+tests    tests/configure_test.py::ConfigureOnlyListTest tests/configure_test.py::ConfigureDrmTargetTest
+tests    tests/configure_test.py::ConfigurePlatformValuesTest
+# CMake runs the files of [dev] on machines made up there, which is what judges them.
+tests    tests/configure_test.py::DevToolsAsCmakeReadsThemTest tests/configure_test.py::IosProjectTest
+select   tools.configure.x_validate* tools.configure.x_deep_merge* tools.configure.x_load_config* tools.configure.x_list_of_strings* tools.configure.x_a_string* tools.configure.x_one_of* tools.configure.x_on_windows* tools.configure.x_on_macos* tools.configure.x_admob_on* tools.configure.x_expand_* tools.configure.x_narrow_to* tools.configure.x_resolve_version* tools.configure.x_locate* tools.configure.x__key_of* tools.configure.x__header_of* tools.configure.x__names* tools.configure.x_toml_comments* tools.configure.x__comment_start* tools.configure.x_frozen_versions* tools.configure.x_parse_raylib_config* tools.configure.x_raylib_defs* tools.configure.x_gen_* tools.configure.x_cmake_escape* tools.configure.x__c_* tools.configure.x_setting* tools.configure.x_app_defines* tools.configure.x__java_property* tools.configure.x_yaml_scalar* tools.configure.x_ci_trigger_block* tools.configure.x_sync_ci_triggers* tools.configure.x_licenses_text* tools.configure.x_deploy_list* tools.configure.x_lang_columns* tools.configure.x_game_cmake_says_something* tools.configure.x_gitlab_* tools.configure.x_sync_gitlab_rules*
+floor    80

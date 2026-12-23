@@ -1,45 +1,61 @@
 # tools/rmp.py (package P9): the one command. mutmut follows calls in-process,
 # so these are the classes of rmp_test.py that call rmp.py's functions -- not
 # the ones that start it as a program against a real git (deploy, push,
-# install, update, a console in CI: they count for nothing here, and some
+# install, a real game's update, a console in CI: they count for nothing here, and some
 # copy rmp.py somewhere a Python without mutmut runs it, and fail), not the ones
 # that need a git checkout, which mutmut's copy of the tree is not (the
 # manifest read from the index, `rmp new`, the launchers, CiModeTest, DocsTest),
 # and not the ones that read rmp.py's text, which in the copy holds every
 # mutant inline (BuildLayoutGateTest, SourceTest) -- each runs on every push
 # anyway. tests/rmp_property_test.py reaches main() on a made-up machine.
-# Measured in the image on 2026-10-11, mutmut 3.8.0: 3739 mutants, 2340
-# detected = 62.58%, 94 min with 3 children (45.52% before the deploy,
-# update, push, .toml-line and startup-file properties and make_game() run
-# in-process). What is left is mostly what only a real git reaches in-process
-# past cmd_new's clone check (171 of cmd_new's 194), the words update and
-# deploy print, find_bash()'s Windows half (unreachable off Windows), fmt(),
-# cmd_android() and load_configure().
+# With every mutant in it rmp.py is 25 MB, and Python compiles a program each time
+# it is started. The tests of InstallTest, DeployTest, GlobalCommandsTest, DelegationTest
+# and ModeTest that start it reached no function and took eight of the twelve minutes
+# that all of these did; reading its text took three more, for each mutant of main()
+# too. Without them it is under one (2026-12-23).
+# 62.58 % of 3739 mutants in October, and not measured whole again until 2026-12-23: its
+# run was cut at two hours, with nothing written down. That day 74.16 % of 10159 in the
+# image, in an hour and three quarters, with the first of the tests written then, and
+# over 85 with the rest. What gets by now is mostly words (the rows of rmp doctor, what a
+# stage says it is for), and changes that change nothing where this runs: the encoding a
+# file is written in, which is the machine's, or how many bytes are read at a time.
 kind     py
 sources  tools/rmp.py
 tests    tests/rmp_property_test.py
 tests    tests/rmp_test.py::HelpTest tests/rmp_test.py::DispatchTest
-tests    tests/rmp_test.py::RootTest tests/rmp_test.py::DelegationTest
+tests    tests/rmp_test.py::RootTest
+tests    tests/rmp_test.py::DelegationTest::test_the_same_file_is_not_delegated_to
 tests    tests/rmp_test.py::CommandSequenceTest tests/rmp_test.py::SmokeStepTest
 tests    tests/rmp_test.py::RetireOldBuildTest tests/rmp_test.py::CleanTest
 tests    tests/rmp_test.py::EveryTestModuleRunsTest tests/rmp_test.py::PropertyStageTest
 tests    tests/rmp_test.py::CopyManifestTest tests/rmp_test.py::StripComponentsTest
 tests    tests/rmp_test.py::MakeGameInProcessTest
 tests    tests/rmp_test.py::MachineReadableTest::test_help_json_is_every_command_and_stage
-tests    tests/rmp_test.py::GameUnitStageTest tests/rmp_test.py::ModeTest
-tests    tests/rmp_test.py::GlobalCommandsTest tests/rmp_test.py::InstallCommandTest
+tests    tests/rmp_test.py::GameUnitStageTest tests/rmp_test.py::InstallCommandTest
+tests    tests/rmp_test.py::ModeTest::test_the_framework_and_a_game
 tests    tests/rmp_test.py::SessionTest tests/rmp_test.py::TerminalNameTest
 tests    tests/rmp_test.py::ConsoleFoldersTest tests/rmp_test.py::ConsoleDevicesTest
 tests    tests/rmp_test.py::ConsoleSudoTest tests/rmp_test.py::TerminalRestoreTest
-# What came since: rmp package, the CI mode a game's copy reads, the manifest
-# rmp new copies, rmp install, and the console steps CI runs (#32).
-tests    tests/rmp_test.py::PackageTest tests/rmp_test.py::InstallTest
+# What came since: rmp package, a board RISE lends, and the console steps CI runs (#32).
+tests    tests/rmp_test.py::PackageTest
 tests    tests/rmp_test.py::ConsoleInCiTest tests/rmp_test.py::RiseOnPrivateRepoTest
-tests    tests/rmp_test.py::DeployTest
 # Building and running for Windows from Linux, and Gradle's offline flags
 # (#32, #48): their tests call rmp.py's functions in-process and pass in
 # mutmut's copy, and no class of this file reached the functions before --
-# 155 mutants nobody ran. Measured 2026-11-16, mutmut 3.8.0: 4840 mutants,
-# 2826 detected without them (58.39 %), 2943 with them (60.81 %).
+# 155 mutants nobody ran.
 tests    tests/rmp_test.py::WindowsFromLinuxTest tests/rmp_test.py::GradleOfflineTest
-floor    60
+# What came since and nobody had listed here (2026-12-23): rmp doctor and its report,
+# rmp run perf and rr, rmp analyze, valgrind, the build folders, a release made on this
+# machine, and rmp update, whose framework is a small one of the test's own.
+tests    tests/rmp_test.py::DoctorTest tests/rmp_test.py::DoctorReportTest
+tests    tests/rmp_test.py::AnalyzeTest
+tests    tests/rmp_test.py::RunPerfTest tests/rmp_test.py::RunRrTest
+tests    tests/rmp_test.py::ValgrindRunTest tests/rmp_test.py::PresetsTest
+tests    tests/rmp_test.py::DeployHereTest tests/rmp_test.py::UpdateTest
+# And what it asks of other programs and of Windows, which everything else stands in
+# for, and what deploy makes sure of first.
+tests    tests/rmp_test.py::OtherProgramsTest tests/rmp_test.py::DeployAsksFirstTest
+tests    tests/rmp_test.py::OnWindowsAloneTest
+# rmp new, rmp upgrade and deploy's first questions, with a framework of a few files.
+tests    tests/rmp_test.py::WithASmallFrameworkTest
+floor    85

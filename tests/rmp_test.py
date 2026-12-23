@@ -230,28 +230,6 @@ class HelpTest(unittest.TestCase):
     def test_help_for_nothing_is_a_usage_error(self):
         self.assertEqual(call(["help", "nosuch"])[0], 2)
 
-    def test_every_word_a_command_accepts_is_in_its_usage(self):
-        """`rmp test all`, `rmp build debug`, `rmp fmt write` and `rmp lint
-        check` were accepted and listed nowhere -- and `rmp help --json` is
-        what the docs site checks command lines against. They are refused now,
-        one spelling per thing; and every word a handler's one_of() takes is
-        in the usage line it is listed under."""
-        tree = ast.parse(RMP_PY.read_text())
-        handlers = {fn.name: fn for fn in tree.body if isinstance(fn, ast.FunctionDef)}
-        checked = 0
-        for name, command in rmp.COMMANDS.items():
-            fn = handlers[command.handler.__name__]
-            for node in ast.walk(fn):
-                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "one_of":
-                    for word in ast.literal_eval(node.args[1]):
-                        checked += 1
-                        with self.subTest(command=name, word=word):
-                            self.assertRegex(command.usage, rf"\b{re.escape(word)}\b")
-        self.assertGreater(checked, 3)
-        for argv in (["test", "all"], ["build", "debug"], ["fmt", "write"], ["lint", "check"]):
-            with self.subTest(refused=" ".join(argv)):
-                self.assertEqual(call(argv)[0], 2)
-
     def test_no_page_says_ci_runs_what_a_games_ci_does_not(self):
         """`rmp help fmt` called `rmp fmt check` "what CI runs"; a game's CI
         does not check formatting -- the fmt stage is the framework's."""
@@ -1185,8 +1163,13 @@ class DispatchTest(unittest.TestCase):
             self.assertIn("`rmp analyze` reads your game's code.", err)
 
     def test_bad_arguments_run_nothing(self):
+        """`rmp test all`, `rmp build debug`, `rmp fmt write` and `rmp lint
+        check` were accepted and listed nowhere -- and `rmp help --json` is
+        what the docs site checks command lines against. They are refused now,
+        one spelling per thing; SourceTest holds the rest of it."""
         for argv in (["build", "debug2"], ["push", "now"], ["deploy"], ["test", "nosuch"],
-                     ["clean", "everything"], ["fmt", "all"], ["test", "unit", "smoke"]):
+                     ["clean", "everything"], ["fmt", "all"], ["test", "unit", "smoke"],
+                     ["test", "all"], ["build", "debug"], ["fmt", "write"], ["lint", "check"]):
             with self.subTest(argv=argv), recording() as rec:
                 code, _, err = call(argv)
                 self.assertEqual(code, 2, err)
@@ -2129,9 +2112,22 @@ class RunPerfTest(unittest.TestCase):
         self.assertEqual(status, 3)
         self.assertEqual(proc.returncode, 3)
         self.assertGreaterEqual(use.peak, 64 << 20)
-        self.assertLess(use.peak, 1 << 30)
+        # Bytes, and not a thousand times that. Until it starts its program a child counts
+        # its parent's memory as its own, and this parent is 2 GB in mutation testing.
+        import resource
+        parent = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                  * (1 if sys.platform == "darwin" else 1024))
+        self.assertLess(use.peak, max(1 << 30, 2 * parent))
         self.assertGreater(use.cpu, 0)
         self.assertGreater(use.wall, 0)
+        self.assertLess(use.wall, 600)
+        # The system counts it in bytes on macOS, and in KiB everywhere else.
+        for platform, unit in (("darwin", 1), ("linux", 1024), ("freebsd14", 1024)):
+            used = types.SimpleNamespace(ru_utime=1.0, ru_stime=0.5, ru_maxrss=3)
+            with self.subTest(platform=platform), unittest.mock.patch.object(rmp.sys, "platform", platform), \
+                    unittest.mock.patch.object(rmp.os, "wait4", lambda pid, how: (pid, 0, used)):
+                _, use = rmp.waited(types.SimpleNamespace(pid=1), time.monotonic())
+                self.assertEqual((use.peak, use.cpu), (3 * unit, 1.5))
         proc = subprocess.Popen([sys.executable, "-c", "import os, signal; "
                                  "os.kill(os.getpid(), signal.SIGTERM)"])
         status, _ = rmp.waited(proc, time.monotonic())
@@ -4364,6 +4360,18 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(len(gate), 1)
         self.assertEqual((gate[0]["type"], gate[0]["ref"]), ("tag", "v1.2.0"))
 
+    def test_a_board_that_may_never_come_is_said_and_it_still_ships(self):
+        # A local origin: not GitHub, so nothing can be told (RiseOnPrivateRepoTest)
+        # and it is said.
+        got = self.repo.rmp("deploy", "1.0.0", env={"FAKE_RISCV64": "rise"})
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        self.assertIn('warning: [ci] riscv64 = "rise", and whether this repository is '
+                      "public could not be", got.stdout)
+        self.assertEqual(self.tags(), ["v1.0.0"])
+        got = self.repo.rmp("deploy", "1.0.1", env={"FAKE_RISCV64": "cross"})
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        self.assertNotIn("riscv64", got.stdout)
+
     def test_the_framework_tags_its_demo_without_the_placeholder_check(self):
         (self.repo.root / rmp.FRAMEWORK_MARKER).parent.mkdir(exist_ok=True)
         (self.repo.root / rmp.FRAMEWORK_MARKER).write_text("")
@@ -6207,6 +6215,11 @@ class ManifestTest(unittest.TestCase):
     def entries(self):
         return rmp.tracked(REPO)
 
+    def test_of_what_a_new_game_gets_a_few_are_templates_of_its_own(self):
+        self.assertEqual({p.split("/")[0] for p in rmp.new_game_paths(self.entries()) if rmp.is_yours(p)},
+                         {"README.md", rmp.TOML, "game.cmake", "src", "resources", "branding",
+                          "tests"})
+
     def test_every_tracked_path_is_classified(self):
         unclassified = [p for _, _, p in self.entries() if rmp.classify(p) is None]
         self.assertEqual(unclassified, [])
@@ -7002,6 +7015,25 @@ class GameOnPushTest(unittest.TestCase):
 
 
 class SourceTest(unittest.TestCase):
+    """What rmp.py's own text says. In mutation testing's copy that text holds every
+    mutant, a hundred times what it is here, so tests/mutation/floors/rmp.txt lists nothing
+    of this class: a test that reads the text goes here, not beside one that calls it."""
+
+    def test_every_word_a_command_accepts_is_in_its_usage(self):
+        """Every word a handler's one_of() takes is in the usage line it is listed under."""
+        tree = ast.parse(RMP_PY.read_text())
+        handlers = {fn.name: fn for fn in tree.body if isinstance(fn, ast.FunctionDef)}
+        checked = 0
+        for name, command in rmp.COMMANDS.items():
+            fn = handlers[command.handler.__name__]
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "one_of":
+                    for word in ast.literal_eval(node.args[1]):
+                        checked += 1
+                        with self.subTest(command=name, word=word):
+                            self.assertRegex(command.usage, rf"\b{re.escape(word)}\b")
+        self.assertGreater(checked, 3)
+
     def test_it_parses_as_python_3_8_so_old_pythons_get_the_sentence(self):
         ast.parse(RMP_PY.read_text(), feature_version=(3, 8))
 
@@ -8893,11 +8925,6 @@ class UpdateTest(unittest.TestCase):
                      "CMakeLists.txt", "tools/rmp.py", "src", "game.cmake.txt", "resource/x"):
             with self.subTest(path=path):
                 self.assertFalse(rmp.is_yours(path))
-        # And of what a new game gets, only these few are templates to change.
-        entries = rmp.tracked(REPO)
-        self.assertEqual({p.split("/")[0] for p in rmp.new_game_paths(entries) if rmp.is_yours(p)},
-                         {"README.md", rmp.TOML, "game.cmake", "src", "resources", "branding",
-                          "tests"})
 
 
 class UpdateRealGameTest(unittest.TestCase):

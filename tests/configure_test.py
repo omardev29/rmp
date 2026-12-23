@@ -9356,6 +9356,12 @@ class ConfigureOnlyListTest(unittest.TestCase):
                          "--only 'ios' leaves nothing to build: none of its targets are "
                          "enabled in [targets].")
 
+
+class OnlyInTheConfigJobTest(unittest.TestCase):
+    """The same list on its way there, from the dispatch box to the config job's script.
+    Apart from the class above, which mutation testing runs: there each start of
+    configure.py as a program compiles a copy of it with every mutant inside."""
+
     def test_the_workflow_input_says_a_list_is_taken(self):
         """The dispatch box is where the list is typed, so its description is
         where the syntax has to be."""
