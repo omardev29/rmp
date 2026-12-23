@@ -1,9 +1,9 @@
 # The behaviours of the catalogue's second and third parts -- Area, Hitbox,
 # Collectible, Shooter, Orbit, Animator, Draggable, Patrol, Pathfind, Chase,
-# StateMachine, Talker -- and rmp::find_path(). New with them: unmeasured until the
-# weekly run measures it, and from then it only rises.
+# StateMachine, Talker -- and rmp::find_path(). The weekly run of 2026-12-20 is the
+# first that measured them: 586 of 870 detected = 67.36 %.
 kind     cxx
 sources  src/rmp/behavior/behaviors_world.cpp src/rmp/behavior/behaviors_ai.cpp src/rmp/behavior/behaviors_talk.cpp
 tests    unit_test -sf=*behaviors_more_test.cpp
 tests    property_test -sf=*behavior_more_prop.cpp
-floor    -
+floor    65

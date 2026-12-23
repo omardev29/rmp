@@ -39,9 +39,11 @@ Standard library only; the resilience list reads the headers with clang++
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import functools
 import importlib.util
+import io
 import json
 import os
 import re
@@ -615,8 +617,11 @@ kind     cxx
 sources  src/rmp/random/random.cpp
 tests    unit_test -ts=random
 floor    80
-equivalent cxx_le_to_lt:src/rmp/random/random.cpp:9:9 max == min returns min either way
+equivalent cxx_le_to_lt:src/rmp/random/random.cpp:5 `if (max <= min) return min;` max == min returns min either way
 """
+
+# What GOOD's mutant is in: Mull says line 9, column 9, and GOOD the column in its text.
+CODE = "\n" * 8 + "    if (max <= min) return min;\n"
 
 
 def mull(*mutants):
@@ -628,6 +633,18 @@ def mull(*mutants):
 
 class FloorCheckerTest(unittest.TestCase):
 
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.code(CODE)
+
+    def code(self, text):
+        """The file GOOD is about, in the tree that was mutated."""
+        source = self.root / "src/rmp/random/random.cpp"
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(text)
+
     def floor(self, text=GOOD):
         return mr.parse_floor(text, "random.txt")
 
@@ -636,7 +653,7 @@ class FloorCheckerTest(unittest.TestCase):
         mutants += [("cxx_sub_to_add", i, 1, "Survived") for i in range(survived)]
         mutants += [("cxx_le_to_lt", 9, 9, "Survived"), *extra]
         found = mr.mull_mutants(mull(*mutants), ["src/rmp/random/random.cpp"])
-        return mr.check(floor or self.floor(), found)
+        return mr.check(floor or self.floor(), found, self.root)
 
     def test_at_and_above_the_floor(self):
         ok, fails, score = self.verdict(41, 9)   # 82%: the floor 80 is right
@@ -670,16 +687,116 @@ class FloorCheckerTest(unittest.TestCase):
         killed_now = ("cxx_le_to_lt", 9, 9, "Killed")
         found = mr.mull_mutants(mull(("cxx_add_to_sub", 1, 1, "Killed"), killed_now),
                                 ["src/rmp/random/random.cpp"])
-        ok, fails, score = mr.check(self.floor(), found)
+        ok, fails, score = mr.check(self.floor(), found, self.root)
         self.assertTrue(any("is killed now: it was not equivalent" in f for f in fails), fails)
         found = mr.mull_mutants(mull(("cxx_add_to_sub", 1, 1, "Killed")), ["src/rmp/random/random.cpp"])
-        ok, fails, score = mr.check(self.floor(), found)
-        self.assertTrue(any("is not in the report: the code moved" in f for f in fails), fails)
+        ok, fails, score = mr.check(self.floor(), found, self.root)
+        self.assertTrue(any("is not in the report: Mull mutates that line no more" in f
+                            for f in fails), fails)
+
+    def test_an_equivalent_mutant_goes_where_its_line_goes(self):
+        """Named by the line's number, every edit above it lost it: the floor fell, and the
+        finding "came back" with the code of the mutant as it was."""
+        self.code("// a comment more\n" + CODE.replace("    if", "        if"))
+        found = mr.mull_mutants(mull(("cxx_add_to_sub", 1, 1, "Killed"),
+                                     ("cxx_le_to_lt", 10, 13, "Survived")), ["src/rmp/random/random.cpp"])
+        ok, fails, score = mr.check(self.floor(GOOD.replace("80", "100")), found, self.root)
+        self.assertEqual((fails, score), ([], 100.0))
+
+    def test_a_line_that_says_something_else_is_another_mutant(self):
+        found = mr.mull_mutants(mull(("cxx_add_to_sub", 1, 1, "Killed"),
+                                     ("cxx_le_to_lt", 9, 9, "Survived")), ["src/rmp/random/random.cpp"])
+        self.code(CODE.replace("return min", "return max"))
+        ok, fails, score = mr.check(self.floor(), found, self.root)
+        self.assertTrue(any("says that nowhere now. The code changed" in f for f in fails), fails)
+        self.assertEqual(score, 50.0)  # and it counts
+
+    def test_of_several_lines_that_say_the_same_it_says_which(self):
+        self.code(CODE + "\n" + CODE)
+        line = "equivalent cxx_le_to_lt:src/rmp/random/random.cpp:5 `if (max <= min) return min;`"
+        found = mr.mull_mutants(mull(("cxx_add_to_sub", 1, 1, "Killed"), ("cxx_le_to_lt", 9, 9, "Killed"),
+                                     ("cxx_le_to_lt", 19, 9, "Survived")), ["src/rmp/random/random.cpp"])
+        for which, says in (("", "says that 2 time(s) now, so which one is meant"),
+                            (" 1/2", "is killed now: it was not equivalent"),
+                            (" 2/3", "says that 2 time(s) now, so which one is meant"),
+                            (" 3/2", "there is no such one of 2"), (" 2/2", None)):
+            with self.subTest(which=which):
+                text = GOOD.replace(line, line + which).replace("80", "100")
+                ok, fails, score = mr.check(self.floor(text), found, self.root)
+                if says is None:
+                    self.assertEqual((fails, score), ([], 100.0))
+                else:
+                    self.assertTrue(any(says in f for f in fails), fails)
+
+    def test_the_survivors_are_printed_as_a_floor_file_names_them(self):
+        self.code(CODE + "\n" + CODE + "    return max - min;\n")
+        found = mr.mull_mutants(mull(("cxx_le_to_lt", 19, 9, "Survived"), ("cxx_sub_to_add", 20, 16, "NoCoverage"),
+                                     ("cxx_le_to_lt", 9, 9, "Survived"), ("cxx_add_to_sub", 1, 1, "Killed")),
+                                ["src/rmp/random/random.cpp"])
+        text = GOOD.replace("return min;`", "return min;` 1/2")
+        self.assertEqual(mr.survivors(self.floor(text), found, self.root), [
+            "src/rmp/random/random.cpp:19: cxx_le_to_lt:src/rmp/random/random.cpp:5 "
+            "`if (max <= min) return min;` 2/2",
+            "src/rmp/random/random.cpp:20: cxx_sub_to_add:src/rmp/random/random.cpp:12 "
+            "`return max - min;`"])
+        # What is printed is what a floor file takes.
+        said = mr.survivors(self.floor(text), found, self.root)[1].partition(": ")[2]
+        floor = self.floor(text + f"equivalent {said} nobody can tell why\n")
+        self.assertEqual(len(mr.placed(floor, self.root)[0]), 2)
+
+    def test_a_python_survivor_says_what_it_changes(self):
+        """Its name is a function and a number. mutmut's copy holds each one as its whole
+        function, a method's too, and text that starts its line ends none."""
+        copy = self.root / "mutants" / "tools" / "name.py"
+        copy.parent.mkdir(parents=True)
+        copy.write_text('''def write(a):
+    return _mutmut(a)
+
+def x_write__mutmut_orig(a):
+    text = f"""# made
+set(NAME {a})
+"""
+    return text
+
+def x_write__mutmut_2(a):
+    text = f"""# made
+set(NAME {a})
+"""
+    return None
+
+def x_write__mutmut_10(a):
+    text = f"""# made
+set(name {a})
+"""
+    return text
+
+mutants_x_write__mutmut['_mutmut_orig'] = x_write__mutmut_orig # type: ignore
+
+class Kept:
+    async def x\u01c1Kept\u01c1read__mutmut_orig(self):
+        return self.a
+
+    async def x\u01c1Kept\u01c1read__mutmut_1(self):
+
+mutants_x\u01c1Kept\u01c1read__mutmut['_mutmut_orig'] = 0
+''', encoding="utf-8")
+        found = mr.mutmut_mutants({"exit_code_by_key": {
+            "tools.name.x_write__mutmut_10": 0, "tools.name.x_write__mutmut_2": 0,
+            "tools.name.x_write__mutmut_1": 1, "tools.name.x\u01c1Kept\u01c1read__mutmut_1": 33}})
+        floor = self.floor("kind     py\nsources  tools/name.py\ntests    tests/name_test.py\nfloor    80\n")
+        self.assertEqual(mr.survivors(floor, found, self.root, [copy]), [
+            "tools.name.x_write__mutmut_2: return text => return None",
+            "tools.name.x_write__mutmut_10: set(NAME {a}) => set(name {a})",
+            "tools.name.x\u01c1Kept\u01c1read__mutmut_1: return self.a => "])
+        # Without the copy there is the name, and nothing to say of it.
+        copy.unlink()
+        self.assertEqual(mr.survivors(floor, found, self.root, [copy])[0],
+                         "tools.name.x_write__mutmut_2")
 
     def test_an_unfinished_or_empty_run_fails(self):
         ok, fails, score = self.verdict(45, 5, extra=[("cxx_x", 3, 3, "Pending")])
         self.assertTrue(any("never got a verdict" in f for f in fails), fails)
-        ok, fails, score = mr.check(self.floor(), {})
+        ok, fails, score = mr.check(self.floor(), {}, self.root)
         self.assertIsNone(score)
         self.assertIn("holds no mutant", fails[0])
 
@@ -687,7 +804,7 @@ class FloorCheckerTest(unittest.TestCase):
         found = mr.mull_mutants(mull(("a", 1, 1, "Killed"), ("b", 2, 2, "NoCoverage"),
                                      ("c", 3, 3, "CompileError"), ("d", 4, 4, "Timeout"),
                                      ("cxx_le_to_lt", 9, 9, "Survived")), ["src/rmp/random/random.cpp"])
-        ok, fails, score = mr.check(self.floor(GOOD.replace("80", "-")), found)
+        ok, fails, score = mr.check(self.floor(GOOD.replace("80", "-")), found, self.root)
         self.assertAlmostEqual(score, 100 * 2 / 3)
 
     def test_mull_ids_are_the_repositorys_and_other_files_are_ignored(self):
@@ -709,25 +826,25 @@ class FloorCheckerTest(unittest.TestCase):
             two.write_text(json.dumps(mull(("a", 1, 1, "Survived"), ("b", 2, 2, "Killed"),
                                            ("cxx_le_to_lt", 9, 9, "Survived"))))
             out = subprocess.run([sys.executable, str(TOOLS / "mutation_report.py"), "random",
-                                  "--floors", str(floors), "--mull", str(one)],
+                                  "--floors", str(floors), "--root", str(self.root), "--mull", str(one)],
                                  capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stdout)
             self.assertIn("1/2 detected", out.stdout)
             out = subprocess.run([sys.executable, str(TOOLS / "mutation_report.py"), "random",
-                                  "--floors", str(floors), "--mull", str(one), "--mull", str(two)],
+                                  "--floors", str(floors), "--root", str(self.root), "--mull", str(one), "--mull", str(two)],
                                  capture_output=True, text=True)
             self.assertEqual(out.returncode, 1, out.stdout)  # 100%: raise it to 100
             self.assertIn("2/2 detected", out.stdout)
             self.assertIn("raise it to 100", out.stdout)
             out = subprocess.run([sys.executable, str(TOOLS / "mutation_report.py"), "random",
-                                  "--floors", str(floors), "--mull", str(one), "--mull", str(two),
+                                  "--floors", str(floors), "--root", str(self.root), "--mull", str(one), "--mull", str(two),
                                   "--update"], capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stdout)
             self.assertIn("floor    100", (floors / "random.txt").read_text())
             bad = Path(tmp) / "bad.json"
             bad.write_text("{not json")
             out = subprocess.run([sys.executable, str(TOOLS / "mutation_report.py"), "random",
-                                  "--floors", str(floors), "--mull", str(bad)],
+                                  "--floors", str(floors), "--root", str(self.root), "--mull", str(bad)],
                                  capture_output=True, text=True)
             self.assertEqual(out.returncode, 1)
             self.assertIn("the report cannot be read", out.stdout)
@@ -783,6 +900,7 @@ class FloorCheckerTest(unittest.TestCase):
             (GOOD + "floor    70\n", "a second floor line"),
             (GOOD + "select   x*\n", "select is mutmut's"),
             (GOOD.replace("max == min returns min either way", "x"), "says why"),
+            (GOOD.replace(":5 `if (max <= min) return min;`", ":9:9"), "a C++ mutant is"),
             (GOOD + GOOD.splitlines(keepends=True)[-1], "is listed twice"),
             (GOOD.replace("sources  src/rmp/random/random.cpp", "sources"), "sources says nothing"),
         ]:
@@ -791,6 +909,104 @@ class FloorCheckerTest(unittest.TestCase):
                     self.floor(text)
                 self.assertIn(says, str(caught.exception))
         self.assertEqual(self.floor().floor, 80)
+
+
+class FloorCheckerRunTest(unittest.TestCase):
+    """The same checker as tools/mutation.sh starts it: arguments in, and what it prints
+    and its status out, which is all the script has to go by."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.write("src/rmp/random/random.cpp", CODE)
+        self.floor = self.write("floors/random.txt", GOOD)
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def report(self, killed: int, survived: int, name="1.json", first=0) -> str:
+        """A run of 50 mutants and the one that is listed: `killed` of them from the
+        `first` on, and `survived` after those."""
+        return str(self.write(name, json.dumps(mull(
+            *(("cxx_add_to_sub", i, 1, "Killed") for i in range(first, first + killed)),
+            *(("cxx_add_to_sub", i, 1, "Survived") for i in range(first + killed, first + killed + survived)),
+            ("cxx_le_to_lt", 9, 9, "Survived")))))
+
+    def said(self, module: str, *argv: str) -> tuple[int, list[str]]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = mr.main([module, *argv, "--floors", str(self.root / "floors"),
+                            "--root", str(self.root)])
+        return code, out.getvalue().splitlines()
+
+    def test_the_line_and_the_status(self):
+        for killed, code, line in (
+                (41, 0, "  ok    random                82.00%  41/50 detected, 1 equivalent  (floor 80)"),
+                (39, 1, "  FAIL  random                78.00%  39/50 detected, 1 equivalent -- below its "
+                        "floor of 80"),
+                (43, 1, "  FAIL  random                86.00%  43/50 detected, 1 equivalent -- the floor is "
+                        "80: raise it to 85 (bash tools/mutation.sh update random)")):
+            with self.subTest(killed=killed):
+                self.assertEqual(self.said("random", "--mull", self.report(killed, 50 - killed)),
+                                 (code, [line]))
+
+    def test_killed_by_any_program_is_killed(self):
+        first, second = self.report(30, 20), self.report(11, 9, "2.json", first=30)
+        for order in ((first, second), (second, first)):
+            code, lines = self.said("random", "--mull", order[0], "--mull", order[1])
+            self.assertIn("41/50 detected", lines[0])
+            self.assertEqual(code, 0)
+
+    def test_update_raises_the_line_and_judges_again(self):
+        self.assertEqual(self.said("random", "--update", "--mull", self.report(43, 7)), (0, [
+            f"  raised {self.floor} to 85",
+            "  ok    random                86.00%  43/50 detected, 1 equivalent  (floor 85)"]))
+        self.assertEqual(self.floor.read_text(), GOOD.replace("floor    80", "floor    85"))
+        # Down it does not go, and it says so as it would without --update.
+        code, lines = self.said("random", "--update", "--mull", self.report(41, 9))
+        self.assertEqual(code, 1)
+        self.assertIn("below its floor of 85", lines[0])
+        self.assertEqual(self.floor.read_text(), GOOD.replace("floor    80", "floor    85"))
+
+    def test_the_fields_the_script_asks_for(self):
+        self.write("floors/tool.txt", "kind     py\nsources  tools/a.py tools/b.py\n"
+                   "tests    tests/a_test.py tests/b_test.py::B\nselect   tools.a.x_f* tools.b.x_g*\nfloor    -\n")
+        for module, field, lines in (
+                ("random", "kind", ["cxx"]), ("random", "sources", ["src/rmp/random/random.cpp"]),
+                ("random", "tests", ["unit_test -ts=random"]), ("random", "select", [""]),
+                ("tool", "kind", ["py"]), ("tool", "sources", ["tools/a.py", "tools/b.py"]),
+                ("tool", "tests", ["tests/a_test.py tests/b_test.py::B"]),
+                ("tool", "select", ["tools.a.x_f* tools.b.x_g*"])):
+            with self.subTest(module=module, field=field):
+                self.assertEqual(self.said(module, "--print", field), (0, lines))
+
+    def test_what_it_cannot_read_is_a_failure_and_a_sentence(self):
+        self.assertEqual(self.said("nope"), (1, [f"FAIL: no {self.root / 'floors' / 'nope.txt'}"]))
+        self.write("floors/bad.txt", "kind     cxx\nnonsense\n")
+        code, lines = self.said("bad")
+        self.assertEqual((code, len(lines), lines[0][:14]), (1, 1, "FAIL: bad.txt:"))
+        for broken in ("", "{", "[]", '{"files": {"src/rmp/random/random.cpp": {"mutants": [{}]}}}'):
+            with self.subTest(report=broken):
+                code, lines = self.said("random", "--mull", str(self.write("3.json", broken)))
+                self.assertEqual((code, len(lines)), (1, 1))
+                self.assertTrue(lines[0].startswith("FAIL: random: the report cannot be read: "), lines)
+
+    def test_the_survivors_of_both_kinds(self):
+        self.assertEqual(self.said("random", "--survivors", "--mull", str(self.write("4.json", json.dumps(mull(
+            ("cxx_lt_to_le", 9, 5, "Survived"), ("cxx_le_to_lt", 9, 9, "Survived")))))), (0, [
+                "src/rmp/random/random.cpp:9: cxx_lt_to_le:src/rmp/random/random.cpp:1 "
+                "`if (max <= min) return min;`"]))
+        self.write("floors/tool.txt", "kind     py\nsources  tools/a.py\ntests    tests/a_test.py\nfloor    80\n")
+        self.write("mutants/tools/a.py", "def x_f__mutmut_orig():\n    return 1\n\n"
+                   "def x_f__mutmut_1():\n    return 2\n\nmutants_x_f__mutmut['_mutmut_orig'] = 0\n")
+        meta = self.write("mutants/tools/a.py.meta", json.dumps({"exit_code_by_key": {
+            "tools.a.x_f__mutmut_1": 0}}))
+        self.assertEqual(self.said("tool", "--survivors", "--mutmut", str(meta)),
+                         (0, ["tools.a.x_f__mutmut_1: return 1 => return 2"]))
 
 
 class MutationScriptTest(unittest.TestCase):
@@ -809,6 +1025,9 @@ class MutationScriptTest(unittest.TestCase):
         floors = self.root / "tests" / "mutation" / "floors"
         floors.mkdir(parents=True)
         (floors / "random.txt").write_text(GOOD)
+        source = self.root / "src/rmp/random/random.cpp"
+        source.parent.mkdir(parents=True)
+        source.write_text(CODE)
         (floors / "tool.txt").write_text("kind py\nsources tools/x.py\ntests tests/x_test.py\n"
                                          "floor -\n")
 
@@ -846,6 +1065,15 @@ class MutationScriptTest(unittest.TestCase):
         code, out = self.mutation("check", "random")
         self.assertEqual(code, 1, out)
         self.assertIn("below its floor of 80", out)
+
+    def test_survivors_are_the_last_runs_and_not_the_listed(self):
+        report = self.root / "build" / "mutation" / "cxx-random" / "report"
+        report.mkdir(parents=True)
+        (report / "random-1.json").write_text(json.dumps(mull(
+            ("a", 1, 1, "Killed"), ("cxx_lt_to_le", 9, 5, "Survived"), ("cxx_le_to_lt", 9, 9, "Survived"))))
+        self.assertEqual(self.mutation("survivors", "random"),
+                         (0, "src/rmp/random/random.cpp:9: cxx_lt_to_le:src/rmp/random/random.cpp:1 "
+                             "`if (max <= min) return min;`\n"))
 
     def test_without_the_tools_it_says_where_they_are(self):
         if shutil.which("mull-runner-18") or shutil.which("mull-runner"):

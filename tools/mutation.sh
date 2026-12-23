@@ -16,6 +16,9 @@
 #   bash tools/mutation.sh run MODULE         mutate it, run its tests, check its floor
 #   bash tools/mutation.sh check MODULE       the last run's report against the floor again
 #   bash tools/mutation.sh update MODULE      the same, raising the floor to what it earned
+#   bash tools/mutation.sh survivors MODULE   what no test killed in the last run: a C++ one as an
+#                                             `equivalent` line of the floor file names it, a
+#                                             Python one with what it changes
 #   bash tools/mutation.sh all                every module, one after another (hours)
 #
 # `rmp test mutation` is `all`. .github/workflows/deep.yml runs one module a
@@ -90,7 +93,7 @@ watch_processes() {
 }
 
 usage() {
-  echo "usage: bash tools/mutation.sh modules | run MODULE | check MODULE | update MODULE | all"
+  echo "usage: bash tools/mutation.sh modules | run MODULE | check MODULE | update MODULE | survivors MODULE | all"
   exit 2
 }
 
@@ -126,13 +129,13 @@ reports_of() {
 }
 
 check() {
-  local module="$1" update="${2:-}" args=() line
+  local module="$1" how="${2:-}" args=() line
   while IFS= read -r line; do args+=("$line"); done < <(reports_of "$module")
   if [ "${#args[@]}" -eq 0 ]; then
     echo "FAIL: $module has no report: bash tools/mutation.sh run $module"
     return 1
   fi
-  report "$module" "${args[@]}" ${update:+"$update"}
+  report "$module" "${args[@]}" ${how:+"$how"}
 }
 
 # --- C++: Mull ------------------------------------------------------------------
@@ -307,6 +310,7 @@ case "$command" in
   run) [ $# -eq 1 ] || usage; run "$1" ;;
   check) [ $# -eq 1 ] || usage; known "$1"; check "$1" ;;
   update) [ $# -eq 1 ] || usage; known "$1"; check "$1" --update ;;
+  survivors) [ $# -eq 1 ] || usage; known "$1"; check "$1" --survivors ;;
   all)
     [ $# -eq 0 ] || usage
     failed=""

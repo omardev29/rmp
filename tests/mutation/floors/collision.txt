@@ -15,4 +15,7 @@ tests    property_test -ts=*collision
 # The weekly run fell to 68.31% (498 of 729) by 2026-11-22, #63. Measured in
 # the image on 2026-12-11, with the circle's ray in double and the sweep's,
 # edges' and scales' cases of collision_test.cpp: 527 of 721, 73.09%.
-floor    70
+# 2026-12-23, in the image: 595 of 783, 75.99 %. What came since is the tests of the
+# pair filter and the counting sort (2026-12-17 and 2026-12-18), which hold the pass
+# to a plain one.
+floor    75

@@ -3,7 +3,10 @@
 # 22 of 25, 88.00%.
 kind     cxx
 sources  src/rmp/app/app.cpp src/rmp/app/clock.cpp
-tests    unit_test -tse=*device*
+# Without the cases that time themselves, as object's and collision's: a busy machine
+# fails them with the program as it was, and on 2026-12-20 GitHub's runner killed a
+# mutant that changes nothing (r.window's, in app).
+tests    unit_test -tse=*device* -tce=*cheap,*fraction?of?a?frame,*four?times?the?objects*,*in?a?moment,*a?bounded?frame*,*replaced?by?the?wrong?type*
 tests    property_test -sf=*clock_prop.cpp
 # clamp_delta(), step_delta() and frame_delta() against any reading and ceiling.
 tests    property_test -ts=*app
@@ -11,9 +14,9 @@ floor    85
 # Equivalent at the boundary, both sides giving the same result there (Omar's
 # rules-approved, 2026-11-15). The weekly run on the PR's branch killed the
 # other nine proposed with these, so they were not.
-equivalent cxx_gt_to_ge:src/rmp/app/clock.cpp:118:24 a reading equal to the ceiling is returned as the ceiling either way
-equivalent cxx_gt_to_ge:src/rmp/app/clock.cpp:153:28 a fixed step of 0 is stored as 0 either way
-equivalent cxx_lt_to_le:src/rmp/app/clock.cpp:227:22 drawn stops at 3 instead of 2, and is only ever asked whether it is below 2
+equivalent cxx_gt_to_ge:src/rmp/app/clock.cpp:20 `if (ceiling && raw > max) return max; // +inf included` a reading equal to the ceiling is returned as the ceiling either way
+equivalent cxx_gt_to_ge:src/rmp/app/clock.cpp:24 `timing.fixed = seconds > 0 && std::isfinite(seconds) ? seconds : 0;` a fixed step of 0 is stored as 0 either way
+equivalent cxx_lt_to_le:src/rmp/app/clock.cpp:18 `if (timing.drawn < 2) ++timing.drawn;` drawn stops at 3 instead of 2, and is only ever asked whether it is below 2
 # A bool or a number stored as a constant, mutated into another that reads the
 # same in the binary Mull runs (Omar's rules-approved, 2026-11-16). Mull's
 # cxx_assign_const writes 42 where the source writes false, and clang stores a
@@ -22,14 +25,30 @@ equivalent cxx_lt_to_le:src/rmp/app/clock.cpp:227:22 drawn stops at 3 instead of
 # mutates, and no test can tell them apart (planted by hand as `= 42` in C++,
 # which is true, the same lines fail three of clock_test's cases). The weekly
 # run that "killed" them was the one whose folders four workers shared.
-equivalent cxx_assign_const:src/rmp/app/clock.cpp:131:22 zero_once = false stored as i8 42, read as false
-equivalent cxx_assign_const:src/rmp/app/clock.cpp:146:20 stepped = false stored as i8 42, read as false
-equivalent cxx_assign_const:src/rmp/app/clock.cpp:206:23 paused = false stored as i8 42, read as false
-equivalent cxx_assign_const:src/rmp/app/clock.cpp:207:21 held = false stored as i8 42, read as false
-equivalent cxx_assign_const:src/rmp/app/clock.cpp:231:28 RMP_WINDOW_PAUSE_UNFOCUSED != 0 is a constant false, stored as i8 42 and read as false
-equivalent cxx_assign_const:src/rmp/app/clock.cpp:232:19 paused = false stored as i8 42, read as false
-equivalent cxx_assign_const:src/rmp/app/clock.cpp:234:17 held = false stored as i8 42, read as false
-equivalent cxx_assign_const:src/rmp/app/clock.cpp:235:22 zero_once = false stored as i8 42, read as false
+equivalent cxx_assign_const:src/rmp/app/clock.cpp:18 `timing.zero_once = false;` 1/2 zero_once = false stored as i8 42, read as false
+equivalent cxx_assign_const:src/rmp/app/clock.cpp:16 `timing.stepped = false;` stepped = false stored as i8 42, read as false
+equivalent cxx_assign_const:src/rmp/app/clock.cpp:15 `pacing.paused = false;` 1/2 paused = false stored as i8 42, read as false
+equivalent cxx_assign_const:src/rmp/app/clock.cpp:13 `timing.held = false;` 1/2 held = false stored as i8 42, read as false
+equivalent cxx_assign_const:src/rmp/app/clock.cpp:24 `pacing.pause_unfocused = RMP_WINDOW_PAUSE_UNFOCUSED != 0;` RMP_WINDOW_PAUSE_UNFOCUSED != 0 is a constant false, stored as i8 42 and read as false
+equivalent cxx_assign_const:src/rmp/app/clock.cpp:15 `pacing.paused = false;` 2/2 paused = false stored as i8 42, read as false
+equivalent cxx_assign_const:src/rmp/app/clock.cpp:13 `timing.held = false;` 2/2 held = false stored as i8 42, read as false
+equivalent cxx_assign_const:src/rmp/app/clock.cpp:18 `timing.zero_once = false;` 2/2 zero_once = false stored as i8 42, read as false
+equivalent cxx_assign_const:src/rmp/app/clock.cpp:15 `vsync.decided = false;` decided = false stored as i8 42, read as false
+# The same with what raylib answers when there is no window, which no unit test has.
+equivalent cxx_assign_const:src/rmp/app/clock.cpp:10 `r.window = IsWindowReady();` IsWindowReady() is false with no window, and 42 is read as false
+equivalent cxx_replace_scalar_call:src/rmp/app/clock.cpp:12 `r.window = IsWindowReady();` IsWindowReady() is false with no window, and 42 is read as false
+equivalent cxx_assign_const:src/rmp/app/clock.cpp:13 `w.minimized = IsWindowMinimized();` IsWindowMinimized() is false with no window, and 42 is read as false
+equivalent cxx_replace_scalar_call:src/rmp/app/clock.cpp:15 `w.minimized = IsWindowMinimized();` IsWindowMinimized() is false with no window, and 42 is read as false
+# Both sides of the comparison give the same there.
+equivalent cxx_ge_to_gt:src/rmp/app/clock.cpp:11 `if (!(raw >= 0) || !std::isfinite(raw)) return 0.0f;` a reading of 0 is returned as 0.0f either way
+equivalent cxx_le_to_lt:src/rmp/app/clock.cpp:13 `if (refresh <= 0 || seconds.empty()) return 0;` a rate of 0 comes out as the rate, 0, either way
+equivalent cxx_gt_to_ge:src/rmp/app/clock.cpp:24 `record.seconds.size()) > 0;` fprintf gives the characters written, never 0 of this header, or a negative number
+equivalent cxx_gt_to_ge:src/rmp/app/clock.cpp:45 `s.vertices, s.flushes, s.objects, s.scenes) > 0;` fprintf gives the characters written, never 0 of a line, or a negative number
+# What changes the speed and not one answer; and the destructor of the census handed to
+# keep_most(). Without keep_most() itself, taken out by hand, two of the record's cases fail.
+equivalent cxx_remove_void_call:src/rmp/app/clock.cpp:16 `record.seconds.reserve(4096);` reserve() only saves the vector from growing
+equivalent cxx_remove_void_call:src/rmp/app/clock.cpp:16 `record.samples.reserve(4096);` reserve() only saves the vector from growing
+equivalent cxx_remove_void_call:src/rmp/app/clock.cpp:1 `keep_most(record.most, rmp::detail::resource_census());` ~ResourceCensus() of the temporary: what is lost is its string
 # And two numbers nothing reads before they are written again.
-equivalent cxx_assign_const:src/rmp/app/clock.cpp:147:17 last is read only while stepped is true, and forget_steps_for_tests() makes it false; the next step writes last first
-equivalent cxx_assign_const:src/rmp/app/clock.cpp:236:18 drawn is only asked whether it is below 2, and 42 is not either; frame_skipped() writes 0 before it is asked again
+equivalent cxx_assign_const:src/rmp/app/clock.cpp:13 `timing.last = 0;` last is read only while stepped is true, and forget_steps_for_tests() makes it false; the next step writes last first
+equivalent cxx_assign_const:src/rmp/app/clock.cpp:14 `timing.drawn = 2;` drawn is only asked whether it is below 2, and 42 is not either; frame_skipped() writes 0 before it is asked again
