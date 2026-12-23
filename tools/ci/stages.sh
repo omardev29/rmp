@@ -4,8 +4,8 @@
 # scripts alone -- it reads an array, which POSIX sh has not (alpine.sh and
 # bsd_vm.sh do not source it).
 #
-# The script defines STAGES, each entry "all NAME" or "framework NAME", and a
-# function PREFIX_NAME for each, in that order; then
+# The script defines STAGES, each entry "all NAME", "framework NAME" or
+# "game NAME", and a function PREFIX_NAME for each, in that order; then
 #
 #   ci_stages PREFIX "$@"
 #
@@ -13,7 +13,8 @@
 # the framework's own -- the tests of tools a game does not have, the gates
 # over code a game does not write -- and a game skips it, saying so: what the
 # YAML used to say with `if: needs.config.outputs.framework == 'true'`, said
-# once and read from tools/rmp.py --mode. tests/rmp_test.py reads the list and
+# once and read from tools/rmp.py --mode. A `game` stage is the other way round:
+# what is asked of a player's code and of no other. tests/rmp_test.py reads the list and
 # the functions (script_stages()) to hold rmp test's stages to the CI job that
 # runs them.
 
@@ -59,6 +60,10 @@ ci_stages() {
     scope=$(ci_scope_of "$name")
     if [ "$scope" = framework ] && [ "$CI_MODE" != framework ]; then
       echo "  skip  $name: the framework's alone"
+      continue
+    fi
+    if [ "$scope" = game ] && [ "$CI_MODE" != game ]; then
+      echo "  skip  $name: a game's alone"
       continue
     fi
     "${prefix}_$name"

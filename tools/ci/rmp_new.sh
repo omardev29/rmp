@@ -33,7 +33,7 @@ cd "$GAME"
 [ "$(python3 tools/rmp.py --mode)" = game ] || ci_fail "the game says it is the framework"
 # The framework's own things stay behind. tests/rmp_test.py checks the whole
 # tree; these are the ones that would change what the game's CI does.
-for f in tests/configure_test.py examples CLAUDE.md .claude .clang-tidy \
+for f in tests/configure_test.py examples CLAUDE.md .claude tools/lint.sh \
          LICENSE tools/naming_check.sh .github/workflows/canary.yml \
          tests/deep.cmake tests/fuzz tests/property tests/mutation \
          thirdparty/rapidcheck .github/workflows/deep.yml tools/fuzz.sh \
@@ -114,6 +114,36 @@ mv "$SCRATCH/ci_game_tests" tests/game
 echo "PASS: a game's tests run when it has them, and nothing asks when it has none"
 
 # ---------------------------------------------------------------------------
+# The game's code read for mistakes, as its own CI asks: what rmp new writes
+# has none, by either tool, and one planted in it is found by both -- where a
+# mistake in the framework's part of the game is nobody's here.
+ci_stage "rmp analyze, in the game"
+bash tools/ci/lint.sh analyze
+mkdir -p src/objects
+cat > src/objects/planted.cpp <<'CPP'
+#include <raylib.h>
+int planted(int asked) {
+    int slots[3] = { 1, 2, 3 };
+    if (asked == 7) return slots[asked];
+    return asked;
+}
+CPP
+cp src/objects/planted.cpp src/rmp/app/planted.cpp
+OUT=$(bash tools/ci/lint.sh analyze 2>&1) && {
+  printf '%s\n' "$OUT"; ci_fail "rmp analyze passed an index past the end of an array"; }
+for said in 'src/objects/planted.cpp:4.*arrayIndexOutOfBounds' \
+            'src/objects/planted.cpp:4.*clang-analyzer-' \
+            'cppcheck and tidy found something in your code'; do
+  grep -q "$said" <<< "$OUT" || {
+    printf '%s\n' "$OUT"; ci_fail "rmp analyze did not say: $said"; }
+done
+if grep -q 'src/rmp/app/planted.cpp' <<< "$OUT"; then
+  printf '%s\n' "$OUT"; ci_fail "rmp analyze read the framework's part of the game"
+fi
+rm -r src/objects src/rmp/app/planted.cpp
+echo "PASS: rmp analyze reads the game's code, and nothing else"
+
+# ---------------------------------------------------------------------------
 # The way out of the framework, followed as documented: the recipe at the top
 # of examples/plain_c/src/main.c, read out of that file and run in a copy of
 # the game, then the game's own render check -- built, booted, its asset
@@ -124,6 +154,8 @@ EXAMPLE="$FRAMEWORK/examples/plain_c/src/main.c"
 RECIPE=$(sed -n 's|^//     \(rm src/main\.cpp .*\)$|\1|p' "$EXAMPLE")
 [ -n "$RECIPE" ] || ci_fail "no recipe at the top of $EXAMPLE"
 cp -r "$GAME" "$SCRATCH/ci_game_c"
+# Its builds are the other game's: CMake refuses a cache made in another folder.
+rm -rf "$SCRATCH/ci_game_c/build"
 (
   cd "$SCRATCH/ci_game_c"
   echo "  $RECIPE"
@@ -131,6 +163,8 @@ cp -r "$GAME" "$SCRATCH/ci_game_c"
   cp "$EXAMPLE" src/
   # The recipe takes tests/game/ with the scenes it tests.
   [ ! -e tests/game ] || ci_fail "the recipe left tests/game/ behind"
+  # C is read as C++ is, by the same step of its CI.
+  bash tools/ci/lint.sh analyze
   OUT=$(./rmp test render 2>&1) || { printf '%s\n' "$OUT"; ci_fail "rmp test render, in plain C"; }
   printf '%s\n' "$OUT" | tail -5
   # And its release: the example's main() moves into the executable's folder

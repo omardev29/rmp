@@ -183,6 +183,8 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── android_release_check.py # the release APK's compile commands: optimised, RMP_PRODUCTION_BUILD=1
 │   ├── *_check.sh            # the gates: versions, seam, portable, naming, headers, repo, workflows, licences
 │   ├── lint.sh               # clang-tidy over src/, tests/ and examples/ (rmp lint, and CI)
+│   ├── analyze.py            # clang-tidy over a game's own code (rmp analyze, and a game's CI)
+│   ├── game.clang-tidy       # what it asks: a game's .clang-tidy, which rmp new puts at its top
 │   ├── examples_build.sh     # builds and boots every example headless, with a screenshot each, and plays tests/e2e/
 │   ├── fuzz.sh               # the fuzz targets: build, replay (every input, or fail), run, merge
 │   ├── mutation.sh           # Mull and mutmut, one module at a time; mutation_report.py holds the floors
@@ -246,7 +248,8 @@ them with GCC and MSVC on each push, so they cannot quietly stop working.
 `rmp help <command>` explains one with examples. It is `tools/rmp.py`, one stdlib Python file,
 behind three launchers -- `rmp` (POSIX sh: bash, zsh, ksh, dash), `rmp.ps1` and `rmp.cmd` -- that
 only find a Python 3.11+ and hand it the arguments. In the framework it also has the maintainer's
-commands (`rmp lint`, `rmp example`) and every gate as a stage of `rmp test`.
+commands (`rmp lint`, `rmp example`) and every gate as a stage of `rmp test`; a game has
+`rmp analyze`, which reads its author's code and nothing of the framework's.
 
 ---
 

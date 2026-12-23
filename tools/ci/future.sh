@@ -192,7 +192,7 @@ web() {
 
 # The stages of `rmp test` that are Python and nothing else, and the
 # properties' Python half: what a Python other than the image's can be asked.
-PYTHON_STAGES="config pointers gates text text-tool configure rmp api binaries size perf-budget lifetimes proofs raylib-check"
+PYTHON_STAGES="config pointers gates text text-tool analyze-tool configure rmp api binaries size perf-budget lifetimes proofs raylib-check"
 
 # The Python suites on another CPython (Omar, 2026-12-12): the image is
 # Ubuntu 24.04's 3.12, `rmp` refuses anything before 3.11, and no other job ran

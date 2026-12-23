@@ -1384,12 +1384,24 @@ here so that nobody "fixes" one back.
   `tools/cppcheck_check.sh` turns off whole, each with its reason there. Two rules have no check, and are review
   questions: `const` on a by-value parameter in a definition (clang-tidy
   does not look at parameters), and `constexpr`/`consteval`/`constinit`
-  wherever possible. The game's own code is not held to any of it but
-  cppcheck: a game gets `.clang-format`, not this `.clang-tidy`, and
-  `rmp test cppcheck` over its own code alone (Omar, 2026-12-12) -- `src/`
-  but `src/rmp/`, `tests/game/` and the headers they reach, never
-  `include/rmp/` or `thirdparty/` -- failing on a finding as the framework's
-  does, required in its CI.
+  wherever possible. A game's own code is `rmp analyze`'s, next.
+- **`rmp analyze` reads a game's code, and nothing but a game's** (Omar,
+  2026-12-23). What is the player's and what is the framework's were asked for
+  with the same words -- `rmp test cppcheck` was both, `rmp lint` neither -- so
+  a game has one command for what is wrong in its code, and the framework keeps
+  its own: each refuses the other's project and names what is asked there. It
+  reads `src/` but `src/rmp/`, `include/` but `include/rmp/`, and `tests/game/`
+  (`is_the_games()` in `tools/analyze.py`, which the cppcheck script asks too),
+  with cppcheck and clang-tidy, clang's static analyzer in it; `all`, `tidy`,
+  `csa` or `cppcheck` says which. A finding fails, and one that is not a mistake
+  is said on its line. So `rmp test` says whether a game works and `rmp analyze`
+  whether its code is right, and a game's CI asks both.
+  - **It is all of clang-tidy**: every family the framework holds itself to, but
+    names -- a game's are its own -- and the framework's two CustomChecks. The
+    list is `tools/game.clang-tidy`, which `rmp new` puts at the top of the game
+    as `.clang-tidy`, the player's to change; `ChecksTest` holds it to ours.
+  - **Nothing dynamic is in it**: the sanitizers and valgrind are `[dev]
+    sanitize`. And no ESBMC, which proves what somebody wrote down to prove.
 - **What gives back a view says whose it is** (Omar, 2026-12-22). A function
   that returns a `std::string_view`, a `std::span`, a reference, a pointer or a
   `Ref` into an argument of its or into its own object carries

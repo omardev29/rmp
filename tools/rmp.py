@@ -1405,7 +1405,7 @@ STAGES = [
            ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "lifetime_check_test.py"])]),
     Stage("cppcheck", "cppcheck: no finding in our code, every suppression says why",
-          [("run", ["bash", "tools/cppcheck_check.sh"])], scope="both"),
+          [("run", ["bash", "tools/cppcheck_check.sh"])]),
     Stage("casts", "raylib calls no function through a pointer of another type",
           [("run", ["bash", "tools/function_cast_check.sh"])]),
     Stage("raylib-check", "[dev] check_raylib: each of raylib's own rules, broken",
@@ -1435,6 +1435,9 @@ STAGES = [
                     "yarn_tool_test.py"]),
            ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "ink_to_yarn_test.py"])]),
+    Stage("analyze-tool", "a game's rmp analyze: each mistake seen, and none of ours",
+          [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
+                    "analyze_test.py"])]),
     Stage("configure", "tools/configure.py, every rejection",
           [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "configure_test.py"])]),
@@ -2050,6 +2053,33 @@ def cmd_lint(ctx, args):
     ctx.run([ctx.bash(), "tools/lint.sh", what])
     if what == "fix":
         fmt(ctx, check=False)
+    return OK
+
+
+# What reads a game's code, in the order it is run: the quick one first.
+ANALYZERS = {
+    "cppcheck": ("cppcheck", lambda ctx: [ctx.bash(), "tools/cppcheck_check.sh"]),
+    "tidy": ("clang-tidy", lambda ctx: [ctx.python, "tools/analyze.py", "tidy"]),
+    "csa": ("clang-tidy", lambda ctx: [ctx.python, "tools/analyze.py", "csa"]),
+}
+
+
+def cmd_analyze(ctx, args):
+    """A game's own code, and never the framework's (Omar, 2026-12-23). Every part is
+    run, whatever the ones before it said."""
+    what = one_of(args, ("all", "tidy", "csa", "cppcheck"), "all")
+    parts = ["cppcheck", "tidy"] if what == "all" else [what]
+    lacks = [ANALYZERS[p][0] for p in parts if shutil.which(ANALYZERS[p][0]) is None]
+    if len(lacks) == len(parts):
+        raise Refused(f"{' and '.join(lacks)} {'is' if len(lacks) == 1 else 'are'} not installed, "
+                      "so nothing read your code. `rmp doctor` says how to get what is missing.")
+    found = []
+    for part in parts:
+        print(f"== {part} ==", flush=True)
+        if ctx.run(ANALYZERS[part][1](ctx), check=False).returncode != 0:
+            found.append(part)
+    if found:
+        raise Refused(f"{' and '.join(found)} found something in your code (above).")
     return OK
 
 
@@ -2861,7 +2891,7 @@ INCLUDE = (
     "tools/render_check.sh", "tools/shipped_check.sh", "tools/ship_resources.sh",
     "tools/versions_check.sh", "tools/cppcheck_check.sh", "tools/perf_check.py",
     "tools/dev_shell.sh",
-    "tools/raylib_check.py",
+    "tools/raylib_check.py", "tools/analyze.py",
     "tools/android_release_check.py", "tools/binary_check.py", "tools/build_noise.py",
     "tools/build_warnings.py",
     "tools/size_check.py", "tools/toml_check.py", "tools/vkms_display.py",
@@ -2874,7 +2904,7 @@ INCLUDE = (
 # The framework's MIT licence travels as a component of the game, where every
 # other one lives: its row in THIRD_PARTY_LICENSES.md puts it in LICENSES.txt.
 # Not a LICENSE at the root, which would make GitHub call every game MIT.
-RENAME = {"LICENSE": "thirdparty/rmp/LICENSE"}
+RENAME = {"LICENSE": "thirdparty/rmp/LICENSE", "tools/game.clang-tidy": ".clang-tidy"}
 
 GITLINKS = ("thirdparty/raylib-ios",)
 
@@ -2894,7 +2924,7 @@ NOT_YOURS = ("src/rmp/", "include/rmp/")
 FRAMEWORK_ONLY = {
     "tools/ci/rmp_new.sh": "CI's rmp_new job: what the framework's rmp new makes, checked; a game has no rmp new",
     "tools/ci/tidy.sh": "CI's tidy job: clang-tidy over the framework's sources, held to its "
-                        "lint debt; a game gets .clang-format, not .clang-tidy",
+                        "lint debt; a game's code is `rmp analyze`'s",
     "tools/ci/examples.sh": "CI's examples job: the framework's examples, built and booted",
     "tools/ci/e2e.sh": "CI's e2e job: the framework's examples played from tests/e2e/",
     "tools/ci/coverage.sh": "CI's coverage job: src/rmp against the framework's floors",
@@ -2906,7 +2936,8 @@ FRAMEWORK_ONLY = {
     "TECHNICAL.md": "the framework's notes for whoever maintains it",
     "CLAUDE.md": "the framework's instructions for an agent working on it",
     ".claude/": "the framework's agent skills",
-    ".clang-tidy": "the framework's lint rules, run by its own tidy job",
+    ".clang-tidy": "the framework's lint rules, run by its own tidy job; a game's are "
+                   "tools/game.clang-tidy",
     ".github/dependabot.yml": "bumps the framework's pins; a game takes them from the framework",
     ".github/pull_request_template.md": "the framework's pull-request checklist: its ladder, "
                                         "its gates and its labels",
@@ -3021,7 +3052,8 @@ def game_readme(name: str) -> str:
 A game made with [rmp]({FRAMEWORK_URL}).
 
     rmp run          build it and play it
-    rmp test         check it: the config, the boot, the pixels
+    rmp test         check that it works: the config, the boot, the pixels
+    rmp analyze      look for mistakes in your code, without running it
     rmp help         everything else
 
 What is yours:
@@ -3043,6 +3075,10 @@ Every .cpp under `src/` is built. The rest is `include/` for your headers,
 `tests/game/` holds the game's own tests, doctest cases built with `src/` and
 run with no window by `rmp test unit` and by CI; it starts with one for the
 main menu. Delete the folder and nothing asks for them.
+
+`rmp analyze` reads what you wrote, and nothing of the framework's, with
+clang-tidy, clang's static analyzer and cppcheck. What clang-tidy asks for is
+`.clang-tidy`: take out what you do not want to hear.
 """
 
 
@@ -4177,6 +4213,7 @@ def cmd_help(ctx_or_none, args):
         print(json.dumps({
             "commands": [{"name": name, "usage": c.usage, "summary": c.summary,
                           "sentence": c.sentence, "framework_only": c.framework_only,
+                          "game_only": c.game_only,
                           "examples": [{"line": line, "note": note} for line, note in c.examples]}
                          for name, c in COMMANDS.items()],
             "stages": [{"name": s.name, "summary": s.summary, "scope": s.scope,
@@ -4255,6 +4292,11 @@ PACKAGES = {
                "brew": "llvm", "pkg": "llvm", "winget": "LLVM.LLVM"},
     "clang-format": {"dnf": "clang-tools-extra", "pacman": "clang", "zypper": "clang-tools",
                      "pkg": "llvm", "winget": "LLVM.LLVM"},
+    "clang-tidy": {"dnf": "clang-tools-extra", "pacman": "clang", "zypper": "clang-tools",
+                   "apk": "clang-extra-tools", "brew": "llvm", "pkg": "llvm",
+                   "pkg_add": "clang-tools-extra", "pkgin": "clang-tools-extra",
+                   "winget": "LLVM.LLVM"},
+    "cppcheck": {"winget": "Cppcheck.Cppcheck"},
     "rsync": {"winget": None},
     # Linux and the BSDs that port it; never macOS's or Windows's.
     "valgrind": {"brew": None, "pkg_add": None, "pkgin": None, "winget": None},
@@ -4473,6 +4515,8 @@ def doctor_findings(system: str, session: Session, protocols: list[str]):
         tool("rr", ("rr",), "rr", "record a run and replay it in gdb, backwards too")
     tool("clangd", ("clangd",), "clangd", "completion and diagnostics in the editor")
     tool("clang-format", ("clang-format",), "clang-format", "rmp fmt")
+    tool("clang-tidy", ("clang-tidy",), "clang-tidy", "rmp analyze: mistakes in your code, read off it")
+    tool("cppcheck", ("cppcheck",), "cppcheck", "rmp analyze too: a second reader finds others")
     if not windows:
         both = shutil.which("rsync") and shutil.which("ssh")
         optional.append(Finding("rsync and ssh", bool(both),
@@ -4671,13 +4715,15 @@ def cmd_doctor(ctx, args):
 
 class Command:
     def __init__(self, usage, summary, sentence, examples, handler,
-                 framework_only=False, needs_project=True):
+                 framework_only=False, needs_project=True, game_only=False, instead=""):
         self.usage = usage
         self.summary = summary
         self.sentence = sentence
         self.examples = examples
         self.handler = handler
         self.framework_only = framework_only
+        self.game_only = game_only
+        self.instead = instead # where it is refused, what does the same there
         self.needs_project = needs_project
 
 
@@ -4921,7 +4967,22 @@ COMMANDS = {
         "Run clang-tidy over src/, tests/ and examples/; a warning tools/lint_debt.txt does not owe fails.",
         [("rmp lint", "report"),
          ("rmp lint fix", "apply what clang-tidy is sure of, then format")],
-        cmd_lint, framework_only=True),
+        cmd_lint, framework_only=True, instead="`rmp analyze` reads your game's code."),
+    "analyze": Command(
+        "analyze [all|tidy|csa|cppcheck]", "look for mistakes in your game's code, without running it",
+        "Read your game's own code -- src/, include/ and tests/game/ -- and say what is wrong "
+        "in it, at the line, without running it. The framework's code and the libraries under it "
+        "are not read: they are checked where they are made. With no word, or all, it is everything: "
+        "cppcheck, and clang-tidy with clang's static analyzer. csa is that analyzer alone, "
+        "which follows each path through a function. What clang-tidy asks for is .clang-tidy, "
+        "which is yours to change. A finding fails; one that is not a mistake is said on its "
+        "line, with why: // NOLINT(the-check): why, and // cppcheck-suppress the-id ; why.",
+        [("rmp analyze", "all of it"),
+         ("rmp analyze tidy", "clang-tidy, with the static analyzer in it"),
+         ("rmp analyze csa", "clang's static analyzer alone"),
+         ("rmp analyze cppcheck", "cppcheck alone, which takes seconds")],
+        cmd_analyze, game_only=True,
+        instead="Here `rmp lint`, `rmp test cppcheck` and `rmp test prove` read the code."),
     "example": Command(
         "example [name]", "build and run one example; no name lists them",
         "Build and run one example from examples/, by name or by path.",
@@ -4948,7 +5009,7 @@ def usage_text(mode: str) -> str:
         return [f"  {c.usage}", f"  {'':{width}} {c.summary}"]
 
     for c in COMMANDS.values():
-        if not c.framework_only:
+        if not c.framework_only and not (c.game_only and mode == "framework"):
             lines += entry(c)
     if mode == "framework":
         lines += ["", "framework only:"]
@@ -5042,9 +5103,11 @@ def main(argv: list[str], cwd: Path | None = None) -> int:
     if command != "help" and any(a in HELP_FLAGS for a in rest):
         print(page(command, mode))
         return OK
-    if spec.framework_only and mode != "framework":
+    if spec.framework_only and mode != "framework" or spec.game_only and mode == "framework":
+        theirs, here = ("a framework", "a game") if spec.framework_only else ("a game's", "the framework")
         where = f" ({root})" if root else ""
-        print(f"rmp: {command} is a framework command; this is a game{where}.", file=sys.stderr)
+        print(f"rmp: {command} is {theirs} command; this is {here}{where}."
+              + (f" {spec.instead}" if spec.instead else ""), file=sys.stderr)
         return USAGE
     if spec.needs_project and ctx is None:
         print(f"rmp: not inside a project (no {TOML} here or above {cwd}). "

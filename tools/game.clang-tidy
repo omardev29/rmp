@@ -1,0 +1,105 @@
+# .clang-tidy -- what `rmp analyze` asks of your code, and what an editor that runs
+# clangd says as you type. Yours to change: `-` and a check's name takes it out.
+# Every check: https://clang.llvm.org/extra/clang-tidy/checks/list.html
+#
+# These are the families the framework holds its own code to, whole, with clang's static
+# analyzer among them, but for two things that are nobody's business here: how you name
+# what you write, and the framework's own rule about pointers.
+#
+# What is not a mistake is said on its line, with the reason:
+#
+#     Enemy *next = nullptr; // NOLINT(some-check): the list owns it
+
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  performance-*,
+  portability-*,
+  misc-*,
+  modernize-*,
+  readability-*,
+  cppcoreguidelines-owning-memory,
+  cppcoreguidelines-no-malloc,
+  clang-diagnostic-shadow,
+  clang-diagnostic-dangling*,
+  clang-diagnostic-return-stack-address,
+  clang-diagnostic-experimental-lifetime-safety*,
+  clang-diagnostic-lifetime-safety*,
+
+  cppcoreguidelines-use-enum-class,
+  cppcoreguidelines-special-member-functions,
+  cppcoreguidelines-macro-usage,
+  google-explicit-constructor,
+  google-runtime-int,
+  google-runtime-float,
+  google-runtime-operator,
+  google-default-arguments,
+  google-build-using-namespace,
+  google-build-namespaces,
+  google-build-explicit-make-pair,
+  google-global-names-in-headers,
+
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-signed-bitwise,
+
+  -misc-non-private-member-variables-in-classes,
+  -misc-no-recursion,
+  -misc-include-cleaner,
+  -misc-explicit-constructor,
+  -misc-use-anonymous-namespace,
+  -misc-use-internal-linkage,
+
+  -modernize-use-trailing-return-type,
+  -modernize-use-nodiscard,
+  -modernize-macro-to-enum,
+  -modernize-use-designated-initializers,
+
+  -portability-avoid-pragma-once,
+  -performance-enum-size,
+  -readability-identifier-naming,
+  -readability-redundant-member-init,
+  -readability-trailing-comma,
+  -readability-use-std-min-max,
+  -readability-use-concise-preprocessor-directives,
+  -readability-identifier-length,
+  -readability-magic-numbers,
+  -readability-braces-around-statements,
+  -readability-implicit-bool-conversion,
+  -readability-function-cognitive-complexity,
+  -readability-uppercase-literal-suffix,
+  -readability-avoid-nested-conditional-operator,
+  -readability-math-missing-parentheses,
+
+# Out, and why:
+#
+#   readability-identifier-naming          your names are yours. With it back, its options say
+#                                          which: readability-identifier-naming.ClassCase...
+#   bugprone-easily-swappable-parameters   (x, y, width, height) is what a game is made of
+#   bugprone-narrowing-conversions         an int becomes a float in every line of raylib
+#   bugprone-signed-bitwise                raylib's flags are ints
+#   misc-non-private-member-variables      an object's position and speed are its public data
+#   misc-include-cleaner                   raylib comes with every rmp/ header, not from raylib.h
+#   misc-explicit-constructor              google-explicit-constructor by its other name
+#   readability-magic-numbers              it is a game
+#   readability-braces-around-statements,
+#   readability-trailing-comma             the formatter's business: `rmp fmt`
+#
+# and the rest ask for another spelling of code that is right.
+
+# Which headers is `rmp analyze`'s to say -- src/, include/ and tests/game/, never the
+# framework's -- so it hears about them all here.
+HeaderFilterRegex: '.*'
+WarningsAsErrors: ''
+FormatStyle: file
+ExtraArgs: ['-Wshadow']
+
+CheckOptions:
+  # A hook takes what the framework hands it, `float delta`, whether it needs it or not.
+  - { key: misc-unused-parameters.IgnoreVirtual, value: true }
+  # A class whose copy is deleted is not asked for its moves too, and one whose destructor
+  # is `= default` manages nothing.
+  - { key: cppcoreguidelines-special-member-functions.AllowMissingMoveFunctionsWhenCopyIsDeleted, value: true }
+  - { key: cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor, value: true }
+  - { key: cppcoreguidelines-special-member-functions.AllowImplicitlyDeletedCopyOrMove, value: true }

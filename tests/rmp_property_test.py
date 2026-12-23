@@ -872,7 +872,11 @@ class ManifestCopyTest(unittest.TestCase):
             self.assertEqual(copied, want)
             for path, mode in files:
                 if rmp.classify(path)[0] == "framework":
-                    self.assertNotIn(path, copied)
+                    # Not it, that is: a file made for games may come to its place, as
+                    # tools/game.clang-tidy does to .clang-tidy's.
+                    if path in copied:
+                        self.assertIn(path, [rmp.RENAME.get(p) for p, _m in files])
+                        self.assertNotEqual((target / path).read_text(), f"{path} {mode}\n")
                     continue
                 dest = rmp.RENAME.get(path, path)
                 self.assertEqual((target / dest).read_text(), f"{path} {mode}\n")

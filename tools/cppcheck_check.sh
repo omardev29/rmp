@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # cppcheck over src/rmp and the game's own code: the second static analyser,
-# beside clang-tidy's. In a game's copy (Omar, 2026-12-12) the game's own code
-# alone -- src/ and tests/game/, and the headers of include/ they reach -- and
-# never the framework's src/rmp, include/rmp or thirdparty/, which are not the
-# game's to fix.
+# beside clang-tidy's. In a game's copy, where it is a part of `rmp analyze`
+# (Omar, 2026-12-12 and 2026-12-23), the game's own code alone -- src/ and
+# tests/game/, and the headers of include/ they reach -- and never the
+# framework's src/rmp, include/rmp or thirdparty/, which are not the game's to
+# fix.
 #
 # It reads the code differently -- its own value-flow analysis, not clang's --
 # and on its first run here it found what clang-tidy had let through: a struct
@@ -141,21 +142,22 @@ else
   python3 - <<'PY' || exit 1
 import json
 import pathlib
+import sys
 root = pathlib.Path.cwd()
 framework = (root / "tests" / "configure_test.py").is_file()
+sys.path.insert(0, str(root / "tools"))
+from analyze import is_the_games
 
 
 def ours(entry: dict) -> bool:
-    """The game's own code -- src/ but src/rmp/, and tests/game/ -- and, in the
-    framework, src/rmp/ too."""
+    """The game's own code (analyze.py says which) and, in the framework,
+    src/rmp/ too."""
     path = pathlib.Path(entry.get("directory", root)) / entry["file"]
     try:
         name = path.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         return False
-    if name.startswith("src/rmp/"):
-        return framework
-    return name.startswith("src/") or name.startswith("tests/game/")
+    return is_the_games(name) or (framework and name.startswith("src/rmp/"))
 
 
 db = json.loads(pathlib.Path("build/lint/compile_commands.json").read_text())
@@ -171,7 +173,8 @@ for entry in db:
 if not kept:
     raise SystemExit("FAIL: build/lint/compile_commands.json has none of the game's own code")
 pathlib.Path("build/lint/cppcheck_commands.json").write_text(json.dumps(kept))
-print(f"  read  {len(kept)} file(s): " + ("src/rmp and " if framework else "")
+# A file in two programs -- the game, and its tests -- is two commands and one file.
+print(f"  read  {len({entry['file'] for entry in kept})} file(s): " + ("src/rmp and " if framework else "")
       + "the game's own src/ and tests/game/")
 PY
   cppcheck "${flags[@]}" --project=build/lint/cppcheck_commands.json \
