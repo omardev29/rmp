@@ -152,6 +152,9 @@ def main(argv: list[str]) -> int:
         print(f"  skip  {said}: the build image has one, and CI runs this")
         return 0
 
+    if include.resolve() == (REPO / "include").resolve():
+        pointer_check.write_the_config()
+
     # The compiler's flags are the warnings alone: -Wall would add others.
     def compiler(file: Path, headers: Path, major=clang_major(clang)) -> list[str]:
         return [clang, "-fsyntax-only", "-Wno-everything", "-Wdangling",

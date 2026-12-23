@@ -372,6 +372,14 @@ def read_ratchet(path: Path):
     return entries, problems
 
 
+def write_the_config() -> None:
+    """rmp/generated/config.h, which every public header includes, where the tree was
+    never configured: a gate asked for by its name in a new clone."""
+    if not (REPO / "include" / "rmp" / "generated" / "config.h").exists():
+        subprocess.run([sys.executable, str(REPO / "tools" / "configure.py")],
+                       capture_output=True, cwd=REPO, check=False)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--include", type=Path, default=REPO / "include",
@@ -389,9 +397,8 @@ def main(argv=None) -> int:
 
     include = args.include.resolve()
     real = include == (REPO / "include").resolve()
-    if real and not (include / "rmp" / "generated" / "config.h").exists():
-        subprocess.run([sys.executable, str(REPO / "tools" / "configure.py")],
-                       capture_output=True, cwd=REPO, check=False)
+    if real:
+        write_the_config()
     includes = [str(REPO / i) for i in INCLUDES] if real else [str(include)]
     headers = sorted(include.glob("rmp/*.h"))
     if not headers:

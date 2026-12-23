@@ -70,6 +70,7 @@ class SamplesTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.major = check.clang_major(CLANG)
+        check.pointer_check.write_the_config()  # what the copies below are copied from
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="rmp-lifetimes-")
