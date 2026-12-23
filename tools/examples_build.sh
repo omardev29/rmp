@@ -93,7 +93,7 @@ if command -v timeout >/dev/null 2>&1; then
   E2E_LIMIT="timeout 600"
 fi
 
-# [dev] sanitize = ["valgrind"] (Omar, 2026-12-11): every example boots under
+# [dev] sanitize = ["valgrind"]: every example boots under
 # valgrind's memcheck -- the options are tools/rmp.py's VALGRIND -- and a leak,
 # or a read or write past a block, is its exit status, 99. Not the e2e half:
 # a script's thousands of frames would take hours.

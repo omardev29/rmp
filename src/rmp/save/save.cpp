@@ -121,7 +121,7 @@ const char *unsavable(const Value &v, int depth) {
     if (container && depth >= MAX_DEPTH)
         return "it is nested deeper than rmp::save reads back";
     // JSON has no NaN and no infinity, and a save holds only what it can give
-    // back (Omar, 2026-10-10): written as null, a NaN read back as nothing,
+    // back: written as null, a NaN read back as nothing,
     // and the file no longer said what the game had saved.
     if (v.type() == Value::Type::NUMBER &&
         !std::isfinite(rmp::detail::ValueAccess::number(v))) {

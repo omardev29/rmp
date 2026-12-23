@@ -239,7 +239,7 @@ class HelpTest(unittest.TestCase):
 
 
 class AnalyzeTest(unittest.TestCase):
-    """`rmp analyze` is a game's and reads the player's code alone (Omar, 2026-12-23): here,
+    """`rmp analyze` is a game's and reads the player's code alone: here,
     which part is run and what is made of it, with stand-ins for the parts. What each reads
     is tests/analyze_test.py's and CppcheckCheckTest's."""
 
@@ -284,7 +284,7 @@ class AnalyzeTest(unittest.TestCase):
                 self.analyze(*args)
 
     def test_esbmc_is_asked_for_by_its_name(self):
-        """It proves what the author claims, so it is in no `all` (Omar, 2026-12-23), and
+        """It proves what the author claims, so it is in no `all`, and
         what follows it is the proofs that are asked for."""
         for args, asked in ((("esbmc",), "tools/prove.py"),
                             (("esbmc", "damage", "bag"), "tools/prove.py damage bag")):
@@ -524,7 +524,7 @@ class DoctorTest(unittest.TestCase):
     def test_valgrind_and_rr_are_offered_where_they_run(self):
         """valgrind, for [dev] sanitize = ["valgrind"], on Linux and FreeBSD;
         rr, to record a run and replay it, on Linux only, and never in the
-        image (Omar, 2026-12-11). Each found is green with its version."""
+        image. Each found is green with its version."""
         self.a_machine_that_builds()
         code, out, _ = self.doctor()
         self.assertEqual(code, rmp.OK, out)
@@ -1653,7 +1653,7 @@ class SmokeStepTest(unittest.TestCase):
     def test_a_mistake_the_framework_reported_fails_the_smoke(self):
         """RAY_TEST_REPORTS=<n> is how many of the game's mistakes the
         framework said once (RMP_REPORT_ONCE), printed after the last frame.
-        In a game as in the framework, 0 or a failure (Omar, 2026-10-11) --
+        In a game as in the framework, 0 or a failure --
         and a run that printed no count proves nothing, so it fails too."""
         clean = self.BOOTED.replace("INFO: RAY_TEST_REPORTS=0\n", "")
         warning = 'WARNING: UI: rmp::ui::button("Pause") outside begin()/end()\n'
@@ -1711,7 +1711,7 @@ class SmokeStepTest(unittest.TestCase):
         self.assertEqual(rmp.sanitizer_report(self.BOOTED), "")
 
 class RunRrTest(unittest.TestCase):
-    """`rmp run [rr] [release]` (Omar, 2026-12-12): debug by default, the
+    """`rmp run [rr] [release]`: debug by default, the
     release a player gets with `release`, and with `rr` the run recorded by
     rr into build/rr/ -- an optional tool of the developer's, never in the
     image or CI, so these stand in for it."""
@@ -1804,7 +1804,7 @@ class RunRrTest(unittest.TestCase):
 
 
 class RunPerfTest(unittest.TestCase):
-    """`rmp run perf` (Omar, 2026-12-19): the game's release, played as the
+    """`rmp run perf`: the game's release, played as the
     .toml says, and how long its frames took when it ends -- from the file
     the framework's frame record writes (RMP_PERF_FRAMES) and the renderer
     raylib names in the log."""
@@ -2209,7 +2209,7 @@ class RunPerfTest(unittest.TestCase):
 
 
 class ValgrindRunTest(unittest.TestCase):
-    """[dev] sanitize = ["valgrind"] (Omar, 2026-12-11): every Debug program
+    """[dev] sanitize = ["valgrind"]: every Debug program
     rmp starts -- the game, the smoke run, the unit tests -- goes under
     memcheck, and a leak or a bad read or write is its exit status, 99."""
 
@@ -2309,7 +2309,7 @@ class ValgrindRunTest(unittest.TestCase):
 
 
 class DoctorReportTest(unittest.TestCase):
-    """`rmp doctor report` (Omar, 2026-12-11): one run of the game's debug
+    """`rmp doctor report`: one run of the game's debug
     build, written to one file with what explains how it went -- for a machine
     nobody here can reach, a classroom's WSL where the leaks and the flicker
     were seen together."""
@@ -3219,7 +3219,7 @@ class GitRepo:
 
 
 class DeployHereTest(unittest.TestCase):
-    """`rmp deploy VERSION --local` and `--ssh` (Omar, 2026-12-08): every
+    """`rmp deploy VERSION --local` and `--ssh`: every
     package this machine can make, a SHA256SUMS beside them, a reason for each
     one it cannot make, a tag here and nothing pushed -- and with --ssh, the
     folder copied to the game's own server first, with a key that is never
@@ -3779,7 +3779,7 @@ class DeployHereTest(unittest.TestCase):
 
 class RiseOnPrivateRepoTest(unittest.TestCase):
     """[ci] riscv64 = "rise" on a private repository is said at `rmp deploy`,
-    never refused (Omar, 2026-11-15): RISE lends its boards to open source, and
+    never refused: RISE lends its boards to open source, and
     a private game's job may wait a day before the cross build ships."""
 
     def test_a_github_remote_is_read_in_every_spelling_git_takes(self):
@@ -4713,7 +4713,7 @@ class FrameworkNameAgreesTest(unittest.TestCase):
     """The framework's repository is named in a few places that must agree --
     FRAMEWORK_URL, the installers' clone URL, the README's badge and every
     workflow guard that keeps a job to this repository. When the repository
-    was renamed from raylib_multiplatform to rmp (Omar, 2026-12-08), a guard
+    was renamed from raylib_multiplatform to rmp, a guard
     left on the old name would have made the canary and the nightly campaign
     skip, every week, in silence."""
 
@@ -4786,7 +4786,7 @@ class CanaryTriageTest(unittest.TestCase):
 
 
 class FutureCanaryTest(unittest.TestCase):
-    """canary.yml's future jobs (Omar, 2026-12-08): the framework built each
+    """canary.yml's future jobs: the framework built each
     week with the newest toolchains -- the newest distributions' compilers,
     the newest Windows and macOS runners with Visual Studio, LLVM, MSYS2 and
     Xcode, the newest emsdk, the newest CMake, the newest Python with every
@@ -4948,7 +4948,7 @@ class FutureCanaryTest(unittest.TestCase):
             self.assertNotIn(job, self.canary["jobs"]["triage"]["needs"])
 
     def test_python_from_rmps_floor_to_the_next_one(self):
-        """future-python (Omar, 2026-12-12): the Python suites on every CPython
+        """future-python: the Python suites on every CPython
         from the one `rmp` refuses below to the next one in pre-release, in the
         pinned image -- and every stage of `rmp test` that is Python through
         and through, so a new one is not left on 3.12 alone."""
@@ -5217,7 +5217,7 @@ class StagesAgreeWithLintTest(unittest.TestCase):
     # The stages no CI job runs, each with why.
     NOT_A_CHECK = {"render-update": "a recording of the golden hash, not a check",
                    "e2e-update": "a recording of the e2e goldens, not a check",
-                   # Omar, 2026-12-19: this machine's frame times, on its GPU
+                   # This machine's frame times, on its GPU
                    # when it has one -- a report, not a check. The budget is
                    # the perf job's, `rmp ci perf GROUP` (tools/ci/perf.sh),
                    # eight runners on the software renderer.
@@ -5855,7 +5855,7 @@ def rmp_tracked_files():
 class ClangdConfigTest(unittest.TestCase):
     """.clangd keeps clangd quiet in the framework's code and nowhere else: a
     game's own files are diagnosed, include/rmp/, src/rmp/ and what is
-    vendored are not (Omar, 2026-11-21)."""
+    vendored are not."""
 
     TEXT = (REPO / ".clangd").read_text(encoding="utf-8")
 
@@ -6254,7 +6254,7 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(found, 4)
 
     def test_every_tool_and_workflow_speaks_english(self):
-        """Talk to Omar in Spanish; code, comments and messages are English --
+        """Code, comments and messages are English --
         and a game's author reads these. `rmp`, render_check.sh and the
         workflows a game runs printed the Spanish for "FAIL:", and once those
         spoke English the framework's own gates and workflows still did:
@@ -6445,10 +6445,10 @@ class NewTest(unittest.TestCase):
         self.assertIs(base["dev"]["check_raylib"], True)
         self.assertIs(mine["dev"]["check_raylib"], False)
         # RISE needs its GitHub App on the repository; a game starts on the
-        # cross build, the framework on RISE (Omar, 2026-11-14).
+        # cross build, the framework on RISE.
         self.assertEqual(base["ci"]["riscv64"], "rise")
         self.assertEqual(mine["ci"]["riscv64"], "cross")
-        # Omar, 2026-10-10: a new game letterboxes, like the framework.
+        # A new game letterboxes, like the framework.
         self.assertEqual(base["window"]["stretch"], "letterbox")
         self.assertEqual(mine["window"]["stretch"], "letterbox")
         for table in ("project", "window", "android", "ios", "resources", "dev", "ci"):
@@ -8412,7 +8412,7 @@ class UpdateTest(unittest.TestCase):
     # --- conflicts ------------------------------------------------------------
 
     def test_one_conflict_and_nothing_is_updated(self):
-        """Omar, 2026-12-22: the file is named, with the lines of each side."""
+        """The file is named, with the lines of each side."""
         game = self.game()
         self.change(game, {"CMakeLists.txt": numbered("cmake", l5="mine", l6="mine too",
                                                       l25="mine")})
@@ -9380,7 +9380,7 @@ def fake_dev(root: Path, cards=("card0", "card1"), events=12) -> Path:
 
 
 class SessionTest(unittest.TestCase):
-    """Desktop or DRM/KMS: Omar's rule (2026-10-11) -- a console when
+    """Desktop or DRM/KMS: a console when
     XDG_SESSION_TYPE=tty, or with no DISPLAY and no WAYLAND_DISPLAY on a
     virtual console; never over SSH; RMP_DRM=1 or 0 whatever else is true --
     over every combination of what decides it. Seen red with each rule taken
@@ -9462,7 +9462,7 @@ class SessionTest(unittest.TestCase):
     def test_the_sessions_people_have(self):
         S = rmp.session_of
         tty = {"XDG_SESSION_TYPE": "tty"}
-        # Omar at Ctrl+Alt+F3, logged in by logind.
+        # Somebody at Ctrl+Alt+F3, logged in by logind.
         got = S(dict(tty, TERM="linux"), "Linux", "/dev/tty3")
         self.assertTrue(got.drm)
         self.assertEqual(got.why, "XDG_SESSION_TYPE=tty")

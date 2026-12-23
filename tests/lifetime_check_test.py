@@ -37,7 +37,7 @@ CLANG = os.environ.get("CLANG", "clang++")
 
 class FlagsByVersionTest(unittest.TestCase):
     """The compiler's version is read first, and it is asked only about what a
-    compiler of that version has (Omar, 2026-12-22)."""
+    compiler of that version has."""
 
     def test_each_version_gets_its_own_flags(self):
         self.assertEqual(lint_debt.lifetime_flags(0), [])
@@ -53,7 +53,7 @@ class FlagsByVersionTest(unittest.TestCase):
     def test_the_build_asks_for_the_same(self):
         """CMakeLists.txt has the flags a second time, in CMake's own words."""
         text = (REPO / "CMakeLists.txt").read_text()
-        block = text[text.index("# Lifetimes (Omar"):text.index("function(rmp_apply_warnings")]
+        block = text[text.index("# Lifetimes: every warning"):text.index("function(rmp_apply_warnings")]
         for major in (22, 23):
             with self.subTest(clang=major):
                 self.assertRegex(

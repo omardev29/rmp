@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CI's bits32 job, the framework's alone: every test as a 32-bit program, which
-# is what the web and armv7 Android are (Omar, 2026-12-22; tools/bits32_check.sh
+# is what the web and armv7 Android are (tools/bits32_check.sh
 # says the rest). A release waits for it.
 #
 #   rmp ci bits32    in the build image (tools/dev_shell.sh ./rmp ci bits32)

@@ -1431,7 +1431,7 @@ class FindingTest(unittest.TestCase):
                                "e2e::readable_type")
 
     def test_a_memcheck_report_is_what_it_found_and_our_top_frames(self):
-        """[dev] sanitize = ["valgrind"], each night (Omar, 2026-12-11): a leak
+        """[dev] sanitize = ["valgrind"], each night: a leak
         or a bad read is one issue whatever the addresses, the loss record's
         number and the bytes; the allocator on top is not a frame of ours."""
         log = ("==9== Memcheck, a memory error detector\n"
@@ -1455,7 +1455,7 @@ class FindingTest(unittest.TestCase):
         self.assertIn("definitely lost", self.finding.excerpt("noise\n" * 200 + log))
 
     def test_a_tsan_report_is_its_kind_and_our_top_frames(self):
-        """[dev] sanitize = ["thread"], each night (Omar, 2026-12-12): a race is
+        """[dev] sanitize = ["thread"], each night: a race is
         one issue whatever the pid, the addresses and the thread numbers."""
         log = ("==================\n"
                "WARNING: ThreadSanitizer: data race (pid=4242)\n"
@@ -1660,8 +1660,8 @@ def throws(root: Path) -> list[str]:
 
 
 class ExceptionsStayInTheTestsTest(unittest.TestCase):
-    """RapidCheck's RC_ASSERT throws, and Omar allowed that in the test
-    binaries and nowhere else (2026-10-10): the framework never throws."""
+    """RapidCheck's RC_ASSERT throws, and that is allowed in the test
+    binaries and nowhere else: the framework never throws."""
 
     def test_the_framework_never_throws(self):
         self.assertEqual(throws(REPO), [])

@@ -205,7 +205,7 @@ void collide_behaviors(Object &object, Object &other);
 using PassEnded = void (*)(Object &);
 void on_pass_ended(PassEnded hook);
 
-// A Spawner's budget while its on_spawn runs (Omar, 2026-12-12, issue #92):
+// A Spawner's budget while its on_spawn runs (issue #92):
 // `left` more objects `scene` may spawn. Past it, Scene::spawn() hands back
 // an inert object -- never added, drawn or updated, its _ready() never run,
 // alive() false, freed with the frame -- that the callback can still write

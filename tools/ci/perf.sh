@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # CI's perf job, the framework's alone: one group of the performance suite
-# (tools/perf_check.py; Omar, 2026-12-17) -- what the framework costs over plain
+# (tools/perf_check.py) -- what the framework costs over plain
 # raylib, case by case, against tools/perf_budget.txt. Eight runners play the
 # eight groups side by side. `rmp test perf` only reports this machine's
-# frame times, on its GPU when it has one (Omar, 2026-12-19): the budget is
+# frame times, on its GPU when it has one: the budget is
 # here alone.
 #
 #   rmp ci perf GROUP    in the build image (tools/dev_shell.sh ./rmp ci perf 3)

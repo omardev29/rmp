@@ -245,7 +245,7 @@ valgrind_run() {
   fi
 }
 
-# ThreadSanitizer (Omar, 2026-12-12): the races between the game's thread and
+# ThreadSanitizer: the races between the game's thread and
 # the audio thread miniaudio runs our callbacks on, every night. The image's
 # clang 18 maps TSan's shadow where a kernel with more than 28 bits of mmap
 # randomness -- GitHub's runners -- puts libraries, and dies with "unexpected

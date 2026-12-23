@@ -1,6 +1,7 @@
 <!--
-Every section is filled in, or says why it does not apply. This text is what
-Omar reads before the diff: write what happened, not what should have.
+Every section is filled in, or says why it does not apply. This text is read
+before the diff: write what happened, not what should have. No name and no date
+beside a rule or a decision, here or in the code.
 CLAUDE.md, "How an agent works here", is the process; this is its record.
 -->
 
@@ -53,7 +54,8 @@ a run you did not wait for. "Nothing" only when it is true.
 - [ ] `rmp test fuzz` passes -- when a parser changed.
 - [ ] `rmp test coverage` passes in the pinned image -- when `src/rmp` changed; a new file has its floor line.
 - [ ] The docs say what the code now does: when a page of rmp-docs describes what changed, rmp-docs changes with it and its `FRAMEWORK_REF` names this commit.
-- [ ] An API change -- any change to `include/`, a key or a default of the `.toml` -- is labelled `api-change` by the `api` job and waits for Omar's `api-approved`. The author never adds or removes that label.
+- [ ] An API change -- any change to `include/`, a key or a default of the `.toml` -- is labelled `api-change` by the `api` job and waits for the owner's `api-approved`. The author never adds or removes that label.
 - [ ] No gate was weakened to get green: no floor lowered, no ratchet list grown, no test skipped or deleted, no tolerance added.
 - [ ] No secret anywhere: not in the `.toml`, a workflow, a log or this text.
-- [ ] Commits are plain, in Omar's name: no `Co-Authored-By`, no trailers.
+- [ ] Commits are plain: no `Co-Authored-By`, no trailers.
+- [ ] Nothing says who set a rule, or when: not the code, not a commit, not this text.

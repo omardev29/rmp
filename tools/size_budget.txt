@@ -12,7 +12,7 @@
 #   packed    bytes of the copy that ships, after UPX, for a target [upx] packs;
 #             - where UPX does not apply
 #
-# THE RULE (Omar, 2026-10-11). Each number is the size measured on the commit
+# THE RULE. Each number is the size measured on the commit
 # its comment names. Within 1.5% of it, either way, a binary passes in
 # silence. Past that it still passes, with a warning that names the new
 # number -- on the run's summary page as well as in its log -- and past 10% it

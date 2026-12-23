@@ -213,8 +213,8 @@ jobs:
           if-no-files-found: ignore
 
   # Every definite and indirect leak, and every invalid read or write, in a
-  # build with no sanitizer: memcheck sees what ASan's build cannot be (Omar,
-  # 2026-12-11). An hour's ceiling: the unit tests take about 2.5 minutes
+  # build with no sanitizer: memcheck sees what ASan's build cannot be.
+  # An hour's ceiling: the unit tests take about 2.5 minutes
   # under it and the examples' boots under one, after a build of its own.
   valgrind:
     needs: plan
@@ -244,7 +244,7 @@ jobs:
           if-no-files-found: ignore
 
   # The races between the game's thread and the audio thread, under
-  # ThreadSanitizer (Omar, 2026-12-12). The image's clang 18 needs ASLR off on
+  # ThreadSanitizer. The image's clang 18 needs ASLR off on
   # this kernel, which `setarch -R` gives the run alone -- and a container's
   # default seccomp refuses the personality() call it makes, so this one job
   # asks for it unconfined.

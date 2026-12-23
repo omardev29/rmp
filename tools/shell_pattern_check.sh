@@ -20,7 +20,7 @@
 #   A || { C; exit 1; }               the guard -- no `&&`, so it is not this
 #   A; rc=$?                          when you want the status, keep the status
 #
-# THE SECOND PATTERN (Omar, 2026-12-10): under `set -o pipefail` a pipeline's
+# THE SECOND PATTERN: under `set -o pipefail` a pipeline's
 # status is the last command that failed in it, and a reader that stops early
 # makes the writer fail. `grep -q` exits at its first match and `head -1` after
 # its first line; the command still writing into the pipe dies of SIGPIPE, the

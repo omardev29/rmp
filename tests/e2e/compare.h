@@ -2,7 +2,7 @@
 // ---------------------------------------------------------------------------
 // A frame the game drew, against the golden PNG it has to match.
 //
-// EXACT, by default and by decision (Omar, 2026-10-11). The goldens are drawn
+// EXACT, by default and by decision. The goldens are drawn
 // by raylib's software renderer inside the pinned build image, with a fixed
 // step and a fixed seed, so the same script gives the same bytes; a
 // tolerance would only be somewhere for a real change to hide. compare()

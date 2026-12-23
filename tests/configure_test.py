@@ -840,7 +840,7 @@ class ConfigureValidateTest(unittest.TestCase):
         self.assertEqual(cfgmod.ALLOWED_ITEMS["linux.protocol"](), ["x11", "wayland"])
 
     def test_the_retired_wayland_key_says_what_to_write(self):
-        """[linux] wayland became [linux] protocol (Omar, 2026-12-08): a game
+        """[linux] wayland became [linux] protocol: a game
         written before the change is told the new spelling of what it said,
         on the line that says it, instead of "unknown key"."""
         import tempfile
@@ -1100,7 +1100,7 @@ class ReleaseHardeningTest(unittest.TestCase):
         self.assertIn("-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST", command)
 
     def test_the_games_game_cmake_reaches_the_game_and_its_tests(self):
-        """game.cmake (Omar, 2026-12-20 and 2026-12-21), read last: rmp_game_link()
+        """game.cmake, read last: rmp_game_link()
         links the game and game_test, and RMP_GAME_TARGET is the game."""
         name = cfgmod.load_config()["project"]["name"]
         self.assertIn("libuser_probe.a", self.link_line(name))
@@ -1122,14 +1122,13 @@ class ReleaseHardeningTest(unittest.TestCase):
 
     def test_pie_is_on_and_says_what_it_costs(self):
         """+5.5% on linux-x64-glibc, over the 3% a release flag may cost, and on
-        all the same: Omar's decision of 2026-10-10, written next to the
-        number. The game is linked -pie and every object it is made of is
-        position-independent, or the link would refuse them: -fPIE for the
+        all the same, with the reason written next to the number. The game is
+        linked -pie and every object it is made of is position-independent, or the link would refuse them: -fPIE for the
         game's own files, -fPIC for the libraries it links (rmp, raylib),
         which is what CMake gives a static library and is as good."""
         cmake = (REPO / "CMakeLists.txt").read_text()
         self.assertRegex(cmake, r'option\(RMP_RELEASE_PIE "[^"]*\+5\.5%[^"]*" ON\)')
-        self.assertIn("ADOPTED over the 3% rule, by\n#       Omar's decision", cmake)
+        self.assertIn("ADOPTED over the 3% rule:\n#       without it the executable", cmake)
         self.assertIn("-pie", self.link_line(cfgmod.load_config()["project"]["name"]).split())
         for unit, flag in (("src/main.cpp", "-fPIE"), ("src/rmp/app/app.cpp", "-fPIE"),
                            ("src/rmp/scene/scene.cpp", "-fPIC"),
@@ -1146,7 +1145,7 @@ class UpxThatCannotBeHadTest(unittest.TestCase):
     """Outside the build image, tools/upx_pack.sh fetches the pinned UPX when
     the machine has none. When it cannot -- no curl, no network or the release
     gone, a file that is not the pinned one -- the binary ships unpacked and the
-    script says so and exits 0 (Omar, 2026-12-08): packing is an optimisation,
+    script says so and exits 0: packing is an optimisation,
     and a package years from now must not die for it. Seen red before the
     change: `set -e` ended the script at curl's failure, and the package with
     it. Inside the image a missing pinned UPX still fails: that is drift."""
@@ -1249,8 +1248,8 @@ class UpxThatCannotBeHadTest(unittest.TestCase):
 
 class BuildNoiseTest(unittest.TestCase):
     """tools/build_noise.py: a dependency's warning is hidden at the link and
-    refused in CI's logs; ours, and every error, are shown (Omar,
-    2026-12-08). The lines below are what CI printed: zig building its own
+    refused in CI's logs; ours, and every error, are shown.
+    The lines below are what CI printed: zig building its own
     libc++ on the Linux job, GCC's link-time optimisation re-optimising
     raylib's stb_image on the Windows job, MSVC instantiating an
     std::optional<float> from an example's int, and zig's own definition of
@@ -1759,8 +1758,8 @@ class TomlCheckTest(unittest.TestCase):
 
 class WarningsZipTest(unittest.TestCase):
     """CI zips what every target's build left out to get built -- a .txt per
-    target -- and names on the run's page each target that degraded (Omar,
-    2026-12-08). The lines come from cmake/degraded.cmake and
+    target -- and names on the run's page each target that degraded.
+    The lines come from cmake/degraded.cmake and
     tools/upx_pack.sh; every job that ships a target uploads them as
     `warnings-<target>`; ci.yml's `warnings` job hands them to
     tools/build_warnings.py. Seen red: with the upload left out of the musl job,
@@ -1955,7 +1954,7 @@ class WarningsZipTest(unittest.TestCase):
 class ReleaseDegradesTest(unittest.TestCase):
     """A release on a toolchain that refuses a hardening flag, or cannot do
     link-time optimisation, is still built: without the flag and without LTO,
-    and a WARNING says what each one takes away (Omar, 2026-12-08). Configured
+    and a WARNING says what each one takes away. Configured
     here through a compiler wrapper that refuses -fstack-clash-protection and
     every -flto, the way a compiler from before them -- or a gcc without its LTO
     plugin -- does. Seen red before the change: CMP0069 stopped the configure
@@ -2294,9 +2293,9 @@ class UpxDefaultIsWhatCiStartsTest(unittest.TestCase):
     job starts -- the .toml says so, and this holds it to the workflows: a job
     that unzips <target>-build.zip and starts what is in it, on a machine of
     its own architecture. linux-riscv64-glibc's archive is started too, on a
-    RISC-V board and under QEMU, but never packed (Omar, 2026-11-15): UPX
+    RISC-V board and under QEMU, but never packed: UPX
     5.2.0's riscv64 stub dies on every kernel before 6.3, and UPX_REFUSED says
-    so -- it is packed only when a game names it (Omar, 2026-11-15)."""
+    so -- it is packed only when a game names it."""
 
     # Started from the archive, but emulated: target -> the emulator.
     EMULATED = {"linux-riscv64-glibc": "qemu-riscv64-static"}
@@ -2361,7 +2360,7 @@ class UpxDefaultIsWhatCiStartsTest(unittest.TestCase):
     def test_riscv64_is_started_on_a_board_and_under_qemu_and_packed_only_by_name(self):
         """Both of its jobs start its archive -- the board's natively, the
         fallback under the emulator -- and UPX packs it only when a game names
-        it: never by default, never by a group (Omar, 2026-11-15)."""
+        it: never by default, never by a group."""
         native, emulated = self.started_by_the_linux_jobs()
         for target, emulator in self.EMULATED.items():
             with self.subTest(target=target):
@@ -2377,7 +2376,7 @@ class UpxDefaultIsWhatCiStartsTest(unittest.TestCase):
                     self.assertNotIn(target, members, group)
         section = toml_section("upx")
         para = " ".join(section.replace("#", " ").split())
-        self.assertIn("LINUX-RISCV64-GLIBC IS PACKED ONLY WHEN NAMED (Omar, 2026-11-15)", para)
+        self.assertIn("LINUX-RISCV64-GLIBC IS PACKED ONLY WHEN NAMED", para)
         self.assertIn("memfd_create(MFD_EXEC) is EINVAL", para)
         self.assertIn("licence exception covers only the unmodified one", para)
 
@@ -2919,8 +2918,7 @@ class NoDockerHubImageTest(unittest.TestCase):
     # was written, the two Docker Hub pulls in musl-x64-run were the only ones
     # in .github/workflows/, and that job has an image of its own now.
     _FUTURE = ("the canary's future job tests what the newest distributions ship this "
-               "week, so it pulls them where they are published: the one exemption, "
-               "Omar, 2026-12-08")
+               "week, so it pulls them where they are published: the one exemption")
     ALLOWED: dict[tuple[str, str], str] = {
         ("canary.yml", "${{ matrix.image }}"): _FUTURE,
         ("canary.yml", "registry.fedoraproject.org/fedora:rawhide"): _FUTURE,
@@ -3473,7 +3471,7 @@ class ConfigureRaylibFlagsTest(unittest.TestCase):
 
 
 class RaylibBatchTest(unittest.TestCase):
-    """[raylib.batch] (Omar, 2026-12-20): rlgl's default render batch, handed
+    """[raylib.batch]: rlgl's default render batch, handed
     to raylib as its RL_DEFAULT_BATCH_* defines -- only the ones that differ
     from raylib's own -- and refused, at its line, where rlgl cannot hold it."""
 
@@ -3959,7 +3957,7 @@ class ConfigureDialogueTest(unittest.TestCase):
 
 
 class ConfigureWebThreadsTest(unittest.TestCase):
-    """[web] threads (Omar, 2026-12-21): a switch, off by default, that builds
+    """[web] threads: a switch, off by default, that builds
     the whole web module with Emscripten's -pthread -- every wrong value
     refused, the switch handed to CMake, and CMake putting -pthread on every
     target, raylib's included, before raylib is added."""
@@ -4006,7 +4004,7 @@ class ConfigureWebThreadsTest(unittest.TestCase):
 
 
 class ConfigureEcsTest(unittest.TestCase):
-    """[ecs] flecs (Omar, 2026-12-20): a switch, off by default, that compiles
+    """[ecs] flecs: a switch, off by default, that compiles
     Flecs into the game -- every wrong value refused, and what it writes for
     CMake, raymob and the iOS project."""
 
@@ -4161,7 +4159,7 @@ class ConfigureEcsTest(unittest.TestCase):
 
 
 class GameCmakeTest(unittest.TestCase):
-    """game.cmake (Omar, 2026-12-20; at the project's root, beside rmp.toml,
+    """game.cmake (at the project's root, beside rmp.toml,
     2026-12-21): the game's own CMake, given to
     every game by rmp new with nothing in it but comments, read at the end of
     the game's build and of Android's, and named by configure when iOS -- an
@@ -4622,7 +4620,7 @@ class ConfigureWindowStretchTest(unittest.TestCase):
                     self.assertRegex(header, rf"#define RMP_WINDOW_STRETCH +{number}\n")
 
     def test_the_framework_and_every_new_game_letterbox(self):
-        """Omar, 2026-10-10: the framework's .toml says letterbox, and so does
+        """The framework's .toml says letterbox, and so does
         every game `rmp new` makes -- it copies this file and edits only the
         lines it names, none of them this one."""
         window = toml_section("window")
@@ -6560,7 +6558,7 @@ class LinuxProtocolsTest(unittest.TestCase):
     looked for the way GLFW will look for it, left out with a warning that says
     what the binary loses when this machine cannot build it, and the build stops
     only when none is left -- or, with RMP_REQUIRE_PROTOCOLS=1 (CI), when any
-    one is missing (Omar, 2026-12-08). A protocol is made "missing" with CMake's
+    one is missing. A protocol is made "missing" with CMake's
     own CMAKE_DISABLE_FIND_PACKAGE_<Name>, so the machine needs both installed:
     the build image has them, and so must any machine this runs on in full."""
 
@@ -6782,8 +6780,8 @@ class ConfigureHostToolchainTest(unittest.TestCase):
 
 
 class ClangClDevCompilerTest(unittest.TestCase):
-    """[dev] compiler = "clang-cl" (Omar asked, 2026-12-08, after the
-    raylib_cmake_template's): clang with cl's command line, on Windows only,
+    """[dev] compiler = "clang-cl", as the raylib_cmake_template
+    has: clang with cl's command line, on Windows only,
     Visual Studio's own looked for first under VCINSTALLDIR, where the x64
     prompt does not put it on PATH, and LLVM's on PATH after it."""
 
@@ -6990,7 +6988,7 @@ class ConfigureSanitizeTest(unittest.TestCase):
                 self.assertIn("address, undefined", message)
 
     def test_valgrind_alone_or_beside_undefined_and_never_beside_address(self):
-        """valgrind (Omar, 2026-12-11) is no flag of the compiler: rmp starts the
+        """valgrind is no flag of the compiler: rmp starts the
         Debug build under memcheck. It replaces malloc as ASan does, so the two
         never share a process; UBSan lives beside it."""
         for sanitize in (["valgrind"], ["valgrind", "undefined"], ["undefined", "valgrind"]):
@@ -7008,7 +7006,7 @@ class ConfigureSanitizeTest(unittest.TestCase):
         self.assertIn("address, undefined, valgrind", self.outcome(["xyzzy"]))
 
     def test_thread_where_its_runtime_is_and_never_beside_address_or_valgrind(self):
-        """thread (Omar, 2026-12-12): ThreadSanitizer, the nightly's and a
+        """thread: ThreadSanitizer, the nightly's and a
         game's when it asks. It keeps the whole heap its own way, as ASan and
         memcheck do, so it shares a process with neither; UBSan lives beside
         it; and Windows has no runtime for it."""
@@ -7729,8 +7727,8 @@ class MsvcUtf8Test(unittest.TestCase):
     """cl reads a source file and writes its string literals in the machine's
     code page unless /utf-8 says UTF-8, so a [window] title with an accent --
     UTF-8 in rmp/generated/config.h -- reached the .exe as other bytes, and a
-    capital I with an acute as "?" on a Western code page (Omar, 2026-12-09:
-    the .toml's title is what the window says). Only the canary's msvc job
+    capital I with an acute as "?" on a Western code page
+    (the .toml's title is what the window says). Only the canary's msvc job
     compiles with cl; this holds the pieces it relies on, and compiles
     app.cpp's guard red under a charset that is not UTF-8."""
 
@@ -8195,7 +8193,7 @@ set(CMAKE_EXE_LINKER_FLAGS_INIT
 
     def test_the_c_library_is_not_called_deprecated(self):
         # fopen and getenv are what every other runtime has: clang warned at
-        # each call against Microsoft's (Omar, 2026-12-08).
+        # each call against Microsoft's.
         for kind in ("release", "debug"):
             defines = [line for line in self.ninja[kind].splitlines()
                        if line.startswith("  DEFINES = ")]
@@ -11401,8 +11399,8 @@ class RaymobJniDisciplineTest(unittest.TestCase):
 
     None of it is visible on this machine -- the whole directory is inside
     `#ifdef __ANDROID__` -- so the gate is a read of the source. Each failure
-    is describable precisely, which by Omar's rule means something automated
-    should reject it rather than the next reader having to remember.
+    is describable precisely, so something automated should reject it rather
+    than the next reader having to remember.
     """
 
     def test_there_are_jni_call_sites_to_check(self):
@@ -12881,7 +12879,7 @@ class NoJobLevelContinueOnErrorTest(unittest.TestCase):
     """
 
     # The one job allowed to fail without failing the run, and the job that
-    # takes over when it does (Omar, 2026-11-14): a RISC-V board -- RISE's or
+    # takes over when it does: a RISC-V board -- RISE's or
     # Cloud-V's -- is the provider's to give, so the native riscv64 job may
     # fail for reasons that are not ours, and the cross build under QEMU is
     # then the gate and what ships -- saying so on the run's summary.
@@ -13767,8 +13765,7 @@ class StaleGlfwErrorTest(unittest.TestCase):
     that answers no evdev ioctl, every device under QEMU's user mode, which
     GitLab's riscv64 job met on hosted runners that show a container the
     host's devices. The game stopped at "Failed to initialize graphics
-    device". Omar's decision (2026-12-10) was the patch, our own
-    (thirdparty/raylib/PATCHES.md): what is pending is read and dropped just
+    device". The patch is our own (thirdparty/raylib/PATCHES.md): what is pending is read and dropped just
     before the call. This holds the patch, so a raylib bump that loses it is
     red here, and holds musl-x64-run to the start that proves it -- red on the
     unpatched archive (FATAL ... graphics device), green on the patched."""
@@ -13833,7 +13830,7 @@ class BackendsCountTheirPressesTest(unittest.TestCase):
     """raylib keeps whether a button is down, once a frame, so a click that is
     over before the next frame was never pressed. Our patches count the presses
     where each backend hears them, and rmp::input reads the count beside the
-    keys raylib queues (thirdparty/raylib/PATCHES.md; Omar, 2026-12-22). A line
+    keys raylib queues (thirdparty/raylib/PATCHES.md). A line
     of them lost in a raylib bump loses short taps in silence, on that backend
     alone: this reads every backend a game can choose, and a backend raylib adds
     has to be said to be one or not. tests/input_tap_test.cpp plays the
@@ -14984,7 +14981,7 @@ class NightlyJobTest(unittest.TestCase):
 
 
 class NightlyTsanTest(unittest.TestCase):
-    """`rmp ci nightly tsan` (Omar, 2026-12-12): the unit tests and every
+    """`rmp ci nightly tsan`: the unit tests and every
     example's boot under ThreadSanitizer, with [dev] sanitize = ["thread",
     "undefined"] for the run alone and rmp.toml put back however it ends --
     under setarch -R, ASLR off, which clang 18's TSan needs on GitHub's
@@ -15046,7 +15043,7 @@ class NightlyTsanTest(unittest.TestCase):
 
 
 class NightlyValgrindTest(unittest.TestCase):
-    """`rmp ci nightly valgrind` (Omar, 2026-12-11): the unit tests and every
+    """`rmp ci nightly valgrind`: the unit tests and every
     example's boot under memcheck, with [dev] sanitize = ["valgrind"] for the
     run alone -- the framework's .toml lists address, which never shares a
     process with valgrind -- and rmp.toml put back however the run ends."""
@@ -15633,7 +15630,7 @@ class ShellPatternCheckTest(unittest.TestCase):
         self.assertIn("no pipe into head or grep -q under pipefail", got.stdout)
 
     # ---- the second pattern: a pipe into a reader that stops early --------
-    # (Omar, 2026-12-10.) examples_build.sh's `printf | grep -q` failed
+    # examples_build.sh's `printf | grep -q` failed
     # ui/11_localization 3 runs of 5 on GitHub's runner with the mark in its
     # log; the shape had been fixed twice before, one line each.
 
@@ -16239,7 +16236,7 @@ class CppcheckCheckTest(unittest.TestCase):
             return kept, (root / "args").read_text().splitlines(), got.stdout
 
     def test_a_game_reads_its_own_code_and_nothing_of_the_framework(self):
-        """(Omar, 2026-12-12) A game's copy reads src/ but src/rmp/, and
+        """A game's copy reads src/ but src/rmp/, and
         tests/game/; what include/rmp says through them is not the game's."""
         kept, words, out = self.read_by(framework=False)
         self.assertEqual(kept, ["src/main.cpp", "src/scenes/menu.cpp", "tests/game/game_test.cpp"])
@@ -16777,7 +16774,7 @@ class ClangTidyGuidelineTest(unittest.TestCase):
 
 
 class LifetimeWarningsTest(unittest.TestCase):
-    """CMakeLists.txt's lifetime warnings (Omar, 2026-12-12 and 2026-12-22): the
+    """CMakeLists.txt's lifetime warnings: the
     compiler's version is read first and it is asked only about what that version
     has, and Clang's flow-sensitive analysis is on only once it reports a
     dangling pointer -- a probe proves only what it exercises. The block is run
@@ -16901,7 +16898,7 @@ class LintDebtTest(unittest.TestCase):
         return problems + failures, lowered
 
     def test_clang_tidy_runs_the_lifetime_analysis_its_version_has(self):
-        """(Omar, 2026-12-12 and 2026-12-22) Clang's lifetime safety analysis;
+        """Clang's lifetime safety analysis;
         a clang-tidy too old for it is not handed flags it refuses, and its
         compiler warnings are reported: .clang-tidy keeps them."""
         args = self.mod.lifetime_args
@@ -17681,7 +17678,7 @@ class ConfigureSaveTest(unittest.TestCase):
         for key in ("portable", "encrypt", "version"):
             with self.subTest(key=key):
                 self.assertRegex(section, rf"(?m)^{key}\s*=")
-        # Omar's rule, in the one section where a password would look at home.
+        # No secret in the .toml, in the one section where a password would look at home.
         self.assertNotRegex(section.lower(), r"(?m)^(password|key|secret)\s*=")
 
 
@@ -17959,7 +17956,7 @@ def gitlab_project(text: str | None = None):
 
 
 class GitlabPipelineTest(unittest.TestCase):
-    """GitLab's half of CI (Omar, 2026-12-09): .gitlab-ci.yml asks
+    """GitLab's half of CI: .gitlab-ci.yml asks
     configure.py --print-gitlab for the jobs and starts them as a child
     pipeline, each the `rmp ci` job GitHub runs, in the same image pinned the
     same way; what GitLab cannot run, or not yet, is said in a job of its own
@@ -18592,7 +18589,7 @@ class GitlabPaidRunnersTest(unittest.TestCase):
     """[ci] gitlab_paid_runners: whether the GitLab pipeline, once it is
     generated, also builds macos and ios on GitLab's paid macOS runners. A
     switch, false by default; nothing generates that pipeline yet, so true is
-    accepted and said to do nothing today (Omar, 2026-12-08)."""
+    accepted and said to do nothing today."""
 
     def test_off_by_default_and_in_the_toml(self):
         self.assertIs(cfgmod.DEFAULTS["ci"]["gitlab_paid_runners"], False)
@@ -18625,8 +18622,8 @@ class GitlabPaidRunnersTest(unittest.TestCase):
 class CiRiscv64Test(unittest.TestCase):
     """[ci] riscv64: "rise" runs linux-riscv64-glibc on a RISE RISC-V board,
     "cloud-v" on a Cloud-V board (a private repository's native way), each
-    with the cross build as its fallback, and "cross" only the cross build
-    (Omar, 2026-11-14 and 2026-11-15). The value reaches the workflows through
+    with the cross build as its fallback, and "cross" only the cross build.
+    The value reaches the workflows through
     --print-ci and the config job, and nothing else is accepted."""
 
     def test_the_framework_is_on_rise(self):

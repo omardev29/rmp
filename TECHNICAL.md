@@ -1301,7 +1301,7 @@ On a pull request the `api` job is the API-change gate. A change to a public hea
 `include/` -- any change, a comment too -- or to a key of the `.toml` -- a key or a default of
 `DEFAULTS` in `tools/configure.py`, read from its source and never run, or a key of
 `rmp.toml`, whose values are the demo game's own -- is what every game is
-written against, and changing it is Omar's decision. `tools/api_change.py` compares the pull
+written against, and changing it is the owner's decision. `tools/api_change.py` compares the pull
 request with its merge base, labels it `api-change` and fails until it also carries
 `api-approved`, added by the repository's owner: the pull request's events say who added it,
 and anybody else's is refused. A label starts no run, so the job is re-run after it is added.
@@ -1408,7 +1408,7 @@ anything echoes what it resolved to, and a report with no delta at all would be 
 distinction used to be a comment in `canary_triage.py` and nothing more, so a value nobody observed
 arrived looking like a measurement -- a trap for whoever reads the report to decide what moved.
 
-Nothing repairs a red canary by itself (Omar, 2026-12-08: the agent that opened a pull request
+Nothing repairs a red canary by itself (the agent that opened a pull request
 from the canary's report was retired). The report and the delta are for the person, or the
 session, that reads them and decides.
 

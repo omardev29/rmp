@@ -6,7 +6,7 @@
 
 A warning about the framework's code or the game's is worth reading; one
 about a vendored library or the toolchain's own headers is not ours to fix,
-and it buried ours (Omar, 2026-12-08: dependencies' warnings are not shown
+and it buried ours (dependencies' warnings are not shown
 unless they are errors). What a library's own compile says is silenced where
 it is compiled -- every target under thirdparty/ builds with -w (/w with
 MSVC). What -w cannot reach is what is said at the LINK: GCC's link-time

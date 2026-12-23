@@ -121,7 +121,7 @@ if(PRODUCTION_BUILD)
   # A shared library keeps every symbol it exports, and the linker cannot drop
   # what it exports: with default visibility, all of src/ -- the framework,
   # the Yarn compiler and machine with it -- stayed in a game that never
-  # loads a dialogue, 25 % of each ABI's .so on PR-1 (Omar, 2026-11-07).
+  # loads a dialogue, 25 % of each ABI's .so on PR-1.
   # Hidden by default, and the sections nobody reaches collected. What Java
   # and the system look up by name stays exported because it says so:
   # ANativeActivity_onCreate (native_app_glue) and raymob's Java_* callbacks
@@ -156,10 +156,9 @@ if(TARGET flecs)
   endif()
 endif()
 
-# The game's own CMake, game.cmake beside rmp.toml (Omar, 2026-12-20 and
-# 2026-12-21), given what the
-# root CMakeLists.txt gives it: the game's target -- here the library Java
-# loads -- its folder, and rmp_game_link().
+# The game's own CMake, game.cmake beside rmp.toml, given what the root
+# CMakeLists.txt gives it: the game's target -- here the library Java loads --
+# its folder, and rmp_game_link().
 set(RMP_GAME_TARGET "${APP_LIB_NAME}")
 set(RMP_GAME_ROOT "${USER_ROOT_DIR}")
 function(rmp_game_link)

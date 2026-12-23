@@ -60,8 +60,8 @@ from typing import NamedTuple
 REPO = Path(__file__).resolve().parent.parent
 BUDGET = "tools/size_budget.txt"
 
-# The rule, and the reason for the two numbers is in the file's header
-# (Omar, 2026-10-11): within WARN_AT of its line, either way, a binary passes
+# The rule, and the reason for the two numbers is in the file's header:
+# within WARN_AT of its line, either way, a binary passes
 # and nothing is said; past it, and up to FAIL_AT, it passes with a warning
 # that names the new number; past FAIL_AT it fails. Fractions, so the edges are
 # exact: 100000 * 1.015 is 101499.99999999999 in a float, and "one byte over"

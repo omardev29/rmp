@@ -11,14 +11,14 @@ tests    property_test -sf=*clock_prop.cpp
 # clamp_delta(), step_delta() and frame_delta() against any reading and ceiling.
 tests    property_test -ts=*app
 floor    85
-# Equivalent at the boundary, both sides giving the same result there (Omar's
-# rules-approved, 2026-11-15). The weekly run on the PR's branch killed the
+# Equivalent at the boundary, both sides giving the same result there.
+# The weekly run on the PR's branch killed the
 # other nine proposed with these, so they were not.
 equivalent cxx_gt_to_ge:src/rmp/app/clock.cpp:20 `if (ceiling && raw > max) return max; // +inf included` a reading equal to the ceiling is returned as the ceiling either way
 equivalent cxx_gt_to_ge:src/rmp/app/clock.cpp:24 `timing.fixed = seconds > 0 && std::isfinite(seconds) ? seconds : 0;` a fixed step of 0 is stored as 0 either way
 equivalent cxx_lt_to_le:src/rmp/app/clock.cpp:18 `if (timing.drawn < 2) ++timing.drawn;` drawn stops at 3 instead of 2, and is only ever asked whether it is below 2
 # A bool or a number stored as a constant, mutated into another that reads the
-# same in the binary Mull runs (Omar's rules-approved, 2026-11-16). Mull's
+# same in the binary Mull runs. Mull's
 # cxx_assign_const writes 42 where the source writes false, and clang stores a
 # bool as `store i8 0` and reads it as `trunc i8 to i1` (seen in the IR of
 # clock.cpp): 42 is 0b101010, read as false -- the mutant is the program it

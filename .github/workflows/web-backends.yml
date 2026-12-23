@@ -100,7 +100,7 @@ jobs:
       - name: rmp ci web boot
         run: ./rmp ci web boot web
 
-  # [web] threads = true (Omar, 2026-12-21): the game and examples/ecs/02_flecs
+  # [web] threads = true: the game and examples/ecs/02_flecs
   # built with -pthread in the image, then started in Chromium served
   # cross-origin isolated -- 02_flecs's Flecs starts four threads and waits
   # for them every frame, so a page whose threads cannot start draws nothing.

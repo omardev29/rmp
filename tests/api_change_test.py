@@ -1,5 +1,5 @@
 """tools/api_change.py and the `api` job of ci.yml: what a pull request
-changes of the framework's API, and the label only Omar adds.
+changes of the framework's API, and the label only the repository's owner adds.
 
 Run with:  python3 -m unittest discover -s tests -p api_change_test.py
 
@@ -297,7 +297,7 @@ class PullRequestTest(Fixture):
         code, out = self.run_pr("--pr", "7")
         self.assertEqual(code, 1, out)
         self.assertIn("include/rmp/game.h: modified", out)
-        self.assertIn("waits for Omar", out)
+        self.assertIn("waits for the owner", out)
         self.assertIn(f"adds the label api-approved -- only {OWNER} may", out)
         self.assertEqual(json.loads(self.gh.posted.read_text()), {"labels": ["api-change"]})
         self.assertEqual(self.gh.asked(), [
@@ -399,7 +399,7 @@ class PullRequestTest(Fixture):
         code, out = self.run_pr()
         self.assertEqual(code, 0, out)
         self.assertIn("include/rmp/game.h: modified", out)
-        self.assertIn("fails until Omar adds api-approved", out)
+        self.assertIn("fails until the owner adds api-approved", out)
         self.assertEqual(self.gh.asked(), [])
 
     def test_what_it_cannot_read_fails_the_job(self):

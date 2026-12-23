@@ -133,7 +133,7 @@ the `IMAGE` and that is why the tint travels through `userData`.
 - Each file opens with a block saying what it is and what decision it embodies.
 - A workaround gets the reason next to it, and if it patches a vendored file, in
   `thirdparty/FROZEN_VERSIONS.md` as well.
-- Write English in the code and the docs. Talk to Omar in Spanish.
+- Write English in the code and the docs. Talk to the owner in Spanish.
 - Don't write comments that will age: no "TODO(2026)", no "recently changed".
 
 ## Where things go

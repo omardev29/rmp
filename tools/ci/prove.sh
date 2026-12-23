@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI's prove job, the framework's alone: every claim of tests/prove/ asked of
 # ESBMC, for every input there is, on 64 and on 32 bits, and each of them seen
-# failing on the code it is about, broken (Omar, 2026-12-22; tools/prove.py says
+# failing on the code it is about, broken (tools/prove.py says
 # the rest). Four runners take a quarter each. A release waits for it.
 #
 #   rmp ci prove PART    0 to 3, in the build image (tools/dev_shell.sh ./rmp ci prove 2)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A game's own code read for mistakes, without running it: clang-tidy's half of
-`rmp analyze` (Omar, 2026-12-23). cppcheck's is tools/cppcheck_check.sh.
+`rmp analyze`. cppcheck's is tools/cppcheck_check.sh.
 
     python3 tools/analyze.py tidy    clang-tidy, with clang's static analyzer in it
     python3 tools/analyze.py csa     the static analyzer alone: what goes wrong along
@@ -66,7 +66,7 @@ def relative(path: str, folder: str = "") -> str:
         return Path(full).as_posix()
 
 
-# Clang's lifetime analysis (Omar, 2026-12-12 and 2026-12-22), by the version that is
+# Clang's lifetime analysis, by the version that is
 # asked, as CMakeLists.txt does for a build: an ordinary warning from 23, experimental
 # and behind two flags in 22, and nothing before, where a flag it does not know would be
 # refused. The one part left out is 23's warning about a container that changed under a

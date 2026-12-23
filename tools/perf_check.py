@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The performance suite: what the framework costs over plain raylib, held to
-a budget like the size of a binary (Omar, 2026-12-17).
+a budget like the size of a binary.
 
 Every case is played twice -- by tests/perf/perf_rmp.cpp, the way a game
 writes it, and by tests/perf/perf_raylib.c, the same thing in plain raylib --
@@ -14,8 +14,8 @@ no window, the same run on every runner. Two measures, and both decide:
                 that is too high hides the next growth).
   wall time     the framework's frame time over raylib's, played in turn on
                 the same runner, the median of five. It warns, from 10 %
-                over its line or under it, and never fails (Omar,
-                2026-12-19): on a shared runner a process starts fast or
+                over its line or under it, and never fails:
+                on a shared runner a process starts fast or
                 about 1.6 times slower, on either clock, without ASLR and on
                 one core, so the same instructions measured 1.18 and 1.60.
 
@@ -31,8 +31,8 @@ groups that share nothing, one CI runner each:
   perf_check.py --update FILE|-     the PERF_LINE lines of a run's log as the
                                     new budget (gh run view RUN --log | ... -)
 
-`rmp ci perf GROUP` calls `run`, and only it holds the budget (Omar,
-2026-12-19): `rmp test perf [GROUP...|bench]`, in the framework and in a
+`rmp ci perf GROUP` calls `run`, and only it holds the budget:
+`rmp test perf [GROUP...|bench]`, in the framework and in a
 game, calls `report`, which says what this machine does and decides nothing.
 The
 instructions are gated only inside the pinned image, where the lines were
@@ -75,7 +75,7 @@ WALL_WARM, WALL_FRAMES, WALL_REPEATS = 30, 240, 5
 # another, both at the same instructions.
 SMALL_CASE, SMALL_FRAMES = 1000, 1200
 
-# The margins (Omar, 2026-12-17). The wall time only warns (Omar, 2026-12-19).
+# The margins. The wall time only warns.
 IR_QUIET, IR_FAIL = 1.5, 10.0
 WALL_WARN = 10.0
 
@@ -257,7 +257,7 @@ def verdict(case: str, old: Line, new: Line) -> tuple[str, list[str]]:
             said.append(f"{case}: no wall-time ratio on its line (`?`): write "
                         f"{new.ratio:.3f} there")
         else:
-            # A warning however far it goes (Omar, 2026-12-19): the
+            # A warning however far it goes: the
             # instructions decide. A process on a shared runner starts fast
             # or about 1.6 times slower, so the ratio moves by more than any
             # margin a regression could be told apart by.
@@ -366,7 +366,7 @@ def build_programs(build: Path, platform: str = "Memory") -> None:
             raise Refused(f"`{' '.join(argv)}` failed:\n{tail}")
 
 
-# --- the report: `rmp test perf` (Omar, 2026-12-19) -------------------------
+# --- the report: `rmp test perf` ---------------------------------------------
 #
 # What the suite's cases take on THIS machine, in a table: the framework's
 # frame beside plain raylib's, on its GPU when it has one and on raylib's
@@ -578,7 +578,7 @@ def report(groups: list[int], skip_build: bool) -> int:
     return 0
 
 
-# --- the comparison: `rmp test perf bench` (Omar, 2026-12-19) ---------------
+# --- the comparison: `rmp test perf bench` -----------------------------------
 #
 # raylib 6.2 as released, raylib as the framework ships it (its patches for
 # speed), and the framework -- its objects and rmp::ecs -- on the same machine
@@ -591,9 +591,8 @@ BENCH = ("static_1000", "static_10000", "orbit_10000", "orbit_collide_1000",
          "ecs_bunnymark_100000", "ecs_grid_10000")
 UPSTREAM_VERSION = "6.2"
 UPSTREAM_URL = f"https://github.com/raysan5/raylib/archive/refs/tags/{UPSTREAM_VERSION}.tar.gz"
-# The tarball's sha256, as Omar's machine read it on 2026-12-20 (`curl -sL
-# UPSTREAM_URL | sha256sum`). A download that is not it is never extracted or
-# built.
+# The tarball's sha256, read on 2026-12-20 (`curl -sL UPSTREAM_URL |
+# sha256sum`). A download that is not it is never extracted or built.
 UPSTREAM_SHA256 = "df7a13129b1bec9e73a6962efff170beba310ee6eab8f94cd000b7316b4db5ee"
 UPSTREAM_BUILD = "build/perf-upstream"
 

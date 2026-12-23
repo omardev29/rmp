@@ -5,7 +5,7 @@
 //   - what is written reads back -- the same Value, the same JSON text, at
 //     the version it was written with, plain and sealed -- and encode refuses
 //     exactly what could not: nested past 64 containers, a NUL in a string or
-//     a key, a number that is not finite (Omar, 2026-10-10: no NaN and no
+//     a key, a number that is not finite (no NaN and no
 //     infinity enters a save; JSON has neither);
 //   - a JSON number too large for a double is no save at all: UNREADABLE, never
 //     an infinity read in and written back as nothing;

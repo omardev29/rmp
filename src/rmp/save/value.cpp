@@ -250,7 +250,7 @@ bool operator==(const Value &a, const Value &b) {
         case Type::NUMBER:
             // A true equality, so a NaN equals a NaN: with IEEE's ==, a Value
             // holding one anywhere was not equal to itself, and no copy of it
-            // compared equal either (Omar, 2026-10-10). 0 and -0 stay equal.
+            // compared equal either. 0 and -0 stay equal.
             return a.number() == b.number() ||
                 (std::isnan(a.number()) && std::isnan(b.number()));
         case Type::STRING:

@@ -127,7 +127,7 @@ class AGameStartsItsBudgetTest(Case):
 
 
 class TheBudgetHoldsTest(Case):
-    """Omar's rule of 2026-10-11, at every edge and for both columns: within
+    """The rule, at every edge and for both columns: within
     1.5 % of its line a binary passes in silence; one byte past that it passes
     with a warning; up to 10 % it still passes; one byte past 10 % it fails.
     The same under the line, where what goes stale is the line."""

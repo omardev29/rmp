@@ -131,7 +131,7 @@ class VerdictTest(unittest.TestCase):
         self.assertIn("raylib", said[0])
 
     def test_wall_ratio_warns_from_ten_percent_and_never_fails(self):
-        # Omar, 2026-12-19: the instructions decide; the wall time warns.
+        # The instructions decide; the wall time warns.
         self.assertEqual(self.judge(line(ratio=1.0), line(ratio=1.09))[0], "pass")
         self.assertEqual(self.judge(line(ratio=1.0), line(ratio=1.11))[0], "warn")
         self.assertEqual(self.judge(line(ratio=1.0), line(ratio=1.26))[0], "warn")
@@ -245,7 +245,7 @@ class MachineTest(unittest.TestCase):
 
 class RendererTest(unittest.TestCase):
     """`rmp test perf` plays the GPU when there is one, and raylib's software
-    renderer when there is not, saying why (Omar, 2026-12-19)."""
+    renderer when there is not, saying why."""
 
     NVIDIA = "INFO: GL: OpenGL device information:\nINFO:     > Vendor:   NVIDIA\n" \
              "INFO:     > Renderer: NVIDIA GeForce RTX 3060/PCIe/SSE2\n"

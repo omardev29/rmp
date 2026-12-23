@@ -165,7 +165,7 @@ TEST_SUITE("sanitizers") {
 
 #if defined(RMP_SANITIZE_THREAD) && defined(RMP_RACE_CANARY)
     TEST_CASE("ThreadSanitizer reports two threads writing one int") {
-        // [dev] sanitize = ["thread"] (Omar, 2026-12-12): the race is in a
+        // [dev] sanitize = ["thread"]: the race is in a
         // function of ours, so a suppression that swallowed our code fails here.
         const Run run = started(RMP_RACE_CANARY, "");
         CHECK(run.status != 0);

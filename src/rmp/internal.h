@@ -105,8 +105,8 @@ void set_frame_observer(rmp::Callback<> on_frame_end);
 void frame_ended();
 
 // --- clock.cpp: the window's pace ------------------------------------------
-// What a frame does while the window is out of sight or out of focus (Omar,
-// 2026-11-01). Minimized (desktop; IsWindowMinimized() is false on the web and
+// What a frame does while the window is out of sight or out of focus.
+// Minimized (desktop; IsWindowMinimized() is false on the web and
 // on phones, whose browser and OS pause a hidden app themselves): the world
 // keeps moving and the music keeps playing, nothing is drawn and the loop
 // sleeps -- the frame is timed by the clock, not by raylib, whose timing lives
@@ -164,7 +164,7 @@ void frame_drawn();
 // Back to a focused, drawing, unheld clock, for tests.
 void reset_pace_for_tests();
 
-// The vsync watch (Omar, 2026-12-11). [window] vsync asks the driver to wait
+// The vsync watch. [window] vsync asks the driver to wait
 // for the screen's refresh, and fps = 0 trusts it to. Some never wait -- WSLg,
 // a remote desktop, a driver told not to -- and a game there drew as fast as
 // it could, hundreds of frames for each the screen showed, torn into bands on
@@ -194,7 +194,7 @@ void watch_vsync(bool asked);
 int vsync_capped();
 void reset_vsync_watch_for_tests();
 
-// The frame record (Omar, 2026-12-19): `rmp run perf` starts the game's
+// The frame record: `rmp run perf` starts the game's
 // release with RMP_PERF_FRAMES naming a file, and prints from it, when the game
 // ends, how long its frames took. begin_frame_record() is handed that name by
 // begin_run() -- empty when it is not set, and then nothing is noted;
@@ -219,8 +219,8 @@ struct FrameRecordHeader {
     int batch_buffers = 0;
     int batch_draw_calls = 0;
 };
-// What one frame drew and held, for `rmp run perf --verbose` (Omar,
-// 2026-12-20): rlgl's counts since the frame before (raylib's
+// What one frame drew and held, for `rmp run perf --verbose`:
+// rlgl's counts since the frame before (raylib's
 // rlGetRenderStats(), our patch: 0 where it does not count), and the objects
 // and scenes the stack holds as it ends.
 struct FrameSample {

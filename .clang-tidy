@@ -9,7 +9,7 @@
 # exclusion under it is a check that fights a decision this repository has
 # already made, and each one says which.
 #
-# THE STYLE GUIDE. Omar's rules of 2026-10-10 are mandatory in the framework,
+# THE STYLE GUIDE. Its rules are mandatory in the framework,
 # its tests and the examples: const on everything that does not change,
 # std::array, enum class, static_cast, no raw pointer, a macro only for what a
 # function cannot do, and Google's guide wherever ours says nothing. Every one
@@ -235,7 +235,7 @@ ExtraArgs: ['-Wshadow']
 # regex in a query is read as written, with no C escaping: `"\\.h$"` is a
 # backslash and any character, and matches nothing. A dot is `[.]`.
 CustomChecks:
-  # No raw pointer anywhere -- Omar's rule of 2026-10-10. What is held is a
+  # No raw pointer anywhere. What is held is a
   # value, a reference, std::span, std::optional, rmp::Ref or rmp::Handle; what
   # is owned is a value or a unique_ptr. A pointer asks its reader whether it
   # may be null, who owns it and how long it lives, and its type answers none.

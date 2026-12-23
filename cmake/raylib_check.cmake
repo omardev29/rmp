@@ -1,4 +1,4 @@
-# [dev] check_raylib (Omar, 2026-12-22): a Debug build asks what raylib does not -- a
+# [dev] check_raylib: a Debug build asks what raylib does not -- a
 # window before what needs one, a frame before what is drawn, a texture that has not been
 # unloaded -- of every call the game and the framework make. tools/raylib_check.py reads
 # the rules off raylib.h and says how; cmake/raylib_check_rules.h asks them.

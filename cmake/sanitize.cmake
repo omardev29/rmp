@@ -79,7 +79,7 @@ endif()
 if(DEFINED RMP_DEV_SANITIZE AND RMP_DEV_SANITIZE AND NOT RMP_SANITIZE)
   message(STATUS "=== SANITIZERS: off for this build directory (RMP_SANITIZE=OFF) ===")
 endif()
-# "valgrind" is not a flag of the compiler (Omar, 2026-12-11): the build is
+# "valgrind" is not a flag of the compiler: the build is
 # left as it is by it, and rmp starts what it made under memcheck
 # (tools/rmp.py, tools/examples_build.sh). Out of what the compiler is asked
 # about, and said to the code as RMP_SANITIZE_VALGRIND alone: RMP_SANITIZE

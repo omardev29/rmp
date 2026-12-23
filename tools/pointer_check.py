@@ -5,7 +5,7 @@
     python3 tools/pointer_check.py --include DIR --ratchet FILE
                                                 the headers DIR/rmp/*.h (the tests' fixtures)
 
-The rule, Omar's of 2026-10-10: what rmp:: hands a game is values, references,
+The rule: what rmp:: hands a game is values, references,
 std::span, std::optional, rmp::Ref and rmp::Handle -- never a `T *` and never a
 `const char *`. A pointer in the API asks the reader whether it may be null,
 who owns it and how long it lives, and the type cannot answer any of the

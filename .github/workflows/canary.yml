@@ -171,7 +171,7 @@ jobs:
       project_name: ${{ needs.config.outputs.project_name }}
       matrix: ${{ needs.config.outputs.bsd_matrix }}
 
-  # The future (Omar, 2026-12-08): the framework built with what the newest
+  # The future: the framework built with what the newest
   # toolchains ship today -- the distributions' gcc and clang, the newest
   # Visual Studio, LLVM and MSYS2 on the newest Windows runner, the newest
   # Xcode and Homebrew LLVM on the newest macOS runner, the newest emsdk, the
@@ -346,7 +346,7 @@ jobs:
         run: ./rmp ci future web
 
   # The Python suites on every CPython from rmp's floor to the next one in
-  # pre-release (Omar, 2026-12-12): the image is 3.12 and nothing else ran a
+  # pre-release: the image is 3.12 and nothing else ran a
   # test on any other. In the pinned image, whose tools the suites call; uv
   # fetches the CPython, as the other future jobs fetch their toolchains.
   future-python:
