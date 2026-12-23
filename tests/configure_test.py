@@ -3629,6 +3629,30 @@ class ConfigureGeneratorsTest(unittest.TestCase):
         spec = yaml.safe_load(path.read_text())   # raises on malformed YAML
         self.assertIn("targets", spec)
 
+    def test_nothing_of_src_and_include_but_code_goes_into_the_app(self):
+        """Xcode copies what it does not compile into the app, all into one folder:
+        src/rmp/CLAUDE.md and include/rmp/CLAUDE.md were "Multiple commands produce
+        ray_test.app/CLAUDE.md", and the iOS build stopped there from the day the
+        second was written. No job of the fast lane builds for iOS."""
+        yaml = require_yaml(self)
+        with quiet():
+            cfgmod.gen_ios_project(base_config())
+        spec = yaml.safe_load((Path(self._tmp.name) / "ios" / "project.yml").read_text())
+        (target,) = spec["targets"].values()
+        excluded = {s["path"]: s.get("excludes", []) for s in target["sources"]}
+        looked_at = 0
+        for folder in ("src", "include"):
+            for file in subprocess.run(["git", "ls-files", folder], cwd=REPO, check=True, text=True,
+                                       capture_output=True).stdout.splitlines():
+                if file.endswith((".c", ".cpp", ".h")):
+                    continue
+                looked_at += 1
+                with self.subTest(file=file):
+                    self.assertTrue(any(glob.startswith("**/*.") and file.endswith(glob[4:])
+                                        for glob in excluded[f"../{folder}"]),
+                                    f"{file} would be copied into the app")
+        self.assertGreater(looked_at, 1)
+
     def test_a_title_full_of_yaml_metacharacters_survives_the_round_trip(self):
         """The reason yaml_scalar() exists, checked end to end rather than in
         isolation: a game called `Hero: "the game", v2 #1` must not break the
@@ -11404,6 +11428,7 @@ class ConfigureEveryRejectionFiresTest(unittest.TestCase):
         "[deploy] licenses":          ("deploy", ("licenses",), "yes"),
         "[dev] compiler":             ("dev", ("compiler",), "icc"),
         "[dev] strict":               ("dev", ("strict",), "yes"),
+        "[dev] check_raylib":         ("dev", ("check_raylib",), "yes"),
         "[ci] on_push":               ("ci", ("on_push",), "false"),
         "[android] gradle_offline":   ("android", ("gradle_offline",), "no"),
         "[linux] glibc":              ("linux", ("glibc",), 2.28),
@@ -11428,7 +11453,6 @@ class ConfigureEveryRejectionFiresTest(unittest.TestCase):
         "has to be a whole number from": ("raylib", ("batch", "draw_calls"), 1),
         "[dev] linker":               ("dev", ("linker",), "gold"),
         "[dev] c_compiler":           ("dev", ("c_compiler",), "gcc"),
-        "[dev] check_raylib":         ("dev", ("check_raylib",), "yes"),
         "[icon] adaptive_background": ("icon", ("adaptive_background",), "blue"),
         "[resources] rres_password":  ("resources", ("rres_password",), ""),
         "[deploy] credits_note":      ("deploy", ("credits_note",), 5),
@@ -15174,6 +15198,13 @@ class NamingCheckTest(unittest.TestCase):
     def test_r6_a_constant_in_the_macros_namespace(self):
         self.assert_red("R6", "constexpr int RMP_LIMIT = 3;")
 
+    def test_r6_an_attribute_after_a_methods_const_is_no_constant(self):
+        self.assert_green("struct S { const int &get() const RMP_LIFETIMEBOUND { return n; } int n; };",
+                          "struct S { const int &get() const &RMP_LIFETIMEBOUND; int n; };",
+                          "class RMP_POINTER View { int n; };",
+                          "void f(const int &a RMP_LIFETIMEBOUND, std::string_view b "
+                          "RMP_LIFETIMEBOUND_VIEW = \"\");")
+
     def test_r6_allows_a_descriptive_name(self):
         self.assert_green("constexpr float NEAR_ZERO = 1e-6f;",
                           "constexpr int SECTION_COUNT = 3;",
@@ -15198,13 +15229,6 @@ class NamingCheckTest(unittest.TestCase):
 
     def test_a_foreign_trailing_underscore_is_allowed(self):
         """cute_tiled's own field is `class_`; tilemap.cpp reads layer->class_.ptr."""
-    def test_r6_an_attribute_after_a_methods_const_is_no_constant(self):
-        self.assert_green("struct S { const int &get() const RMP_LIFETIMEBOUND { return n; } int n; };",
-                          "struct S { const int &get() const &RMP_LIFETIMEBOUND; int n; };",
-                          "class RMP_POINTER View { int n; };",
-                          "void f(const int &a RMP_LIFETIMEBOUND, std::string_view b "
-                          "RMP_LIFETIMEBOUND_VIEW = \"\");")
-
         self.assert_green("const char *c = layer->class_.ptr;")
 
     def test_a_local_runtime_constant_stays_snake_case(self):
@@ -16283,6 +16307,16 @@ class LintDebtTest(unittest.TestCase):
             with self.subTest(kept=kept):
                 self.assertIn(f"  {kept},\n", checks)
 
+    def test_the_framework_s_own_attributes_are_asked_about(self):
+        """Clang 23 names a function that has to say RMP_LIFETIMEBOUND, and one
+        that says it and is wrong: for src/rmp and what it includes."""
+        self.assertEqual(self.mod.lifetime_args(23, "src/rmp/save/value.cpp")[2:],
+                         ["--extra-arg=-Wlifetime-safety-suggestions",
+                          "--extra-arg=-Wlifetime-safety-validations"])
+        for other in ("src/main.cpp", "examples/ui/01_menu/src/main.cpp", "tests/save_test.cpp"):
+            with self.subTest(file=other):
+                self.assertEqual(self.mod.lifetime_args(23, other), self.mod.lifetime_args(23))
+
     def test_a_warning_nobody_owes_fails(self):
         got, _ = self.verdict(self.out("src/rmp/a.cpp:3:5: warning: m [misc-const-correctness]"), "")
         self.assertEqual(len(got), 1)
@@ -16307,16 +16341,6 @@ class LintDebtTest(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertIn("lower the line", got[0])
         self.assertEqual(lowered, {})
-    def test_the_framework_s_own_attributes_are_asked_about(self):
-        """Clang 23 names a function that has to say RMP_LIFETIMEBOUND, and one
-        that says it and is wrong: for src/rmp and what it includes."""
-        self.assertEqual(self.mod.lifetime_args(23, "src/rmp/save/value.cpp")[2:],
-                         ["--extra-arg=-Wlifetime-safety-suggestions",
-                          "--extra-arg=-Wlifetime-safety-validations"])
-        for other in ("src/main.cpp", "examples/ui/01_menu/src/main.cpp", "tests/save_test.cpp"):
-            with self.subTest(file=other):
-                self.assertEqual(self.mod.lifetime_args(23, other), self.mod.lifetime_args(23))
-
         out = self.out("src/rmp/a.cpp:3:5: warning: m [misc-const-correctness]")
         got, lowered = self.verdict(out, "misc-const-correctness src/rmp/a.cpp 2\n")
         self.assertIn("1 are left", got[0])

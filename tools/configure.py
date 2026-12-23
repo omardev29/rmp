@@ -3058,8 +3058,13 @@ targets:
     platform: iOS
     deploymentTarget: "{dt}"
     sources:
+      # Code and nothing else: what Xcode does not compile it copies into the
+      # app, and two files of one name are two commands that write it, and no
+      # build (src/rmp/CLAUDE.md and include/rmp/CLAUDE.md).
       - path: ../src
+        excludes: ["**/*.md"]
       - path: ../include
+        excludes: ["**/*.md"]
       # Folder reference (not a group): the whole directory is copied into the
       # bundle as `resources/`, so RMP_RESOURCES_PATH="./resources/" resolves once
       # the app chdir's to its bundle (see RMP_IOS_FUNCS in rmp/app.h).
@@ -3569,13 +3574,13 @@ GITLAB_FRAMEWORK_JOBS = {
                                "build/coverage/coverage.lcov", "build/coverage/summary.md",
                                "build/coverage/untested_api.txt", "build/ci/summary.md"]},
     "deep": {"timeout": "45m", "artifacts": []},
+    "bits32": {"timeout": "30m", "artifacts": []},
+    "prove": {"timeout": "60m", "artifacts": []}, # all four parts of GitHub's, one after another
     "docs": {"timeout": "30m", "artifacts": ["build/ci/summary.md"]},
 }
 GITLAB_NOT_YET = {
     "apple": "`rmp ci apple macos` and `ios` run on GitHub's macOS runners; GitLab's are "
              "paid, and their jobs, where [ci] gitlab_paid_runners says so, are not wired yet",
-    "bits32": {"timeout": "30m", "artifacts": []},
-    "prove": {"timeout": "60m", "artifacts": []}, # all four parts of GitHub's, one after another
     "bsd": "a QEMU VM per BSD, and the runners GitLab hosts have no KVM: "
            "`rmp ci bsd prepare` refuses them",
 }
