@@ -277,10 +277,70 @@ TEST_SUITE("audio: device") {
         rmp::detail::reset_reports_for_tests();
     }
 
+    TEST_CASE("past its four voices, a sound takes the one that has rung longest") {
+        const Device device;
+        if (!device.ok) return;
+        const auto heard = [] {
+            wait(0.05); // let the change reach the mixer
+            (void)take();
+            wait(0.05);
+            return take().total();
+        };
+        const rmp::audio::PlayOptions silent{ .volume = 0.0f };
+        rmp::audio::play("long", silent);
+        rmp::audio::play("long"); // the one that is heard, and the second oldest
+        rmp::audio::play("long", silent);
+        rmp::audio::play("long", silent);
+        CHECK(heard() > 0);
+        rmp::audio::play("long", silent); // takes the oldest
+        CHECK(heard() > 0);
+        rmp::audio::play("long", silent); // and now it is this one's turn
+        CHECK(heard() == 0);
+    }
+
+    TEST_CASE("the MASTER bus is the mixer's own volume, from the moment it opens") {
+        rmp::audio::detail::reset_for_tests();
+        rmp::audio::set_volume(rmp::audio::Bus::MASTER, 0.25f); // opens nothing
+        if (!rmp::audio::detail::ensure_device()) {
+            skipped();
+            return;
+        }
+        CHECK(GetMasterVolume() == doctest::Approx(0.25f));
+        rmp::audio::set_volume(rmp::audio::Bus::MASTER, 0.5f);
+        CHECK(GetMasterVolume() == doctest::Approx(0.5f));
+        rmp::audio::set_volume(rmp::audio::Bus::SFX, 0.75f);
+        rmp::audio::set_volume(rmp::audio::Bus::MUSIC, 0.75f);
+        CHECK(GetMasterVolume() == doctest::Approx(0.5f));
+        rmp::audio::detail::shutdown();
+        rmp::audio::detail::close_device();
+        rmp::audio::detail::reset_for_tests();
+    }
+
+    TEST_CASE("the MUSIC bus scales the track that is already playing") {
+        const Device device;
+        if (!device.ok) return;
+        rmp::audio::music("long", true);
+        wait(0.05);
+        (void)take();
+        wait(0.1);
+        const Energy loud = take();
+        rmp::audio::set_volume(rmp::audio::Bus::MUSIC, 0.2f);
+        wait(0.05); // let the change reach the mixer
+        (void)take();
+        wait(0.1);
+        const Energy quiet = take();
+        REQUIRE(loud.total() > 0);
+        // It was at the .toml's 0.8: a quarter of the amplitude is a sixteenth
+        // of the energy.
+        CHECK(quiet.total() / loud.total() < 0.25);
+        CHECK(quiet.total() > 0);
+    }
+
     TEST_CASE("the SFX bus scales effects that are already ringing") {
         const Device device;
         if (!device.ok) return;
-        rmp::audio::play("long", { .volume = 1.0f });
+        rmp::audio::play("long",
+                         { .volume = 0.5f }); // what is scaled, and not a full one
         wait(0.05);
         (void)take();
         wait(0.1);

@@ -539,6 +539,22 @@ TEST_SUITE("scene policies") {
         CHECK(rmp::scenes::detail::clear_color().b != 255);
     }
 
+    TEST_CASE("any colour is a choice, and only BLANK leaves it to the theme") {
+        const Color theme = rmp::ui::current_theme().background;
+        for (const Color chosen : { Color{ 1, 0, 0, 0 }, Color{ 0, 1, 0, 0 },
+                                    Color{ 0, 0, 1, 0 }, Color{ 0, 0, 0, 1 } }) {
+            const Fixture fix;
+            auto scene = std::make_unique<A>();
+            scene->background = chosen;
+            rmp::scenes::detail::start(std::move(scene));
+            CHECK(ColorIsEqual(rmp::scenes::detail::clear_color(), chosen));
+        }
+        const Fixture fix;
+        CHECK(ColorIsEqual(rmp::scenes::detail::clear_color(), theme)); // no scene at all
+        start_clean<A>();
+        CHECK(ColorIsEqual(rmp::scenes::detail::clear_color(), theme));
+    }
+
 } // TEST_SUITE
 
 TEST_SUITE("scene shutdown") {

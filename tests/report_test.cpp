@@ -10,12 +10,23 @@
 #include "doctest.h"
 
 #include "../src/rmp/internal.h"
+#include "../src/rmp/text/text_internal.h"
 
 #include <rmp/object.h> // rmp::Callback, what the sink is
 
+#include <array>
+#include <cstdarg>
+#include <cstdio>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#if defined(__unix__)
+#include <csignal>
+
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -172,6 +183,43 @@ TEST_SUITE("report_once") {
         CHECK(rmp::detail::report_count() == 1);
     }
 
+    TEST_CASE_FIXTURE(Fixture,
+                      "under strict the log says what stopped it, and what to do") {
+        static std::vector<std::string> logged;
+        logged.clear();
+        // NOLINTNEXTLINE(custom-rmp-raw-pointer): raylib's TraceLogCallback, a C signature
+        SetTraceLogCallback([](int, const char *text, va_list args) {
+            std::array<char, 512> line{};
+            std::vsnprintf(line.data(), line.size(), text, args);
+            logged.emplace_back(line.data());
+        });
+        rmp::detail::set_strict(true);
+        warn_keyed("fire");
+        SetTraceLogCallback(nullptr);
+        REQUIRE(logged.size() == 2);
+        CHECK(logged[0] == "test: about fire");
+        CHECK(logged[1].starts_with("[dev] strict = true:"));
+        CHECK(logged[1].find("set strict = false in rmp.toml") != std::string::npos);
+    }
+
+#if defined(__unix__)
+    TEST_CASE_FIXTURE(Fixture, "and with nobody's handler it is the program that stops") {
+        const pid_t child = fork();
+        REQUIRE(child >= 0);
+        if (child == 0) {
+            std::signal(SIGABRT, SIG_DFL); // a test runner's own is not what is asked
+            rmp::detail::set_strict_handler(nullptr);
+            rmp::detail::set_strict(true);
+            warn_from_one_site(1);
+            _exit(0); // it went on
+        }
+        int status = 0;
+        REQUIRE(waitpid(child, &status, 0) == child);
+        REQUIRE(WIFSIGNALED(status));
+        CHECK(WTERMSIG(status) == SIGABRT);
+    }
+#endif
+
     TEST_CASE_FIXTURE(Fixture, "a null handler is the default abort, not a null call") {
         rmp::detail::StrictHandler h = rmp::detail::set_strict_handler(nullptr);
         CHECK(h == count_stop);
@@ -179,5 +227,23 @@ TEST_SUITE("report_once") {
         rmp::detail::StrictHandler d = rmp::detail::set_strict_handler(count_stop);
         CHECK(d != nullptr);
         CHECK(d != count_stop);
+    }
+}
+
+// What the app's frame does for the texts, once a game has read one (internal.h).
+TEST_SUITE("the texts' hooks") {
+    TEST_CASE("each is called as it was given, and one nobody gave does nothing") {
+        static std::string asked;
+        asked.clear();
+        rmp::detail::set_text_hooks([] { asked += 'b'; }, [] { asked += 'e'; });
+        rmp::detail::text_begin_frame();
+        CHECK(asked == "b");
+        rmp::detail::text_end();
+        CHECK(asked == "be");
+        rmp::detail::set_text_hooks({}, {});
+        rmp::detail::text_begin_frame();
+        rmp::detail::text_end();
+        CHECK(asked == "be");
+        rmp::lang::detail::reset_for_tests(); // which fills them again when asked
     }
 }
