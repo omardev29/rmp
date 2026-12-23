@@ -39,6 +39,11 @@ ci_trap
 # The cron of the weekly run, as .github/workflows/deep.yml schedules it.
 WEEKLY_CRON='30 4 * * 0'
 
+# What a mutation module may take, in minutes: under its job's limit (deep.yml),
+# which takes the runner away with nothing written down. tools/rmp.py's was cut
+# at two hours on 2026-12-20: nobody held it to its floor, and no issue said so.
+MUTATION_LIMIT=${MUTATION_LIMIT:-280}
+
 usage() {
   echo "usage: rmp ci nightly plan | fuzz TARGET SECONDS | properties SHARD SHARDS | hypothesis | mutation MODULE | valgrind | tsan | report [DIR]"
   exit 2
@@ -160,14 +165,23 @@ mutation() {
   ci_stage "Mutate"
   python3 tools/configure.py > /dev/null
   mkdir -p build/mutation
-  bash tools/mutation.sh run "$module" > build/mutation/run.log 2>&1 || status=$?
+  timeout --kill-after=30 "${MUTATION_LIMIT}m" \
+    bash tools/mutation.sh run "$module" > build/mutation/run.log 2>&1 || status=$?
+  case "$status" in # timeout's own, and what it kills with
+    124 | 137) echo "FAIL: $module did not finish in $MUTATION_LIMIT minutes" >> build/mutation/run.log ;;
+  esac
   tail -n 40 build/mutation/run.log
+  # What no test noticed, kept beside the log: whoever takes the finding would
+  # have to run the module again to know, and some take hours.
+  if ! bash tools/mutation.sh survivors "$module" > build/mutation/survivors.txt 2>&1; then
+    echo "  note  nothing to list: $(cat build/mutation/survivors.txt)"
+  fi
 
   if [ "$status" -ne 0 ]; then
     ci_stage "Record what it found"
     python3 tools/finding.py record mutation "$module" build/mutation/run.log \
       --repro "bash tools/mutation.sh run $module"
-    ci_fail "$module fell below its floor, or a mutant nobody listed survived (status $status): build/mutation/run.log"
+    ci_fail "$module fell below its floor, or did not finish (status $status): build/mutation/run.log"
   fi
 }
 

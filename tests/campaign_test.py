@@ -1720,6 +1720,12 @@ def deep_workflow_problems(workflow: dict, script_text: str) -> list[str]:
               if "rmp ci nightly plan" in str(s.get("run", ""))]
     if handed != ["${{ github.event.schedule }}"]:
         out.append("the plan job does not hand `rmp ci nightly plan` the cron that started the run")
+    # The script says that a module was cut, so its limit comes before the job's.
+    limit = re.findall(r"^MUTATION_LIMIT=\$\{MUTATION_LIMIT:-(\d+)\}$", script_text, re.M)
+    given = jobs.get("mutation", {}).get("timeout-minutes") or 0
+    if len(limit) != 1 or int(limit[0]) + 10 > given:
+        out.append(f"the mutation job is stopped at {given} minutes, before the script says that "
+                   f"a module did not finish ({limit})")
     return out
 
 
@@ -1762,6 +1768,8 @@ class DeepWorkflowTest(unittest.TestCase):
              "do not share one concurrency group"),
             ("hypothesis, valgrind, tsan, mutation]", "hypothesis, valgrind, mutation]",
              "job tsan keeps a finding the report job does not need"),
+            ("    timeout-minutes: 300\n", "    timeout-minutes: 120\n",
+             "the mutation job is stopped at 120 minutes, before the script says"),
         ]
         for before, after, says in cases:
             with self.subTest(says=says):

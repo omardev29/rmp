@@ -14949,6 +14949,33 @@ class NightlyJobTest(unittest.TestCase):
         # Merged before it is recorded, whatever the run found.
         self.assertIn("tools/fuzz.sh run save 5", calls)
 
+    def test_a_module_that_does_not_finish_is_a_finding(self):
+        """Its job's limit took the runner away on 2026-12-20 with nothing written down, so
+        tools/rmp.py's floor was held by nobody and no issue said so."""
+        code, out, calls, _ = self.job("mutation", "rmp", env={"MUTATION_LIMIT": "0.01"},
+                                       stubs={"tools/mutation.sh": '[ "$1" = run ] || exit 0; '
+                                                                  'echo running; exec sleep 60'})
+        self.assertEqual(code, 1, out)
+        self.assertIn("running\nFAIL: rmp did not finish in 0.01 minutes", out)
+        self.assertIn("rmp fell below its floor, or did not finish (status 124)", out)
+        record = [c for c in calls if c.startswith("python3 tools/finding.py record mutation rmp")]
+        self.assertEqual(len(record), 1, calls)
+
+    def test_a_module_that_holds_records_nothing(self):
+        code, out, calls, _ = self.job("mutation", "app", stubs={
+            "tools/mutation.sh": 'echo "  ok    app 80.00%"'})
+        self.assertEqual(code, 0, out)
+        self.assertIn("tools/mutation.sh run app", calls)
+        self.assertFalse([c for c in calls if "finding.py" in c], calls)
+        # What survived is written beside the log however it ended, and the run keeps it.
+        self.assertIn("tools/mutation.sh survivors app", calls)
+        self.assertIn("            build/mutation/survivors.txt\n",
+                      (REPO / ".github" / "workflows" / "deep.yml").read_text())
+        code, out, calls, _ = self.job("mutation", "app", stubs={
+            "tools/mutation.sh": '[ "$1" = run ] || { echo "FAIL: app has no report"; exit 1; }'})
+        self.assertEqual(code, 0, out)
+        self.assertIn("note  nothing to list: FAIL: app has no report", out)
+
     def test_a_run_that_found_nothing_records_nothing(self):
         code, out, calls, _ = self.job("fuzz", "save", "5", stubs={
             "tools/fuzz.sh": 'case "$1" in run) echo "Done 10 runs" ;; esac'})
