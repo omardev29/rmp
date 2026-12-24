@@ -34,6 +34,15 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
   where it ran -- the laptop or the pinned image -- what was seen red first, and
   what is not verified. A pull request is ready when its required checks are
   green, not before.
+- **What a change costs is part of the change.** Whoever touches what runs in a
+  frame -- `src/rmp`, `include/rmp`, our copy of raylib -- minds its cost while
+  writing it, and **reads the benchmarks of CI's `perf` job on every such pull
+  request**: each case against its line of `tools/perf_budget.txt`, and not only
+  that the job is green, because a few percent pass in silence. What moved is in
+  the pull request, with why. The cases time a whole frame, its drawing
+  included, so what a pass costs on its own shows there much smaller than it is.
+  **Nothing is given up for speed**: no feature, no behaviour a game sees, no
+  fix. Right comes first, and then as cheap as right can be.
 - **What needs the repository's owner -- "the owner", in this file -- and nobody
   else** (`../next_architecture/08-plan.md` §1.4 says how it falls on the plan's
   cards):

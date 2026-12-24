@@ -53,6 +53,7 @@ a run you did not wait for. "Nothing" only when it is true.
 - [ ] `rmp test sanitize` passes -- when something that parses, casts or frees changed.
 - [ ] `rmp test fuzz` passes -- when a parser changed.
 - [ ] `rmp test coverage` passes in the pinned image -- when `src/rmp` changed; a new file has its floor line.
+- [ ] CI's `perf` benchmarks were read, each case against its line, and what moved is said here with why -- when `src/rmp`, `include/rmp` or our raylib changed.
 - [ ] The docs say what the code now does: when a page of rmp-docs describes what changed, rmp-docs changes with it and its `FRAMEWORK_REF` names this commit.
 - [ ] An API change -- any change to `include/`, a key or a default of the `.toml` -- is labelled `api-change` by the `api` job and waits for the owner's `api-approved`. The author never adds or removes that label.
 - [ ] No gate was weakened to get green: no floor lowered, no ratchet list grown, no test skipped or deleted, no tolerance added.
