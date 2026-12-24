@@ -106,6 +106,51 @@ class WhatGoesTest(unittest.TestCase):
         # One that has nothing to do with a comment is the author's.
         self.assertEqual(left("struct A {\n\n    int a;\n\n};\n"), "struct A {\n\n    int a;\n\n};\n")
 
+    def test_two_declarations_a_comment_alone_kept_apart_have_an_empty_line(self):
+        """rmp::random's functions, one after another with a comment over each, were one block."""
+        self.assertEqual(left("void a();\n// b\n// is this\nvoid b();\n"),
+                         "void a();\n\nvoid b();\n")
+        self.assertEqual(left("namespace x {\n// a\nvoid a() {\n    f();\n}\n/* b */\nint b = 1;\n"
+                                   "// c\nstruct C;\n// end\n} // namespace x\n"),
+                         "namespace x {\nvoid a() {\n    f();\n}\n\nint b = 1;\n\nstruct C;\n}\n")
+        self.assertEqual(left('extern "C" {\nint a;\n// b\nint b;\n}\n'),
+                         'extern "C" {\nint a;\n\nint b;\n}\n')
+
+    def test_of_a_class_the_ones_that_are_more_than_a_field(self):
+        for before, after, apart in (
+                ("int a;", "int b;", False), ("int a;", "void f();", True),
+                ("void f();", "int b;", True), ("int f() {\n        return 1;\n    }", "int b;", True),
+                ("int a;", "struct B {\n        int c;\n    };", True),
+                ("int a;", "enum class B { C };", True), ("int a;", "template <class T> T b;", True),
+                ("int a;", "friend class B;", True), ("public:", "void f();", False),
+                ("int a;", "structure b;", False)):
+            with self.subTest(before=before, after=after):
+                for head in ("struct S", "class S : public B", "template <class T>\nclass S",
+                             "static const struct S", "union S"):
+                    text = f"{head} {{\n    {before}\n    // c\n    {after}\n}};\n"
+                    self.assertEqual(left(text), text.replace(
+                        "    // c\n", "\n" if apart else ""), head)
+
+    def test_and_nothing_where_a_line_goes_on_or_inside_a_body(self):
+        for text in ("void f() {\n    a();\n    // b\n    b();\n}\n",
+                     "struct A f() {\n    a();\n    // b\n    b();\n}\n",
+                     "template <class T> void f() {\n    struct B {\n        void c();\n"
+                     "        // d\n        void d();\n    };\n}\n",
+                     "enum E {\n    A = f(1),\n    // b\n    B = f(2),\n};\n",
+                     "constexpr int A[] = {\n    f(1),\n    // two\n    f(2),\n};\n",
+                     "void f(int a,\n       // b\n       int b);\n",
+                     "template <class T>\n// f\nvoid f();\n",
+                     "#include <a>\n// b\n#include <b>\n", "int a;\n// b\n#include <b>\n",
+                     "int a; // one\n       // and more\nint b;\n",
+                     'const char *a = "{";\nvoid f() {\n    a();\n    // b\n    b();\n}\n'):
+            with self.subTest(text=text):
+                self.assertNotIn("\n\n", left(text))
+
+    def test_what_a_macro_opens_is_not_open(self):
+        text = "#define A {\n#define B(x) \\\n    { x\nvoid a();\n// b\nvoid b();\n"
+        self.assertEqual(left(text), text.replace("// b\n", "\n"))
+        self.assertEqual(left("}\nvoid a();\n// b\nvoid b();\n"), "}\nvoid a();\n\nvoid b();\n")
+
     def test_a_macro_of_several_lines_is_left_whole(self):
         macro = "#define M(a) \\\n    /* said \\\n       here */ \\\n    f(a); \\\n    // and here \\\n    g(a)\n"
         self.assertEqual(left(macro), macro)
@@ -141,7 +186,7 @@ class WhatGoesTest(unittest.TestCase):
         self.assertEqual(left(over), over)
         # Over the next line it is about the next line.
         self.assertEqual(left("int a;  // CRITICAL: one.\n// b is two.\nint b;\n"),
-                         "int a;  // CRITICAL: one.\nint b;\n")
+                         "int a;  // CRITICAL: one.\n\nint b;\n")
         self.assertEqual(left("a = 1  # WARNING: one,\n       # and two.\n# b is two.\nb = 2\n", "toml"),
                          "a = 1  # WARNING: one,\n       # and two.\nb = 2\n")
 
@@ -156,7 +201,7 @@ class WhatGoesTest(unittest.TestCase):
 
             int c;
             """), "code")
-        self.assertEqual([(n + 1, line, went) for n, line, went in got.lines],
+        self.assertEqual([(n + 1, line, went) for n, line, went, _added in got.lines],
                          [(2, "int a;", True), (3, "int b;", True), (4, "", False), (8, "int c;", True)])
         self.assertEqual(got.gone, 4)
 

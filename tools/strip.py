@@ -143,6 +143,7 @@ class Line(NamedTuple):
     number: int  # its place in the file it is from, 0 the first
     text: str  # what is left of it
     went: bool  # a comment was here: over it, or at its end
+    added: bool = False  # an empty line that is not in the file, where a comment was
 
 
 class Left(NamedTuple):
@@ -232,6 +233,53 @@ def leaving(text: str, read: Read, kind: str, save: bool,
     return goes
 
 
+CLASS = re.compile(r"(?:template\s*<.*>\s*)?(?:(?:typedef|static|inline|constexpr|const)\s+)*"
+                   r"(?:struct|class|union)\b[^()]*$", re.S)
+NAMESPACE = re.compile(r"(?:inline\s+)?(?:namespace\b|extern\s*\"\")")
+WHOLE_THING = re.compile(r"(?:struct|class|union|enum|template|friend)\b")
+
+
+def scopes(text: str, read: Read) -> list[str]:
+    """What each line begins in: "file" (a namespace too), "class" or "body", which is
+    whatever else has a brace. Macros open and close nothing."""
+    bare = [""] * len(read.bare)
+    macro = False
+    code = list("\n".join(read.bare))
+    for what, a, b in pieces(text):
+        if what == "literal":
+            for k in range(a + 1, b - 1):
+                if code[k] != "\n":
+                    code[k] = " "
+    for n, line in enumerate("".join(code).split("\n")):
+        macro = macro or line.lstrip().startswith("#")
+        if not macro:
+            bare[n] = re.sub(r'"\s*"', '""', line)
+        macro = macro and goes_on(read.lines[n] if n < len(read.lines) else "")
+    out, inside, head = [], [], ""
+    for line in bare:
+        out.append("body" if "body" in inside else inside[-1] if inside else "file")
+        for part in re.split(r"([{};])", line):
+            if part == "{":
+                said = head.strip()
+                inside.append("file" if NAMESPACE.match(said) else
+                              "class" if CLASS.match(said) else "body")
+            elif part == "}" and inside:
+                inside.pop()
+            head = "" if part in ("{", "}", ";") else head + part
+        head += "\n"
+    return out
+
+
+def kept_apart(before: str, after: str, scope: str) -> bool:
+    """Whether two lines are two declarations that want an empty line between them: any two
+    of a file, and of a class the ones that are more than a field."""
+    before, after = before.strip(), after.strip()
+    if not before.endswith((";", "}")) or after.startswith("#") or scope == "body":
+        return False
+    return (scope == "file" or before.endswith("}") or "(" in before + after
+            or bool(WHOLE_THING.match(after)))
+
+
 def without(text: str, kind: str, save: bool = False,
             framework: frozenset[str] | None = None) -> Left:
     """The text less its comments. `save` keeps what a tool, a lawyer or a proof reads;
@@ -247,6 +295,7 @@ def without(text: str, kind: str, save: bool = False,
             first += 1
         dropped.update(range(first, last + 1))
 
+    where = scopes(text, read) if kind == "code" and dropped else []
     out: list[Line] = []
     blanks: list[int] = []
     went = False  # a comment went since the last line that is left
@@ -263,6 +312,11 @@ def without(text: str, kind: str, save: bool = False,
             opens = not out or kind == "code" and out[-1].text.rstrip().endswith("{")
             closes = kind == "code" and line.lstrip().startswith("}")
             blanks = [] if opens or closes else blanks[:1]
+            if where and out and not blanks and not closes and out[-1].number not in cut \
+                    and kept_apart(read.bare[out[-1].number], read.bare[number], where[number]):
+                # And one where the comment was all there was between two declarations. It
+                # has the number of the line above, where the comment ended.
+                out.append(Line(number - 1, "", False, True))
         out += [Line(n, read.lines[n], False) for n in blanks]
         out.append(Line(number, cut.get(number, line), went or number in cut))
         blanks, went = [], False
@@ -378,6 +432,9 @@ def put_back(now: str, whole: str, kind: str) -> tuple[str, list[int]]:
         if what == "equal":
             for i, j in zip(range(i1, i2), range(j1, j2)):
                 out += [read.lines[n] for n in over(i)]
+                if was[i].added:
+                    out.append(read.lines[was[i].number])
+                    continue
                 end, *rest = beside(was[i])
                 out += [lines[j] + end, *rest]
             continue
