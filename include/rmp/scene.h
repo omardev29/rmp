@@ -123,7 +123,8 @@ public:
     // is negative or not a number.
     float smoothing = 0;
 
-    // Never show outside this rectangle, in world units. One axis at a time:
+    // Never show outside this rectangle, in world units -- not with a corner of a
+    // view that is turned either, which reaches further out. One axis at a time:
     // a zero width or a zero height means "unbounded on that axis", so a
     // runner pins y with `{ 0, 0, 0, RMP_WINDOW_HEIGHT }` and follows x freely.
     // Empty = no limits. A limit narrower than the view centres the view on it.
@@ -312,7 +313,9 @@ public:
     //
     // Inside an rmp::behavior::Spawner's on_spawn, a spawn past its max_alive
     // comes back INERT: an object to write to that is never added, drawn or
-    // updated, whose _ready() never runs, and whose alive() is false.
+    // updated, whose _ready() never runs, and whose alive() is false. So does
+    // one an _end() spawns into its scene while that scene is torn down -- the
+    // loot of a level that is being left.
     // -----------------------------------------------------------------------
     template <class T = Object> T &spawn(const ObjectOptions &options = {}) {
         static_assert(std::is_base_of_v<Object, T>,

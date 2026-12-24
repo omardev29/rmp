@@ -36,6 +36,8 @@
 #include <cstddef>
 #include <deque>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace rmp {
@@ -52,6 +54,12 @@ struct Attached {
     bool dead = false;
     // Paused by Object::enable<B>(false): kept, and handed no hooks but _end.
     bool paused = false;
+    // In the place of another of its type, whose _end is running: it has had no
+    // _ready yet, so it has no _end to be told of either.
+    bool arriving = false;
+    // Added to an object that was gone already. It is there to be written to and
+    // looked up, by whoever added it, and is told nothing.
+    bool inert = false;
 };
 
 // =============================================================================
@@ -107,7 +115,25 @@ std::deque<Owner> &owners() {
 // use says "file state".
 struct {
     std::vector<int> free_slots;
+    // What was taken off an object this frame. The memory goes with the frame, as
+    // an object's does (free_taken_off()): whoever took it off may have been
+    // called by it -- a Health whose on_damage destroys what was hit still has a
+    // line to run after that.
+    std::vector<std::shared_ptr<void>> taken_off;
 } owner_pool;
+
+// Who has lost a Hitbox while a pass tells its contacts: in the first half of one,
+// or in one before it.
+struct {
+    bool telling = false;
+    std::vector<Ref<const Object>> had_hitbox;
+} contacts;
+
+// A behavior is going from its object.
+void note_gone(const Object &object, const int type) {
+    if (contacts.telling && type == detail::type_id<behavior::Hitbox>())
+        contacts.had_hitbox.emplace_back(object);
+}
 
 Owner *owner_of(const Object *object) {
     if (object == nullptr) return nullptr;
@@ -187,28 +213,103 @@ void end_walk(const Object &object) {
 
 } // namespace
 
+namespace {
+
+// Where the live behavior of a type is in an object's list, or its size.
+std::size_t place_of(const Owner &owner, const int type) {
+    const auto at = std::ranges::find_if(
+        owner.list, [type](const Attached &a) { return a.type == type && !a.dead; });
+    return static_cast<std::size_t>(at - owner.list.begin());
+}
+
+// One entry out of the list, for the caller to tell and to let go of.
+Attached take_out(Owner &owner, const std::size_t i) {
+    Attached taken = std::move(owner.list[i]);
+    // MARKED and not erased while a pass is inside the list. Erasing from
+    // the middle shifts every later entry down by one and the walk's i++
+    // then steps over one of them -- so a behavior that removes itself from
+    // its own _update, which is what a one-shot intro or a state-machine
+    // step IS, silently cost its neighbour a frame.
+    //
+    // CRITICAL: a dead entry sets `dirty`, so the walk's end compacts it; an
+    // erased one recomputes `hooks`. `hooks` is not cleared while marked: a
+    // superset is right, and the walk in progress may still be on its way.
+    if (owner.walking > 0) {
+        owner.list[i].dead = true;
+        owner.list[i].type = 0;
+        owner.list[i].data.reset();
+        owner.dirty = true;
+    } else {
+        owner.list.erase(owner.list.begin() + static_cast<std::ptrdiff_t>(i));
+        rehook(owner);
+    }
+    return taken;
+}
+
+// A behavior that was taken out hears it, and is kept until the frame is over.
+void say_goodbye(Object &object, Attached &gone) {
+    note_gone(object, gone.type);
+    if (!gone.inert && gone.ops->end != nullptr) gone.ops->end(gone.data.get(), object);
+    owner_pool.taken_off.push_back(std::move(gone.data));
+}
+
+} // namespace
+
 namespace detail {
 
 void *attach(Object &self, int type, const BehaviorOps &ops, std::shared_ptr<void> data) {
     // Adding the same behavior twice replaces it rather than stacking two,
     // because two of the same is never what anybody means and the second
     // get<B>() could only return one of them anyway.
-    detach(self, type);
-
-    void *raw = data.get();
+    //
+    // The new one takes the place BEFORE the old one's _end runs. That is the
+    // user's code, and may add the same type again: with the place still empty
+    // it did, and both of them ran from then on while get<B>() saw one and
+    // remove<B>() left the other. What it adds now gives way to the one that is
+    // arriving, and is handed that one.
     Owner &owner = owner_for(&self);
-    owner.list.push_back(Attached{ type, std::move(data), &ops, false, false });
+    const std::size_t held = place_of(owner, type);
+    if (held < owner.list.size() && owner.list[held].arriving)
+        return owner.list[held].data.get();
+    std::optional<Attached> old;
+    if (held < owner.list.size()) old = take_out(owner, held);
+
+    void *const raw = data.get();
+    std::shared_ptr<void> kept = data; // whatever the code below does to the object
+    // An object that is gone starts nothing: see Attached::inert.
+    const bool inert = !self.alive();
+    owner.list.push_back(Attached{ .type = type,
+                                   .data = std::move(data),
+                                   .ops = &ops,
+                                   .arriving = true,
+                                   .inert = inert });
     // CRITICAL: before ready() -- its code may start a walk of this object.
     owner.hooks |= hooks_of(ops);
-    if (ops.ready != nullptr) ops.ready(raw, self);
+    if (old) say_goodbye(self, *old);
+
+    // Looked up again: that was the user's code, and it may have destroyed the
+    // object, and the new one with the rest.
+    if (const int slot = Storage::behavior_slot(self); slot >= 0) {
+        std::vector<Attached> &list = owners()[static_cast<std::size_t>(slot)].list;
+        const auto mine = std::ranges::find(list, kept, &Attached::data);
+        if (mine != list.end()) {
+            mine->arriving = false;
+            if (!inert && ops.ready != nullptr) ops.ready(raw, self);
+        }
+    }
+    // Nobody else has it any more. The caller has a reference coming all the same,
+    // and it is good for the frame.
+    if (kept.use_count() == 1) owner_pool.taken_off.push_back(std::move(kept));
     return raw;
 }
 
+// One that is arriving is not there yet, for these three and for detach(): the
+// _end of the one it replaces finds itself gone, as it does when it is removed.
 void *find_behavior(const Object &self, int type) {
     const Owner *owner = owner_of(&self);
     if (owner == nullptr) return nullptr;
     for (const Attached &a : owner->list) {
-        if (a.type == type && !a.dead) return a.data.get();
+        if (a.type == type && !a.dead && !a.arriving) return a.data.get();
     }
     return nullptr;
 }
@@ -217,7 +318,7 @@ bool set_enabled(const Object &self, int type, bool on) {
     const int slot = Storage::behavior_slot(self);
     if (slot < 0) return false;
     for (Attached &a : owners()[static_cast<std::size_t>(slot)].list) {
-        if (a.type == type && !a.dead) {
+        if (a.type == type && !a.dead && !a.arriving) {
             a.paused = !on;
             return true;
         }
@@ -229,7 +330,7 @@ bool is_enabled(const Object &self, int type) {
     const int slot = Storage::behavior_slot(self);
     if (slot < 0) return false;
     for (const Attached &a : owners()[static_cast<std::size_t>(slot)].list) {
-        if (a.type == type && !a.dead) return !a.paused;
+        if (a.type == type && !a.dead && !a.arriving) return !a.paused;
     }
     return false;
 }
@@ -237,34 +338,13 @@ bool is_enabled(const Object &self, int type) {
 void detach(Object &self, int type) {
     Owner *owner = owner_of(&self);
     if (owner == nullptr) return;
-    for (std::size_t i = 0; i < owner->list.size(); ++i) {
-        if (owner->list[i].type != type || owner->list[i].dead) continue;
-        const Attached a = std::move(owner->list[i]); // this walk owns it until it goes
-        // Out of the list BEFORE _end runs: the user's code is entitled to
-        // remove the same behavior again from in there, and finding it gone is
-        // better than freeing it twice.
-        //
-        // MARKED and not erased while a pass is inside the list. Erasing from
-        // the middle shifts every later entry down by one and the walk's i++
-        // then steps over one of them -- so a behavior that removes itself from
-        // its own _update, which is what a one-shot intro or a state-machine
-        // step IS, silently cost its neighbour a frame.
-        //
-        // CRITICAL: a dead entry sets `dirty`, so the walk's end compacts it; an
-        // erased one recomputes `hooks`. `hooks` is not cleared while marked: a
-        // superset is right, and the walk in progress may still be on its way.
-        if (owner->walking > 0) {
-            owner->list[i].dead = true;
-            owner->list[i].type = 0;
-            owner->list[i].data.reset();
-            owner->dirty = true;
-        } else {
-            owner->list.erase(owner->list.begin() + static_cast<std::ptrdiff_t>(i));
-            rehook(*owner);
-        }
-        if (a.ops->end != nullptr) a.ops->end(a.data.get(), self);
-        return; // `a` goes out of scope here, and the behavior with it
-    }
+    const std::size_t at = place_of(*owner, type);
+    if (at >= owner->list.size() || owner->list[at].arriving) return;
+    // Out of the list BEFORE _end runs: the user's code is entitled to
+    // remove the same behavior again from in there, and finding it gone is
+    // better than freeing it twice.
+    Attached a = take_out(*owner, at);
+    say_goodbye(self, a);
 }
 
 } // namespace detail
@@ -314,7 +394,7 @@ void update_behaviors(Object &object, float delta) {
         Owner *live = Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
         if (live == nullptr || i >= live->list.size()) break;
         const Attached a = live->list[i];
-        if (a.dead || a.paused) continue;
+        if (a.dead || a.paused || a.inert) continue;
         if (a.ops->update != nullptr) a.ops->update(a.data.get(), object, delta);
         if (!object.alive()) break;
     }
@@ -339,7 +419,7 @@ void late_update_behaviors(Object &object, float delta) {
         Owner *live = Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
         if (live == nullptr || i >= live->list.size()) break;
         const Attached a = live->list[i];
-        if (a.dead || a.paused) continue;
+        if (a.dead || a.paused || a.inert) continue;
         if (a.ops->late_update != nullptr)
             a.ops->late_update(a.data.get(), object, delta);
         if (!object.alive()) break;
@@ -365,8 +445,9 @@ void draw_behaviors(Object &object) {
         Owner *live = Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
         if (live == nullptr || i >= live->list.size()) break;
         const Attached a = live->list[i];
-        if (a.dead || a.paused) continue;
+        if (a.dead || a.paused || a.inert) continue;
         if (a.ops->draw != nullptr) a.ops->draw(a.data.get(), object);
+        if (!object.alive()) break;
     }
     end_walk(object);
 }
@@ -389,23 +470,27 @@ void collide_behaviors(Object &object, Object &other) {
         Owner *live = Storage::behavior_slot(object) == slot ? owner : owner_of(&object);
         if (live == nullptr || i >= live->list.size()) break;
         const Attached a = live->list[i];
-        if (a.dead || a.paused) continue;
+        if (a.dead || a.paused || a.inert) continue;
         if (a.ops->collision != nullptr) a.ops->collision(a.data.get(), object, other);
         if (!object.alive() || !other.alive()) break;
     }
     end_walk(object);
 }
 
-void release_behaviors(Object &object) {
+namespace {
+
+// Every behavior off an object that is going, each told so. The caller has the
+// memory.
+std::vector<Attached> take_all(Object &object) {
     const int slot = Storage::behavior_slot(object);
-    if (slot < 0) return;
+    if (slot < 0) return {};
     Owner &owner = owners()[static_cast<std::size_t>(slot)];
 
     // The object lets go of the record FIRST, so anything the _end callbacks do
     // -- including asking this object for a behavior, or destroying it again --
     // finds nothing attached rather than a list being emptied underneath.
     Storage::set_behavior_slot(object, -1);
-    const std::vector<Attached> taken = std::move(owner.list);
+    std::vector<Attached> taken = std::move(owner.list);
     owner.list.clear();
     owner.object = nullptr;
     owner.walking = 0;
@@ -414,10 +499,46 @@ void release_behaviors(Object &object) {
     owner_pool.free_slots.push_back(slot);
 
     for (const Attached &a : taken) {
-        if (a.dead) continue; // detach() already ran its _end and freed it
+        if (a.dead) continue; // detach() already told it
+        note_gone(object, a.type);
+        if (a.arriving || a.inert) continue; // never told it was there
         if (a.ops->end != nullptr) a.ops->end(a.data.get(), object);
     }
-    // `taken` goes out of scope here, and every behavior with it.
+    return taken;
+}
+
+} // namespace
+
+void release_behaviors(Object &object) {
+    for (Attached &a : take_all(object)) {
+        if (a.data != nullptr) owner_pool.taken_off.push_back(std::move(a.data));
+    }
+}
+
+void free_behaviors(Object &object) {
+    take_all(object);
+    // Again: an _end may have added one, which is inert and has no _end to run.
+    take_all(object);
+}
+
+void free_taken_off() {
+    // Out of the list first: what a behavior holds may be the game's, destructor
+    // and all, and that one may take another off.
+    static_cast<void>(
+        std::exchange(owner_pool.taken_off, std::vector<std::shared_ptr<void>>()));
+}
+
+void begin_contacts() { contacts.telling = true; }
+
+void end_contacts() {
+    contacts.telling = false;
+    contacts.had_hitbox.clear();
+}
+
+bool came_with_hitbox(const Object &object) {
+    return object.has<behavior::Hitbox>() ||
+        std::ranges::find(contacts.had_hitbox, Ref<const Object>(object)) !=
+        contacts.had_hitbox.end();
 }
 
 unsigned hook_mask_for_tests(const Object &object) {
@@ -461,6 +582,8 @@ void reset_behaviors_for_tests() {
     }
     owners().clear();
     owner_pool.free_slots.clear();
+    end_contacts();
+    free_taken_off();
 }
 
 } // namespace objects::detail

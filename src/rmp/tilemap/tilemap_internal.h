@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -124,6 +125,8 @@ struct Layer {
     // one byte -- the IntGrid, a solid layer, a tile its tileset marks -- so
     // solid_in(), asked many times a frame, reads one byte a cell.
     std::vector<unsigned char> solid;
+    // How many of them do: 0 for a layer that is only a picture.
+    int solids = 0;
     // LDtk's placed tiles by where they are: the map cut into squares of
     // CHUNK_CELLS cells, each holding the indices into `placed` of every tile
     // that overlaps it, ascending. Drawing what the camera sees gathers the
@@ -238,6 +241,50 @@ MapPtr parse_ldtk(const void *bytes, int size, const char *name, std::string_vie
 // The object layers, flattened, for a test that wants to look before spawning.
 int object_count(const MapData *data);
 const MapObject *object_at(const MapData *data RMP_LIFETIMEBOUND, int index);
+
+// The shortest way a box has to go to be in no solid cell, straight up, left,
+// right or down and `reach` at most: exactly to the edge of the last cell in its
+// way, up winning a tie. Nothing when there is none.
+struct WayOut {
+    int x = 0; // -1, 0 or 1
+    int y = 0;
+    double distance = 0;
+};
+std::optional<WayOut> way_out(const MapData &data, const Rectangle &box, double reach);
+
+// Puts a box there, `put` being how: it moves the box so far along the way and says
+// whether it is out. To the edge itself, or, where the float a position is made of
+// says a hair short of it, to the least past it that is out. False when nowhere
+// within a cell is, and then the box is wherever it was last put.
+template <class Put> bool go_out(const WayOut &way, const float cell, const Put &put) {
+    double more = 1.0 / (1 << 20);
+    bool out = put(way.distance);
+    while (!out && more < cell) {
+        out = put(way.distance + more);
+        more *= 2;
+    }
+    return out;
+}
+
+// Whether the straight line between two places goes through a solid cell. Along
+// the face of one, or by its corner, is not through it -- but between two that
+// touch, side by side or corner to corner, is: there is no gap there.
+bool crosses_solid(const MapData &data, Vector2 a, Vector2 b);
+
+// Whether a solid cell comes nearer than `distance` to the line between two
+// places, which may be one and the same.
+bool solid_near(const MapData &data, Vector2 a, Vector2 b, float distance);
+
+// The grid the solid cells are on, which is not the map's own when the layer
+// that holds them is shifted, or has cells of another size.
+struct SolidGrid {
+    Vector2 cell{}; // the size of one
+    Vector2 corner{}; // where one of them begins, at or before the map's corner
+    // Every solid cell is a cell of this grid. Otherwise it is the grid of the
+    // layer with most of them, and others stand across its lines.
+    bool whole = true;
+};
+SolidGrid solid_grid(const MapData &data);
 
 // The smallest cell of any layer, 0 for a map with none: how far a moving
 // object may step before the collision pass looks at the map again.

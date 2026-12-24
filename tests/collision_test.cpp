@@ -27,6 +27,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <span>
 #include <string>
 #include <utility>
@@ -1124,26 +1125,51 @@ TEST_CASE_FIXTURE(Fixture,
     CHECK(hit.distance == doctest::Approx(0));
 }
 
-TEST_CASE_FIXTURE(
-    Fixture, "a ray that starts inside a disc hits it where it leaves, or not at all") {
-    // What rmp-docs' collision page says, and the box above does not do: from
-    // inside a circle the hit is the way out, with the normal outwards there,
-    // and a ray that ends inside the circle too misses it. collision_prop.cpp's
-    // ray property assumed every ray through a shape hits, and at seed 11 its
-    // 470th case was one from just inside a disc of 19.25 to inside it again.
+TEST_CASE_FIXTURE(Fixture, "a ray that starts inside a disc hits it at once, as a box") {
+    // Issue #144. From inside a circle the hit was the way OUT, with the normal
+    // outwards there, and a ray that ended inside it too hit nothing: a line of
+    // sight from inside a bush saw through it. A shape is a shape.
     World world;
     const auto &disc = world.spawn({ .position = { 0, 0 }, .shape = rmp::circle(20) });
-    const rmp::RayHit out = world.raycast({ 5, 0 }, { 100, 0 });
-    REQUIRE(static_cast<bool>(out));
-    CHECK(out.object == disc.handle());
-    CHECK(out.point.x == doctest::Approx(20));
-    CHECK(out.distance == doctest::Approx(15));
-    CHECK(out.normal.x == doctest::Approx(1));
-    CHECK_FALSE(world.raycast({ 5, 0 }, { 10, 0 }));
-    // The property's own counterexample, alone in a world of its own.
+    for (const float to : { 100.0f, 10.0f }) { // past the edge, and short of it
+        CAPTURE(to);
+        const rmp::RayHit hit = world.raycast({ 5, 0 }, { to, 0 });
+        REQUIRE(static_cast<bool>(hit));
+        CHECK(hit.object == disc.handle());
+        CHECK(hit.point.x == doctest::Approx(5));
+        CHECK(hit.distance == doctest::Approx(0));
+        CHECK(hit.normal.x == doctest::Approx(-1)); // back down the ray
+        CHECK(hit.normal.y == doctest::Approx(0));
+    }
+    // From the edge itself, either way, and from the centre.
+    CHECK(world.raycast({ 20, 0 }, { 100, 0 }).distance == doctest::Approx(0));
+    CHECK(world.raycast({ 20, 0 }, { -100, 0 }).distance == doctest::Approx(0));
+    CHECK(world.raycast({ 0, 0 }, { 0, 50 }).normal.y == doctest::Approx(-1));
+    // A ray of no length asks what is there.
+    CHECK(static_cast<bool>(world.raycast({ 5, 0 }, { 5, 0 })));
+    CHECK_FALSE(world.raycast({ 25, 0 }, { 25, 0 }));
+    // Leaving it behind, it is not hit.
+    CHECK_FALSE(world.raycast({ 20.5f, 0 }, { 100, 0 }));
+    // One a property found, from just inside a disc of 19.25 to inside it again.
     World other;
     other.spawn({ .position = { -14.75f, -48.25f }, .shape = rmp::circle(19.25f) });
-    CHECK_FALSE(other.raycast({ -32.5f, -55.5f }, { -3.505f, -41.835f }));
+    CHECK(static_cast<bool>(other.raycast({ -32.5f, -55.5f }, { -3.505f, -41.835f })));
+}
+
+TEST_CASE_FIXTURE(Fixture, "what a ray starts inside is what it hits first") {
+    // Issue #144's other half: found where the ray leaves it, the disc somebody
+    // stood in was behind everything in it.
+    World world;
+    const auto &cloud = world.spawn({ .position = { 0, 0 }, .shape = rmp::circle(50) });
+    const auto &inside = world.spawn({ .position = { 20, 0 }, .shape = rmp::circle(5) });
+    CHECK(world.raycast({ 0, 0 }, { 200, 0 }).object == cloud.handle());
+    // Whoever does not want it says so.
+    CHECK(world.raycast({ .from = { 0, 0 }, .to = { 200, 0 }, .ignore = cloud.handle() })
+              .object == inside.handle());
+    std::array<rmp::RayHit, 4> hits{};
+    REQUIRE(world.raycast_all({ .from = { 0, 0 }, .to = { 200, 0 } }, hits) == 2);
+    CHECK(hits[0].object == cloud.handle());
+    CHECK(hits[1].object == inside.handle());
 }
 
 TEST_CASE_FIXTURE(Fixture,
@@ -1168,12 +1194,16 @@ TEST_CASE_FIXTURE(Fixture,
     CHECK(std::isfinite(in.point.x));
     CHECK(std::isfinite(in.distance));
     // The finding's own counterexample: a ray that starts and ends inside a
-    // disc 1e21 wide, which leaves nothing to hit.
+    // disc 1e21 wide, which it hits where it starts.
     World other;
     other.spawn({ .position = { 0x1.8f33f2p+62F, 0x1.37faaap+62F },
                   .shape = rmp::circle(0x1.a5e66p+68F) });
-    CHECK_FALSE(other.raycast({ -0x1.61e666p+8F, 0x1.fd3334p+7F },
-                              { 0x1.8f33f2p+63F, 0x1.37faaap+63F }));
+    const rmp::RayHit inside = other.raycast({ -0x1.61e666p+8F, 0x1.fd3334p+7F },
+                                             { 0x1.8f33f2p+63F, 0x1.37faaap+63F });
+    REQUIRE(static_cast<bool>(inside));
+    CHECK(inside.distance == doctest::Approx(0));
+    CHECK(std::isfinite(inside.normal.x));
+    CHECK(std::hypot(inside.normal.x, inside.normal.y) == doctest::Approx(1));
 }
 
 TEST_CASE_FIXTURE(Fixture,
@@ -1408,14 +1438,14 @@ TEST_CASE_FIXTURE(
                 const float r = o->shape.radius * o->scale.x;
                 const Vector2 m{ from.x - o->position.x, from.y - o->position.y };
                 const float qa = d.x * d.x + d.y * d.y;
-                if (qa > 0) {
+                if (m.x * m.x + m.y * m.y <= r * r) {
+                    t = 0; // it starts inside
+                } else if (qa > 0) {
                     const float qb = 2 * (m.x * d.x + m.y * d.y);
                     const float qc = m.x * m.x + m.y * m.y - r * r;
                     const float disc = qb * qb - 4 * qa * qc;
                     if (disc >= 0) {
-                        const float root = std::sqrt(disc);
-                        float h = (-qb - root) / (2 * qa);
-                        if (h < 0) h = (-qb + root) / (2 * qa);
+                        const float h = (-qb - std::sqrt(disc)) / (2 * qa);
                         if (h >= 0 && h <= 1) t = h;
                     }
                 }
@@ -1558,8 +1588,14 @@ TEST_CASE_FIXTURE(Fixture,
         float contact; // where the mover's centre meets the grown wall
     };
     const float circles = -std::sqrt(96.0F); // 25^2 - 23^2 = 96
-    for (const Way &way : { Way{ false, false, -15 }, Way{ true, false, -15 },
-                            Way{ true, true, circles }, Way{ false, true, -25 } }) {
+    // A disc and a box meet as they are: 23 off the axis is 3 past the end of a
+    // face 20 long each way, so it is the wall's CORNER a disc of 5 touches, 4 out
+    // -- and a disc of 20 the mover's, 18 along and sqrt(76) out. The corners were
+    // square, 15 and 25, and a disc was stopped by nothing (#143).
+    const float past_a_disc = -5 - std::sqrt(76.0F);
+    for (const Way &way :
+         { Way{ false, false, -15 }, Way{ true, false, -14 }, Way{ true, true, circles },
+           Way{ false, true, past_a_disc } }) {
         for (const bool vertical : { false, true }) {
             for (const bool mover_first : { true, false }) {
                 CAPTURE(way.round_mover);
@@ -1601,7 +1637,8 @@ TEST_CASE_FIXTURE(Fixture,
                 // the right way, out of it.
                 const float speed = vertical ? mover.velocity.y : mover.velocity.x;
                 CHECK(speed < 3200);
-                if (!(way.round_mover && way.round_wall))
+                // All of it against a face, and off a round corner what goes by.
+                if (!way.round_mover && !way.round_wall)
                     CHECK(speed == doctest::Approx(0));
             }
         }
@@ -1668,6 +1705,456 @@ TEST_CASE_FIXTURE(Fixture,
         CHECK(mover.position.x == doctest::Approx(way.from.x + way.velocity.x * STEP));
         CHECK(mover.position.y == doctest::Approx(way.from.y + way.velocity.y * STEP));
     }
+}
+
+// ---------------------------------------------------------------------------
+// The step, played through (issues #132, #133 and #143)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// A solid nothing moves.
+Probe &wall_at(World &world, const Vector2 at, const rmp::Shape shape) {
+    auto &wall = world.spawn<Probe>({ .position = at, .shape = shape });
+    wall.solid = true;
+    wall.immovable = true;
+    return wall;
+}
+
+Probe &solid_at(World &world, const Vector2 at, const rmp::Shape shape,
+                const Vector2 velocity) {
+    auto &made =
+        world.spawn<Probe>({ .position = at, .shape = shape, .velocity = velocity });
+    made.solid = true;
+    return made;
+}
+
+// A way along an axis, one way or the other: every case below is played on the four.
+struct Axis {
+    bool vertical = false;
+    float sign = 1;
+    [[nodiscard]] Vector2 at(float along, float across = 0) const {
+        return vertical ? Vector2{ across, sign * along }
+                        : Vector2{ sign * along, across };
+    }
+    [[nodiscard]] float along(Vector2 v) const { return sign * (vertical ? v.y : v.x); }
+    [[nodiscard]] float across(Vector2 v) const { return vertical ? v.x : v.y; }
+    // A shape this long on the axis and this wide across it.
+    [[nodiscard]] rmp::Shape box(float length, float width) const {
+        return rmp::rect(vertical ? Vector2{ width, length } : Vector2{ length, width });
+    }
+};
+constexpr std::array<Axis, 4> AXES{
+    { { false, 1 }, { false, -1 }, { true, 1 }, { true, -1 } }
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(Fixture,
+                  "a fast solid stops at the first thing in its way, whichever was "
+                  "spawned first") {
+    // Issue #132. Every contact worked out a stop of its own on the way it had
+    // meant to go, and the last one written won: with the far wall spawned last,
+    // the near one was crossed. And what is behind the first is never reached.
+    for (const Axis &way : AXES) {
+        for (const bool near_first : { true, false }) {
+            CAPTURE(way.vertical);
+            CAPTURE(way.sign);
+            CAPTURE(near_first);
+            World world;
+            const auto wall = [&](float at) -> Probe & {
+                return wall_at(world, way.at(at), way.box(2, 20));
+            };
+            rmp::Ref<const Probe> far;
+            if (!near_first) far = rmp::Ref<const Probe>(wall(15));
+            const Probe &near = wall(6);
+            if (near_first) far = rmp::Ref<const Probe>(wall(15));
+            // Two that stop nothing: one before the wall, one behind it.
+            const auto &reached =
+                world.spawn<Probe>({ .position = way.at(3), .shape = way.box(1, 1) });
+            const auto &behind =
+                world.spawn<Probe>({ .position = way.at(10), .shape = way.box(1, 1) });
+            const Probe &mover = solid_at(world, { 0, 0 }, way.box(4, 4), way.at(1200));
+            frame(world, 1.0f / 60);
+            CHECK(way.along(mover.position) == doctest::Approx(3).epsilon(0.001));
+            CHECK(way.across(mover.position) == doctest::Approx(0));
+            CHECK(way.along(mover.velocity) == doctest::Approx(0));
+            CHECK(near.hits == 1);
+            CHECK(far->hits == 0);
+            CHECK(reached.hits == 1);
+            CHECK(behind.hits == 0);
+            CHECK(mover.hits == 2);
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "two walls side by side are both met, and so is a corner") {
+    for (const bool swapped : { false, true }) {
+        CAPTURE(swapped);
+        World world;
+        const Probe &one =
+            wall_at(world, { 20, swapped ? 5.0f : -5.0f }, rmp::rect({ 4, 10 }));
+        const Probe &other =
+            wall_at(world, { 20, swapped ? -5.0f : 5.0f }, rmp::rect({ 4, 10 }));
+        const Probe &mover = solid_at(world, { 0, 0 }, rmp::rect({ 4, 4 }), { 2400, 0 });
+        frame(world, 1.0f / 60);
+        CHECK(mover.position.x == doctest::Approx(16).epsilon(0.001));
+        CHECK(one.hits == 1);
+        CHECK(other.hits == 1);
+        CHECK(mover.hits == 2);
+    }
+    // Into a corner: one of them stops it one way, the other the other.
+    World world;
+    const Probe &right = wall_at(world, { 20, 0 }, rmp::rect({ 4, 56 }));
+    const Probe &floor = wall_at(world, { 0, 30 }, rmp::rect({ 100, 4 }));
+    const Probe &mover = solid_at(world, { 0, 0 }, rmp::rect({ 4, 4 }), { 3600, 3600 });
+    frame(world, 1.0f / 60);
+    CHECK(mover.position.x == doctest::Approx(16).epsilon(0.001));
+    CHECK(mover.position.y == doctest::Approx(26).epsilon(0.001));
+    CHECK(right.hits == 1);
+    CHECK(floor.hits == 1);
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "two that fly side by side never met, and two that cross did") {
+    // Issue #133. One of the two was held still where it ENDED, and the other
+    // swept past it: a pair in formation hit each other when the one in front was
+    // spawned first, and a pair that crossed in the middle of the frame did not.
+    for (const Axis &way : AXES) {
+        for (const bool front_first : { true, false }) {
+            CAPTURE(way.vertical);
+            CAPTURE(way.sign);
+            CAPTURE(front_first);
+            for (const bool solid : { false, true }) {
+                World world;
+                const auto one = [&](float at) -> Probe & {
+                    auto &made = world.spawn<Probe>({ .position = way.at(at),
+                                                      .shape = rmp::rect({ 2, 2 }),
+                                                      .velocity = way.at(1200) });
+                    made.solid = solid;
+                    return made;
+                };
+                const Probe &first = one(front_first ? 10.0f : 0.0f);
+                const Probe &second = one(front_first ? 0.0f : 10.0f);
+                frame(world, 1.0f / 60);
+                CHECK(first.hits == 0);
+                CHECK(second.hits == 0);
+                CHECK(way.along(first.position) ==
+                      doctest::Approx(front_first ? 30.0f : 20.0f));
+            }
+        }
+    }
+    for (const bool across_first : { true, false }) {
+        CAPTURE(across_first);
+        World world;
+        const auto across = [&]() -> Probe & {
+            return world.spawn<Probe>({ .position = { -10, 0 },
+                                        .shape = rmp::rect({ 2, 2 }),
+                                        .velocity = { 1200, 0 } });
+        };
+        rmp::Ref<const Probe> flat;
+        if (across_first) flat = rmp::Ref<const Probe>(across());
+        const Probe &down = world.spawn<Probe>({ .position = { 0, -10 },
+                                                 .shape = rmp::rect({ 2, 2 }),
+                                                 .velocity = { 0, 1200 } });
+        if (!across_first) flat = rmp::Ref<const Probe>(across());
+        frame(world, 1.0f / 60);
+        CHECK(flat->hits == 1);
+        CHECK(down.hits == 1);
+        // Told, and no more than that: neither is solid.
+        CHECK(flat->position.x == doctest::Approx(10));
+        CHECK(down.position.y == doctest::Approx(10));
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "two fast solids stop each other where they are when they meet") {
+    for (const bool swapped : { false, true }) {
+        CAPTURE(swapped);
+        // Head on: 40 apart, 4 wide, 60 closer in a frame -- 0.6 of the way.
+        World world;
+        const Probe &a =
+            solid_at(world, { swapped ? 20.0f : -20.0f, 0 }, rmp::rect({ 4, 4 }),
+                     { swapped ? -1800.0f : 1800.0f, 0 });
+        const Probe &b =
+            solid_at(world, { swapped ? -20.0f : 20.0f, 0 }, rmp::rect({ 4, 4 }),
+                     { swapped ? 1800.0f : -1800.0f, 0 });
+        frame(world, 1.0f / 60);
+        CHECK(std::fabs(a.position.x) == doctest::Approx(2).epsilon(0.001));
+        CHECK(std::fabs(b.position.x) == doctest::Approx(2).epsilon(0.001));
+        CHECK(a.position.x * b.position.x < 0);
+        CHECK(a.hits == 1);
+        CHECK(b.hits == 1);
+        CHECK(a.velocity.x == doctest::Approx(0));
+        CHECK(b.velocity.x == doctest::Approx(0));
+    }
+    // One that catches another up goes on behind it, and the slower one never
+    // knows how fast that was.
+    World world;
+    const Probe &fast = solid_at(world, { 0, 0 }, rmp::rect({ 4, 4 }), { 2400, 0 });
+    const Probe &slow = solid_at(world, { 10, 0 }, rmp::rect({ 4, 4 }), { 600, 0 });
+    frame(world, 1.0f / 60);
+    CHECK(slow.position.x == doctest::Approx(20).epsilon(0.001));
+    CHECK(fast.position.x == doctest::Approx(16).epsilon(0.001));
+    CHECK(fast.hits == 1);
+}
+
+TEST_CASE_FIXTURE(Fixture, "a fast solid against a wall does not go through it") {
+    // Issue #143. Touching was inside, for the sweep: pushed against a wall it was
+    // already against, a mover went to the other side of it.
+    for (const Axis &way : AXES) {
+        // Clear of it, exactly on it, and in by less than anybody can see: what a
+        // stop leaves is the last bit of a float, on either side.
+        for (const float start : { -10.1f, -10.0f, -9.9999f }) {
+            CAPTURE(way.vertical);
+            CAPTURE(way.sign);
+            CAPTURE(start);
+            World world;
+            Probe &wall = wall_at(world, { 0, 0 }, way.box(10, 100));
+            Probe &mover =
+                solid_at(world, way.at(start), way.box(10, 10), way.at(1800, 600));
+            frame(world, 1.0f / 60);
+            CHECK(way.along(mover.position) == doctest::Approx(-10).epsilon(0.001));
+            CHECK(way.along(mover.velocity) == doctest::Approx(0));
+            CHECK(wall.hits == 1);
+            // What it had ALONG the wall it keeps: it is not glued to it.
+            CHECK(way.across(mover.position) == doctest::Approx(10));
+            CHECK(way.across(mover.velocity) == doctest::Approx(600));
+            // And away from it, or along it, it was never held.
+            mover.velocity = way.at(-1800);
+            frame(world, 1.0f / 60);
+            CHECK(way.along(mover.position) == doctest::Approx(-40).epsilon(0.001));
+            mover.position = way.at(-10);
+            mover.velocity = way.at(0, 1800);
+            wall.hits = 0;
+            frame(world, 1.0f / 60);
+            CHECK(way.across(mover.position) == doctest::Approx(30));
+            CHECK(wall.hits == 0);
+        }
+        // Really inside, it gets out whichever way it goes.
+        World world;
+        wall_at(world, { 0, 0 }, way.box(10, 100));
+        const Probe &mover = solid_at(world, way.at(-9), way.box(10, 10), way.at(1800));
+        frame(world, 1.0f / 60);
+        CHECK(way.along(mover.position) == doctest::Approx(21));
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a fast disc meets a box where the box is, corners included") {
+    // Issue #143's other half: the sum of a disc and a box was a bigger box, whose
+    // corners are nobody's. A ball that began in one was "inside" and flew through
+    // the wall, and one that went by it outside the disc's own reach was stopped.
+    for (const float x : { -1.0f, 1.0f }) {
+        for (const float y : { -1.0f, 1.0f }) {
+            CAPTURE(x);
+            CAPTURE(y);
+            World world;
+            const Probe &wall = wall_at(world, { 0, 0 }, rmp::rect({ 10, 10 }));
+            // Its centre is sqrt(32) from the corner, further than its radius.
+            const Probe &ball = solid_at(world, { x * 9, y * 9 }, rmp::circle(5),
+                                         { -x * 1800, -y * 1800 });
+            frame(world, 1.0f / 60);
+            const float at =
+                5 + 5 / std::numbers::sqrt2_v<float>; // the corner, and a radius
+            CHECK(ball.position.x == doctest::Approx(x * at).epsilon(0.001));
+            CHECK(ball.position.y == doctest::Approx(y * at).epsilon(0.001));
+            CHECK(wall.hits == 1);
+            CHECK(ball.hits == 1);
+
+            // Past the corner by a hair more than its radius, at 45 degrees: the
+            // square sum has it, the disc does not. And by a hair less.
+            for (const float gap : { 5.1f, 4.9f }) {
+                CAPTURE(gap);
+                World other;
+                const Probe &box = wall_at(other, { 0, 0 }, rmp::rect({ 10, 10 }));
+                const float past = 5 + gap / std::numbers::sqrt2_v<float>;
+                const Probe &goes = solid_at(other, { x * (past - 20), y * (past + 20) },
+                                             rmp::circle(5), { x * 2400, -y * 2400 });
+                frame(other, 1.0f / 60);
+                CHECK(box.hits == (gap < 5 ? 1 : 0));
+                CHECK((goes.position.x == doctest::Approx(x * (past + 20))) == (gap > 5));
+            }
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "a fast disc whose way ends in a corner stops where it met it") {
+    // The way ends inside, and what meets there would not say it better: the shortest
+    // way out of a corner is not the way it came.
+    for (const float x : { -1.0f, 1.0f }) {
+        for (const float y : { -1.0f, 1.0f }) {
+            CAPTURE(x);
+            CAPTURE(y);
+            World world;
+            wall_at(world, { 0, 0 }, rmp::rect({ 10, 10 }));
+            const Probe &ball =
+                solid_at(world, { x * 30, y * 9 }, rmp::circle(5), { -x * 1380, 0 });
+            frame(world, 1.0f / 60); // to 7, and 3 and 4 off the corner is at 8
+            CHECK(ball.position.x == doctest::Approx(x * 8).epsilon(0.001));
+            CHECK(ball.position.y == doctest::Approx(y * 9).epsilon(0.001));
+            CHECK(ball.hits == 1);
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(
+    Fixture, "far from the origin a wall is a wall, though a float puts things in it") {
+    // Two million units away a float goes an eighth at a time. What is put against a
+    // wall is a hair inside it, or a hair short of it, and touches it all the same.
+    for (const Axis &way : AXES) {
+        for (int i = 0; i < 16; ++i) {
+            CAPTURE(way.vertical);
+            CAPTURE(way.sign);
+            CAPTURE(i);
+            World world;
+            const float at = 2.0e6f + (static_cast<float>(i) * 0.37f);
+            const Probe &wall = wall_at(world, way.at(at), way.box(20.3f, 100));
+            const Probe &mover =
+                solid_at(world, way.at(at - 13.7f), way.box(7.1f, 10), way.at(1800));
+            const float before = way.along(mover.position);
+            frame(world, 1.0f / 60);
+            CHECK(std::fabs(way.along(mover.position) - before) <= 0.25f);
+            CHECK(mover.hits == 1);
+            CHECK(wall.hits == 1);
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a wall a little further off than the first is not met") {
+    // Two that are met at one moment are both told. Half a unit is another moment.
+    for (const Axis &way : AXES) {
+        for (const bool near_first : { true, false }) {
+            CAPTURE(way.vertical);
+            CAPTURE(way.sign);
+            CAPTURE(near_first);
+            World world;
+            const auto put = [&](const bool near) -> const Probe & {
+                return wall_at(world, near ? way.at(20, -5) : way.at(20.5f, 5),
+                               way.box(4, 10));
+            };
+            const Probe &one = put(near_first);
+            const Probe &other = put(!near_first);
+            const Probe &mover = solid_at(world, { 0, 0 }, way.box(4, 4), way.at(2400));
+            frame(world, 1.0f / 60);
+            CHECK(way.along(mover.position) == doctest::Approx(16).epsilon(0.001));
+            CHECK((near_first ? one : other).hits == 1);
+            CHECK((near_first ? other : one).hits == 0);
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "what is on the way it turned to is met, and not on the way it meant") {
+    // Down to a floor and along it: 60 each way, of which it goes 10 down.
+    for (const bool coins_first : { true, false }) {
+        CAPTURE(coins_first);
+        World world;
+        const auto coin = [&world](const Vector2 at) -> const Probe & {
+            return world.spawn<Probe>({ .position = at, .shape = rmp::rect({ 4, 4 }) });
+        };
+        rmp::Ref<const Probe> along;
+        rmp::Ref<const Probe> under;
+        const auto put_coins = [&] {
+            along = rmp::Ref<const Probe>(coin({ 45, 10 }));
+            under = rmp::Ref<const Probe>(coin({ 45, 45 }));
+        };
+        if (coins_first) put_coins();
+        const Probe &floor = wall_at(world, { 0, 20 }, rmp::rect({ 400, 10 }));
+        const Probe &mover =
+            solid_at(world, { 0, 0 }, rmp::rect({ 10, 10 }), { 3600, 3600 });
+        if (!coins_first) put_coins();
+        frame(world, 1.0f / 60);
+        CHECK(mover.position.x == doctest::Approx(60).epsilon(0.001));
+        CHECK(mover.position.y == doctest::Approx(10).epsilon(0.001));
+        CHECK(floor.hits == 1);
+        CHECK(along->hits == 1);
+        CHECK(under->hits == 0);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a fast solid runs along a row of blocks") {
+    // What stops it is the face it goes into, and the rest of its way it keeps: a
+    // runner on blocks has a little of its fall in every step, and stopped there it
+    // would not run at all.
+    World world;
+    for (int i = 0; i < 12; ++i)
+        wall_at(world, { static_cast<float>(i) * 16, 100 }, rmp::rect({ 16, 16 }));
+    Probe &runner = solid_at(world, { 0, 84 }, rmp::rect({ 16, 16 }), { 1200, 0 });
+    for (int i = 0; i < 6; ++i) {
+        runner.velocity.y = 30; // what gravity adds
+        frame(world, 1.0f / 60);
+        CHECK(runner.position.y == doctest::Approx(84).epsilon(0.001));
+        CHECK(runner.velocity.x == doctest::Approx(1200));
+    }
+    CHECK(runner.position.x == doctest::Approx(120));
+}
+
+TEST_CASE_FIXTURE(Fixture, "what cannot be moved takes along what it runs into") {
+    // A lift faster than a frame can see went through whoever stood in its way.
+    for (const bool lift_first : { true, false }) {
+        CAPTURE(lift_first);
+        World world;
+        const auto make = [&]() -> Probe & {
+            Probe &lift = solid_at(world, { 0, 0 }, rmp::rect({ 40, 4 }), { 0, -3000 });
+            lift.immovable = true;
+            return lift;
+        };
+        rmp::Ref<const Probe> lift;
+        if (lift_first) lift = rmp::Ref<const Probe>(make());
+        const Probe &rider = solid_at(world, { 5, -20 }, rmp::rect({ 8, 8 }), { 0, 0 });
+        if (!lift_first) lift = rmp::Ref<const Probe>(make());
+        frame(world, 1.0f / 60);
+        CHECK(lift->position.y == doctest::Approx(-50)); // it is stopped by nothing
+        CHECK(rider.position.y == doctest::Approx(-56).epsilon(0.001)); // on top of it
+        CHECK(rider.position.x == doctest::Approx(5));
+        CHECK(rider.hits == 1);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "what is hit first is told first, and a shot stops at it") {
+    // Everybody in the line of a bullet that died of its first hit was hit as well,
+    // and which was the first was the one spawned first.
+    for (const bool dies : { true, false }) {
+        for (const bool shot_first : { true, false }) {
+            CAPTURE(dies);
+            CAPTURE(shot_first);
+            World world;
+            std::vector<float> order;
+            const auto shoot = [&world, dies] {
+                auto &bullet = world.spawn<Probe>({ .position = { 0, 0 },
+                                                    .shape = rmp::rect({ 2, 2 }),
+                                                    .velocity = { 2400, 0 } });
+                bullet.collision_mask = 1;
+                bullet.die_on_hit = dies;
+            };
+            if (shot_first) shoot();
+            for (const float x : { 30.0f, 10.0f, 20.0f }) {
+                auto &target = world.spawn<Probe>(
+                    { .position = { x, 0 }, .shape = rmp::rect({ 4, 4 }) });
+                target.collision_mask = 0;
+                target.on_collision([&order](rmp::Object &self, rmp::Object &) {
+                    order.push_back(self.position.x);
+                });
+            }
+            if (!shot_first) shoot();
+            frame(world, 1.0f / 60);
+            CHECK(order ==
+                  (dies ? std::vector<float>{ 10 } : std::vector<float>{ 10, 20, 30 }));
+        }
+    }
+    // Two in the same place at the same moment are both hit.
+    World world;
+    const Probe &up =
+        world.spawn<Probe>({ .position = { 10, -3 }, .shape = rmp::rect({ 4, 4 }) });
+    const Probe &down =
+        world.spawn<Probe>({ .position = { 10, 3 }, .shape = rmp::rect({ 4, 4 }) });
+    auto &bullet = world.spawn<Probe>(
+        { .position = { 0, 0 }, .shape = rmp::rect({ 4, 4 }), .velocity = { 2400, 0 } });
+    bullet.die_on_hit = true;
+    frame(world, 1.0f / 60);
+    CHECK(up.hits == 1);
+    CHECK(down.hits == 1);
 }
 
 TEST_CASE_FIXTURE(Fixture, "shapes that only meet at an edge are not touching") {
@@ -1822,6 +2309,8 @@ struct Pointer {
     }
     static void step(rmp::Scene &scene, Vector2 at, bool down) {
         sample(at, down);
+        rmp::objects::detail::aim_pointer(
+            std::array{ rmp::Ref<const rmp::Scene>(scene) });
         rmp::objects::detail::pointer(scene);
     }
 };

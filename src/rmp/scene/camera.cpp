@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <string>
 #include <string_view>
 
@@ -111,6 +112,18 @@ Vector2 clamp_to(Vector2 p, const Rectangle &limits, float view_w, float view_h)
                     axis(p.y, limits.y, limits.height, view_h) };
 }
 
+// How wide and how tall what the camera shows is, in the world's own axes: a view
+// that is turned reaches further out with its corners. What clamp_to() is asked
+// with; view() is the camera's, turned or not.
+Vector2 span_of(const Rectangle &view, const float degrees) {
+    if (degrees == 0) return Vector2{ view.width, view.height };
+    const double turn = degrees * (std::numbers::pi / 180);
+    const double across = std::fabs(std::cos(turn));
+    const double along = std::fabs(std::sin(turn));
+    return Vector2{ static_cast<float>((view.width * across) + (view.height * along)),
+                    static_cast<float>((view.width * along) + (view.height * across)) };
+}
+
 bool limits_finite(const Rectangle &r) {
     return std::isfinite(r.x) && std::isfinite(r.y) && std::isfinite(r.width) &&
         std::isfinite(r.height);
@@ -154,10 +167,11 @@ Camera2D Camera::raylib() const {
     // clamped to the limits like the position is -- "never show outside this
     // rectangle" holds while shaking too -- so near an edge only the part of
     // the shake that points inwards shows.
-    const Rectangle v = view_around(at, fit.area, ppu);
+    const Vector2 span =
+        span_of(view_around(at, fit.area, ppu), usable_rotation(rotation));
     const Vector2 drawn =
         clamp_to(Vector2{ shaken(at.x, _shake_now.x), shaken(at.y, _shake_now.y) },
-                 limits, v.width, v.height);
+                 limits, span.x, span.y);
     // The position at the middle of the game's area -- of the window, unless
     // LETTERBOX left bars -- so the stretch moves and scales the world and
     // nothing else, and to_screen()/to_world() carry it with them.
@@ -272,8 +286,8 @@ void Camera::detail_settle(float delta) {
 
     // Limits win over follow -- see clamp_to() for the rule, which raylib()
     // applies to the shaken view as well.
-    const Rectangle v = view();
-    position = clamp_to(position, limits, v.width, v.height);
+    const Vector2 span = span_of(view(), usable_rotation(rotation));
+    position = clamp_to(position, limits, span.x, span.y);
 
     // The shake last, and apart. Its amplitude falls off with the square of
     // the time left, which reads as a jolt that settles rather than a buzz

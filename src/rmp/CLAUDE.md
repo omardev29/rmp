@@ -70,6 +70,38 @@ handed over twice (the corner-cell rule in `candidate_pairs()`).
   pairs, no index outside of `broad.firsts` or `broad.ordered` included
   (`rmp test prove collision`).
 
+**A step is played through only when something in it is fast.** `Index::sweeps`
+says whether any entry moved further than an overlap test can see
+(`moved_fast`), or left its bounds on its way (`until`). When none did -- most
+frames of most games -- `detect()` looks at where everything ended up and no
+further: no `play()`, no contact put in order by time, nobody looked for among
+the fallen in `collide()`. When one did, the contacts of the solids are taken in
+the order they happen, each on the way what stopped it left, and every pair that
+is not a stop is asked about afterwards, against those ways.
+
+- **Breaks it:** a contact worked out from the way an object MEANT to go, past
+  what stopped it (#132); one of the two held still while the other moves
+  (#133); touching counted as inside, so that what is pushed against a wall goes
+  through it, or the corners of a round shape's box counted as the shape (#143);
+  work of `play()`'s done, or its scratch read, in a step where nothing sweeps; a
+  stop applied to a pair that is not `solid` on both sides; the scratch of
+  `this_step` used from a callback.
+- **Holds it:** the "played through" cases of `tests/collision_test.cpp`, each on
+  both axes, both ways and in both orders of spawning; the properties "a pair is
+  told when its shapes met", against the distance between the two over the whole
+  step, "a solid in a closed room is in it after any frames", and the two about
+  the order of spawning (`tests/property/collision_prop.cpp`).
+
+**One look for what the pointer is on, a frame.** `aim_pointer()` asks the scenes
+the pointer reaches, the front one first, and stops at the first object; each
+scene's `pointer()` tells only its own. Asked by each scene for itself, the last
+one to look had the press (#149).
+
+- **Breaks it:** a scene that runs without being in `scene_stack.reached`; a
+  click or a drag told from anywhere but the turn of the object's own scene.
+- **Holds it:** "one press is one object's, whichever scenes run"
+  (`tests/input_event_test.cpp`).
+
 ## The index and its grid (`scene/collision.cpp`, `Index`, `built_grid()`)
 
 The index is two things. The ENTRIES -- each object's shape, swept box and
@@ -152,6 +184,31 @@ record.
   `std::vector`), which also breaks the pointer every walk keeps across the
   user's code.
 - **Holds it:** "a record recycled inside its old object's walk ends that walk"
+  (`tests/behavior_test.cpp`).
+
+**What is taken off is kept until the frame ends** (`owner_pool.taken_off`), and
+freed by `collect()`. A walk holds the behavior it is in, and a behavior called
+by hand is held by nobody: a `Health` whose `on_damage` destroyed its object went
+on in memory that was given back. What an object whose own memory goes had is
+freed there and then (`free_behaviors()`): there may be no frame after it.
+
+- **Breaks it:** freeing in `detach()`, in `release_behaviors()` or at the end of a
+  walk; a path that ends a frame, or a run, without `collect()`.
+- **Holds it:** "a behavior its own call takes off is there until the frame ends",
+  under ASan, and "what is taken off is let go of when the frame ends"
+  (`tests/behavior_test.cpp`).
+
+**One of a kind, whoever adds it from inside an `_end`** (#137). The behavior
+being added is in the list, `arriving`, before the one it replaces is ended, so an
+`_end` that adds another finds the place taken; nobody is shown one that is
+`arriving`. On an object that is gone, what is added is `inert`: it can be written
+to, and gets no hook, `_ready()` and `_end()` included.
+
+- **Breaks it:** ending the old one before the new one is in the list; a walk, a
+  `get<B>()` or an `enable<B>()` that sees an `arriving` one; hooks ORed into the
+  mask for an `inert` one.
+- **Holds it:** "a behavior replaced by its own _end is one behavior" and "a
+  behavior added to an object that is gone starts nothing"
   (`tests/behavior_test.cpp`).
 
 ## The draw order (`scene/object.cpp`, `draw_order()`)
@@ -237,7 +294,10 @@ names; an Aseprite sheet is decoded once and its tags are indexed the same way.
 
 - **The invariant:** a slot never moves (the borrowed views point into it), and
   `empty()` takes the name's entry out of the index BEFORE the name is
-  released. A sheet's tag index lives exactly as long as the tags it borrows.
+  released. A sheet's tag index lives exactly as long as the tags it borrows. And
+  a slot is used again, so its address says nothing of what is in it: a sprite
+  keeps the tag it plays as a number, with `slot_serial()` of the sheet that
+  number is of, and each payload has a serial no other has had (#153).
 - **Breaks it:** storing the slots in a container that moves them; releasing or
   renaming a slot's name anywhere but through `empty()`; keeping a tag index
   past its sheet.
@@ -309,10 +369,15 @@ turned one takes the GPU's sine.
 
 **`move_box()` is `move_through_map()` on a box.** The same steps, limit,
 bisection and push-out as a solid object's (`scene/object.cpp`): a change to
-one is a change to the other, or the two disagree.
+one is a change to the other, or the two disagree. Where the push-out goes is one
+function, `tilemap::detail::way_out()`: from the edge of one solid cell to the
+next, so a corridor exactly as wide as the box is found from anywhere, where a
+look at every pixel went past it (#147).
 
 - **Holds it:** "move_box moves a box as one frame moves a solid object"
-  (`tests/ecs_test.cpp`), over a lattice of starts and speeds.
+  (`tests/ecs_test.cpp`), over a lattice of starts and speeds; the property "the
+  way out of what is solid is the shortest there is", against a look at every
+  quarter of a pixel (`tests/property/tilemap_prop.cpp`).
 
 ---
 

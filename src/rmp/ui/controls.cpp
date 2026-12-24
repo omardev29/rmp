@@ -14,6 +14,7 @@
 #include "internal.h"
 #include "../internal.h" // RMP_REPORT_ONCE
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cmath>
@@ -446,8 +447,8 @@ bool detail::dropdown_with(std::string_view label, int &selected,
     // An int, because that is what a game keeps; a list longer than an int
     // counts is not a dropdown anyone can use.
     const int count = static_cast<int>(items.size());
-    if (selected < 0) selected = 0;
-    if (selected >= count) selected = count - 1;
+    const int given = selected; // a list that got shorter changes it as a click does
+    selected = std::clamp(selected, 0, count - 1);
 
     const Clay_ElementId id = detail::element_id(label, o.id);
     detail::note_control(id);
@@ -457,56 +458,72 @@ bool detail::dropdown_with(std::string_view label, int &selected,
     if (over) detail::set_pointer_over_ui();
     const bool has_focus = o.enabled && detail::focusable(id, label);
 
+    // EVERYTHING THAT CAN HAPPEN HAPPENS HERE, before anybody is told and before
+    // anything is drawn: the pointer is tested against the boxes of the last
+    // frame either way. The items used to be clicked as they were drawn, after
+    // the events had gone out -- a pick told of no change and no closing, and a
+    // list whose dropdown was disabled under it still took one.
+    //
+    // st->flag is open or closed; st->i is the item the keyboard or the
+    // gamepad is on while it is open, starting from the value.
+    const bool was_open = st->flag;
+    // The list may be another one than a frame ago, and shorter.
+    st->i = std::clamp(st->i, 0, count - 1);
     // Item ids are derived from THIS dropdown's id, not from the item text.
     // Hashing the text would give every dropdown with a "Low" in it the same
     // element: hover one, the other lights up, and a click could land in the
     // wrong list entirely.
-    bool over_any_item = false;
+    const auto item_id = [&id](const int i) {
+        return detail::peek_sub_id(id, static_cast<uint32_t>(i) + 1);
+    };
+    int over_item = -1;
     if (st->flag && detail::pointer_present()) {
-        for (int i = 0; i < count; ++i) {
-            if (detail::pointer_over(
-                    detail::peek_sub_id(id, static_cast<uint32_t>(i) + 1))) {
-                over_any_item = true;
-                break;
-            }
+        for (int i = 0; i < count && over_item < 0; ++i) {
+            if (detail::pointer_over(item_id(i))) over_item = i;
         }
     }
-
-    // st->flag is open or closed; st->i is the item the keyboard or the
-    // gamepad is on while it is open, starting from the value.
-    bool changed = false;
-    const bool was_open = st->flag;
+    const bool item_clicked = over_item >= 0 && clicked(item_id(over_item), true);
     const bool field_clicked = clicked(id, over);
-    // Escape or B: closed, and nothing picked. Ahead of everything else.
-    const bool cancelled = st->flag && has_focus && detail::take_cancel();
-    if (field_clicked && !cancelled) {
+    if (!o.enabled) {
+        // Closed with it, and a press that began on the list is nobody's: let go
+        // once it is enabled again, it would have picked what it was over then.
+        for (int i = 0; was_open && i < count; ++i) {
+            if (detail::press_id() == item_id(i).id) detail::set_press_id(0);
+        }
+        st->flag = false;
+    } else if (st->flag && has_focus && detail::take_cancel()) {
+        // Escape or B: closed, and nothing picked. Ahead of everything else.
+        st->flag = false;
+    } else if (field_clicked) {
         st->flag = !st->flag;
         st->i = selected;
-    } else if (!cancelled && has_focus && detail::take_activate()) {
-        if (st->flag) {
-            // Accept picks what the list was walked to, as a click would.
-            if (selected != st->i) changed = true;
+    } else if (has_focus && detail::take_activate()) {
+        // Accept picks what the list was walked to, as a click would.
+        if (st->flag)
             selected = st->i;
-            st->flag = false;
-        } else {
-            st->flag = true;
+        else
             st->i = selected;
-        }
-    } else if (cancelled || (st->flag && detail::pointer_released() && !over_any_item)) {
+        st->flag = !st->flag;
+    } else if (st->flag && item_clicked) {
+        selected = over_item;
+        st->flag = false;
+    } else {
         // Or released somewhere else entirely. An open list that will not go
         // away when you click past it is the single most irritating thing a
         // dropdown can do.
-        st->flag = false;
+        st->flag = st->flag && (over_item >= 0 || !detail::pointer_released());
     }
+    const bool changed = selected != given;
+    // An open list is in front of the game, so it takes the pointer whether or not
+    // an item is under it -- and the click that picked one was still the list's.
+    if (st->flag || item_clicked) detail::set_pointer_over_ui();
 
     // Open and focused, up and down walk the items instead of the focus: a
     // list a controller can open, it has to be able to pick from.
     const bool walking = st->flag && has_focus;
     if (walking) {
         detail::claim_vertical(id.id);
-        st->i += detail::nav_axis_y();
-        if (st->i < 0) st->i = 0;
-        if (st->i >= count) st->i = count - 1;
+        st->i = std::clamp(st->i + detail::nav_axis_y(), 0, count - 1);
     }
 
     const std::string_view name = o.id.empty() ? label : o.id;
@@ -582,18 +599,9 @@ bool detail::dropdown_with(std::string_view label, int &selected,
                 // makes the items themselves exempt from the block above.
                 detail::push_clip(menu_id);
                 for (int i = 0; i < count; ++i) {
-                    const Clay_ElementId item_id =
+                    const Clay_ElementId item_at =
                         detail::sub_id(id, static_cast<uint32_t>(i) + 1);
-                    const bool item_over = detail::pointer_over(item_id);
-                    if (item_over) detail::set_pointer_over_ui();
-                    // An open list is in front of the game, so it takes the
-                    // pointer whether or not this particular item is under it.
-                    detail::set_pointer_over_ui();
-                    if (clicked(item_id, item_over)) {
-                        if (selected != i) changed = true;
-                        selected = i;
-                        st->flag = false;
-                    }
+                    const bool item_over = i == over_item;
 
                     Clay_ElementDeclaration item{};
                     item.layout.sizing.width = grow();
@@ -606,11 +614,11 @@ bool detail::dropdown_with(std::string_view label, int &selected,
                     const bool lit =
                         item_over || (walking && detail::focus_visible() && i == st->i);
                     item.backgroundColor = to_clay(detail::state_color(
-                        item_id, (i == selected) ? t.surface : t.panel, t.surface_hover,
+                        item_at, (i == selected) ? t.surface : t.panel, t.surface_hover,
                         t.surface_press, lit, item_over && detail::pointer_down()));
                     item.cornerRadius =
                         Clay_CornerRadius{ r * 0.5f, r * 0.5f, r * 0.5f, r * 0.5f };
-                    Clay__OpenElementWithId(item_id);
+                    Clay__OpenElementWithId(item_at);
                     Clay__ConfigureOpenElement(item);
                     label_text(items[static_cast<std::size_t>(i)], t.text, t.font_size);
                     Clay__CloseElement();

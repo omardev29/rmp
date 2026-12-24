@@ -1165,6 +1165,243 @@ TEST_SUITE("ui: events and kept widgets") {
         CHECK(picked == 1);
     }
 
+    TEST_CASE("a Dropdown tells the same of a pick, whatever picked it") {
+        // Issue #159. An item was clicked as it was drawn, after the frame's events had
+        // gone out: picked with the pointer, a value changed and a list closed with
+        // nobody told, and no sound.
+        for (const bool by_pointer : { true, false }) {
+            for (const int pick : { 1, 0 }) { // another item, and the one there is
+                CAPTURE(by_pointer);
+                CAPTURE(pick);
+                const HeadlessUi headless;
+                ui::Theme t = plain_dark();
+                t.sounds.change = "change.wav";
+                ui::set_theme(t);
+                played.names.clear();
+                detail::set_sound_player([](std::string_view name, float, float) {
+                    played.names.emplace_back(name);
+                });
+                std::vector<int> picked;
+                int said = 0;
+                ui::Dropdown quality{ .text = "Quality",
+                                      .items = { "Low", "Medium", "High" },
+                                      .on_change = [&](int i) { picked.push_back(i); } };
+                bool taken = false; // the pointer, by the interface
+                const auto draw = [&] {
+                    said += quality.show() ? 1 : 0;
+                    taken = ui::wants_pointer();
+                };
+                const auto item = [](int i) {
+                    Clay_BoundingBox box{};
+                    REQUIRE(detail::bounds_of_id(
+                        detail::peek_sub_id(detail::peek_element_id("Quality", 0, 0),
+                                            static_cast<std::uint32_t>(i) + 1),
+                        &box));
+                    return Clay_Vector2{ box.x + box.width / 2, box.y + box.height / 2 };
+                };
+                ui::focus("Quality");
+                frame(draw);
+                frame(draw);
+                keys.next.activate = true;
+                frame(draw); // open
+                frame(draw);
+                CHECK(count(ui::EventKind::OPEN) == 1);
+                if (by_pointer) {
+                    pointer.position = item(pick);
+                    frame(draw);
+                    pointer.down = true;
+                    frame(draw);
+                    CHECK(count(ui::EventKind::CLOSE) == 0); // on the release
+                    pointer.down = false;
+                    frame(draw);
+                    // The click was the list's, and not the game's under it.
+                    CHECK(taken);
+                } else {
+                    keys.next.y = pick;
+                    frame(draw);
+                    keys.next.activate = true;
+                    frame(draw);
+                }
+                CHECK(quality.selected == pick);
+                CHECK(count(ui::EventKind::CLOSE) == 1);
+                CHECK(count(ui::EventKind::CHANGE) == (pick != 0 ? 1 : 0));
+                CHECK(said == (pick != 0 ? 1 : 0));
+                CHECK(picked ==
+                      (pick != 0 ? std::vector<int>{ pick } : std::vector<int>{}));
+                CHECK(std::ranges::count(played.names, "change.wav") ==
+                      (pick != 0 ? 1 : 0));
+                // Once each, and it is over.
+                frame(draw);
+                frame(draw);
+                CHECK(count(ui::EventKind::CLOSE) == 1);
+                CHECK(count(ui::EventKind::OPEN) == 1);
+                CHECK(said == (pick != 0 ? 1 : 0));
+            }
+        }
+        // A click past it closes it, and picks nothing.
+        const HeadlessUi headless;
+        int selected = 1;
+        const auto draw = [&] { ui::dropdown("Quality", selected, { "Low", "High" }); };
+        ui::focus("Quality");
+        frame(draw);
+        frame(draw);
+        keys.next.activate = true;
+        frame(draw);
+        frame(draw);
+        pointer.position = { 1270, 710 };
+        pointer.down = true;
+        frame(draw);
+        pointer.down = false;
+        frame(draw);
+        CHECK(count(ui::EventKind::CLOSE) == 1);
+        CHECK(count(ui::EventKind::CHANGE) == 0);
+        CHECK(selected == 1);
+    }
+
+    TEST_CASE("a Dropdown that is disabled takes nothing, its open list neither") {
+        // Issue #158. The items were asked whether they were clicked, and not the
+        // dropdown whether it was enabled: one disabled with its list open went on
+        // picking, and calling on_change.
+        const HeadlessUi headless;
+        int picked = 0;
+        ui::Dropdown quality{ .text = "Quality",
+                              .items = { "Low", "Medium", "High" },
+                              .on_change = [&](int) { ++picked; } };
+        const auto draw = [&] { quality.show(); };
+        const auto item = [] {
+            return detail::peek_sub_id(detail::peek_element_id("Quality", 0, 0), 3);
+        };
+        const auto open = [&] {
+            quality.enabled = true;
+            ui::focus("Quality");
+            frame(draw);
+            keys.next.activate = true;
+            frame(draw);
+            frame(draw);
+            Clay_BoundingBox box{};
+            REQUIRE(detail::bounds_of_id(item(), &box));
+            pointer.position = { box.x + box.width / 2, box.y + box.height / 2 };
+        };
+        frame(draw);
+        frame(draw);
+        open();
+        quality.enabled = false;
+        frame(draw);
+        CHECK(count(ui::EventKind::CLOSE) == 1); // closed with it
+        frame(draw);
+        CHECK_FALSE(detail::bounds_of_id(item(), nullptr));
+        pointer.down = true;
+        frame(draw);
+        pointer.down = false;
+        frame(draw);
+        keys.next.activate = true;
+        frame(draw);
+        CHECK(quality.selected == 0);
+        CHECK(picked == 0);
+        CHECK(count(ui::EventKind::CHANGE) == 0);
+        CHECK(count(ui::EventKind::OPEN) == 1);
+
+        // Pressed on an item, and disabled before it came up: that press picks
+        // nothing, not even with the dropdown enabled and open again by then.
+        open();
+        frame(draw);
+        pointer.down = true;
+        frame(draw);
+        quality.enabled = false;
+        frame(draw);
+        quality.enabled = true;
+        keys.next.activate = true;
+        frame(draw);
+        frame(draw);
+        pointer.down = false;
+        frame(draw);
+        CHECK(quality.selected == 0);
+        CHECK(picked == 0);
+        CHECK(count(ui::EventKind::CHANGE) == 0);
+        // Enabled, it is one like any other.
+        pointer = {};
+        keys.next.cancel = true;
+        frame(draw);
+        open();
+        pointer.down = true;
+        frame(draw);
+        pointer.down = false;
+        frame(draw);
+        CHECK(quality.selected == 2);
+        CHECK(picked == 1);
+    }
+
+    TEST_CASE("a Dropdown's list may get shorter while it is open") {
+        // Issue #156. Where the list had been walked to was kept from the frame before,
+        // and Enter picked it: past the end of a list that had fewer now.
+        const std::vector<std::string_view> all{ "A", "B", "C", "D" };
+        for (const std::size_t left : { std::size_t{ 3 }, std::size_t{ 1 } }) {
+            for (const bool confirms : { true, false }) {
+                CAPTURE(left);
+                CAPTURE(confirms);
+                const HeadlessUi headless;
+                std::span<const std::string_view> items = all;
+                int selected = 3;
+                int said = 0;
+                const auto draw = [&] {
+                    said += ui::dropdown("Quality", selected, items) ? 1 : 0;
+                };
+                ui::focus("Quality");
+                frame(draw);
+                frame(draw);
+                keys.next.activate = true;
+                frame(draw);
+                frame(draw);
+                CHECK(said == 0);
+                items = items.first(left);
+                keys.next.activate = confirms;
+                frame(draw);
+                // The last there is now, and the game is told: its number changed.
+                CHECK(selected == static_cast<int>(left) - 1);
+                CHECK(said == 1);
+                CHECK(count(ui::EventKind::CHANGE) == 1);
+                CHECK(count(ui::EventKind::CLOSE) == (confirms ? 1 : 0));
+                frame(draw);
+                CHECK(said == 1);
+                // And with none at all it is no dropdown, for as long as that lasts.
+                items = {};
+                keys.next.activate = true;
+                frame(draw);
+                CHECK(said == 1);
+                CHECK(selected == static_cast<int>(left) - 1);
+                items = all;
+                frame(draw);
+                frame(draw);
+                CHECK(said == 1);
+            }
+        }
+        // Walked down a list that then loses its end, it is on the last one left.
+        const HeadlessUi headless;
+        std::span<const std::string_view> items = all;
+        int selected = 0;
+        const auto draw = [&] { ui::dropdown("Quality", selected, items); };
+        ui::focus("Quality");
+        frame(draw);
+        frame(draw);
+        keys.next.activate = true;
+        frame(draw);
+        for (int i = 0; i < 3; ++i) {
+            keys.next.y = 1;
+            frame(draw);
+        }
+        items = items.first(2);
+        keys.next.activate = true;
+        frame(draw);
+        CHECK(selected == 1);
+        // A number that was never one of them is one from the first frame on.
+        selected = -7;
+        frame(draw);
+        CHECK(selected == 0);
+        selected = 99;
+        frame(draw);
+        CHECK(selected == 1);
+    }
+
     TEST_CASE("a kept TextInput holds its text and calls on_change with it") {
         const HeadlessUi headless;
         std::string seen;

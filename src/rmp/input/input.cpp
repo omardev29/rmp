@@ -342,6 +342,22 @@ void see_whose_hands() {
         hands.gamepad = false;
 }
 
+// Whether one of `bindings` changed twice in the frame, which the two states cannot
+// show and only the list does -- of what it happened to, and of nothing else: a
+// key tapped beside a stick that went from one end to the other had the action on
+// the stick let go and pressed again, one half after the other in the list.
+// `out`: the ones that are not asked, because something above took them.
+template <class Out>
+bool hides_an_edge(const std::span<const Binding> bindings, const Out &out) {
+    if (!changes.hidden) return false; // almost every frame of a game
+    return std::ranges::any_of(bindings, [&out](const Binding &binding) {
+        return !out(binding) &&
+            std::ranges::count_if(changes.list, [&binding](const Change &change) {
+                return !change.wheel && change.what == binding;
+            }) > 1;
+    });
+}
+
 // The edges of a boolean that is true while any of `bindings` is down, in a
 // frame whose list hides one. `routed`: the ones something above took are out.
 bool edge_in_changes(const std::span<const Binding> bindings, const bool routed,
@@ -390,7 +406,7 @@ template <class Answer> bool ask(const std::string_view name, const Answer &answ
 }
 
 bool edge_of(const Action &action, const Edge edge) {
-    if (changes.hidden && edge != Edge::HELD)
+    if (edge != Edge::HELD && hides_an_edge(bindings_of(action), consumed))
         return edge_in_changes(bindings_of(action), true, edge);
 
     // An action is a boolean -- held while any of its bindings is down -- and
@@ -768,22 +784,27 @@ bool turns(const std::string_view name, const Binding &what, const bool down,
            const Edge edge) {
     ensure_factory();
     return ask(name, [&](const Action &action) {
+        const auto out = [&what](const Binding &binding) {
+            return binding != what && consumed(binding);
+        };
         const auto held = [&](const DeviceState &state) {
             return std::ranges::any_of(bindings_of(action), [&](const Binding &binding) {
-                return (binding == what || !consumed(binding)) &&
-                    binding_down(binding, state);
+                return !out(binding) && binding_down(binding, state);
             });
         };
         // Held when the frame began and when it ends, with nothing shorter than a
         // frame in it: one binding took over from another, and an action is one
         // boolean. A stick that changes ends is handed out where it goes down, so
         // two that do at once let go of one before the other is there.
-        if (!changes.hidden && held(frames.before) && held(frames.now)) return false;
+        if (!hides_an_edge(bindings_of(action), out) && held(frames.before) &&
+            held(frames.now)) {
+            return false;
+        }
         bool before = false;
         bool after = false;
         for (const Binding &binding : bindings_of(action)) {
             const bool mine = binding == what;
-            if (!mine && consumed(binding)) continue;
+            if (out(binding)) continue;
             const bool was = binding_down(binding, changes.at);
             before = before || was;
             after = after || (mine ? down : was);

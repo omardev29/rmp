@@ -38,6 +38,7 @@
 #include <initializer_list>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1044,10 +1045,55 @@ TEST_CASE_FIXTURE(
     REQUIRE(world.object_count() == 3);
     for (const auto &object : rmp::objects::detail::live_objects(world)) {
         CHECK_FALSE(object->visible); // the tiles are the picture
-        // A line -- no width, or no height -- is a marker, like a point.
-        const bool box = object->position.x == doctest::Approx(8);
+        // A line -- no width, or no height -- is a marker, like a point. The box
+        // is the one that is turned.
+        const bool box = object->rotation == doctest::Approx(30);
         CHECK(object->solid == box);
-        if (box) CHECK(object->rotation == doctest::Approx(30));
+    }
+    SetTraceLogLevel(LOG_INFO);
+}
+
+TEST_CASE("a Tiled object that is turned is where Tiled draws it") {
+    // Issue #163. Tiled turns an object around its corner -- the top left one, and a
+    // tile's bottom left -- and the centre was the centre of it before the turn: a
+    // door at 90 degrees stood twenty units from its picture.
+    SetTraceLogLevel(LOG_NONE);
+    struct Turned {
+        float degrees;
+        Vector2 box; // the centre of a 40 by 10 at (100, 80)
+        Vector2 tile; // and of a tile that big, with its bottom left there
+    };
+    const float r = std::sqrt(0.5f);
+    for (const Turned &turned :
+         { Turned{ 0, { 120, 85 }, { 120, 75 } }, Turned{ 90, { 95, 100 }, { 105, 100 } },
+           Turned{ 180, { 80, 75 }, { 80, 85 } }, Turned{ 270, { 105, 60 }, { 95, 60 } },
+           Turned{ -90, { 105, 60 }, { 95, 60 } },
+           Turned{ 360, { 120, 85 }, { 120, 75 } },
+           Turned{ 45,
+                   { 100 + (20 * r) - (5 * r), 80 + (20 * r) + (5 * r) },
+                   { 100 + (20 * r) + (5 * r), 80 + (20 * r) - (5 * r) } } }) {
+        CAPTURE(turned.degrees);
+        const std::string at = R"("x":100,"y":80,"width":40,"height":10,"rotation":)" +
+            std::to_string(turned.degrees);
+        std::string layers = R"([{"type":"objectgroup","objects":[{)";
+        layers += at;
+        layers += R"(},{"gid":1,)";
+        layers += at;
+        layers += "}]}]";
+        const std::string text = tiled_map(
+            layers,
+            R"([{"firstgid":1,"columns":1,"tilecount":1,"tilewidth":16,"tileheight":16}])");
+        const Parsed loaded(bytes_from(text), "turned.json");
+        REQUIRE(loaded.map.object_count() == 2);
+        const auto &objects = loaded.data->objects;
+        CHECK(objects[0].position.x == doctest::Approx(turned.box.x).epsilon(1e-5));
+        CHECK(objects[0].position.y == doctest::Approx(turned.box.y).epsilon(1e-5));
+        CHECK(objects[1].position.x == doctest::Approx(turned.tile.x).epsilon(1e-5));
+        CHECK(objects[1].position.y == doctest::Approx(turned.tile.y).epsilon(1e-5));
+        // As big as it was, and turned as far: the size is its own, not its shadow's.
+        CHECK(objects[0].size.x == doctest::Approx(40));
+        CHECK(objects[0].size.y == doctest::Approx(10));
+        CHECK(objects[0].rotation == doctest::Approx(turned.degrees));
     }
     SetTraceLogLevel(LOG_INFO);
 }
@@ -1129,4 +1175,93 @@ TEST_CASE("a Tiled tileset of no columns is one column") {
     CHECK(third.x == doctest::Approx(0));
     CHECK(third.y == doctest::Approx(32));
     SetTraceLogLevel(LOG_INFO);
+}
+
+namespace {
+
+// A map of one cell, 10 by 10 and solid, its corner at the origin.
+rmp::Tilemap one_solid_cell() {
+    auto data = std::make_unique<rmp::tilemap::detail::MapData>();
+    data->tile_width = 10;
+    data->tile_height = 10;
+    rmp::tilemap::detail::Layer layer;
+    layer.width = 1;
+    layer.height = 1;
+    layer.cell_width = 10;
+    layer.cell_height = 10;
+    layer.gids.assign(1, 0);
+    layer.solid_cells = { true };
+    data->layers.push_back(std::move(layer));
+    rmp::Tilemap map;
+    rmp::tilemap::detail::Access::adopt(
+        map,
+        rmp::tilemap::detail::MapPtr(data.release(), &rmp::tilemap::detail::free_map));
+    return map;
+}
+
+} // namespace
+
+TEST_CASE("how near a line comes to what is solid") {
+    const rmp::Tilemap map = one_solid_cell();
+    const rmp::tilemap::detail::MapData &data = *rmp::tilemap::detail::Access::data(map);
+    // As near as `distance`, and not a hundredth nearer.
+    const auto comes = [&data](const Vector2 a, const Vector2 b, const float distance) {
+        CAPTURE(a.x);
+        CAPTURE(a.y);
+        CHECK(rmp::tilemap::detail::solid_near(data, a, b, distance + 0.01f));
+        CHECK_FALSE(rmp::tilemap::detail::solid_near(data, a, b, distance - 0.01f));
+        // And the same from its other end.
+        CHECK(rmp::tilemap::detail::solid_near(data, b, a, distance + 0.01f));
+        CHECK_FALSE(rmp::tilemap::detail::solid_near(data, b, a, distance - 0.01f));
+    };
+    // A place: beside a face, and past a corner.
+    comes({ 15, 5 }, { 15, 5 }, 5);
+    comes({ 13, 14 }, { 13, 14 }, 5);
+    // Along a face, and towards one, which its nearest end says.
+    comes({ -5, 13 }, { 15, 13 }, 3);
+    comes({ 40, 5 }, { 14, 5 }, 4);
+    // Past a corner, which only the middle of it is near: both ends are 10 away.
+    comes({ 10, 20 }, { 20, 10 }, 10 / std::numbers::sqrt2_v<float>);
+    // Through it, there is no distance to keep.
+    CHECK(rmp::tilemap::detail::solid_near(data, { -20, 5 }, { 20, 5 }, 0.01f));
+    // And with none asked for, it is whether the line goes through.
+    CHECK(rmp::tilemap::detail::solid_near(data, { -20, 5 }, { 20, 5 }, 0));
+    CHECK_FALSE(rmp::tilemap::detail::solid_near(data, { -20, 10 }, { 20, 10 }, 0));
+}
+
+TEST_CASE("a line with an end that is nowhere is not clear, and one of no length is") {
+    const rmp::Tilemap map = one_solid_cell();
+    const rmp::tilemap::detail::MapData &data = *rmp::tilemap::detail::Access::data(map);
+    constexpr float NOWHERE = std::numeric_limits<float>::quiet_NaN();
+    constexpr float ENDLESS = std::numeric_limits<float>::infinity();
+    const Vector2 clear{ 50, 50 };
+    for (const Vector2 end : { Vector2{ NOWHERE, 50 }, Vector2{ 50, NOWHERE },
+                               Vector2{ ENDLESS, 50 }, Vector2{ 50, -ENDLESS } }) {
+        CHECK(rmp::tilemap::detail::crosses_solid(data, clear, end));
+        CHECK(rmp::tilemap::detail::crosses_solid(data, end, clear));
+    }
+    CHECK_FALSE(rmp::tilemap::detail::crosses_solid(data, clear, { 60, 60 }));
+    CHECK_FALSE(rmp::tilemap::detail::crosses_solid(data, { 5, 5 }, { 5, 5 }));
+}
+
+TEST_CASE("out of a wall is to its edge, or the least past it that a float can say") {
+    const rmp::tilemap::detail::WayOut way{ .x = 1, .y = 0, .distance = 5 };
+    std::vector<double> put;
+    const auto out_from = [&put](const double least) {
+        return [&put, least](const double distance) {
+            put.push_back(distance);
+            return distance >= least;
+        };
+    };
+    CHECK(rmp::tilemap::detail::go_out(way, 8, out_from(5)));
+    CHECK(put == std::vector<double>{ 5 });
+    // A thousandth past it: never as far again as there was need.
+    put.clear();
+    CHECK(rmp::tilemap::detail::go_out(way, 8, out_from(5.001)));
+    CHECK(put.back() >= 5.001);
+    CHECK(put.back() < 5.002);
+    // Nowhere within a cell, and nowhere further looked.
+    put.clear();
+    CHECK_FALSE(rmp::tilemap::detail::go_out(way, 8, out_from(100)));
+    CHECK(put.back() < 5 + 8);
 }

@@ -20,6 +20,7 @@
 
 #include "../src/rmp/internal.h"
 #include "../src/rmp/scene/scene_internal.h"
+#include "../src/rmp/ui/floating.h"
 #include "../src/rmp/ui/internal.h"
 
 #include <rmp/input.h>
@@ -322,6 +323,35 @@ TEST_SUITE("scenes") {
         CHECK(trace.log == "A.update A.draw");
     }
 
+    TEST_CASE("the camera moves last: it follows where a wall left what it follows") {
+        // Before the walls had their say it would show the place the step meant, and a
+        // player held against one would shake the view on every frame.
+        struct Level : rmp::Scene {
+            rmp::Handle<rmp::Object> player;
+            void _ready() override {
+                auto &wall =
+                    spawn({ .position = { 520, 300 }, .shape = rmp::rect({ 20, 200 }) });
+                wall.solid = true;
+                wall.immovable = true;
+                auto &made = spawn({ .position = { 480, 300 },
+                                     .shape = rmp::rect({ 20, 20 }),
+                                     .velocity = { 2400, 60 } });
+                made.solid = true;
+                player = made.handle();
+                camera.follow = player;
+            }
+        };
+        const Fixture fix;
+        start_clean<Level>();
+        rmp::scenes::detail::update(1.0f / 60.0f); // no window, so nothing to draw on
+        const auto &level = dynamic_cast<const Level &>(rmp::Scene::current());
+        REQUIRE(level.player);
+        CHECK(level.player->position.x == doctest::Approx(500).epsilon(0.001));
+        CHECK(level.player->position.y == doctest::Approx(301).epsilon(0.001));
+        CHECK(level.camera.position.x == level.player->position.x);
+        CHECK(level.camera.position.y == level.player->position.y);
+    }
+
     TEST_CASE("push suspends what is under it, pop resumes it") {
         const Fixture fix;
         start_clean<A>();
@@ -368,6 +398,41 @@ TEST_SUITE("scenes") {
         // Its _draw still ran, and its _end came after it — not in the middle of
         // the update that asked for it.
         CHECK(trace.log == "L.update L.draw L.end A.ready");
+    }
+
+    TEST_CASE("with no scene yet, one pushed or put in the top's place is the first") {
+        for (const bool pushed : { true, false }) {
+            CAPTURE(pushed);
+            const Fixture fix;
+            if (pushed)
+                rmp::Scene::push<A>();
+            else
+                rmp::Scene::replace<A>();
+            rmp::scenes::detail::apply_pending();
+            CHECK(trace.log == "A.ready");
+            CHECK(rmp::Scene::depth() == 1);
+        }
+    }
+
+    TEST_CASE(
+        "what died in a frame is gone when it ends, though no scene comes or goes") {
+        static int around = 0;
+        around = 0;
+        struct Mortal : rmp::Object {
+            Mortal() { ++around; }
+            ~Mortal() override { --around; }
+            Mortal(const Mortal &) = delete;
+            Mortal &operator=(const Mortal &) = delete;
+            Mortal(Mortal &&) = delete;
+            Mortal &operator=(Mortal &&) = delete;
+        };
+        const Fixture fix;
+        start_clean<A>();
+        rmp::Scene::current().spawn<Mortal>().destroy();
+        CHECK(around == 1); // whoever holds it may still ask it something
+        rmp::scenes::detail::apply_pending();
+        CHECK(around == 0);
+        CHECK(rmp::Scene::depth() == 1);
     }
 
     TEST_CASE("change ends the whole stack, top down") {
@@ -632,6 +697,9 @@ TEST_SUITE("scene shutdown") {
 
         trace.log.clear();
         run_frame();
+        // Nor does a window that loses its focus as it closes.
+        rmp::scenes::detail::suspend_top();
+        rmp::scenes::detail::resume_top();
         CHECK(trace.log.empty());
     }
 
@@ -724,6 +792,42 @@ TEST_SUITE("scene ui: the wrong place") {
         start_clean<UiScene<'A'>>();
         for (int i = 0; i < 60; ++i) run_frame();
         CHECK(rmp::detail::report_count() == 0);
+    }
+
+    TEST_CASE("what a scene's passes set is gone when they are over") {
+        // An interface of the app's own, after the scenes' step or after their drawing:
+        // in no wrong place, under nobody's camera and over no game being played.
+        struct Game : rmp::Scene {
+            void _ready() override {
+                camera.position = { 900, 700 };
+                camera.zoom = 2;
+            }
+            void _update(float /*delta*/) override { rmp::ui::detail::note_game_keys(); }
+        };
+        const auto own = [] {
+            rmp::ui::begin();
+            rmp::ui::text("The app's own");
+            rmp::ui::end();
+        };
+        const Fixture fix;
+        const HeadlessUi headless;
+        const Misuse misuse;
+        start_clean<Game>();
+        rmp::ui::detail::begin_frame();
+        rmp::scenes::detail::update(1.0f / 60.0f);
+        own();
+        rmp::scenes::detail::draw();
+        own();
+        CHECK_FALSE(rmp::ui::detail::pass_playing());
+        const Camera2D camera = rmp::ui::detail::pass_camera();
+        CHECK(camera.zoom == 1);
+        CHECK(camera.target.x == 0);
+        CHECK(camera.target.y == 0);
+        CHECK(camera.offset.x == 0);
+        CHECK(camera.offset.y == 0);
+        rmp::ui::detail::end_frame();
+        CHECK(rmp::detail::report_count() == 0);
+        CHECK(rmp::ui::detail::clay_error_count() == 0);
     }
 
     TEST_CASE(

@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <limits>
 #include <numbers>
+#include <ostream>
 #include <set>
 #include <utility>
 #include <vector>
@@ -85,6 +86,110 @@ bool same(const rmp::RayHit &a, const rmp::RayHit &b) {
 }
 
 constexpr std::size_t MOST_HITS = 64;
+
+// Something that moves: small enough, and fast enough, for a frame to take it far
+// past what it meets. On a fine lattice, so that no two things happen at the very
+// same moment but by a chance nobody will see.
+struct Mover {
+    bool round = false;
+    float width = 1;
+    float height = 1;
+    Vector2 at{};
+    Vector2 velocity{};
+    bool solid = false;
+    bool immovable = false;
+
+    [[nodiscard]] rmp::Shape shape() const {
+        return round ? rmp::circle(width / 2) : rmp::rect({ width, height });
+    }
+};
+
+// NOLINTNEXTLINE(readability-identifier-naming): RapidCheck's name
+void showValue(const Mover &m, std::ostream &os) {
+    os << (m.round ? "disc " : "box ") << m.width << "x" << m.height << " at " << m.at.x
+       << "," << m.at.y << " going " << m.velocity.x << "," << m.velocity.y
+       << (m.solid ? " solid" : "") << (m.immovable ? " immovable" : "");
+}
+
+float fine(int low, int high) {
+    return static_cast<float>(*rc::gen::inRange(low * 1024, (high * 1024) + 1)) / 1024;
+}
+
+rc::Gen<Mover> mover() {
+    return rc::gen::exec([] {
+        Mover m;
+        m.round = *rc::gen::arbitrary<bool>();
+        m.width = fine(1, 20);
+        m.height = fine(1, 20);
+        m.at = { fine(-60, 60), fine(-60, 60) };
+        // One in three stands still, and one in three is slow.
+        const int most = *rc::gen::element(0, 200, 8000);
+        m.velocity = { fine(-most, most), fine(-most, most) };
+        m.solid = *rc::gen::inRange(0, 4) != 0;
+        m.immovable = *rc::gen::inRange(0, 3) == 0;
+        return m;
+    });
+}
+
+world::Tagged &spawn(world::World &scene, const Mover &m, int id) {
+    auto &made = scene.spawn<world::Tagged>(
+        { .position = m.at, .shape = m.shape(), .velocity = m.velocity });
+    made.id = id;
+    made.solid = m.solid;
+    made.immovable = m.immovable;
+    return made;
+}
+
+constexpr float STEP = 1.0F / 60;
+
+// How far apart two of them are at one moment of the step, below 0 when they are in
+// each other: the distance from a point to a box with its corners rounded, which is
+// what one shape and the other's centre come to.
+double gap_at(const Mover &a, const Mover &b, double t) {
+    const auto x = std::fabs((static_cast<double>(a.at.x) + (a.velocity.x * STEP * t)) -
+                             (static_cast<double>(b.at.x) + (b.velocity.x * STEP * t)));
+    const auto y = std::fabs((static_cast<double>(a.at.y) + (a.velocity.y * STEP * t)) -
+                             (static_cast<double>(b.at.y) + (b.velocity.y * STEP * t)));
+    double wide = 0;
+    double tall = 0;
+    double round = 0;
+    for (const Mover &m : { a, b }) {
+        if (m.round) {
+            round += m.width / 2.0;
+        } else {
+            wide += m.width / 2.0;
+            tall += m.height / 2.0;
+        }
+    }
+    const double out_x = x - wide;
+    const double out_y = y - tall;
+    if (out_x <= 0 && out_y <= 0) return std::max(out_x, out_y) - round;
+    return std::hypot(std::max(out_x, 0.0), std::max(out_y, 0.0)) - round;
+}
+
+// The least of it over the step. The distance to something with no hollow in it,
+// along a straight line, goes down and then up: a search by thirds finds the bottom.
+double least_gap(const Mover &a, const Mover &b) {
+    double from = 0;
+    double to = 1;
+    for (int i = 0; i < 200; ++i) {
+        const double one = from + ((to - from) / 3);
+        const double two = to - ((to - from) / 3);
+        if (gap_at(a, b, one) < gap_at(a, b, two))
+            to = two;
+        else
+            from = one;
+    }
+    return std::min({ gap_at(a, b, 0), gap_at(a, b, 1), gap_at(a, b, (from + to) / 2) });
+}
+
+// Whether a frame takes it further than looking at where it ended can see.
+bool is_fast(const Mover &m) {
+    const float smaller = m.round ? m.width : std::min(m.width, m.height);
+    const float x = m.velocity.x * STEP;
+    const float y = m.velocity.y * STEP;
+    return (x * x) + (y * y) > (smaller * smaller) / 4;
+}
 
 } // namespace
 
@@ -450,8 +555,8 @@ TEST_SUITE("property: collision") {
                 RC_ASSERT(std::fabs(mover.velocity.y - vy) <= 1e-3 * (1 + std::fabs(vy)));
             });
         rmp::test::check(
-            "collision: a ray aimed through a shape hits it, or misses it, where and as "
-            "the documented reference does",
+            "collision: a ray aimed through a shape hits it where and as the reference "
+            "does",
             [] {
                 const world::Fresh fresh;
                 world::World scene;
@@ -467,11 +572,9 @@ TEST_SUITE("property: collision") {
                     { .position = c,
                       .shape = round ? rmp::circle(r) : rmp::rect({ 2 * hw, 2 * hh }) });
                 // Through a point well inside the shape, from anywhere, and on
-                // past it: a ray that hits, but for one that starts inside a
-                // circle and ends inside it too. One time in three it starts
-                // inside -- drawn from anywhere, a ray starts inside a disc
-                // about one time in a hundred: none of a run's 200 cases did,
-                // and at seed 11 the 470th was one that ended inside as well.
+                // past it: a ray that hits. One time in three it starts inside
+                // -- drawn from anywhere, a ray starts inside a disc about one
+                // time in a hundred, and none of a run's 200 cases did.
                 const auto well_inside = [&] {
                     const float fx = static_cast<float>(*rc::gen::inRange(-8, 9)) / 10;
                     const float fy = static_cast<float>(*rc::gen::inRange(-8, 9)) / 10;
@@ -488,17 +591,13 @@ TEST_SUITE("property: collision") {
                 const double dy = to.y - from.y;
                 RC_PRE(std::hypot(dx, dy) > 1);
 
-                // The reference, in double: where the segment meets the edge,
-                // as rmp-docs' collision page says it does (and gates on
-                // ray_circle()'s line): a ray that starts inside a box hits it
-                // at once, with the normal back down the ray; one that starts
-                // inside a circle hits it where it leaves, with the normal
-                // outwards there -- and misses it when it ends inside too.
+                // The reference, in double: where the segment meets the edge. A
+                // ray that starts inside a shape, whichever, hits it at once, with
+                // the normal back down the ray.
                 double t = 0;
                 double nx = 0;
                 double ny = 0;
                 bool starts_inside = false;
-                bool misses = false;
                 if (round) {
                     const double mx = from.x - c.x;
                     const double my = from.y - c.y;
@@ -508,23 +607,17 @@ TEST_SUITE("property: collision") {
                     // Too close to the edge to say which side: either is right.
                     RC_PRE(std::fabs(k) > 0.05 * r);
                     starts_inside = k < 0;
-                    const double root = std::sqrt((b * b) - (4 * a * k));
-                    t = starts_inside ? (-b + root) / (2 * a) : (-b - root) / (2 * a);
-                    // Leaving right at the end of the segment: either is right.
-                    RC_PRE(std::fabs(t - 1) > 1e-3);
-                    misses = t > 1;
-                    nx = (from.x + dx * t - c.x) / r;
-                    ny = (from.y + dy * t - c.y) / r;
+                    if (!starts_inside) {
+                        t = (-b - std::sqrt((b * b) - (4 * a * k))) / (2 * a);
+                        nx = (from.x + dx * t - c.x) / r;
+                        ny = (from.y + dy * t - c.y) / r;
+                    }
                 } else {
                     starts_inside =
                         std::fabs(from.x - c.x) < hw && std::fabs(from.y - c.y) < hh;
                     RC_PRE(std::fabs(std::fabs(from.x - c.x) - hw) > 0.05 &&
                            std::fabs(std::fabs(from.y - c.y) - hh) > 0.05);
-                    if (starts_inside) {
-                        const double len = std::hypot(dx, dy);
-                        nx = -dx / len;
-                        ny = -dy / len;
-                    } else {
+                    if (!starts_inside) {
                         const double tx = dx > 0
                             ? (c.x - hw - from.x) / dx
                             : (dx < 0 ? (c.x + hw - from.x) / dx : -1e9);
@@ -541,11 +634,11 @@ TEST_SUITE("property: collision") {
                         }
                     }
                 }
-                const rmp::RayHit hit = scene.raycast(from, to);
-                if (misses) {
-                    RC_ASSERT(!hit);
-                    return;
+                if (starts_inside) {
+                    nx = -dx / std::hypot(dx, dy);
+                    ny = -dy / std::hypot(dx, dy);
                 }
+                const rmp::RayHit hit = scene.raycast(from, to);
                 RC_ASSERT(static_cast<bool>(hit));
                 const double tolerance = 1e-3 * (1 + std::hypot(dx, dy));
                 RC_ASSERT(std::fabs(hit.point.x - (from.x + dx * t)) <= tolerance);
@@ -599,6 +692,166 @@ TEST_SUITE("property: collision") {
                 // Both solid: put back where it met the wall, not past it.
                 if (solid)
                     RC_ASSERT(mover.position.x <= -(wall_width / 2 + size / 2) + 0.01F);
+            });
+    }
+
+    TEST_CASE("two that nothing stops touched if there was a moment they did") {
+        const world::Hushed hushed;
+        rmp::test::check(
+            "collision: a pair is told when its shapes met, both of them moving", [] {
+                const world::Fresh fresh;
+                world::World scene;
+                std::vector<Mover> movers = *rc::gen::container<std::vector<Mover>>(
+                    static_cast<std::size_t>(*rc::gen::inRange(2, 9)), mover());
+                for (std::size_t i = 0; i < movers.size(); ++i) {
+                    movers[i].solid = false;
+                    spawn(scene, movers[i], static_cast<int>(i));
+                }
+                rmp::objects::detail::update(scene, STEP);
+                const auto pairs = world::pairs_of(scene, true);
+                RC_ASSERT(pairs == world::pairs_of(scene, false));
+                for (std::size_t i = 0; i < movers.size(); ++i) {
+                    for (std::size_t j = i + 1; j < movers.size(); ++j) {
+                        // In each other as it begins, it is where they end that
+                        // counts: a shot leaves whoever fired it, and is not one of
+                        // its own.
+                        const double before = gap_at(movers[i], movers[j], 0);
+                        const bool fast = is_fast(movers[i]) || is_fast(movers[j]);
+                        const double gap = fast && before > 0
+                            ? least_gap(movers[i], movers[j])
+                            : gap_at(movers[i], movers[j], 1);
+                        // By less than anybody can see, either answer is right.
+                        if (std::fabs(gap) < 0.01 || std::fabs(before) < 0.01) continue;
+                        const bool told = std::ranges::binary_search(
+                            pairs, std::pair{ static_cast<int>(i), static_cast<int>(j) });
+                        RC_ASSERT(told == (gap < 0));
+                    }
+                }
+            });
+    }
+
+    TEST_CASE("who was spawned first decides nothing of what a step meets") {
+        const world::Hushed hushed;
+        rmp::test::check(
+            "collision: the pairs of a step are the same in any order of spawning", [] {
+                const auto movers = *rc::gen::container<std::vector<Mover>>(
+                    static_cast<std::size_t>(*rc::gen::inRange(2, 9)), mover());
+                std::vector<std::size_t> order(movers.size());
+                for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+                const auto pairs_in = [&movers](const std::vector<std::size_t> &spawned) {
+                    const world::Fresh fresh;
+                    world::World scene;
+                    for (const std::size_t i : spawned)
+                        spawn(scene, movers[i], static_cast<int>(i));
+                    rmp::objects::detail::update(scene, STEP);
+                    return world::pairs_of(scene, true);
+                };
+                const auto as_they_are = pairs_in(order);
+                for (std::size_t i = order.size(); i > 1; --i)
+                    std::swap(order[i - 1], order[*rc::gen::inRange<std::size_t>(0, i)]);
+                RC_ASSERT(pairs_in(order) == as_they_are);
+            });
+        rmp::test::check(
+            "collision: a fast solid ends where it does in any order of its walls", [] {
+                Mover shot = *mover();
+                shot.solid = true;
+                shot.immovable = false;
+                shot.velocity = { fine(-8000, 8000), fine(-8000, 8000) };
+                RC_PRE(is_fast(shot));
+                std::vector<Mover> walls;
+                for (int i = *rc::gen::inRange(1, 9); i > 0; --i) {
+                    Mover wall = *mover();
+                    wall.velocity = {};
+                    wall.solid = wall.immovable = true;
+                    if (gap_at(wall, shot, 0) > 0.1) walls.push_back(wall);
+                }
+                const auto end_among = [&shot](const std::vector<Mover> &spawned,
+                                               const std::size_t before) {
+                    const world::Fresh fresh;
+                    world::World scene;
+                    Vector2 end{};
+                    for (std::size_t i = 0; i <= spawned.size(); ++i) {
+                        if (i == before) spawn(scene, shot, 99);
+                        if (i < spawned.size())
+                            spawn(scene, spawned[i], static_cast<int>(i));
+                    }
+                    rmp::objects::detail::update(scene, STEP);
+                    rmp::objects::detail::collide(scene);
+                    for (const auto &o : rmp::objects::detail::live_objects(scene))
+                        if (!o->immovable) end = o->position;
+                    return end;
+                };
+                const Vector2 one = end_among(walls, 0);
+                for (std::size_t i = walls.size(); i > 1; --i)
+                    std::swap(walls[i - 1], walls[*rc::gen::inRange<std::size_t>(0, i)]);
+                const Vector2 other =
+                    end_among(walls, *rc::gen::inRange<std::size_t>(0, walls.size() + 1));
+                RC_ASSERT(std::fabs(one.x - other.x) < 0.02F);
+                RC_ASSERT(std::fabs(one.y - other.y) < 0.02F);
+            });
+    }
+
+    TEST_CASE("nothing solid leaves a room by going fast") {
+        const world::Hushed hushed;
+        rmp::test::check(
+            "collision: a solid in a closed room is in it after any frames, and clear of "
+            "its walls",
+            [] {
+                const world::Fresh fresh;
+                world::World scene;
+                // Four walls that go past each other's ends, as thin as a unit, and a
+                // block or two inside, spawned before or after what moves.
+                const float thick = fine(1, 10);
+                const float half = fine(40, 100);
+                std::vector<Mover> walls;
+                for (const float side : { -1.0F, 1.0F }) {
+                    walls.push_back({ .width = thick,
+                                      .height = 4 * half,
+                                      .at = { side * (half + thick / 2), 0 } });
+                    walls.push_back({ .width = 4 * half,
+                                      .height = thick,
+                                      .at = { 0, side * (half + thick / 2) } });
+                }
+                Mover ball = *mover();
+                ball.at = { fine(-20, 20), fine(-20, 20) };
+                ball.immovable = false;
+                ball.solid = true;
+                for (int i = *rc::gen::inRange(0, 4); i > 0; --i) {
+                    Mover block = *mover();
+                    block.velocity = {};
+                    if (gap_at(block,
+                               Mover{ .width = ball.width,
+                                      .height = ball.height,
+                                      .at = ball.at },
+                               0) > 1) {
+                        walls.push_back(block);
+                    }
+                }
+                for (Mover &wall : walls) wall.solid = wall.immovable = true;
+                const auto before = *rc::gen::inRange<std::size_t>(0, walls.size());
+                rmp::Ref<world::Tagged> moving;
+                for (std::size_t i = 0; i < walls.size(); ++i) {
+                    if (i == before)
+                        moving = rmp::Ref<world::Tagged>(spawn(scene, ball, 99));
+                    spawn(scene, walls[i], static_cast<int>(i));
+                }
+                const int frames = *rc::gen::inRange(1, 6);
+                for (int f = 0; f < frames; ++f) {
+                    const int most = *rc::gen::element(2000, 8000, 200000);
+                    ball.velocity = { fine(-most, most), fine(-most, most) };
+                    // A slow one is let out of what it ends in the shortest way, which
+                    // between a block and a wall too near for it is into the other.
+                    if (!is_fast(ball)) continue;
+                    moving->velocity = ball.velocity;
+                    rmp::objects::detail::update(scene, STEP);
+                    rmp::objects::detail::collide(scene);
+                    ball.at = moving->position;
+                    ball.velocity = {};
+                    RC_ASSERT(std::fabs(ball.at.x) <= half);
+                    RC_ASSERT(std::fabs(ball.at.y) <= half);
+                    for (const Mover &wall : walls)
+                        RC_ASSERT(gap_at(ball, wall, 1) > -0.02);
+                }
             });
     }
 

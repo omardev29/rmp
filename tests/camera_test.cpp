@@ -66,6 +66,7 @@ struct Fixture {
 // A whole frame of a scene, the way the scene stack drives it, camera included.
 void frame(rmp::Scene &scene, float delta = 1.0f / 60) {
     rmp::input::detail::begin_frame();
+    rmp::objects::detail::aim_pointer(std::array{ rmp::Ref<const rmp::Scene>(scene) });
     rmp::objects::detail::pointer(scene);
     rmp::objects::detail::update(scene, delta);
     rmp::objects::detail::collide(scene);
@@ -206,6 +207,79 @@ TEST_SUITE("camera") {
         frame(world);
         CHECK(
             near(world.camera.position, Vector2{ 800, 450 })); // inside: follows exactly
+    }
+
+    TEST_CASE_FIXTURE(Fixture, "a view that is turned shows nothing past the limits") {
+        // Issue #154. The clamp was asked with the camera's own width and height, and
+        // turned by 45 degrees its corners reach further out than that: the level's
+        // edge was on the screen, in every corner of it.
+        const Rectangle level{ -300, 200, 4000, 3000 };
+        const auto shows_only_the_level = [&level](const rmp::Camera &camera) {
+            for (const Vector2 corner : { Vector2{ 0, 0 }, Vector2{ SCREEN_WIDTH, 0 },
+                                          Vector2{ 0, SCREEN_HEIGHT },
+                                          Vector2{ SCREEN_WIDTH, SCREEN_HEIGHT } }) {
+                const Vector2 seen = camera.to_world(corner);
+                CHECK(seen.x >= level.x - 0.05f);
+                CHECK(seen.y >= level.y - 0.05f);
+                CHECK(seen.x <= level.x + level.width + 0.05f);
+                CHECK(seen.y <= level.y + level.height + 0.05f);
+            }
+        };
+        for (const float turn : { 0.0f, 1.0f, 30.0f, 45.0f, 90.0f, 135.0f, 180.0f, 215.0f,
+                                  270.0f, -45.0f, 405.0f }) {
+            for (const float zoom : { 1.0f, 2.5f }) {
+                for (const Vector2 to :
+                     { Vector2{ -5000, -5000 }, Vector2{ 9000, -5000 },
+                       Vector2{ -5000, 9000 }, Vector2{ 9000, 9000 } }) {
+                    CAPTURE(turn);
+                    CAPTURE(zoom);
+                    CAPTURE(to.x);
+                    CAPTURE(to.y);
+                    World world;
+                    world.camera.limits = level;
+                    world.camera.rotation = turn;
+                    world.camera.zoom = zoom;
+                    const rmp::Object &player = world.spawn({ .position = to });
+                    world.camera.follow = player.handle();
+                    frame(world);
+                    shows_only_the_level(world.camera);
+                    // As near the corner as it can: something of the screen is on
+                    // each of the two edges.
+                    float least_x = 1e9f;
+                    float least_y = 1e9f;
+                    for (const Vector2 corner :
+                         { Vector2{ 0, 0 }, Vector2{ SCREEN_WIDTH, 0 },
+                           Vector2{ 0, SCREEN_HEIGHT },
+                           Vector2{ SCREEN_WIDTH, SCREEN_HEIGHT } }) {
+                        const Vector2 seen = world.camera.to_world(corner);
+                        least_x = std::min(least_x,
+                                           to.x < 0 ? seen.x - level.x
+                                                    : level.x + level.width - seen.x);
+                        least_y = std::min(least_y,
+                                           to.y < 0 ? seen.y - level.y
+                                                    : level.y + level.height - seen.y);
+                    }
+                    CHECK(least_x == doctest::Approx(0).epsilon(0.05));
+                    CHECK(least_y == doctest::Approx(0).epsilon(0.05));
+                    // Shaken, it stays inside too.
+                    world.camera.shake(40, 0.5f);
+                    for (int i = 0; i < 10; ++i) {
+                        frame(world);
+                        shows_only_the_level(world.camera);
+                    }
+                }
+            }
+        }
+        // A level smaller than what is seen is in the middle of it, turned or not.
+        World world;
+        world.camera.limits = { 0, 0, 100, 80 };
+        world.camera.rotation = 45;
+        world.camera.position = { 5000, 5000 };
+        frame(world);
+        CHECK(near(world.camera.position, Vector2{ 50, 40 }));
+        // And view() is the camera's own box, as it was: what it is turned with is
+        // for whoever asks to know.
+        CHECK(world.camera.view().width == doctest::Approx(SCREEN_WIDTH));
     }
 
     TEST_CASE_FIXTURE(Fixture, "a zero width or height leaves that axis unbounded") {

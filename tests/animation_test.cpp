@@ -34,6 +34,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -184,6 +185,83 @@ TEST_CASE_FIXTURE(Fixture, "play resolves duplicate tags on a replacement sheet"
                                                         std::move(replacement)) };
     sprite.play("idle");
     CHECK(sprite.frame_index() == 0);
+}
+
+TEST_CASE_FIXTURE(Fixture, "another sheet is another animation, whatever its tags are") {
+    // Issue #153. A tag is a number inside, and the first tag of the new sheet was the
+    // one already playing: it went on from a frame that was no frame of it.
+    const auto sheet_of = [](const std::string &name, int from, int to) {
+        rmp::SheetData data;
+        for (int i = 0; i < 6; ++i)
+            data.frames.push_back({ .source = { static_cast<float>(i) * 16, 0, 16, 16 },
+                                    .seconds = 0.125f });
+        data.tags.push_back({ .name = name, .from = from, .to = to });
+        return rmp::SpriteSheet{ rmp::detail::adopt(rmp::detail::ResourceKind::SHEET,
+                                                    std::move(data)) };
+    };
+    for (const bool loops : { true, false }) {
+        CAPTURE(loops);
+        rmp::Sprite one;
+        one.sheet = sheet_of("idle", 0, 1);
+        one.play("idle");
+        step(one, 0.13f);
+        REQUIRE(one.frame_index() == 1);
+        one.sheet = sheet_of("attack", 2, 4);
+        // Nobody has asked for anything of this one.
+        CHECK(one.playing().empty());
+        CHECK_FALSE(one.finished());
+        one.play("attack", loops);
+        CHECK(one.playing() == "attack");
+        CHECK(one.frame_index() == 2);
+        step(one, 0.124f); // from the start of it, too
+        CHECK(one.frame_index() == 2);
+        step(one, 0.002f);
+        CHECK(one.frame_index() == 3);
+        // The same tag of the same sheet is not another, however often it is asked for.
+        one.play("attack", loops);
+        CHECK(one.frame_index() == 3);
+        // And the one before, given back, starts over as well.
+        const rmp::SpriteSheet attack = one.sheet;
+        one.sheet = sheet_of("attack", 0, 5);
+        one.play("attack", loops);
+        CHECK(one.frame_index() == 0);
+        one.sheet = attack;
+        one.play("attack", loops);
+        CHECK(one.frame_index() == 2);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a sheet where another one was is another sheet") {
+    // The memory a sheet is kept in is used again, and so is its address: what it
+    // says of the sheet is nothing.
+    std::uintptr_t place = 0; // where the last one made is kept
+    const auto sheet_of = [&place](int from) {
+        rmp::SheetData data;
+        for (int i = 0; i < 4; ++i)
+            data.frames.push_back({ .source = { static_cast<float>(i) * 16, 0, 16, 16 },
+                                    .seconds = 0.125f });
+        data.tags.push_back({ .name = "walk", .from = from, .to = from + 1 });
+        auto &slot =
+            *rmp::detail::adopt(rmp::detail::ResourceKind::SHEET, std::move(data));
+        place = reinterpret_cast<std::uintptr_t>(&slot);
+        return rmp::SpriteSheet{ &slot };
+    };
+    rmp::Sprite one;
+    one.sheet = sheet_of(0);
+    const std::uintptr_t was = place;
+    one.play("walk");
+    step(one, 0.13f);
+    REQUIRE(one.frame_index() == 1);
+    bool again = false;
+    for (int i = 0; i < 64 && !again; ++i) {
+        one.sheet = rmp::SpriteSheet{};
+        one.sheet = sheet_of(2);
+        again = place == was;
+    }
+    REQUIRE(again);
+    CHECK(one.playing().empty());
+    one.play("walk");
+    CHECK(one.frame_index() == 2);
 }
 
 TEST_CASE_FIXTURE(Fixture, "play takes a view: the tag is its characters and no more") {

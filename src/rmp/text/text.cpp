@@ -192,10 +192,12 @@ void ensure_loaded() {
 
 // The integer part, and what CLDR calls n % 10 and n % 100, of a whole number.
 struct Whole {
-    std::int64_t i;
-    std::int64_t mod10;
-    std::int64_t mod100;
+    std::uint64_t i;
+    std::uint64_t mod10;
+    std::uint64_t mod100;
 };
+
+Whole whole(std::uint64_t i) { return { i, i % 10, i % 100 }; }
 
 // Past what an std::int64_t holds -- the gold of an idle game -- it is the most
 // one holds: as plural as a number gets in every language, where a conversion
@@ -205,7 +207,7 @@ Whole whole(double n) {
     const double size = std::fabs(n);
     const std::int64_t i = size < END ? static_cast<std::int64_t>(size)
                                       : std::numeric_limits<std::int64_t>::max();
-    return { i, i % 10, i % 100 };
+    return whole(static_cast<std::uint64_t>(i));
 }
 
 enum class Rule {
@@ -276,8 +278,9 @@ std::string choose_form(std::string_view text, std::span<const TextArg> args,
         start = bar + 1;
     }
     const double n = number->number();
-    const bool integer = std::isfinite(n) && n == std::floor(n);
-    const int form = plural_form(code, n, integer);
+    const std::optional<Integer> exact = ArgAccess::integer(*number);
+    const int form = exact ? plural_form(code, *exact)
+                           : plural_form(code, n, std::isfinite(n) && n == std::floor(n));
     const std::size_t at = form < 0 || static_cast<std::size_t>(form) >= forms.size()
         ? forms.size() - 1
         : static_cast<std::size_t>(form);
@@ -502,10 +505,10 @@ std::string normalize(std::string_view locale) {
     return out;
 }
 
-int plural_form(std::string_view code, double n, bool integer) {
-    if (!std::isfinite(n)) return -1;
-    const Whole w = whole(n);
-    switch (rule_of(code)) {
+namespace {
+
+int form_of(const Rule rule, const Whole &w, const bool integer) {
+    switch (rule) {
         case Rule::OTHER:
             return 0;
         case Rule::ONE:
@@ -528,6 +531,16 @@ int plural_form(std::string_view code, double n, bool integer) {
             return -1;
     }
     return -1;
+}
+
+} // namespace
+
+int plural_form(std::string_view code, double n, bool integer) {
+    return std::isfinite(n) ? form_of(rule_of(code), whole(n), integer) : -1;
+}
+
+int plural_form(std::string_view code, const Integer &n) {
+    return form_of(rule_of(code), whole(n.magnitude), true);
 }
 
 int plural_count(std::string_view code) {
@@ -827,6 +840,7 @@ std::string TextArg::text() const {
     if (_single) {
         return rmp::detail::shortest_number(static_cast<float>(_number), true);
     }
+    if (_exact) return (_negative ? "-" : "") + std::to_string(_magnitude);
     return rmp::lang::detail::number_text_for(_number, _integer);
 }
 
@@ -867,6 +881,9 @@ std::vector<std::string> available() {
 }
 
 std::string name(std::string_view code) {
+    // It may be the first thing anybody asks: a language menu is made before a
+    // word of it is translated.
+    detail::ensure_loaded();
     if (auto own = detail::cell("language.name", {}, code)) return *own;
     return std::string(code);
 }

@@ -170,7 +170,8 @@ Effect *find_effect(std::string_view name) {
 Voice &pick_voice(Effect &e RMP_LIFETIMEBOUND) {
     for (int i = 0; i < e.voice_count; ++i) {
         Voice &v = e.voices[static_cast<std::size_t>(i)];
-        if (!IsSoundPlaying(v.sound)) return v;
+        // One that pause_all() stopped is not free: it goes on when that is over.
+        if (!v.paused && !IsSoundPlaying(v.sound)) return v;
     }
     if (e.voice_count < VOICES) {
         Voice &v = e.voices[static_cast<std::size_t>(e.voice_count++)];
@@ -413,6 +414,7 @@ void play(std::string_view name, const PlayOptions &options) {
 
     Voice &voice = pick_voice(*e);
     voice.started = ++state().plays;
+    voice.paused = false;
     voice.volume = detail::clamp_volume(options.volume, 1.0f);
     SetSoundVolume(voice.sound, detail::effect_volume(voice.volume, state().sfx));
     SetSoundPitch(voice.sound, detail::raylib_pitch(options.pitch));
@@ -507,7 +509,9 @@ void set_volume(Bus bus, float volume) {
         for (const Effect &e : s.effects) {
             for (int i = 0; i < e.voice_count; ++i) {
                 const Voice &v = e.voices[static_cast<std::size_t>(i)];
-                if (IsSoundPlaying(v.sound)) {
+                // One that waits is not playing to raylib, and comes back at the
+                // volume it was last given.
+                if (v.paused || IsSoundPlaying(v.sound)) {
                     SetSoundVolume(v.sound, detail::effect_volume(v.volume, s.sfx));
                 }
             }

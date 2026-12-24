@@ -58,6 +58,12 @@ struct Storage {
     // obstacle in a runner -- lives to enter the view instead of dying at birth.
     static bool entered_bounds(const Object &object);
     static void set_entered_bounds(Object &object, bool entered);
+
+    // The share of this step after which Edge::DESTROY found it outside, or
+    // nothing. It is still there for the collision pass, which tells it what it
+    // met before that and then ends it (finish_leaving()).
+    static std::optional<float> left_at(const Object &object);
+    static void set_left_at(Object &object, std::optional<float> share);
     static void make_inert(Object &object);
 };
 
@@ -93,6 +99,17 @@ Rectangle view_rect();
 void set_test_screen(float width, float height);
 
 void update(const Scene &scene, float delta);
+
+// The end of an object that left its bounds in this step: destroyed, unless it is
+// back inside them -- a wall held it, or a _collision() put it there.
+void finish_leaving(Object &object);
+
+// Around telling a pass's contacts, so that whoever came to them with a Hitbox
+// still had one once it is gone: a bullet that dies of its own hit.
+void begin_contacts();
+void end_contacts();
+// Whether `object` has a Hitbox, or had one when the pass began to tell.
+bool came_with_hitbox(const Object &object);
 
 // One press, release or turn of the wheel, to the objects of the scene that
 // have an _input() of their own: the one drawn last first, until one consumes
@@ -138,13 +155,26 @@ Ref<Object> live_object(unsigned index);
 std::optional<Vector2> nearest_offset(const Scene &scene, const Object &self,
                                       unsigned layers, float reach);
 
+// The disc an object collides as, where it is now, or nothing for one that
+// collides as a box: what a box around it says of a disc is not so at its corners.
+struct Disc {
+    Vector2 centre{};
+    float radius = 0;
+};
+std::optional<Disc> disc_of(const Object &object);
+
 // The collision pass: build the grid, find the pairs, separate the solid ones,
 // then tell both sides. Runs after the integration, because it has to see where
 // the objects actually ended up.
 void collide(const Scene &scene);
 
-// on_click and on_drag. Runs before the objects' _update, so a press is acted
-// on in the frame it happened.
+// The pointer, once a frame and before any scene has its turn: what it came down
+// on, of the scenes it reaches, front to back. The scenes are UPDATED back to
+// front, and one that asked for itself answered for the object of another: the
+// one below cleared what the menu over it held, or dragged it as well.
+void aim_pointer(std::span<const Ref<const Scene>> reached);
+// Then on_click and on_drag, in the turn of the scene the object is in. Runs
+// before the objects' _update, so a press is acted on in the frame it happened.
 void pointer(const Scene &scene);
 
 // The pointer capture is global and outlives a scene, so a test that presses
@@ -214,8 +244,13 @@ void on_pass_ended(PassEnded hook);
 void begin_spawn_budget(Scene &scene, int left);
 void end_spawn_budget();
 
-// Each _end, then the memory. Called when the object is destroyed.
+// Each _end, when the object is destroyed. The memory goes with the frame
+// (free_taken_off()), as the object's does.
 void release_behaviors(Object &object);
+// The same for an object whose own memory is going now, and theirs with it.
+void free_behaviors(Object &object);
+// Lets go of every behavior removed, replaced or released since the last time.
+void free_taken_off();
 
 // For tests: how many are attached, and a reset for behaviors whose object was
 // a plain stack variable -- which is how a behavior is meant to be tested,

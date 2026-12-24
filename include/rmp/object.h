@@ -41,6 +41,7 @@
 // There is no <functional>: Callback below does the part of std::function that
 // is needed, and also takes a move-only lambda, which std::function cannot.
 #include <cstddef> // std::nullptr_t, for `ref == nullptr`
+#include <cstdint>
 #include <memory> // std::shared_ptr: what owns a callback's state and a behavior
 #include <string_view> // a sprite's tag names
 #include <type_traits>
@@ -124,7 +125,8 @@ struct Sprite {
     //
     // A tag that is not in the sheet WARNS ONCE and does nothing -- it does not
     // land on a blank frame, and it does not fill the console sixty times a
-    // second saying so.
+    // second saying so. Asking again for the one that plays changes nothing; on
+    // another sheet it starts over, whatever its name.
     void play(std::string_view tag, bool loop = true);
     void stop();
     [[nodiscard]] bool finished() const;
@@ -138,6 +140,7 @@ struct Sprite {
     // public because a private member would stop this being an aggregate.
     struct {
         int tag = -1; // an index into the sheet's tags, -1 = none
+        std::uint64_t sheet = 0; // whose tags those are: the sheet play() was asked of
         int frame = 0; // an index into the sheet's frames
         float elapsed = 0; // seconds spent on this frame
         bool loop = true;
@@ -155,8 +158,10 @@ struct Sprite {
 
 // What an object does at the edge of its `bounds` -- the map's, or the view's,
 // when `bounds` is empty. CLAMP and BOUNCE act as soon as world_bounds()
-// crosses an edge; WRAP and DESTROY wait until it is entirely outside. Bounds
-// that are not a finite box do nothing, said once.
+// crosses an edge; WRAP and DESTROY wait until it is entirely outside. One so fast
+// that it crosses the whole of them in a frame was inside, and is told what it met
+// there before DESTROY discards it. Bounds that are not a finite box do nothing,
+// said once.
 enum class Edge {
     NONE, // the default: objects may leave, and do
     CLAMP, // stops at the edge          a paddle, a player, a cursor
@@ -600,8 +605,10 @@ bool is_enabled(const Object &self, int type);
 //   ray's own origin is whatever you pass in, so a character asking about the
 //   ground under itself is never the stale half.
 //
-// A ray from or to a NaN or an infinity, or longer than a float can square
-// (about 1.8e19 units), hits nothing, and that is said once.
+// A ray that starts inside a shape, whichever, hits it there: `distance` is 0 and
+// the normal points back down the ray. One from or to a NaN or an infinity, or
+// longer than a float can square (about 1.8e19 units), hits nothing, and that is
+// said once.
 //
 // The query and the hit, RayQuery and RayHit, are declared below Object: both
 // hold a Handle, and a Handle needs Object complete.
@@ -655,7 +662,9 @@ public:
 
     // ---- transform --------------------------------------------------------
     Vector2 position{}; // THE CENTRE. See the header comment.
-    Vector2 scale{ 1, 1 }; // multiplies the shape, the collider and the sprite
+    // Multiplies the shape, the collider and the sprite; below 0 it mirrors them
+    // too, over the position, and they are as big as they were.
+    Vector2 scale{ 1, 1 };
     float rotation = 0; // degrees, as raylib counts them
     Vector2 velocity{}; // integrated every frame, by us
     float mass = 1.0f; // only apply_force / apply_impulse read it
@@ -820,6 +829,11 @@ public:
     // nowhere to run. rmp::behavior::GridSnap is exactly that: it exists to
     // leave a puzzle piece square with the grid, and rounding the position the
     // object had before it moved would round the wrong number.
+    //
+    // An object has one B at most: add() ends the one it has and puts the new one
+    // in its place. What is taken off, by that or by remove<B>(), is there until
+    // the frame ends, so a behavior may take itself off in the middle of what it
+    // does -- or its object -- and finish it.
     template <class B> B &add(B value = {});
     template <class B> [[nodiscard]] Ref<B> get() const;
     template <class B> [[nodiscard]] bool has() const {
@@ -930,6 +944,8 @@ private:
     void set_behavior_slot(int slot);
     [[nodiscard]] bool entered_bounds() const;
     void set_entered_bounds(bool entered);
+    [[nodiscard]] float left_at() const { return _left_at; }
+    void set_left_at(float share) { _left_at = share; }
     // Dead before it lived: a spawn past a Spawner's max_alive (Scene::spawn).
     void make_inert();
 
@@ -948,6 +964,7 @@ private:
     int _behavior_slot = -1;
     bool _alive = true;
     bool _entered_bounds = false; // Edge::DESTROY fires only after this
+    float _left_at = -1; // the share of this step it left them at, or -1: it did not
     Vector2 _pending_force{}; // accumulated by apply_force, spent on integrate
 
     // Where the centre was before this frame's integration. The swept test

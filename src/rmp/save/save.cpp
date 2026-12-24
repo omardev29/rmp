@@ -867,6 +867,16 @@ bool write(std::string_view slot, const Value &value, const WriteOptions &option
     }
     detail::Bytes bytes;
     if (!detail::encode(value, RMP_SAVE_VERSION, options.encrypted, &bytes)) return false;
+    // More than read() opens, and it would have been the last anybody saw of what
+    // is in the slot now.
+    if (bytes.size() > MAX_FILE) {
+        RMP_REPORT_ONCE_KEYED(slot,
+                              "SAVE: \"%s\" was not saved: it is %zu bytes, and a save "
+                              "is read back up to %d MB. The one before it is intact.",
+                              std::string(slot).c_str(), bytes.size(),
+                              static_cast<int>(MAX_FILE / 1024 / 1024));
+        return false;
+    }
     Folders &f = folders();
     (void)resolve();
     std::error_code ec;

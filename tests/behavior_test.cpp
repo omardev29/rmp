@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <ctime>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <functional>
 #include <new>
@@ -331,6 +332,183 @@ TEST_CASE_FIXTURE(Fixture,
     CHECK(other.get<Minimal>()->updates == 0);
     CHECK(rmp::objects::detail::behavior_count(o) == 0);
     CHECK(mask_holds_every_hook(other));
+}
+
+namespace {
+
+// One of a kind, whose _end puts another in its place.
+struct Phoenix {
+    int n = 0;
+    int again = 0; // how many times more
+    void _ready(rmp::Object &) { note("ready" + std::to_string(n)); }
+    void _update(rmp::Object &, float) { note("update" + std::to_string(n)); }
+    void _collision(rmp::Object &, rmp::Object &) { note("hit" + std::to_string(n)); }
+    void _end(rmp::Object &self) {
+        note("end" + std::to_string(n));
+        // Gone, as when it is removed: there is nothing here to ask for or to stop.
+        CHECK_FALSE(self.has<Phoenix>());
+        self.enable<Phoenix>(false);
+        CHECK_FALSE(self.enabled<Phoenix>());
+        self.remove<Phoenix>();
+        if (again > 0) self.add<Phoenix>({ .n = n + 1, .again = again - 1 });
+    }
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(Fixture, "a behavior replaced by its own _end is one behavior") {
+    // Issue #137. add() took the old one off, and its _end put another on before the
+    // new one was in the list: both ran from then on, get() saw one of them and
+    // remove() left the other. The one being added is the one that stays.
+    trace.log.clear();
+    World world;
+    auto &o = world.spawn();
+    o.add<Phoenix>({ .n = 1, .again = 1 });
+    auto &added = o.add<Phoenix>({ .n = 10 });
+    CHECK(trace.log == "ready1 end1 ready10");
+    CHECK(added.n == 10);
+    REQUIRE(o.has<Phoenix>());
+    CHECK(&*o.get<Phoenix>() == &added);
+    CHECK(rmp::objects::detail::behavior_count(o) == 1);
+    trace.log.clear();
+    frame(world, 1.0f / 60);
+    CHECK(trace.log == "update10");
+    trace.log.clear();
+    o.remove<Phoenix>();
+    CHECK(trace.log == "end10");
+    CHECK_FALSE(o.has<Phoenix>());
+    CHECK(rmp::objects::detail::behavior_count(o) == 0);
+
+    SUBCASE("removed, its _end may put another there, and that one stays") {
+        trace.log.clear();
+        o.add<Phoenix>({ .n = 1, .again = 1 });
+        o.remove<Phoenix>();
+        CHECK(trace.log == "ready1 end1 ready2");
+        REQUIRE(o.has<Phoenix>());
+        CHECK(o.get<Phoenix>()->n == 2);
+        CHECK(rmp::objects::detail::behavior_count(o) == 1);
+    }
+    SUBCASE("replaced from its own _update, the new one starts the next frame") {
+        struct Swap {
+            void _update(rmp::Object &self, float) { self.add<Phoenix>({ .n = 20 }); }
+        };
+        o.add<Phoenix>({ .n = 1, .again = 1 });
+        o.add<Swap>();
+        trace.log.clear();
+        frame(world, 1.0f / 60);
+        CHECK(trace.log == "update1 end1 ready20");
+        CHECK(rmp::objects::detail::behavior_count(o) == 2);
+        o.remove<Swap>();
+        trace.log.clear();
+        frame(world, 1.0f / 60);
+        CHECK(trace.log == "update20");
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a behavior added to an object that is gone starts nothing") {
+    // One whose _end always adds another was a chain nobody ended: at the object's
+    // destruction, then at its memory's, with a record left behind for a reused
+    // address to find.
+    trace.log.clear();
+    {
+        World world;
+        auto &o = world.spawn();
+        o.add<Phoenix>({ .n = 1, .again = 1000 });
+        o.destroy();
+        CHECK(trace.log == "ready1 end1");
+        // It can still be written to, by whoever added it.
+        auto &late = o.add<Phoenix>({ .n = 7 });
+        late.n = 8;
+        REQUIRE(o.has<Phoenix>());
+        CHECK(o.get<Phoenix>()->n == 8);
+        rmp::objects::detail::update_behaviors(o, 1);
+        rmp::objects::detail::collide_behaviors(o, o);
+        o.remove<Phoenix>();
+        CHECK(trace.log == "ready1 end1");
+        rmp::objects::detail::collect();
+        CHECK(trace.log == "ready1 end1");
+    }
+    trace.log.clear();
+    {
+        // And one nobody destroys: a member, a local.
+        Loose object;
+        object.add<Phoenix>({ .n = 1, .again = 1000 });
+    }
+    CHECK(trace.log == "ready1 end1");
+    // The next object there is has nothing of theirs.
+    const Loose next;
+    CHECK(rmp::objects::detail::behavior_count(next) == 0);
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "a behavior its own call takes off is there until the frame ends") {
+    // Called by hand, a behavior is held by nobody: one whose callback destroys the
+    // object, or takes it off, went on running in memory that was given back. The
+    // sanitizer is the judge of this one.
+    World world;
+    struct Asked {
+        int hp = 3;
+        std::function<void(rmp::Object &)> then;
+        void _update(rmp::Object &, float) {}
+        int hit(rmp::Object &self) {
+            --hp;
+            then(self);
+            return hp; // read after the call
+        }
+    };
+    auto &dies = world.spawn();
+    CHECK(dies.add<Asked>({ .then = [](rmp::Object &s) { s.destroy(); } }).hit(dies) ==
+          2);
+    CHECK_FALSE(dies.alive());
+    auto &loses = world.spawn();
+    CHECK(loses.add<Asked>({ .then = [](rmp::Object &s) { s.remove<Asked>(); } })
+              .hit(loses) == 2);
+    CHECK_FALSE(loses.has<Asked>());
+    auto &swaps = world.spawn();
+    CHECK(swaps.add<Asked>({ .then = [](rmp::Object &s) { s.add<Asked>({ .hp = 9 }); } })
+              .hit(swaps) == 2);
+    CHECK(swaps.get<Asked>()->hp == 9);
+
+    // And what add() hands back is good for the frame, whatever its _ready did.
+    struct Gone {
+        int n = 5;
+        void _ready(rmp::Object &self) { self.destroy(); }
+        void _update(rmp::Object &, float) {}
+    };
+    auto &never = world.spawn();
+    CHECK(never.add<Gone>().n == 5);
+    rmp::objects::detail::collect();
+}
+
+TEST_CASE_FIXTURE(Fixture, "what is taken off is let go of when the frame ends") {
+    World world;
+    struct Holds {
+        std::shared_ptr<int> thing;
+        void _update(rmp::Object &, float) {}
+    };
+    const auto thing = std::make_shared<int>(1);
+    auto &o = world.spawn();
+    o.add<Holds>({ .thing = thing });
+    CHECK(thing.use_count() == 2);
+    o.remove<Holds>();
+    rmp::objects::detail::collect();
+    CHECK(thing.use_count() == 1);
+    o.add<Holds>({ .thing = thing });
+    o.add<Holds>({ .thing = nullptr });
+    rmp::objects::detail::collect();
+    CHECK(thing.use_count() == 1);
+    o.add<Holds>({ .thing = thing });
+    o.destroy();
+    rmp::objects::detail::collect();
+    CHECK(thing.use_count() == 1);
+    {
+        // An object whose own memory goes takes them with it: there may be no
+        // frame after it, and no window.
+        Loose object;
+        object.add<Holds>({ .thing = thing });
+        CHECK(thing.use_count() == 2);
+    }
+    CHECK(thing.use_count() == 1);
 }
 
 TEST_CASE_FIXTURE(Fixture, "they run in the order they were added") {

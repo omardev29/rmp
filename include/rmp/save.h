@@ -359,8 +359,8 @@ struct ReadOptions {
 // False when it could not be written; the previous save, if any, is intact.
 // Also false, and said once, for a Value that could not be read back: more
 // than 64 lists and objects inside each other, a NUL character in a string or
-// a key, or a number that is not finite -- a NaN or an infinity, which JSON
-// cannot hold.
+// a key, a number that is not finite -- a NaN or an infinity, which JSON
+// cannot hold -- or one that makes a file of more than 64 MB.
 bool write(std::string_view slot, const Value &value, const WriteOptions &options = {});
 
 // Fills `out` and says so. On anything but OK, `out` is left exactly as it was,

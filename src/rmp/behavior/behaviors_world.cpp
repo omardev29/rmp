@@ -26,6 +26,7 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -76,6 +77,35 @@ bool wholly_within(const Rectangle &inner, const Rectangle &outer) {
 bool contains_point(const Rectangle &r, Vector2 p) {
     return has_box(r) && p.x >= r.x && p.y >= r.y && p.x <= r.x + r.width &&
         p.y <= r.y + r.height;
+}
+
+// The same two of the colliders themselves: the box around a disc says all there
+// is to say of it, but for its corners, where there is no disc.
+using objects::detail::Disc;
+using objects::detail::disc_of;
+
+bool reaches(const Disc &disc, const double x, const double y, const double more) {
+    return std::hypot(x - disc.centre.x, y - disc.centre.y) + more <= disc.radius;
+}
+
+bool holds(const Object &area, const Object &other) {
+    const Rectangle inner = other.world_collider();
+    if (!wholly_within(inner, area.world_collider())) return false;
+    const std::optional<Disc> around = disc_of(area);
+    if (!around) return true;
+    if (const std::optional<Disc> disc = disc_of(other))
+        return reaches(*around, disc->centre.x, disc->centre.y, disc->radius);
+    // A box is within a disc when its corners are.
+    const double right = static_cast<double>(inner.x) + inner.width;
+    const double bottom = static_cast<double>(inner.y) + inner.height;
+    return reaches(*around, inner.x, inner.y, 0) && reaches(*around, right, inner.y, 0) &&
+        reaches(*around, inner.x, bottom, 0) && reaches(*around, right, bottom, 0);
+}
+
+bool holds(const Object &area, const Vector2 point) {
+    if (!contains_point(area.world_collider(), point)) return false;
+    const std::optional<Disc> around = disc_of(area);
+    return !around || reaches(*around, point.x, point.y, 0);
 }
 
 template <class T> std::ptrdiff_t index_of(const std::vector<T> &list, const T &value) {
@@ -167,7 +197,7 @@ void Area::_collision(Object &self, Object &other) {
     rmp::objects::detail::on_pass_ended(&publish_pass);
     const Handle<Object> who = other.handle();
     if (index_of(ours.now, who) >= 0) return; // once per pair per frame already
-    const bool inside = wholly_within(other.world_collider(), self.world_collider());
+    const bool inside = holds(self, other);
     ours.now.push_back(who);
     ours.now_inside.push_back(inside);
 
@@ -596,7 +626,7 @@ void Draggable::drop(Object &self) {
         const Object &other = *everyone[i];
         if (&other == &self || !other.alive() || !other.has<Area>()) continue;
         if ((other.collision_layer & drop_on) == 0) continue;
-        if (!contains_point(other.world_collider(), self.position)) continue;
+        if (!holds(other, self.position)) continue;
         const float d = length_of(minus(other.position, self.position));
         if (landing == everyone.size() || d < best) {
             landing = i;

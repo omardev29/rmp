@@ -44,3 +44,24 @@ void prove_a_plural_form_is_one_the_language_has() {
         !rmp::lang::detail::plural_category(code, any<double>(), any<bool>()).empty(),
         "a name for it");
 }
+
+// An integer the game counts with goes in whole: whichever of its 64 bits are set, they are what is
+// written and what the plural is looked up with. Another number is none.
+// PROVES src/rmp/text/text_internal.h: integer
+// WITH TEXT 8 UNWIND 10
+// BREAKS src/rmp/text/text_internal.h: `return Integer{ arg.magnitude(), arg.negative() };` -> `return Integer{ arg.magnitude(), false };`
+// BREAKS include/rmp/text.h: `return below_zero(value) ? 0 - static_cast<std::uint64_t>(value)` -> `return below_zero(value) ? static_cast<std::uint64_t>(value)`
+void prove_an_integer_keeps_every_bit() {
+    using rmp::lang::detail::ArgAccess;
+    const auto n = any<std::int64_t>();
+    const auto kept = ArgAccess::integer(rmp::TextArg("n", n));
+    RMP_HOLDS(kept.has_value() && kept->negative == (n < 0), "an integer, with its sign");
+    const std::uint64_t back = kept->negative ? 0 - kept->magnitude : kept->magnitude;
+    RMP_HOLDS(back == static_cast<std::uint64_t>(n), "every bit of it");
+    const auto count = any<std::uint64_t>();
+    const auto counted = ArgAccess::integer(rmp::TextArg("n", count));
+    RMP_HOLDS(counted.has_value() && !counted->negative && counted->magnitude == count,
+              "and of one that has no sign");
+    RMP_HOLDS(!ArgAccess::integer(rmp::TextArg("n", any<double>())).has_value(),
+              "another number is not one");
+}

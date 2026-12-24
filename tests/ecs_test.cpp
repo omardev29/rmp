@@ -286,6 +286,25 @@ TEST_SUITE("ecs: grid") {
         CHECK(out.empty());
     }
 
+    TEST_CASE("boxes too far for any cell to be counted are found all the same") {
+        // Two that touch where no int counts the cells between there and here, and one
+        // that is here.
+        const std::vector<Rectangle> boxes{ { 1e30f, 0, 1e29f, 10 },
+                                            { 0, 0, 10, 10 },
+                                            { 1.05e30f, 5, 1e29f, 10 } };
+        rmp::ecs::Grid grid;
+        grid.build(boxes);
+        CHECK(plain(grid.pairs()) ==
+              std::vector<std::pair<std::uint32_t, std::uint32_t>>{ { 0, 2 } });
+        std::vector<std::uint32_t> out{ 9 };
+        grid.query(Rectangle{ 1.06e30f, 6, 1e28f, 1 }, out);
+        CHECK(out == std::vector<std::uint32_t>{ 0, 2 });
+        grid.query(Vector2{ 5, 5 }, out);
+        CHECK(out == std::vector<std::uint32_t>{ 1 });
+        grid.query(Rectangle{ 20, 20, 5, 5 }, out);
+        CHECK(out.empty());
+    }
+
     TEST_CASE("the grid's pairs are the plain loop's, whatever the boxes") {
         struct Field {
             std::string_view what;
@@ -582,6 +601,62 @@ TEST_SUITE("ecs: move_box") {
         // The lattice reached the walls, the floor and the inside of the map.
         CHECK(compared > 1000);
         CHECK(stopped > 200);
+    }
+
+    TEST_CASE("move_box finds a corridor exactly as wide as the box") {
+        // Issue #147, on a box: buried between two walls with its place beside it.
+        const rmp::Tilemap shaft =
+            map_of({ "##.##", "##.##", "##.##", "##.##", "##.##" });
+        const rmp::Tilemap hall = map_of({ "#####", "#####", ".....", "#####", "#####" });
+        for (int i = -112; i <= 112; ++i) {
+            CAPTURE(i);
+            const float off = static_cast<float>(i) / 16 + (i % 3 == 0 ? 0.0317f : 0);
+            const rmp::ecs::Moved down =
+                rmp::ecs::move_box(shaft, { 32 + off, 32, 16, 16 }, { 0, 1 });
+            CHECK_FALSE(down.buried);
+            CHECK_FALSE(shaft.solid_in(down.box));
+            CHECK(down.box.x == doctest::Approx(32));
+            CHECK(down.box.y == doctest::Approx(33));
+            const rmp::ecs::Moved across =
+                rmp::ecs::move_box(hall, { 32, 32 + off, 16, 16 }, { 1, 0 });
+            CHECK_FALSE(across.buried);
+            CHECK_FALSE(hall.solid_in(across.box));
+            CHECK(across.box.x == doctest::Approx(33));
+            CHECK(across.box.y == doctest::Approx(32));
+        }
+        // A hair wider than it, there is no place for it.
+        const rmp::ecs::Moved wide =
+            rmp::ecs::move_box(shaft, { 31, 32, 16.01f, 16 }, { 0, 1 });
+        CHECK(wide.buried);
+        CHECK(wide.box.x == 31);
+        CHECK(wide.box.y == 32);
+    }
+
+    TEST_CASE("where a float has no place beside the wall, the box stays where it was") {
+        // A thousand million away, a float goes 64 at a time: the way out is 10 long,
+        // and nowhere the box can be put is out.
+        auto data = std::make_unique<rmp::tilemap::detail::MapData>();
+        constexpr float FAR = 1e9f;
+        data->origin = Vector2{ FAR, FAR };
+        data->tile_width = CELL;
+        data->tile_height = CELL;
+        rmp::tilemap::detail::Layer layer;
+        layer.width = 1;
+        layer.height = 1;
+        layer.cell_width = CELL;
+        layer.cell_height = CELL;
+        layer.gids.assign(1, 0);
+        layer.solid_cells = { true };
+        data->layers.push_back(std::move(layer));
+        rmp::Tilemap map;
+        rmp::tilemap::detail::Access::adopt(
+            map,
+            rmp::tilemap::detail::MapPtr(data.release(),
+                                         &rmp::tilemap::detail::free_map));
+        const rmp::ecs::Moved m = rmp::ecs::move_box(map, { FAR, FAR, 10, 10 }, { 0, 0 });
+        CHECK(m.buried);
+        CHECK(m.box.x == FAR);
+        CHECK(m.box.y == FAR);
     }
 
     TEST_CASE("the side that stopped it, and the contact") {

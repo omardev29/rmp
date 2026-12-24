@@ -69,6 +69,13 @@ void not_written(std::string_view who, float value) {
         static_cast<int>(who.size()), who.data(), static_cast<double>(value));
 }
 
+// Whether `behavior` is the one `self` has. Asked again after a callback, which is
+// the game's code: it may have taken the behavior off, or put another in its place,
+// and what a hook goes on to do is then done to something that is not its own.
+template <class B> bool is_on(const Object &self, B &behavior) {
+    return self.get<B>() == Ref<B>(behavior);
+}
+
 } // namespace
 
 namespace detail {
@@ -646,20 +653,12 @@ void Tween::_update(Object &self, float delta) {
         return;
     }
 
-    ours.elapsed += step;
-    float t = ours.elapsed / seconds;
-    if (t >= 1) {
-        if (ping_pong || loop) {
-            // Every pass the frame covered, and not one: a frame longer than
-            // `seconds` -- a fast tween on a slow frame -- was taken one pass
-            // back and put the object past `to`, by the passes it missed. The
-            // remainder exactly, and a ping_pong turned once per pass.
-            const float passes = std::floor(t);
-            ours.elapsed =
-                std::isfinite(ours.elapsed) ? std::fmod(ours.elapsed, seconds) : 0.0f;
-            if (ping_pong && std::fmod(passes, 2.0f) == 1.0f) ours.back = !ours.back;
-            t = ours.elapsed / seconds;
-        } else {
+    // In double, where the sum is exact and so is the remainder below.
+    const double pass = seconds;
+    double at = static_cast<double>(ours.elapsed) + step;
+    if (!std::isfinite(at)) at = 0;
+    if (at >= pass) {
+        if (!ping_pong && !loop) {
             // EXACTLY the destination, not an epsilon short of it. A platform
             // that stops one hundredth of a unit from where the level says it
             // should be is a gap the player can fall through.
@@ -667,7 +666,20 @@ void Tween::_update(Object &self, float delta) {
             ours.done = true;
             return;
         }
+        // Every pass the frame covered, and not one: a frame longer than
+        // `seconds` -- a fast tween on a slow frame -- was taken one pass
+        // back and put the object past `to`, by the passes it missed. And
+        // how far into a pass it is and which way that pass goes are ONE
+        // remainder, of the way there and back: a count of the passes beside it
+        // rounded on its own, and five passes of 25 ms in a frame of 125 were
+        // the fifth's way with the fourth's place -- the other end.
+        const double phase = std::fmod(at + (ping_pong && ours.back ? pass : 0),
+                                       ping_pong ? 2 * pass : pass);
+        ours.back = ping_pong && phase >= pass;
+        at = ours.back ? phase - pass : phase;
     }
+    ours.elapsed = static_cast<float>(at);
+    const auto t = static_cast<float>(at / pass);
 
     const float shaped = eased(ease, ours.back ? 1 - t : t);
     float value = from + (to - from) * shaped;
@@ -831,10 +843,16 @@ void Spawner::_update(Object &self, float delta) {
     // and the spawner itself otherwise.
     const Ref<Object> tracked = track.get();
     const Object &ruler = tracked ? *tracked : self;
+    // Another one than last time -- the tracked one is gone, or the game tracks
+    // somebody else -- is measured from where it is: the gap between the two is
+    // a way nobody went. What was travelled up to now stays.
+    if (ruler.handle() != ours.ruler) {
+        ours.ruler = ruler.handle();
+        ours.last_at = ruler.position;
+    }
 
     if (!ours.started) {
         ours.started = true;
-        ours.last_at = ruler.position;
         // A NaN is not kept: neither mode runs on one, and a field put right
         // later starts from 0, due at once.
         ours.countdown = std::isnan(every_seconds) ? 0.0f : every_seconds;
@@ -958,13 +976,16 @@ void Timer::_update(Object &self, float delta) {
                         "shorter than a frame.",
                         static_cast<double>(seconds), owed, detail::MAX_TIMEOUTS);
     }
+    const bool attached = is_on(self, *this);
     for (int i = 0; i < calls; ++i) {
         // Spent BEFORE its one call: a call that destroys the object returned
         // before the line that spent it, and the next update -- a hook called
         // by hand -- called it again.
         if (!repeat) ours.spent = true;
         if (on_timeout) on_timeout(self);
-        if (!self.alive() || ours.spent) return;
+        // Taken off by its own call, or another put in its place: what the frame
+        // still owes is nobody's.
+        if (!self.alive() || ours.spent || (attached && !is_on(self, *this))) return;
     }
 }
 
@@ -999,7 +1020,15 @@ bool Health::damage(Object &self, int amount) {
     const std::int64_t left = static_cast<std::int64_t>(hp) - amount;
     hp = left < std::numeric_limits<int>::min() ? std::numeric_limits<int>::min()
                                                 : static_cast<int>(left);
-    if (on_damage) on_damage(self, amount);
+    if (on_damage) {
+        const bool attached = is_on(self, *this);
+        on_damage(self, amount);
+        // That was the game's code. It may have hit again, and the hit that killed
+        // has told of the death already; and it may have given the object another
+        // Health, or none, and this one has no say in what happens to it now.
+        if (ours.died) return true;
+        if (attached && self.alive() && !is_on(self, *this)) return true;
+    }
     // A window that is not a number is none.
     ours.invulnerable_left = invulnerable_for > 0 ? invulnerable_for : 0;
 
@@ -1027,32 +1056,29 @@ void Health::_update(Object &self, float delta) {
     const float seconds = seconds_of(delta);
     say_nan("Health",
             { { "invulnerable_for", invulnerable_for }, { "blink_hz", blink_hz } });
-    if (!(ours.invulnerable_left > 0)) {
-        if (ours.hid) {
-            self.visible = true;
-            ours.hid = false;
-        }
-        return;
-    }
-    ours.invulnerable_left -= seconds;
-    if (ours.invulnerable_left <= 0) {
-        ours.invulnerable_left = 0;
-        self.visible = true;
-        ours.hid = false;
-        return;
-    }
-    if (blink_hz > 0) {
-        const float phase = ours.invulnerable_left * blink_hz;
+    bool hide = false;
+    if (ours.invulnerable_left > 0) {
+        ours.invulnerable_left = std::max(ours.invulnerable_left - seconds, 0.0f);
         // The second half of each blink, by fmod: the cast of phase * 2 to an
         // int it used to be was undefined past int's range -- a window of a
         // hundred million seconds at 12 Hz, an invulnerability that is
         // "forever" -- and for a NaN.
-        const bool hide = std::fmod(phase * 2, 2.0f) >= 1.0f;
-        self.visible = !hide;
-        ours.hid = hide;
+        const float phase = ours.invulnerable_left * blink_hz;
+        hide = ours.invulnerable_left > 0 && blink_hz > 0 &&
+            std::fmod(phase * 2, 2.0f) >= 1.0f;
+    }
+    // Only what the blink hid is the blink's to show. An object the game hid goes
+    // on updating and colliding, and being hit, and stays hidden.
+    if (hide && self.visible) {
+        self.visible = false;
+        ours.hid = true;
+    } else if (!hide && ours.hid) {
+        self.visible = true;
+        ours.hid = false;
     }
 }
 
+// cppcheck-suppress constParameterReference ; a hook's signature is the API's
 void Health::_collision(Object &self, Object &other) {
     // `hurt_by` is a mask over the OTHER object's layer, the same numbers
     // Object::collision_mask uses. 0 is "nothing hurts", which is why a Health
@@ -1060,8 +1086,9 @@ void Health::_collision(Object &self, Object &other) {
     if (hurt_by == 0) return;
     if ((other.collision_layer & hurt_by) == 0) return;
     // A Hitbox decides for itself, and calls damage() when it does: counted
-    // here too, one touch would cost twice.
-    if (other.has<Hitbox>()) return;
+    // here too, one touch would cost twice. One that is gone since the touch began
+    // -- a bullet that died of its hit -- has decided as well.
+    if (rmp::objects::detail::came_with_hitbox(other)) return;
     // Through damage() and not through hp, so the invulnerable window, the
     // on_damage callback and the once-only death all apply -- which is what
     // stops standing inside a fire costing sixty hearts a second.

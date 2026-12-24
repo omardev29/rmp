@@ -912,6 +912,150 @@ void arranged(const Node &n) {
     }
 }
 
+// --- the same interface, in a scene's frames and in a frame hook's ----------------------
+
+// One frame of a game: whether it draws its interface in it, and what the player does.
+struct Turn {
+    bool shown = false;
+    int over = 0; // the control the pointer is on, by its place, or none of them
+    bool down = false;
+    rmp::ui::detail::NavState nav;
+};
+
+std::ostream &operator<<(std::ostream &os, const Turn &turn) {
+    return os << "{" << (turn.shown ? "shown" : "-") << " over " << turn.over
+              << (turn.down ? " down" : "") << " nav " << turn.nav.x << "," << turn.nav.y
+              << (turn.nav.tab ? " tab" : "") << (turn.nav.activate ? " enter" : "")
+              << (turn.nav.cancel ? " esc" : "") << "}";
+}
+
+// What a player does, over an interface that comes and goes: a click, a press that is
+// not let go, the list opened and picked from, a key, or nothing.
+rc::Gen<std::vector<Turn>> some_turns() {
+    return rc::gen::exec([] {
+        std::vector<Turn> out;
+        Turn t{ .shown = true };
+        const auto next = [&out, &t](const bool down) {
+            if (*rc::gen::inRange(0, 6) == 0) t.shown = !t.shown;
+            t.down = down;
+            out.push_back(t);
+            t.nav = rmp::ui::detail::NavState{};
+        };
+        const auto click = [&t, &next](const int place) {
+            t.over = place;
+            next(true);
+            next(false);
+        };
+        const std::vector<rmp::ui::detail::NavState> keys{
+            { .y = 1, .tab = true },
+            { .y = 1 },
+            { .x = 1 },
+            { .activate = true, .submit = true },
+            { .cancel = true },
+        };
+        const int acts = *rc::gen::inRange(8, 32);
+        for (int i = 0; i < acts; ++i) {
+            const int what = *rc::gen::inRange(0, 6);
+            if (what == 0) {
+                next(t.down);
+            } else if (what == 1) {
+                t.over = *rc::gen::inRange(0, 8);
+                next(true);
+            } else if (what == 2) {
+                click(4);
+                click(*rc::gen::inRange(5, 8));
+            } else if (what == 3) {
+                t.nav = *rc::gen::elementOf(keys);
+                next(false);
+            } else {
+                click(*rc::gen::inRange(1, 5));
+            }
+        }
+        return out;
+    });
+}
+
+// What a game sees of it in a frame: what it is told as that begins, and what is in
+// its variables when it is over.
+struct Seen {
+    bool pointer = false;
+    bool keyboard = false;
+    std::string focused;
+    int pressed = 0;
+    bool ticked = false;
+    float value = 0;
+    int selected = 0;
+    bool operator==(const Seen &) const = default;
+};
+
+std::ostream &operator<<(std::ostream &os, const Seen &s) {
+    return os << "{" << (s.pointer ? "pointer " : "") << (s.keyboard ? "keyboard " : "")
+              << "'" << s.focused << "' " << s.pressed << " " << s.ticked << " "
+              << s.value << " " << s.selected << "}";
+}
+
+// Every frame of the game, each begun and ended by the loop's own two calls.
+std::vector<Seen> watch(const std::vector<Turn> &turns, void (&begin)(), void (&end)()) {
+    const HeadlessUi ui(800, 600);
+    Seen game;
+    game.value = 0.5f;
+    const auto draw = [&game] {
+        rmp::ui::begin({ .placement = Align::TOP_LEFT, .focus_first = false });
+        if (rmp::ui::button("Play")) ++game.pressed;
+        (void)rmp::ui::checkbox("Sound", game.ticked);
+        (void)rmp::ui::slider("Volume", game.value, 0.0f, 1.0f, { .width = 200 });
+        (void)rmp::ui::dropdown("Size", game.selected, { "S", "M", "L" },
+                                { .width = 200 });
+        rmp::ui::end();
+    };
+    std::vector<Clay_Vector2> places{ Clay_Vector2{ 790, 590 } }; // on none of them
+    const auto put = [&places](const Clay_ElementId id) {
+        Clay_BoundingBox box{};
+        RC_ASSERT(rmp::ui::detail::bounds_of_id(id, &box) && box.width > 0);
+        places.push_back({ box.x + (box.width * 0.75f), box.y + (box.height / 2) });
+    };
+    const Clay_ElementId size = rmp::ui::detail::peek_element_id("Size", 0, 0);
+    draw();
+    draw();
+    put(rmp::ui::detail::peek_element_id("Play", 0, 0));
+    put(rmp::ui::detail::peek_element_id("Sound", 0, 0));
+    // The rail: the rest of a slider's row does nothing.
+    put(rmp::ui::detail::peek_sub_id(rmp::ui::detail::peek_element_id("Volume", 0, 0),
+                                     0));
+    put(size);
+    // And the items of the list, which are there when it is open.
+    hands.at = places.back();
+    for (const bool down : { true, false, false, false }) {
+        hands.down = down;
+        draw();
+    }
+    for (const std::uint32_t item : { 1U, 2U, 3U })
+        put(rmp::ui::detail::peek_sub_id(size, item));
+    rmp::ui::shutdown();
+    // The devices are there to be read from the end of a frame on, when
+    // EndDrawing() has polled them for the next.
+    const auto poll = [&](const std::size_t i) {
+        const Turn &now = turns[std::min(i, turns.size() - 1)];
+        const auto at = static_cast<std::size_t>(now.over);
+        hands.at = places[at < places.size() ? at : 0];
+        hands.down = now.down;
+        hands.nav = now.nav;
+    };
+    std::vector<Seen> out;
+    poll(0);
+    for (std::size_t i = 0; i < turns.size(); ++i) {
+        begin();
+        game.pointer = rmp::ui::wants_pointer();
+        game.keyboard = rmp::ui::wants_keyboard();
+        game.focused = rmp::ui::focused();
+        if (turns[i].shown) draw();
+        poll(i + 1);
+        end();
+        out.push_back(game);
+    }
+    return out;
+}
+
 TEST_SUITE("property: ui") {
     TEST_CASE("any program, any input") {
         rmp::test::check(
@@ -1042,6 +1186,32 @@ TEST_SUITE("property: ui") {
                     RC_ASSERT(std::string(rmp::ui::focused()) ==
                               order[press % order.size()]);
                 }
+            });
+    }
+
+    // --- a frame hook's frames ----------------------------------------------------------
+
+    TEST_CASE("an interface in a frame hook") {
+        rmp::test::check(
+            "ui: a game with a frame hook of its own hears, frame by frame, what a scene "
+            "with the same interface hears, whichever frames it is drawn in",
+            [] {
+                const std::vector<Turn> turns = *some_turns();
+                const std::vector<Seen> scene = watch(turns, rmp::ui::detail::begin_frame,
+                                                      rmp::ui::detail::end_frame);
+                const std::vector<Seen> hook =
+                    watch(turns, rmp::ui::detail::runner_begin_frame,
+                          rmp::ui::detail::runner_end_frame);
+                for (std::size_t i = 0; i < turns.size(); ++i) {
+                    RC_LOG() << i << ": " << turns[i] << " scene " << scene[i] << " hook "
+                             << hook[i] << "\n";
+                }
+                RC_CLASSIFY(scene.back().pressed > 0, "pressed");
+                RC_CLASSIFY(scene.back().ticked, "ticked");
+                RC_CLASSIFY(scene.back().value != 0.5f, "slid");
+                RC_CLASSIFY(scene.back().selected != 0, "picked");
+                RC_CLASSIFY(scene.back().keyboard, "keys");
+                RC_ASSERT(scene == hook);
             });
     }
 

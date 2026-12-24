@@ -76,9 +76,10 @@ struct PathOptions {
 
 // The way from `from` to `to` across the map's cells, around its solid ones:
 // the centres of the cells to walk through, ending on `to` itself. A* on the
-// grid, with diagonal steps that never cut the corner of a solid cell. Empty
-// when there is no way, when either end is outside the map or solid, and for a
-// map with no cells. `from` itself is not on it.
+// grid the walls are on -- a layer that is shifted, or has cells of its own size,
+// has its own -- with diagonal steps that never cut the corner of a solid cell.
+// Empty when there is no way, when either end is outside the map or solid, and
+// for a map with no cells. `from` itself is not on it.
 [[nodiscard]] std::vector<Vector2> find_path(const Tilemap &map, Vector2 from, Vector2 to,
                                              const PathOptions &options = {});
 
@@ -416,6 +417,7 @@ struct Spawner {
         float next_at = -1;
         float travelled = 0;
         Vector2 last_at{};
+        Handle<Object> ruler; // whose position that was
         bool started = false;
         // HANDLES AND NOT A COUNTER. A counter only ever goes up: nothing tells
         // a spawner that what it made has died, so with a counter `max_alive`
@@ -837,7 +839,9 @@ struct Pathfind {
                 ? static_cast<std::size_t>(ours.next)
                 : ours.path.size());
     }
-    // Whether it is where it was going: at the goal, or with no way there.
+    // Whether it is where it was going: at the goal, or as near as it gets, with
+    // no way there or somebody standing on it. It stays, and when something moves
+    // it from there it sets out again.
     [[nodiscard]] bool arrived() const { return ours.arrived; }
 
     void _update(Object &self, float delta);
@@ -853,6 +857,8 @@ struct Pathfind {
         float since = 1000; // seconds since the last search
         Vector2 aimed{}; // the goal the path was found for
         bool arrived = false;
+        Vector2 rested{}; // where it stopped, there or with no way there
+        float left = 0; // how far the goal was a frame ago, on the last stretch
     } ours;
 };
 
@@ -1057,8 +1063,9 @@ struct StateMachine {
     std::vector<Transition>
         transitions; // asked in order; the first that says yes is taken
 
-    // Moves to the state called `name` at its next update; a name it does not
-    // have is said once and changes nothing.
+    // Moves to the state called `name` at its next update -- the next one, too,
+    // when a state asks as it begins; a name it does not have is said once and
+    // changes nothing.
     void go(std::string_view name) { ours.pending = std::string(name); }
     // The state it is in; "" before its first update.
     [[nodiscard]] std::string_view state() const RMP_LIFETIMEBOUND;

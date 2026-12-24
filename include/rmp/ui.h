@@ -1212,7 +1212,8 @@ bool slider(const rmp::Text &label, float &value, float min, float max);
 bool slider(const rmp::Text &label, float &value, float min, float max,
             const SliderOptions &o);
 
-// `selected` is the index into `items`, and is kept inside it.
+// `selected` is the index into `items`, and is kept inside it: a list that gets
+// shorter than it changes it, and says so.
 //
 //     rmp::ui::dropdown("Quality", quality, { "Low", "Medium", "High" });
 //

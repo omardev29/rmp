@@ -412,6 +412,60 @@ TEST_SUITE("audio: device") {
         CHECK(take().total() > 0);
     }
 
+    TEST_CASE("an effect that waits comes back at the volume the bus has then") {
+        // Issue #157. The bus was given to the voices that were playing, and one that
+        // pause_all() holds is not playing to raylib: the player muted the effects in
+        // the pause menu, and heard the rest of this one on the way out of it.
+        const Device device;
+        if (!device.ok) return;
+        const auto rest_of_it = [](float before, float after) {
+            rmp::audio::set_volume(rmp::audio::Bus::SFX, before);
+            rmp::audio::play("long", { .volume = 1.0f });
+            wait(0.05);
+            rmp::audio::detail::pause_all();
+            rmp::audio::set_volume(rmp::audio::Bus::SFX, after);
+            wait(0.05); // what the mixer already had
+            (void)take();
+            wait(0.05);
+            CHECK(take().total() == 0);
+            rmp::audio::detail::resume_all();
+            wait(0.03);
+            (void)take();
+            wait(0.1);
+            const double heard = take().total();
+            rmp::audio::detail::shutdown(); // and the next one starts from silence
+            wait(0.05);
+            return heard;
+        };
+        CHECK(rest_of_it(1, 0) == 0);
+        CHECK(rest_of_it(0, 1) > 0);
+    }
+
+    TEST_CASE("an effect that waits is not taken for one that is over") {
+        // The voice it is on looked free, and the next play of the sound took it: what
+        // the game had been playing when it was paused never came back.
+        const Device device;
+        if (!device.ok) return;
+        const auto after_a_pause = [](bool rings_already) {
+            if (rings_already) rmp::audio::play("long", { .volume = 1.0f });
+            wait(0.05);
+            rmp::audio::detail::pause_all();
+            rmp::audio::play("long", { .volume = 0.1f });
+            rmp::audio::detail::resume_all();
+            wait(0.05);
+            (void)take();
+            wait(0.1);
+            const double heard = take().total();
+            rmp::audio::detail::shutdown();
+            wait(0.05);
+            return heard;
+        };
+        const double alone = after_a_pause(false);
+        const double both = after_a_pause(true);
+        REQUIRE(alone > 0);
+        CHECK(both > alone * 20); // a hundred times the energy, if it is there
+    }
+
     TEST_CASE("pause_all() with nothing playing resumes nothing") {
         const Device device;
         if (!device.ok) return;

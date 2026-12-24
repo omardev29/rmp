@@ -1019,3 +1019,203 @@ TEST_SUITE("ui: HUD focus, told by _input()") {
         CHECK(rmp::ui::focused().empty());
     }
 }
+
+// ---------------------------------------------------------------------------
+// And the same HUD in a game with a frame hook of its own (RMP_ENTRY_POINT), which
+// draws it when it likes. The frames it draws none in are the interface's all the
+// same: with nothing to prepare them, the last HUD there was kept the keys and the
+// pointer until another came (issue #167).
+// ---------------------------------------------------------------------------
+
+namespace {
+
+struct {
+    int played = 0; // presses of its button
+} hooked;
+
+void hud() {
+    rmp::ui::begin({ .placement = rmp::ui::Align::TOP_LEFT, .focus_first = false });
+    if (rmp::ui::button("Play")) ++hooked.played;
+    rmp::ui::button("Quit");
+    rmp::ui::end();
+}
+void no_hud() {}
+
+// What a hook hears as it begins, which is where a game asks.
+struct Heard {
+    bool pointer = false;
+    bool keyboard = false;
+    bool walk = false;
+};
+
+// One turn of that loop, in src/rmp/app/app.cpp's order: the devices sampled and the
+// UI's frame marked, the hook, the frame closed.
+Heard run_hook(void (&draw)()) {
+    rmp::input::detail::begin_frame();
+    rmp::ui::detail::runner_begin_frame();
+    const Heard heard{ .pointer = rmp::ui::wants_pointer(),
+                       .keyboard = rmp::ui::wants_keyboard(),
+                       .walk = rmp::input::pressed("walk") };
+    draw();
+    rmp::ui::detail::runner_end_frame();
+    return heard;
+}
+
+void run_hooks(void (&draw)(), const int n) {
+    for (int i = 0; i < n; ++i) run_hook(draw);
+}
+
+struct HookedUi : HeadlessUi {
+    HookedUi() {
+        hooked = {};
+        rmp::input::action("walk", KEY_A);
+        feed.devices.keys[KEY_A] = true; // held all along
+    }
+};
+
+} // namespace
+
+TEST_SUITE("ui: a HUD in a frame hook") {
+    TEST_CASE_FIXTURE(HookedUi, "one that is gone has neither the keys nor the pointer") {
+        run_hooks(hud, 2);
+        feed.nav = TAB;
+        run_hook(hud);
+        feed.nav = NavState{};
+        feed.pointer = centre_of("Play");
+        Heard heard = run_hook(hud);
+        REQUIRE(heard.keyboard);
+        REQUIRE(heard.pointer);
+        REQUIRE_FALSE(heard.walk);
+
+        // The frame it is not drawn in began with it on the screen.
+        heard = run_hook(no_hud);
+        CHECK(heard.keyboard);
+        CHECK(heard.pointer);
+        for (int i = 0; i < 3; ++i) {
+            heard = run_hook(no_hud);
+            CHECK_FALSE(heard.keyboard);
+            CHECK_FALSE(heard.pointer);
+            CHECK(heard.walk);
+        }
+        // Nor what follows one frame of it.
+        run_hook(hud);
+        run_hook(no_hud);
+        heard = run_hook(no_hud);
+        CHECK_FALSE(heard.pointer);
+        CHECK(heard.walk);
+    }
+
+    TEST_CASE_FIXTURE(HookedUi, "and it comes back as it came the first time") {
+        run_hooks(hud, 2);
+        feed.nav = TAB;
+        run_hook(hud);
+        feed.nav = NavState{};
+        REQUIRE(rmp::ui::focused() == "Play");
+        run_hooks(no_hud, 5);
+
+        run_hooks(hud, 2);
+        CHECK(rmp::ui::focused().empty());
+        CHECK(run_hook(hud).walk);
+        // Clicked, and walked into again.
+        feed.pointer = centre_of("Play");
+        feed.down = true;
+        run_hook(hud);
+        CHECK(run_hook(hud).pointer);
+        feed.down = false;
+        run_hook(hud);
+        CHECK(hooked.played == 1);
+        feed.nav = TAB;
+        run_hook(hud);
+        feed.nav = NavState{};
+        CHECK(rmp::ui::focused() == "Play");
+        CHECK(run_hook(hud).keyboard);
+    }
+
+    TEST_CASE_FIXTURE(HookedUi, "a press let go while it was closed presses nothing") {
+        run_hooks(hud, 2);
+        feed.pointer = centre_of("Play");
+        feed.down = true;
+        run_hook(hud);
+        run_hook(no_hud); // closed by a key, or by the time
+        feed.down = false;
+        run_hooks(no_hud, 3);
+        run_hooks(hud, 3);
+        CHECK(hooked.played == 0);
+    }
+
+    TEST_CASE_FIXTURE(HookedUi, "nor does the click that opens it, on what is under it") {
+        run_hooks(hud, 2);
+        const Clay_Vector2 play = centre_of("Play");
+        run_hooks(no_hud, 3);
+        feed.pointer = play;
+        feed.down = true;
+        run_hooks(hud, 2);
+        feed.down = false;
+        run_hooks(hud, 2);
+        CHECK(hooked.played == 0);
+        // The next one does.
+        feed.down = true;
+        run_hook(hud);
+        feed.down = false;
+        run_hook(hud);
+        CHECK(hooked.played == 1);
+    }
+
+    TEST_CASE_FIXTURE(HookedUi,
+                      "a field that is gone is not typed in, and a slider "
+                      "holds the pointer while it is down") {
+        std::string name;
+        float volume = 0.5f;
+        const auto run = [&](const bool shown) {
+            rmp::input::detail::begin_frame();
+            rmp::ui::detail::runner_begin_frame();
+            const Heard heard{ .pointer = rmp::ui::wants_pointer(),
+                               .keyboard = rmp::ui::wants_keyboard() };
+            if (shown) {
+                rmp::ui::begin();
+                rmp::ui::text_input("Name", name);
+                rmp::ui::slider("Volume", volume, 0.0f, 1.0f, { .width = 200 });
+                rmp::ui::end();
+            }
+            rmp::ui::detail::runner_end_frame();
+            return heard;
+        };
+        run(true);
+        run(true);
+        REQUIRE(rmp::ui::focused() == "Name");
+        feed.nav = ENTER;
+        run(true);
+        feed.nav = NavState{};
+        REQUIRE(run(true).keyboard);
+        run(false);
+        CHECK_FALSE(run(false).keyboard);
+        // And shown again, it waits for Enter as it did the first time.
+        run(true);
+        CHECK_FALSE(run(true).keyboard);
+
+        // On the slider's rail, near its right end.
+        Clay_BoundingBox rail{};
+        REQUIRE(rmp::ui::detail::bounds_of_id(
+            rmp::ui::detail::peek_sub_id(rmp::ui::detail::peek_element_id("Volume", 0, 0),
+                                         0),
+            &rail));
+        feed.pointer = { rail.x + (rail.width * 0.9f), rail.y + (rail.height / 2) };
+        feed.down = true;
+        run(true);
+        REQUIRE(volume != 0.5f);
+        run(false);
+        CHECK(run(false).pointer); // the finger is still down on it
+        CHECK(run(false).pointer);
+        feed.down = false;
+        run(false);
+        run(false);
+        CHECK_FALSE(run(false).pointer);
+    }
+
+    TEST_CASE_FIXTURE(HookedUi, "a game that draws no interface starts none") {
+        rmp::ui::shutdown();
+        run_hooks(no_hud, 3);
+        CHECK_FALSE(rmp::ui::detail::started());
+        CHECK(run_hook(no_hud).walk);
+    }
+}

@@ -984,23 +984,14 @@ void block_pointer(Clay_ElementId id) {
 
 namespace detail {
 
-namespace {
-
-// The boundary, without the half that needs Clay.
-void mark_frame() {
-    frame.marked = true;
-    this_pass.index = -1;
-    this_pass.input = true;
-    this_pass.behind = false;
-}
-
-} // namespace
-
 // Marking is unconditional: from here to end_frame() there is one frame, and
 // nobody else gets to open another. Preparing is not, because the UI may not
 // exist yet — see prepare_frame().
 void begin_frame() {
-    mark_frame();
+    frame.marked = true;
+    this_pass.index = -1;
+    this_pass.input = true;
+    this_pass.behind = false;
     frame_hooks().prepare_frame();
 }
 
@@ -1161,13 +1152,19 @@ void set_test_frame_time(const float seconds) {
 // pairs it draws, so the runner marks it around the hook. It used to be
 // begin() that marked it, and each pair was a frame of its own: a screen and
 // the overlay over it sampled the pointer twice, and the one in front never
-// saw a press begin. Marking only: the half that needs Clay still waits for
-// the first begin(), after the step the game was handed, exactly as before.
+// saw a press begin.
+//
+// And it is one UI frame when it draws none. That is why it is prepared here, as a
+// scene's is, and not by the first begin() there is: a HUD the game stopped
+// drawing kept the keys, the pointer and what was pressed on it until another
+// came (#167). The step the game is about to be handed is not worked out yet, so
+// what moves by itself in the interface goes by the one before.
+//
 // With the scene stack running this is RMP_GAME, whose frame() marks its own
 // frame after the step, and this leaves it alone.
 void runner_begin_frame() {
     if (rmp::scenes::detail::running() || frame.marked) return;
-    mark_frame();
+    begin_frame();
     runner.marked = true;
 }
 
@@ -1682,11 +1679,10 @@ void claim_control(uint32_t id) {
 }
 
 bool pointer_claimed_now() {
-    // Before the first begin() of a frame the pointer the UI sampled is last
-    // frame's, or there is none yet: the frame is prepared -- the pointer
-    // sampled -- by the first begin(), after the game's own code has asked,
-    // even where the runner marked it before the hook (RMP_ENTRY_POINT). Then
-    // it is read here, the same way update_pointer() reads it.
+    // Between two frames the pointer the UI sampled is the last one's, or there
+    // is none yet -- and a loop with no runner is between two until its first
+    // begin(), after the game's own code has asked. Then it is read here, the
+    // same way update_pointer() reads it.
     Clay_Vector2 p = pointer.position;
     bool down = pointer.down;
     if (!frame.prepared) read_pointer(p, down);

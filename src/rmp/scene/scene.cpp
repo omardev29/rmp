@@ -69,6 +69,8 @@ struct {
     // The same of its _input(), which runs only when something is pressed: what
     // it asked the last time it could have, by index, one a scene of `items`.
     std::vector<Heard> heard;
+    // This frame's, front to back: the scenes the pointer gets to.
+    std::vector<Ref<const Scene>> reached;
 } scene_stack;
 
 // Owning from the template in rmp/scene.h all the way down: nothing between
@@ -243,6 +245,11 @@ void update(float delta) {
     // What was pressed, before anything moves: what _input() decides, this
     // frame's _update() already sees.
     hand_out_input(lowest, top);
+    // And what the pointer is on, asked of the front one first.
+    scene_stack.reached.clear();
+    for (int i = top; i >= lowest && reachable_by_input(i); --i)
+        scene_stack.reached.emplace_back(*scene_stack.items[static_cast<size_t>(i)]);
+    rmp::objects::detail::aim_pointer(scene_stack.reached);
     // Bottom upwards: the world moves before whatever is layered on top of it
     // reacts to where the world ended up.
     for (int i = lowest; i <= top; ++i) {
@@ -509,6 +516,9 @@ void shutdown() {
     // load assets that are about to be released.
     scene_stack.pending.clear();
     while (!scene_stack.items.empty()) end_top();
+    // A scene that spawned nothing had nothing to collect, and what a frame
+    // still keeps goes while the window is open.
+    rmp::objects::detail::collect();
     // And again: an _end() above is the game's code, and may have asked for a
     // scene on its way out. Kept, that scene outlived the window and the
     // resource table -- destroyed at exit, with whatever its constructor

@@ -5,6 +5,7 @@
 
 #include <rmp/text.h>
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -61,6 +62,20 @@ std::string normalize(std::string_view locale);
 // The CLDR cardinal category of `n` in `code`, as an index into the forms the
 // language writes (the order in rmp/text.h), and how many forms it has.
 int plural_form(std::string_view code, double n, bool integer);
+// An integer as the code gave it, every digit of it: a double has room for 53 bits
+// of them, and the last digit is what most of the rules look at.
+struct Integer {
+    std::uint64_t magnitude = 0;
+    bool negative = false;
+};
+int plural_form(std::string_view code, const Integer &n);
+struct ArgAccess {
+    // The integer an argument is, or nothing for another number and for a text.
+    static std::optional<Integer> integer(const TextArg &arg) {
+        if (!arg.exact()) return std::nullopt;
+        return Integer{ arg.magnitude(), arg.negative() };
+    }
+};
 int plural_count(std::string_view code);
 
 // The same as CLDR names them: "one", "few", "other"... -- for Yarn's [plural]

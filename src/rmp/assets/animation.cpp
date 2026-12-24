@@ -310,9 +310,13 @@ void Sprite::play(std::string_view tag, bool loop) {
                               named.c_str(), data.tag_count());
         return;
     }
-    if (found == ours.tag && !ours.done) return; // already playing it
+    // Already playing it -- on this sheet: a number says which tag it is among its
+    // own, and the first of another sheet is another animation.
+    const std::uint64_t serial = detail::slot_serial(*sheet.slot());
+    if (found == ours.tag && serial == ours.sheet && !ours.done) return;
 
     ours.tag = found;
+    ours.sheet = serial;
     ours.loop = loop;
     ours.done = false;
     ours.back = false;
@@ -329,6 +333,8 @@ bool Sprite::finished() const { return ours.done; }
 
 std::string_view Sprite::playing() const {
     if (!sheet.valid() || ours.tag < 0) return "";
+    // Nothing of this one has been asked for.
+    if (ours.sheet != detail::slot_serial(*sheet.slot())) return "";
     const SheetData &data = sheet.raw();
     if (ours.tag >= data.tag_count()) return "";
     return data.tag(ours.tag).name;
