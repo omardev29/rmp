@@ -231,6 +231,19 @@ constexpr std::ptrdiff_t count_if(R &&range, W wanted, P through = {}) {
     }
     return count;
 }
+template <class R, class Other, class Same = std::equal_to<>>
+constexpr bool equal(R &&range, Other &&other, Same same = {}) {
+    auto at = rmp_model::first_of(range);
+    auto beside = rmp_model::first_of(other);
+    const auto end = rmp_model::last_of(range);
+    const auto other_end = rmp_model::last_of(other);
+    while (at != end && beside != other_end) {
+        if (!same(*at, *beside)) return false;
+        ++at;
+        ++beside;
+    }
+    return at == end && beside == other_end;
+}
 template <class R, class Out> constexpr void copy(R &&range, Out out) {
     RMP_STD::copy(rmp_model::first_of(range), rmp_model::last_of(range), out);
 }

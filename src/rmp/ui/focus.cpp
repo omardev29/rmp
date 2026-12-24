@@ -19,6 +19,7 @@
 #include <array>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -209,7 +210,9 @@ void move_focus(const int delta, const bool entering) {
         lists.previous_count < MAX_FOCUSABLES ? lists.previous_count : MAX_FOCUSABLES;
     const auto reachable = [entering](const Entry &e) { return entering || !e.guarded; };
     if (count <= 0 ||
-        std::none_of(lists.previous.begin(), lists.previous.begin() + count, reachable)) {
+        std::ranges::none_of(
+            std::span(lists.previous).first(static_cast<std::size_t>(count)),
+            reachable)) {
         return;
     }
 

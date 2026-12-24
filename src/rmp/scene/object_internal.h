@@ -182,14 +182,15 @@ void pointer(const Scene &scene);
 void reset_pointer_for_tests();
 
 // The touching pairs detect() found, with the grid or with the O(n^2) loop it
-// is an optimisation of. Writes 2*n object pointers into `out` and returns n.
+// is an optimisation of, in the order the pass found them.
 //
 // This exists for one test and it is the most valuable one in the file: with a
 // thousand random objects, the grid and the brute-force loop have to produce
 // EXACTLY the same set. A broad phase that quietly drops a pair is a bug that
 // shows up as "sometimes the bullet goes through" a month later, and no
 // hand-written case would ever find it.
-int touching_pairs_for_tests(const Scene &scene, bool use_grid, Object **out, int max);
+std::vector<std::pair<Object *, Object *>> touching_pairs_for_tests(const Scene &scene,
+                                                                    bool use_grid);
 
 // How many pairs the broad phase gathered -- and sorted -- in one pass over the
 // scene: never more than every pair there is, however the objects share cells.

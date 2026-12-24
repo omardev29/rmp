@@ -96,17 +96,10 @@ struct Rng {
 using PairList = std::vector<std::pair<rmp::Object *, rmp::Object *>>;
 
 PairList pairs_of(const rmp::Scene &scene, bool use_grid) {
-    constexpr std::size_t CAPACITY = 4096;
-    std::vector<rmp::Object *> raw(CAPACITY * 2, nullptr);
-    const int n = rmp::objects::detail::touching_pairs_for_tests(
-        scene, use_grid, raw.data(), static_cast<int>(CAPACITY));
     PairList out;
-    out.reserve(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i) {
-        rmp::Object *a = raw[static_cast<std::size_t>(i) * 2];
-        rmp::Object *b = raw[static_cast<std::size_t>(i) * 2 + 1];
+    for (const auto &[a, b] :
+         rmp::objects::detail::touching_pairs_for_tests(scene, use_grid))
         out.emplace_back(a < b ? a : b, a < b ? b : a);
-    }
     std::ranges::sort(out);
     return out;
 }
@@ -804,18 +797,7 @@ namespace {
 // is behaviour, and pairs_of() sorts it away.
 std::vector<std::pair<rmp::Object *, rmp::Object *>>
 touches_in_order(const rmp::Scene &scene, bool use_grid) {
-    constexpr std::size_t CAPACITY = 8192;
-    // NOLINTNEXTLINE(custom-rmp-raw-pointer): touching_pairs_for_tests' out array
-    std::vector<rmp::Object *> raw(CAPACITY * 2, nullptr);
-    const int n = rmp::objects::detail::touching_pairs_for_tests(
-        scene, use_grid, raw.data(), static_cast<int>(CAPACITY));
-    std::vector<std::pair<rmp::Object *, rmp::Object *>> out;
-    out.reserve(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i) {
-        out.emplace_back(raw[static_cast<std::size_t>(i) * 2],
-                         raw[(static_cast<std::size_t>(i) * 2) + 1]);
-    }
-    return out;
+    return rmp::objects::detail::touching_pairs_for_tests(scene, use_grid);
 }
 
 // A world with a little of everything the broad phase filters on: layers and

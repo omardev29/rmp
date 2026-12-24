@@ -1794,17 +1794,12 @@ std::size_t candidates_for_tests(const Scene &scene) {
     return broad.handed_over;
 }
 
-int touching_pairs_for_tests(const Scene &scene, bool use_grid, Object **out, int max) {
-    const std::vector<Touch> touching = detect(scene, use_grid).touching;
-    int written = 0;
-    for (const Touch &touch : touching) {
-        if (written + 1 > max) break;
-        const auto slot = static_cast<std::size_t>(written) * 2;
-        out[slot] = touch.a;
-        out[slot + 1] = touch.b;
-        ++written;
-    }
-    return written;
+std::vector<std::pair<Object *, Object *>> touching_pairs_for_tests(const Scene &scene,
+                                                                    bool use_grid) {
+    std::vector<std::pair<Object *, Object *>> out;
+    for (const Touch &touch : detect(scene, use_grid).touching)
+        out.emplace_back(touch.a, touch.b);
+    return out;
 }
 
 // ---------------------------------------------------------------------------

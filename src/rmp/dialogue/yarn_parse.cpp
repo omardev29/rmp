@@ -7,10 +7,10 @@
 // line group item (`=>`), whose body is the lines indented further.
 // ===========================================================================
 
+#include "../save/number_internal.h" // whole_number
 #include "yarn.h"
 
 #include <cctype>
-#include <charconv>
 #include <cstdlib>
 #include <string>
 #include <string_view>
@@ -687,8 +687,8 @@ private:
         for (const std::string &p : problems) {
             const std::size_t sep = p.find('\x1f');
             int column = 0;
-            const std::string_view number = std::string_view(p).substr(0, sep);
-            (void)std::from_chars(number.data(), number.data() + number.size(), column);
+            (void)rmp::detail::whole_number(std::string_view(p).substr(0, sep), 10,
+                                            column);
             error(line, column, p.substr(sep + 1));
         }
     }

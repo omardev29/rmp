@@ -72,6 +72,7 @@ void read_metadata(const ase_t &document, SheetData *out) {
 
     out->frames.resize(
         static_cast<std::size_t>(document.frame_count > 0 ? document.frame_count : 0));
+    const auto frames = rmp::detail::counted(document.frames, document.frame_count);
     for (int i = 0; i < out->frame_count(); ++i) {
         SheetFrame &frame = out->frames[static_cast<std::size_t>(i)];
         // Laid out in one row, so the source rectangle is just an offset.
@@ -82,16 +83,15 @@ void read_metadata(const ase_t &document, SheetData *out) {
         // would be a division by nothing later and an animation that never
         // advances; the file should not contain one, and if it does it is
         // treated as a single tick rather than as a stall.
-        const int ms = document.frames[i].duration_milliseconds;
+        const int ms = frames[static_cast<std::size_t>(i)].duration_milliseconds;
         frame.seconds = (ms > 0 ? static_cast<float>(ms) : 1.0f) / 1000.0f;
     }
 
     // prepare_aseprite() has held every tag inside the frames, from <= to.
-    out->tags.resize(
-        static_cast<std::size_t>(document.tag_count > 0 ? document.tag_count : 0));
-    for (int i = 0; i < out->tag_count(); ++i) {
-        const ase_tag_t &tag = document.tags[i];
-        SheetTag &ours = out->tags[static_cast<std::size_t>(i)];
+    const auto tags = rmp::detail::counted(std::data(document.tags), document.tag_count);
+    out->tags.reserve(tags.size());
+    for (const ase_tag_t &tag : tags) {
+        SheetTag &ours = out->tags.emplace_back();
         // All of it, whatever its length; a tag the file left unnamed is "".
         ours.name = tag.name != nullptr ? tag.name : "";
         ours.from = tag.from_frame;
@@ -108,9 +108,10 @@ void read_metadata(const ase_t &document, SheetData *out) {
     // Inside int: prepare_aseprite() held the frames' pixels to MAX_SHEET_BYTES.
     const int total_w = sheet.width * sheet.frame_count();
     ::Image atlas = GenImageColor(total_w, sheet.height, BLANK);
+    const auto frames = rmp::detail::counted(document.frames, document.frame_count);
     for (int i = 0; i < sheet.frame_count(); ++i) {
         ::Image one{};
-        one.data = document.frames[i].pixels;
+        one.data = frames[static_cast<std::size_t>(i)].pixels;
         one.width = document.w;
         one.height = document.h;
         one.mipmaps = 1;

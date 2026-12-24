@@ -142,15 +142,20 @@ TEST_SUITE("property: text") {
                                             n, std::chars_format::general);
             return std::string(buffer.data(), done.ptr);
         };
+        // libc++'s to_chars writes a NaN its own way, -nan(ind).
+        const auto no_number = [](double x) {
+            return std::string(std::signbit(x) ? "-" : "") +
+                (std::isnan(x) ? "nan" : "inf");
+        };
         const auto same = [&](double x) {
             const std::string out = rmp::detail::shortest_number(x, false);
-            if (!std::isfinite(x)) return out == general(x);
+            if (!std::isfinite(x)) return out == no_number(x);
             return std::strtod(out.c_str(), nullptr) == x &&
                 digits(out) == digits(general(x));
         };
         const auto same_float = [&](float x) {
             const std::string out = rmp::detail::shortest_number(x, true);
-            if (!std::isfinite(x)) return out == general(x);
+            if (!std::isfinite(x)) return out == no_number(x);
             return std::strtof(out.c_str(), nullptr) == x &&
                 digits(out) == digits(general(x));
         };

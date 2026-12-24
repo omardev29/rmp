@@ -91,7 +91,7 @@ char *hooked_load_file_text(const char *file_name) {
                     static_cast<char *>(RL_MALLOC(static_cast<size_t>(size) + 1));
                 if (text != nullptr) {
                     std::memcpy(text, data, static_cast<size_t>(size));
-                    text[size] = '\0';
+                    rmp::detail::counted(text, size + 1).back() = '\0';
                 }
                 RL_FREE( // NOLINT(cppcoreguidelines-owning-memory,cppcoreguidelines-no-malloc)
                     data); // NOLINT(cppcoreguidelines-owning-memory,cppcoreguidelines-no-malloc)

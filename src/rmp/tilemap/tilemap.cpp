@@ -329,8 +329,8 @@ MapPtr parse_tiled(const void *bytes, int size, const char *name) {
 
         for (const cute_tiled_tile_descriptor_t *tile = from->tiles; tile != nullptr;
              tile = tile->next) {
-            for (int i = 0; i < tile->property_count; ++i) {
-                const cute_tiled_property_t &p = tile->properties[i];
+            for (const cute_tiled_property_t &p :
+                 rmp::detail::counted(tile->properties, tile->property_count)) {
                 if (p.name.ptr == nullptr) continue;
                 if (std::strcmp(p.name.ptr, "solid") != 0) continue;
                 if (p.type != CUTE_TILED_PROPERTY_BOOL) continue;
@@ -373,8 +373,8 @@ MapPtr parse_tiled(const void *bytes, int size, const char *name) {
                 auto info = std::make_unique<ObjectInfo>();
                 info->name = object->name.ptr != nullptr ? object->name.ptr : "";
                 info->type = object->type.ptr != nullptr ? object->type.ptr : "";
-                for (int i = 0; i < object->property_count; ++i) {
-                    const cute_tiled_property_t &tp = object->properties[i];
+                for (const cute_tiled_property_t &tp :
+                     rmp::detail::counted(object->properties, object->property_count)) {
                     if (tp.name.ptr == nullptr) continue;
                     Property prop;
                     prop.key = tp.name.ptr;
@@ -466,10 +466,9 @@ MapPtr parse_tiled(const void *bytes, int size, const char *name) {
         }
         cells_left -= area;
         out.gids.reserve(static_cast<std::size_t>(layer->data_count));
-        for (int i = 0; i < layer->data_count; ++i) {
+        for (const int gid : rmp::detail::counted(layer->data, layer->data_count)) {
             // The top three bits are Tiled's flip flags, not part of the id.
-            out.gids.push_back(
-                static_cast<int>(static_cast<unsigned>(layer->data[i]) & ~FLIP_MASK));
+            out.gids.push_back(static_cast<int>(static_cast<unsigned>(gid) & ~FLIP_MASK));
         }
         data->layers.push_back(std::move(out));
     }

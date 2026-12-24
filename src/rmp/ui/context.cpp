@@ -158,10 +158,8 @@ void ensure_glyphs() {
 void want_glyphs(std::string_view text) {
     ensure_glyphs();
     bool added = false;
-    for (std::size_t i = 0; i < text.size();) {
-        int bytes = 0;
-        const int c = GetCodepointNext(text.data() + i, &bytes);
-        i += static_cast<std::size_t>(bytes > 0 ? bytes : 1);
+    while (!text.empty()) {
+        const int c = rmp::detail::take_codepoint(text);
         if (c < 32 || c > 0x10FFFF || font.glyph_known[static_cast<std::size_t>(c)])
             continue;
         if (font.glyph_list.size() >= MOST_GLYPHS) {
@@ -683,7 +681,7 @@ uint16_t whole_pixels_up_to(float pixels, float most) {
     RMP_REPORT_ONCE("UI: a padding, a gap, a border or a font size of %g pixels; it can "
                     "be 0 to %g, and that is used",
                     static_cast<double>(pixels), static_cast<double>(most));
-    return pixels > most ? static_cast<uint16_t>(most) : 0;
+    return static_cast<uint16_t>(pixels > most ? most : 0.0f);
 }
 } // namespace
 
@@ -840,9 +838,10 @@ void *frame_alloc(size_t bytes) {
     // cursor up to 8 is enough and costs a few bytes a frame.
     const int aligned = (text_arena.used + 7) & ~7;
     if (aligned + static_cast<int>(bytes) > ARENA_SIZE) return nullptr;
-    void *p = text_arena.bytes.data() + aligned;
     text_arena.used = aligned + static_cast<int>(bytes);
-    return p;
+    return std::span(text_arena.bytes)
+        .subspan(static_cast<std::size_t>(aligned), bytes)
+        .data();
 }
 
 Clay_String intern(std::string_view s) {
@@ -854,12 +853,14 @@ Clay_String intern(std::string_view s) {
     }
     if (len <= 0) return Clay_String{ false, 0, text_arena.bytes.data() };
 
-    char *dst = text_arena.bytes.data() + text_arena.used;
-    std::memcpy(dst, s.data(), static_cast<size_t>(len));
+    const std::span<char> room = std::span(text_arena.bytes)
+                                     .subspan(static_cast<std::size_t>(text_arena.used),
+                                              static_cast<std::size_t>(len));
+    std::memcpy(room.data(), s.data(), room.size());
     text_arena.used += len;
     // isStaticallyAllocated stays false: this lives exactly one frame, which is
     // the contract Clay asks for.
-    return Clay_String{ false, len, dst };
+    return Clay_String{ false, len, room.data() };
 }
 
 // ---------------------------------------------------------------------------
@@ -1327,19 +1328,18 @@ Clay_Dimensions measure_text(const ::Font &face, Clay_StringSlice text, float fo
     const float spacing = letter_spacing(font_size);
 
     // The bytes up to a NUL -- terminated, so raylib's decoding stops there.
-    const std::string_view s(cstr(text));
+    std::string_view s(cstr(text));
     if (s.empty()) return Clay_Dimensions{ 0, 0 }; // what MeasureTextEx() said
     float width = 0;
     int letters = 0;
-    for (std::size_t i = 0; i < s.size();) {
-        int bytes = 0;
-        const int codepoint = GetCodepointNext(s.data() + i, &bytes);
-        i += static_cast<std::size_t>(bytes);
+    const auto glyphs = rmp::detail::counted(f.glyphs, f.glyphCount);
+    const auto recs = rmp::detail::counted(f.recs, f.glyphCount);
+    while (!s.empty()) {
+        const int codepoint = rmp::detail::take_codepoint(s);
         if (codepoint == '\n') continue; // a line ends there: not Clay's to ask
-        const int index = GetGlyphIndex(f, codepoint);
-        const int advance = f.glyphs[index].advanceX;
-        width +=
-            (advance == 0 ? f.recs[index].width : static_cast<float>(advance)) * scale;
+        const auto index = static_cast<std::size_t>(GetGlyphIndex(f, codepoint));
+        const int advance = glyphs[index].advanceX;
+        width += (advance == 0 ? recs[index].width : static_cast<float>(advance)) * scale;
         ++letters;
     }
     if (letters == 0) return Clay_Dimensions{ 0, font_size };
@@ -1348,9 +1348,11 @@ Clay_Dimensions measure_text(const ::Font &face, Clay_StringSlice text, float fo
     // The spacing before it. A space: always. A word: when a letter is before
     // it on its line, spaces between them.
     const bool space = text.length == 1 && text.chars[0] == ' ';
-    std::ptrdiff_t before = text.chars - text.baseChars; // where it starts in its text
-    while (before > 0 && text.baseChars[before - 1] == ' ') --before;
-    if (space || (before > 0 && text.baseChars[before - 1] != '\n')) width += spacing;
+    const std::string_view before(text.baseChars,
+                                  static_cast<std::size_t>(text.chars - text.baseChars));
+    const std::size_t letter = before.find_last_not_of(' ');
+    if (space || (letter != std::string_view::npos && before[letter] != '\n'))
+        width += spacing;
 
     // Up to the next 64th of a pixel, which a float holds exactly: Clay adds
     // the pieces up, adds a padding and takes it off again, and with widths
@@ -1739,8 +1741,8 @@ void claim_pointer_over_painted(Clay_RenderCommandArray commands) {
         }
     };
 
-    for (int32_t i = 0; i < commands.length; ++i) {
-        const Clay_RenderCommand &cmd = commands.internalArray[i];
+    for (const Clay_RenderCommand &cmd :
+         rmp::detail::counted(commands.internalArray, commands.length)) {
         switch (cmd.commandType) {
             case CLAY_RENDER_COMMAND_TYPE_RECTANGLE:
             case CLAY_RENDER_COMMAND_TYPE_BORDER:

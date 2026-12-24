@@ -43,6 +43,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -429,6 +430,80 @@ TEST_SUITE("ldtk") {
         CHECK_FALSE(p.map.valid());
         const Parsed q(text_of("minimal.ldtk"), "minimal.ldtk", "start"); // case matters
         CHECK_FALSE(q.map.valid());
+    }
+
+    TEST_CASE("a level that does not exist is said, with the ones there are") {
+        const auto said = [](const std::string &doc, std::string_view level) {
+            heard.lines.clear();
+            SetTraceLogCallback(hear);
+            const Parsed p(doc, "names.ldtk", level);
+            SetTraceLogCallback(nullptr);
+            CHECK_FALSE(p.map.valid());
+            REQUIRE(heard.lines.size() == 1);
+            return heard.lines.front();
+        };
+        CHECK(said(text_of("minimal.ldtk"), "Nope") ==
+              "MAP: [names.ldtk] has no level called \"Nope\". Its levels: Start, Next");
+        // A project of a hundred levels says enough of them, and stops.
+        std::string many = R"({"defs":{"tilesets":[]},"levels":[)";
+        for (int i = 0; i < 100; ++i)
+            many += (i > 0 ? "," : "") + std::string(R"({"identifier":"Level_)") +
+                std::to_string(i) + R"("})";
+        const std::string line = said(many + "]}", "Nope");
+        CHECK(line.find("Its levels: Level_0, Level_1, ") != std::string::npos);
+        CHECK(line.ends_with(", ..."));
+        CHECK(line.size() < 490);
+    }
+
+    TEST_CASE("a level with no layers is no map, and says so") {
+        heard.lines.clear();
+        SetTraceLogCallback(hear);
+        const Parsed p(R"({"defs":{"tilesets":[]},"levels":[{"identifier":"L"}]})",
+                       "bare.ldtk");
+        SetTraceLogCallback(nullptr);
+        CHECK_FALSE(p.map.valid());
+        CHECK(
+            heard.lines ==
+            std::vector<std::string>{ "MAP: level \"L\" of [bare.ldtk] has no layers." });
+    }
+
+    TEST_CASE("a level that ends inside a cell has that cell too") {
+        const Quiet quiet;
+        const auto cells = [](int width, int height) {
+            const Parsed p(
+                R"({"defs":{"tilesets":[]},"levels":[{"identifier":"L","pxWid":)" +
+                    std::to_string(width) + R"(,"pxHei":)" + std::to_string(height) +
+                    R"(,"layerInstances":[{"__type":"IntGrid","__gridSize":16,)"
+                    R"("__cWid":1,"__cHei":1,"intGridCsv":[0]}]}]})",
+                "cells.ldtk");
+            REQUIRE(p.data != nullptr);
+            return std::pair(p.data->width, p.data->height);
+        };
+        CHECK(cells(48, 32) == std::pair(3, 2));
+        CHECK(cells(49, 33) == std::pair(4, 3));
+        CHECK(cells(47, 31) == std::pair(3, 2));
+        CHECK(cells(1, 0) == std::pair(1, 0));
+    }
+
+    TEST_CASE("the largest IntGrid value that is read can be a wall") {
+        const Quiet quiet;
+        const auto solid = [](const std::string &value) {
+            const Parsed p(
+                R"({"defs":{"tilesets":[],"layers":[{"uid":3,"intGridValues":[)"
+                R"({"value":)" +
+                    value +
+                    R"(,"identifier":"Solid"}]}]},"levels":[{"identifier":"L",)"
+                    R"("pxWid":16,"pxHei":16,"layerInstances":[{"__type":)"
+                    R"("IntGrid","__gridSize":16,"__cWid":1,"__cHei":1,)"
+                    R"("layerDefUid":3,"intGridCsv":[)" +
+                    value + "]}]}]}",
+                "values.ldtk");
+            return p.map.solid_at({ 8, 8 });
+        };
+        CHECK(solid("1"));
+        CHECK(solid("4096"));
+        CHECK_FALSE(solid("4097"));
+        CHECK_FALSE(solid("-1"));
     }
 
     TEST_CASE("neighbour_at names the OTHER level at a point, and only that") {

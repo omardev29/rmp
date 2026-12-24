@@ -9,6 +9,9 @@ template <class T, class... A> constexpr T *construct_at(T *at, A &&...args) {
 }
 template <class T> constexpr void destroy_at(T *at) { at->~T(); }
 
+// The iterators of what is contiguous are pointers here.
+template <class T> constexpr T *to_address(T *at) noexcept { return at; }
+
 template <class T> struct default_delete {
     constexpr void operator()(T *gone) const { delete gone; }
 };

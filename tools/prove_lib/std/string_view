@@ -66,6 +66,11 @@ public:
         RMP_STD_NEEDS(from <= _size, "substr() from past the end throws std::out_of_range");
         return string_view(_data + from, count < _size - from ? count : _size - from);
     }
+    constexpr size_type copy(char *to, size_type count, size_type from = 0) const {
+        const string_view part = substr(from, count);
+        for (size_type i = 0; i < part._size; ++i) to[i] = part._data[i];
+        return part._size;
+    }
 
     constexpr int compare(string_view other) const {
         const size_type both = _size < other._size ? _size : other._size;

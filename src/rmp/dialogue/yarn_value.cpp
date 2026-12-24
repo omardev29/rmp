@@ -9,7 +9,6 @@
 
 #include <array>
 #include <cctype>
-#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -105,9 +104,7 @@ std::string expand(std::string_view text, std::span<const std::string> substitut
             if (close != std::string_view::npos) {
                 int index = -1;
                 const auto inner = text.substr(i + 1, close - i - 1);
-                const auto [p, ec] =
-                    std::from_chars(inner.data(), inner.data() + inner.size(), index);
-                if (ec == std::errc{} && p == inner.data() + inner.size() && index >= 0 &&
+                if (rmp::detail::whole_number(inner, 10, index) && index >= 0 &&
                     static_cast<std::size_t>(index) < substitutions.size()) {
                     out += substitutions[static_cast<std::size_t>(index)];
                     i = close + 1;

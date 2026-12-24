@@ -10,6 +10,8 @@
 #include <raylib.h>
 #include <rmp/assets.h> // rmp::Font, which assets::detail::load_font_glyphs() returns
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -21,6 +23,52 @@
 namespace rmp {
 template <class... A> class Callback; // rmp/object.h
 } // namespace rmp
+
+namespace rmp::detail {
+
+// --- what a C library hands over -------------------------------------------
+// raylib, Clay, cute_tiled and cute_aseprite give where something starts and,
+// beside it, how many there are. This makes a span of the two, which is what
+// the framework walks: an index past the end then stops the program instead of
+// reading what is there. Nothing, or less than nothing, is an empty one.
+//
+// It is the one place that trusts the two numbers to be about the same thing.
+// The framework's own checks compile src/rmp with clang's
+// -Wunsafe-buffer-usage as an error (CMakeLists.txt), which refuses [i] and + on
+// a pointer everywhere else.
+#if defined(__clang__)
+#pragma clang unsafe_buffer_usage begin
+#endif
+// NOLINTNEXTLINE(custom-rmp-raw-pointer): what it is for
+template <class T, class N> std::span<T> counted(T *first, N count) {
+    if (first == nullptr || count <= 0) return {};
+    return { first, static_cast<std::size_t>(count) };
+}
+#if defined(__clang__)
+#pragma clang unsafe_buffer_usage end
+#endif
+
+// Bytes read as text.
+inline std::string_view chars_of(std::span<const unsigned char> bytes) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes as chars
+    return { reinterpret_cast<const char *>(bytes.data()), bytes.size() };
+}
+
+// The next letter of a UTF-8 text, taken off its front: raylib's decoding, a
+// malformed byte as itself. The text is not empty. raylib reads as many bytes as
+// the first one announces, and a text cut in the middle of a letter has fewer:
+// so it is handed four bytes of our own, with a 0 where the text ends.
+inline int take_codepoint(std::string_view &text) {
+    int bytes = 0;
+    std::array<char, 5> letter{};
+    text.copy(letter.data(), letter.size() - 1);
+    const int codepoint = GetCodepointNext(letter.data(), &bytes);
+    text.remove_prefix(
+        std::min(text.size(), static_cast<std::size_t>(std::max(1, bytes))));
+    return codepoint;
+}
+
+} // namespace rmp::detail
 
 namespace rmp::app {
 enum class Stretch; // rmp/app.h; a scoped enum, so declaring it is enough here

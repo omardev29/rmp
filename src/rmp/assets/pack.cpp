@@ -49,6 +49,7 @@
 #include <cstdio>
 #include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -337,7 +338,7 @@ Key argon2i(std::string_view password, const Salt &salt) {
 std::optional<Index> read_index(Source &pack) {
     std::array<std::uint8_t, HEADER_SIZE> header{};
     if (pack.size() < HEADER_SIZE || !pack.read(0, header)) return std::nullopt;
-    if (!std::equal(header.begin(), header.begin() + 4, "rres") ||
+    if (rmp::detail::chars_of(std::span(header).first(4)) != "rres" ||
         u16_at(header, 4) != VERSION) {
         return std::nullopt;
     }
@@ -414,7 +415,7 @@ std::optional<Contents> open_chunk(Source &pack, const Chunk &chunk,
     if (bytes.size() != info.base_size || bytes.size() < 4) return std::nullopt;
 
     const std::span<const std::uint8_t> plain = bytes;
-    const std::uint64_t count = u32_at(plain, 0);
+    const std::size_t count = u32_at(plain, 0);
     if ((plain.size() - 4) / 4 < count) return std::nullopt;
     Contents out;
     out.type = info.type;
