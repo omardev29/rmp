@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import tokenize
 import types
@@ -1340,6 +1341,23 @@ class CommandSequenceTest(unittest.TestCase):
                              [["cmake", "--preset", "release"],
                               ["cmake", "--build", "--preset", "release", "--target", "demo"]])
             self.assertIn("built  build/release/demo", out.getvalue())
+
+    def test_strip_is_its_own_tool_and_reads_a_path_from_where_it_is_typed(self):
+        """A verdict of it, a refusal or a wrong word, is rmp's too."""
+        with tempfile.TemporaryDirectory() as tmp:
+            game = fake_project(Path(tmp).resolve() / "g")
+            (game / "src").mkdir(exist_ok=True)
+            (game / "src/one.cpp").write_text("// Why.\nint one;\n")
+            with contextlib.chdir(game / "src"):
+                self.assertEqual(call(["strip", "one.cpp"], game / "src")[:2], (0, "    2 \u00b7 int one;\n"))
+                code, out, _ = call(["strip", "one.cpp", "save"], game / "src")
+                self.assertEqual(code, 0, out)
+                self.assertEqual((game / "src/one.cpp").read_text(),
+                                 "// rmp strip: its comments are in thirdparty/rmp/comments/\nint one;\n")
+                self.assertEqual(call(["strip", "two.cpp"], game / "src")[:2], (1, "FAIL: there is no two.cpp here\n"))
+                code, out, err = call(["strip"], game / "src")
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("rmp strip: a file, a folder, toml or all", err)
 
     def push(self, *argv, gh="gh", **answers):
         """`rmp push` in a repository that answers this: its status, what it says, what it
@@ -6337,7 +6355,8 @@ class NewTest(unittest.TestCase):
         entries = rmp.tracked(REPO)
         want = {rmp.RENAME.get(p, p) for _, _, p in entries
                 if rmp.classify(p)[0] in ("include", "rename")}
-        want |= {"README.md", "thirdparty/rmp/COMMIT", "thirdparty/raylib-ios"}
+        want |= {"README.md", "thirdparty/rmp/COMMIT", "thirdparty/rmp/rmp.toml.txt",
+                 "thirdparty/raylib-ios"}
         have = set(self.git("ls-files").split())
         self.assertEqual(have, want)
 
@@ -6688,6 +6707,13 @@ class MakeGameInProcessTest(unittest.TestCase):
     def test_the_commit_it_was_made_from_is_recorded(self):
         self.assertEqual(self.text(rmp.MADE_FROM).splitlines()[-1], self.commit)
         self.assertIn(rmp.MADE_FROM, self.index)
+
+    def test_the_toml_as_it_ships_is_beside_it(self):
+        """The game's is edited above, and is the game's from then on: no update writes in it."""
+        self.assertEqual((self.game / rmp.SHIPPED_TOML).read_bytes(), (REPO / rmp.TOML).read_bytes())
+        self.assertIn(rmp.SHIPPED_TOML, self.index)
+        self.assertFalse(rmp.is_yours(rmp.SHIPPED_TOML))
+        self.assertFalse(rmp.is_yours(rmp.COMMENTS + "src/rmp/a.cpp.txt"))
 
     def test_the_index_is_the_manifest_with_its_modes(self):
         paths = sorted(line.split("\t", 1)[1] for line in self.index.splitlines())
@@ -8092,8 +8118,8 @@ MIT notice ships with every build, in LICENSES.txt.
         self.assertEqual({path for _, _, path in entries}, {
             rmp.FRAMEWORK_MARKER, "LICENSE", rmp.TOML, "src/main.cpp", "tools/rmp.py", rmp.GITLINKS[0]})
         self.assertEqual(self.new("--list").splitlines(), sorted([
-            "README.md", rmp.MADE_FROM, rmp.GITLINKS[0], rmp.TOML, "src/main.cpp", "tools/rmp.py",
-            "thirdparty/rmp/LICENSE"]))
+            "README.md", rmp.MADE_FROM, rmp.GITLINKS[0], rmp.SHIPPED_TOML, rmp.TOML, "src/main.cpp",
+            "tools/rmp.py", "thirdparty/rmp/LICENSE"]))
         self.assertIsNone(self.made)
 
     def test_new_refuses_a_name_that_is_not_a_programs_and_says_one_that_is(self):
@@ -8408,6 +8434,164 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual((old / "game.cmake").read_text(), "# reworded\n")
         self.update(had)     # it had one, and threw it away
         self.assertFalse((had / "game.cmake").exists())
+
+    # --- a game whose framework has no comments (rmp strip) -------------------
+
+    CODE = textwrap.dedent("""\
+        // The file.
+        #include <a.h>
+
+        // One.
+        int one() {
+            return 1; // of them
+        }
+
+        // Two.
+        int two() {
+            // Inside.
+            return 2;
+        }
+        """)
+    BETTER = CODE.replace("// One.", "// One, said better.\n// In two lines.").replace("return 1;", "return 11;")
+
+    def strip(self, game, *words, code=0) -> str:
+        with quiet() as out:
+            self.assertEqual(rmp.load_tool(REPO, "strip").main(list(words), game, game), code, out.getvalue())
+        return out.getvalue()
+
+    def stripped(self, *words, before=None, after=None) -> Path:
+        """A game of a framework with comments in it, saved without them and committed;
+        what it changed in it before, and since."""
+        if "int clock;" not in (self.fw / "src/rmp/app/clock.cpp").read_text():
+            self.release({"src/rmp/app/app.cpp": self.CODE, "include/rmp/app.h": "// App.\nint app();\n",
+                          "src/rmp/app/clock.cpp": "// Clock.\nint clock;\n",
+                          "src/scenes/main_menu.cpp": "// Mine.\nint menu;\n"})
+        game = self.game()
+        if before:
+            self.change(game, before)
+        self.strip(game, *(words or ("src/rmp", "include/rmp")), "save")
+        for path, (old, new) in (after or {}).items():
+            text = (game / path).read_text()
+            self.assertEqual(text.count(old), 1)
+            (game / path).write_text(text.replace(old, new))
+        git_in(game, self.env, "add", "-A")
+        git_in(game, self.env, "commit", "-q", "-m", "no comments")
+        return game
+
+    def read(self, game, path):
+        return (game / path).read_text()
+
+    def test_what_was_stripped_moves_with_no_comments_and_they_are_the_new_ones(self):
+        game = self.stripped()
+        self.release({"src/rmp/app/app.cpp": self.BETTER, "include/rmp/app.h": "// The app.\nint app();\n",
+                      "CMakeLists.txt": numbered("cmake", l2="theirs")})
+        out = self.update(game)
+        self.assertIn("  stripped 3 file(s) of the framework, still without their comments\n", out)
+        self.assertEqual(self.read(game, "src/rmp/app/app.cpp"), (
+            f"// rmp strip: its comments are in {rmp.COMMENTS}\n#include <a.h>\n\nint one() {{\n    return 11;\n"
+            "}\n\nint two() {\n    return 2;\n}\n"))
+        copy = rmp.COMMENTS + "src/rmp/app/app.cpp.txt"
+        self.assertEqual(self.status(game), {
+            "src/rmp/app/app.cpp": "M", copy: "M", rmp.COMMENTS + "include/rmp/app.h.txt": "M",
+            "CMakeLists.txt": "M", rmp.MADE_FROM: "M"})
+        # The copy is the new file's: nobody changed it since, and it says so.
+        strip = rmp.load_tool(REPO, "strip")
+        self.assertEqual(strip.read_kept(self.read(game, copy)).digest,
+                         strip.digest(self.read(game, "src/rmp/app/app.cpp")))
+        self.strip(game, "src/rmp", "include/rmp", "back")
+        for path in ("src/rmp/app/app.cpp", "include/rmp/app.h", "src/rmp/app/clock.cpp"):
+            self.assertEqual(self.read(game, path), (self.fw / path).read_text())
+        self.assertFalse((game / rmp.COMMENTS).exists())
+
+    def test_nothing_is_said_of_it_when_nothing_was(self):
+        game = self.game()
+        self.release({"CMakeLists.txt": numbered("cmake", l2="theirs")})
+        self.assertNotIn("stripped", self.update(game))
+
+    def test_what_the_game_changed_in_it_is_merged(self):
+        """Before it was stripped, and since."""
+        for when in ("before", "after"):
+            with self.subTest(when=when):
+                edit = {"before": {"src/rmp/app/app.cpp": self.CODE.replace("return 2;", "return 22;")}} \
+                    if when == "before" else {"after": {"src/rmp/app/app.cpp": ("return 2;", "return 22;")}}
+                game = self.stripped(**edit)
+                self.release({"src/rmp/app/app.cpp": self.BETTER})
+                self.update(game)
+                got = self.read(game, "src/rmp/app/app.cpp")
+                self.assertIn("return 11;", got)
+                self.assertIn("return 22;", got)
+                self.assertEqual(got.count("//"), 1)
+                self.strip(game, "src/rmp", "back")
+                self.assertEqual(self.read(game, "src/rmp/app/app.cpp"),
+                                 self.BETTER.replace("return 2;", "return 22;"))
+                self.release({"src/rmp/app/app.cpp": self.CODE})
+                shutil.rmtree(game)
+
+    def test_a_conflict_in_it_is_one_place_and_not_one_for_each_comment(self):
+        game = self.stripped(after={"src/rmp/app/app.cpp": ("return 1;", "return 10;")})
+        self.release({"src/rmp/app/app.cpp": self.BETTER})
+        out = self.update(game, code=rmp.FAILED)
+        self.assertIn("  conflict src/rmp/app/app.cpp\n             both changed it\n"
+                      "             your line 5, the framework's line 5\n", out)
+        self.assertEqual(out.count("  conflict "), 1)
+        self.assertUntouched(game)
+
+    def test_a_comment_both_changed_is_a_conflict_in_its_copy_and_never_in_the_code(self):
+        copy = rmp.COMMENTS + "src/rmp/app/app.cpp.txt"
+        game = self.stripped(before={"src/rmp/app/app.cpp": self.CODE.replace("// One.", "// Uno.")})
+        self.release({"src/rmp/app/app.cpp": self.BETTER})
+        out = self.update(game, code=rmp.FAILED)
+        self.assertIn(f"  conflict {copy}\n", out)
+        self.assertEqual(out.count("  conflict "), 1)
+        self.assertUntouched(game)
+        self.update(game, "force", code=rmp.FAILED)
+        self.assertIn("return 11;", self.read(game, "src/rmp/app/app.cpp"))
+        self.assertIn("app.cpp.txt has a conflict in it that nobody has settled",
+                      self.strip(game, "src/rmp/app/app.cpp", "back", code=1))
+
+    def test_a_new_file_is_as_the_folder_it_comes_to(self):
+        new = {"src/rmp/app/new.cpp": "// New.\nint fresh;\n", "include/rmp/bare.h": "int bare;\n"}
+        for words, has in (((), False), (("src/rmp/app/app.cpp",), True)):
+            with self.subTest(words=words):
+                game = self.stripped(*words)
+                self.release(new)
+                self.update(game)
+                self.assertEqual("// New." in self.read(game, "src/rmp/app/new.cpp"), has)
+                self.assertEqual((game / (rmp.COMMENTS + "src/rmp/app/new.cpp.txt")).exists(), not has)
+                self.assertEqual(self.read(game, "include/rmp/bare.h"), "int bare;\n")
+                self.assertFalse((game / (rmp.COMMENTS + "include/rmp/bare.h.txt")).exists())
+                self.release({path: None for path in new})
+                shutil.rmtree(game)
+
+    def test_one_the_framework_removed_or_has_nothing_to_say_of_leaves_no_copy(self):
+        game = self.stripped()
+        self.release({"src/rmp/app/clock.cpp": None, "include/rmp/app.h": "int app(int);\n"})
+        self.update(game)
+        self.assertFalse((game / "src/rmp/app/clock.cpp").exists())
+        self.assertEqual(self.read(game, "include/rmp/app.h"), "int app(int);\n")
+        self.assertEqual([p.name for p in (game / rmp.COMMENTS).rglob("*.txt")], ["app.cpp.txt"])
+
+    def test_one_an_older_rmp_strip_left_otherwise_is_not_a_conflict(self):
+        """What its author never touched is taken for that, whatever today's makes of it."""
+        game = self.stripped()
+        path, copy = game / "src/rmp/app/app.cpp", game / (rmp.COMMENTS + "src/rmp/app/app.cpp.txt")
+        strip = rmp.load_tool(REPO, "strip")
+        was = path.read_text()
+        older = was.replace("int one() {\n", "int one() {\n\n").replace("return 1;", "return 1; // of them")
+        path.write_text(older)
+        copy.write_text(copy.read_text().replace(strip.digest(was), strip.digest(older)))
+        git_in(game, self.env, "commit", "-q", "-a", "-m", "as an older one left it")
+        self.release({"src/rmp/app/app.cpp": self.BETTER})
+        self.update(game)
+        self.strip(game, "src/rmp/app/app.cpp", "back")
+        self.assertEqual(path.read_text(), self.BETTER)
+
+    def test_the_games_own_are_not_the_updates(self):
+        game = self.stripped("src/scenes")
+        self.release({"src/rmp/app/app.cpp": self.BETTER, "src/scenes/main_menu.cpp": "// Theirs.\nint menu;\n"})
+        self.assertNotIn("stripped", self.update(game))
+        self.assertEqual(self.status(game), {"src/rmp/app/app.cpp": "M", rmp.MADE_FROM: "M"})
+        self.assertEqual(self.read(game, "src/rmp/app/app.cpp"), self.BETTER)
 
     # --- conflicts ------------------------------------------------------------
 
@@ -8964,6 +9148,11 @@ class UpdateRealGameTest(unittest.TestCase):
 
             run(tmp, "new", "old")
             git_in(tmp / "old", env, "commit", "-q", "-m", "New game")
+            # And one with no comments in it, which gets no conflict for that.
+            run(tmp, "new", "bare")
+            self.assertIn("  saved    ", run(tmp / "bare", "strip", "all", "save"))
+            git_in(tmp / "bare", env, "add", "-A")
+            git_in(tmp / "bare", env, "commit", "-q", "-m", "New game, no comments")
             self.assertEqual(rmp.recorded_commit(tmp / "old"), git_in(fw, env, "rev-parse", "HEAD"))
             append(fw / "include/rmp/audio.h", "// louder\n")
             append(fw / "LICENSE", "\nmore\n")
@@ -8982,6 +9171,11 @@ class UpdateRealGameTest(unittest.TestCase):
             index = {name: {path: (mode, sha) for mode, sha, path in rmp.tracked(tmp / name)
                             if not rmp.is_yours(path)} for name in ("old", "today")}
             self.assertEqual(index["old"], index["today"])
+            self.assertIn("still without their comments", run(tmp / "bare", "update"))
+            run(tmp / "bare", "strip", "all", "back")
+            git_in(tmp / "bare", env, "add", "-A")
+            self.assertEqual({path: (mode, sha) for mode, sha, path in rmp.tracked(tmp / "bare")
+                              if not rmp.is_yours(path)}, index["today"])
             self.assertNotIn("moves on", (tmp / "old/src/main.cpp").read_text())
 
 

@@ -1,0 +1,21 @@
+# tools/strip.py: rmp strip, which writes in the files of a game. Its suite and its
+# properties, less what starts it as a program and the round trip over every file of the
+# framework, which take a second or three for each mutant and run on every push.
+# Measured in the image on 2026-12-24, mutmut 3.8.0: 2278 mutants, 2102 detected = 92.27%,
+# 15 min 32 s with 4 children (86.47% before the survivors were read: three of them were
+# faults of the tool, and not tests it lacked). Most of what is left is a word of a message.
+kind     py
+sources  tools/strip.py
+tests    tests/strip_property_test.py
+tests    tests/strip_test.py::WhatGoesTest tests/strip_test.py::WhatStaysSavedTest
+tests    tests/strip_test.py::TomlTest tests/strip_test.py::SameCodeTest
+tests    tests/strip_test.py::PutBackTest tests/strip_test.py::WhichFilesTest
+tests    tests/strip_test.py::SaveAndBackTest tests/strip_test.py::TheCopyTest
+tests    tests/strip_test.py::ShapeTest tests/strip_test.py::TheTomlsCommentsTest
+tests    tests/strip_test.py::ToBeReadTest tests/strip_test.py::OnATerminalTest
+tests    tests/strip_test.py::CommandLineTest::test_what_it_cannot_run_says_the_forms
+tests    tests/strip_test.py::CommandLineTest::test_a_refusal_is_a_sentence_and_one
+tests    tests/strip_test.py::FrameworkTest::test_save_and_back_are_refused_whatever_they_are_asked_for
+tests    tests/strip_test.py::FrameworkTest::test_and_it_shows
+tests    tests/strip_test.py::DiffTest
+floor    90

@@ -91,6 +91,7 @@ BUILD_DIRS = {
     "perf-gpu": "tools/perf_check.py report: the performance suite for the desktop's OpenGL",
     "perf-upstream": "tools/perf_check.py report bench: raylib 6.2 as released, built here",
     "perf-run": "rmp run perf: the frames and the log of the run",
+    "strip": "rmp strip FOLDER: a copy without its comments, to be read",
     "lint": "the lint preset: the compile database clang-tidy reads",
     "sanitize": "tools/sanitize_check.sh: the unit tests under gcc's ASan and UBSan",
     "coverage": "tools/coverage_check.sh: the tests under clang's coverage, and its report",
@@ -1438,6 +1439,9 @@ STAGES = [
     Stage("analyze-tool", "a game's rmp analyze: each mistake seen, and none of ours",
           [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "analyze_test.py"])]),
+    Stage("strip", "rmp strip: what goes, what stays, and what comes back",
+          [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
+                    "strip_test.py"])]),
     Stage("configure", "tools/configure.py, every rejection",
           [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "configure_test.py"])]),
@@ -2046,6 +2050,11 @@ def fmt(ctx, check: bool) -> int:
 
 def cmd_fmt(ctx, args):
     return fmt(ctx, check=one_of(args, ("check",), "write") == "check")
+
+
+def cmd_strip(ctx, args):
+    """tools/strip.py's. A path is read from where it was typed."""
+    return load_tool(Path(__file__).resolve().parents[1], "strip").main(args, ctx.root, Path.cwd())
 
 
 def cmd_lint(ctx, args):
@@ -2899,6 +2908,7 @@ INCLUDE = (
     "tools/versions_check.sh", "tools/cppcheck_check.sh", "tools/perf_check.py",
     "tools/dev_shell.sh",
     "tools/raylib_check.py", "tools/analyze.py", "tools/prove.py", "tools/prove_lib/",
+    "tools/strip.py", "tools/cpp_text.py",
     "tools/android_release_check.py", "tools/binary_check.py", "tools/build_noise.py",
     "tools/build_warnings.py",
     "tools/size_check.py", "tools/toml_check.py", "tools/vkms_display.py",
@@ -2920,6 +2930,14 @@ GITLINKS = ("thirdparty/raylib-ios",)
 # framework's changes from the game's without it. Beside the framework's
 # licence, the one folder of a game that is about where it came from.
 MADE_FROM = "thirdparty/rmp/COMMIT"
+
+# The .toml as the framework ships it, every key explained. The game's own is the
+# game's, and no update writes in it: this one says what a new key is for, and which of
+# the comments in the game's are the framework's (rmp strip toml save).
+SHIPPED_TOML = "thirdparty/rmp/rmp.toml.txt"
+
+# Where rmp strip keeps, whole, each file whose comments it took out (tools/strip.py).
+COMMENTS = "thirdparty/rmp/comments/"
 
 # What of a new game is the game's from then on -- what game_readme() says is
 # yours -- and what inside those folders is still the framework's. `rmp
@@ -3010,9 +3028,14 @@ def tracked(framework: Path):
 
 
 def load_configure(framework: Path):
+    return load_tool(framework, "configure")
+
+
+def load_tool(framework: Path, name: str):
+    """A tool of the framework, for its functions."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location("rmp_new_configure",
-                                                  framework / "tools" / "configure.py")
+    spec = importlib.util.spec_from_file_location(f"rmp_new_{name}",
+                                                  framework / "tools" / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     sys.path.insert(0, str(framework / "tools"))
     try:
@@ -3226,9 +3249,10 @@ def classified(entries):
 
 def new_game_paths(entries) -> list[str]:
     """Every path a new game's index holds: the manifest's, renamed where it
-    says, plus the README and the commit rmp new writes and the submodule."""
+    says, plus the README, the commit and the .toml as shipped, which rmp new
+    writes, and the submodule."""
     want = {RENAME.get(p, p) for m, s, p in entries if classify(p)[0] in ("include", "rename")}
-    want |= {"README.md", MADE_FROM, GITLINKS[0]}
+    want |= {"README.md", MADE_FROM, SHIPPED_TOML, GITLINKS[0]}
     return sorted(want)
 
 
@@ -3305,6 +3329,7 @@ def make_game(framework: Path, target: Path, name: str, app_id: str, bundle_id: 
     strip_components(target, framework_only_components())
     (target / "README.md").write_text(game_readme(name), encoding="utf-8")
     (target / MADE_FROM).write_text(made_from_text(framework_commit(framework)), encoding="utf-8")
+    shutil.copyfile(framework / TOML, target / SHIPPED_TOML)
     # The submodule's folder, empty, as a clone without --recursive has it:
     # without it, `git add -A` would stage the gitlink's deletion.
     (target / GITLINKS[0]).mkdir(parents=True, exist_ok=True)
@@ -3839,6 +3864,53 @@ def index_of(game: Path) -> dict[str, tuple[str, str]]:
             if path != MADE_FROM and not is_yours(path)}
 
 
+def stripped_alike(root: Path, games: list[Path], game: dict[str, tuple[str, str]]) -> int:
+    """What rmp strip took out of this game's copy of the framework, taken out of both
+    games made again: three texts with no comments merge, where one without them and two
+    with them conflict at every comment that moved. The copy kept of each file is the
+    framework's too, so the update brings the new one, and `rmp strip back` puts back the
+    comments of the framework the game has now. How many files that is."""
+    marked = {path[len(COMMENTS):-len(".txt")] for path in game
+              if path.startswith(COMMENTS) and path.endswith(".txt")}
+    marked = {path for path in marked & game.keys() if not is_yours(path)}
+    if not marked:
+        return 0
+    strip = load_tool(Path(__file__).resolve().parents[1], "strip")
+    old, new = ({path for _mode, _sha, path in tracked(made)} for made in games)
+    for folder in NOT_YOURS:
+        # A folder with no comment left in it is one whose new files want none either.
+        code = {path for path in old if path.startswith(folder) and strip.writable(path)}
+        if code & marked and not any(
+                strip.without_them(games[0], path, strip.read_file(games[0] / path).text, None)[1]
+                for path in code - marked):
+            marked |= {path for path in new - old
+                       if path.startswith(folder) and strip.writable(path)}
+    for made, files in zip(games, (old, new)):
+        written = []
+        for path in sorted(marked & files):
+            whole = strip.read_file(made / path)
+            bare, gone = strip.without_them(made, path, whole.text, None)
+            if not gone:
+                continue
+            copy = COMMENTS + path + ".txt"
+            text = strip.kept(path, whole.text, bare)
+            if made == games[0] and copy in game:
+                # The base of the merge. What the game has not touched is taken for what it
+                # is, whatever a later rmp strip makes of the same file.
+                mine = strip.read_file(root / path).text
+                kept = strip.kept_file(root, path)
+                if kept.whole == whole.text and kept.digest == strip.digest(mine):
+                    bare = mine
+                text = kept.head + whole.text
+            strip.write_file(made / path, bare, whole.crlf)
+            strip.write_file(made / copy, text, whole.crlf)
+            written += [path, copy]
+        if written:
+            git_must(made, "add", "--force", "--pathspec-from-file=-", "--pathspec-file-nul",
+                     feed="\0".join(written) + "\0")
+    return len(marked & new)
+
+
 def hidden_changes(root: Path) -> list[str]:
     """The files of the game's repository that changed and that git was told
     not to look at (update-index --assume-unchanged, --skip-worktree): git
@@ -4146,6 +4218,7 @@ def cmd_update(ctx, args):
                       f"{tilde(framework)}. rmp upgrade first.")
 
     with made_again(framework, [before, after]) as games:
+        bare = stripped_alike(root, games, game)
         commit, left_out, in_way = framework_change(root, games, game, after)
     # Without rerere, which would put an old answer where a conflict is to be read.
     picked = git_run(root, "-c", "rerere.enabled=false", "cherry-pick", "--no-commit", commit)
@@ -4186,6 +4259,8 @@ def cmd_update(ctx, args):
     changed = [line for line in git_must(root, "diff", "--cached", "--name-only", "-z",
                                         "HEAD").split("\0") if line]
     print(f"  updated  rmp {before[:7]} -> {after[:7]}: {len(changed)} file(s)")
+    if bare:
+        print(f"  stripped {bare} file(s) of the framework, still without their comments")
     for path in sorted(left_out):
         print(f"  left out {path}, which this game removed")
     undo = "  git reset --hard       undoes the whole update"
@@ -4827,6 +4902,23 @@ COMMANDS = {
         [("rmp fmt", "rewrite what needs it"),
          ("rmp fmt check", "only report what it would change")],
         cmd_fmt),
+    "strip": Command(
+        "strip PATH [save|back]", "your code, or the .toml, without its comments",
+        "Show code without its comments: a file here, each line with its number and a dot "
+        "where a comment was; a folder, or `all` -- src/rmp, include/rmp and "
+        f"{TOML} -- as a read-only copy in build/strip/, to open in an editor; and "
+        f"`toml`, which is {TOML}. A comment that says CRITICAL or WARNING stays. "
+        "`diff` shows the same way what this branch changes, or a pull request by its "
+        "number. In a game, save takes the comments out of the files themselves and back "
+        "puts them back: each file is kept whole in thirdparty/rmp/comments/, which is "
+        "also how `rmp update` goes on working over them. What a tool reads (NOLINT, "
+        f"clang-format off), a licence, and what you wrote yourself in {TOML} stay, and a "
+        "file whose code would not be the same is left alone.",
+        [("rmp strip src/main.cpp", "look at it without its comments"),
+         ("rmp strip diff 168", "what a pull request changes, the same way"),
+         ("rmp strip toml save", f"take the framework's out of {TOML}"),
+         ("rmp strip all back", "every comment where it was")],
+        cmd_strip),
     "pack": Command(
         "pack", "bundle resources/ into resources.rres, as a release does",
         "Bundle resources/ into resources/resources.rres, encrypted, the way a "

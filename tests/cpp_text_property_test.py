@@ -1,7 +1,8 @@
-"""tools/cpp_text.blank() -- the scanner tools/naming_check.sh and
-tools/style_check.sh read every #if branch through -- held to its promise for
-ANY text: every offset and line number still holds, only comments and
-literals turn into spaces, and nothing is touched that was not asked for.
+"""tools/cpp_text.pieces() and blank() -- the scanner tools/naming_check.sh and
+tools/style_check.sh read every #if branch through, and tools/strip.py every
+file -- held to its promise for ANY text: every offset and line number still
+holds, only comments and literals turn into spaces, and nothing is touched
+that was not asked for.
 
 And the shape of a property test, for the next one to copy:
 
@@ -53,27 +54,32 @@ def blanked(text: str) -> str:
     return "".join(c if c == "\n" else " " for c in text)
 
 
-# One piece of C++, as written and as blank() must leave it.
+# One piece of C++, as the parts it is made of: a comment, a literal, or neither.
 _PLAIN = st.characters(exclude_characters='\n"\'\\/*', exclude_categories=("Cs",))
 CODE = st.text(alphabet=st.sampled_from("abcxyz019_ ;(){}=+-<>"), max_size=12)
 LINE_COMMENT = st.text(alphabet=st.characters(exclude_characters="\n"), max_size=20).map(
-    lambda said: "//" + said + "\n")
+    lambda said: "//" + said)
 BLOCK_COMMENT = st.text(alphabet=st.characters(exclude_characters="*"), max_size=20).map(
     lambda said: "/*" + said + "*/")
-STRING = st.text(alphabet=_PLAIN, max_size=20).map(lambda s: f'"{s}"')
-CHARACTER = _PLAIN.map(lambda c: f"'{c}'")
+ESCAPED = st.sampled_from(['\\"', "\\'", "\\\\", "\\n"])
+STRING = st.lists(_PLAIN | ESCAPED, max_size=20).map(lambda s: f'"{"".join(s)}"')
+CHARACTER = (_PLAIN | ESCAPED).map(lambda c: f"'{c}'")
 RAW = st.text(alphabet=st.characters(exclude_characters=")"), max_size=20).map(
     lambda s: f'"x({s})x"')
 PREFIX = st.sampled_from(["u8", "u", "U", "L"])
+# A number with a separator in it, which is no literal.
+NUMBER = st.sampled_from(["1'000", "0xF'F", "1.5'0", "9'9'9", "0xFF'FF'FF'FF", "0xA'b'C"])
 # A literal is blanked from its quote: a prefix -- R, u8, L -- stays, a word
-# no rule reads as a name.
-PIECE = st.one_of(CODE.map(lambda c: (c, c)),
-                  st.one_of(LINE_COMMENT, BLOCK_COMMENT, STRING, CHARACTER).map(
-                      lambda w: (w, blanked(w))),
+# no rule reads as a name. And a word that ends in R is not a prefix.
+PIECE = st.one_of(CODE.map(lambda c: [("", c)]), NUMBER.map(lambda n: [("", n)]),
+                  LINE_COMMENT.map(lambda w: [("comment", w), ("", "\n")]),
+                  BLOCK_COMMENT.map(lambda w: [("comment", w)]),
+                  st.one_of(STRING, CHARACTER).map(lambda w: [("literal", w)]),
                   st.tuples(PREFIX, st.one_of(STRING, CHARACTER)).map(
-                      lambda pw: (pw[0] + pw[1], pw[0] + blanked(pw[1]))),
-                  st.tuples(st.sampled_from(["", "u8", "L"]), RAW).map(
-                      lambda pw: (pw[0] + "R" + pw[1], pw[0] + "R" + blanked(pw[1]))))
+                      lambda pw: [("", pw[0]), ("literal", pw[1])]),
+                  st.tuples(st.sampled_from(["", "u8", "u", "U", "L"]), RAW).map(
+                      lambda pw: [("", pw[0] + "R"), ("literal", pw[1])]),
+                  st.sampled_from(["aR", "_R", "fooR"]).map(lambda w: [("", w), ("literal", '"("')]))
 
 
 class BlankTest(unittest.TestCase):
@@ -98,14 +104,50 @@ class BlankTest(unittest.TestCase):
     def test_code_with_no_comment_and_no_literal_is_left_alone(self, code):
         self.assertEqual(cpp_text.blank(code), code)
 
-    @given(st.lists(PIECE, max_size=12))
-    def test_exactly_the_comments_and_literals_go(self, pieces):
-        """A text built of known pieces, each followed by a `,`: what blank()
-        gives is known before it runs -- code and the commas kept, comments
-        and literals spaces, their newlines kept."""
-        text = "".join(f"{written}," for written, _ in pieces)
-        expected = "".join(f"{blanked}," for _, blanked in pieces)
-        self.assertEqual(cpp_text.blank(text), expected)
+    @given(st.lists(PIECE, max_size=12), st.booleans(), st.booleans())
+    def test_exactly_the_comments_and_literals_go(self, pieces, comments, strings):
+        """A text built of known pieces, each followed by a `,`: what pieces()
+        and blank() give is known before they run -- code and the commas kept,
+        comments and literals spaces, each when it was asked for, their
+        newlines kept."""
+        parts = [part for piece in pieces for part in (*piece, ("", ","))]
+        text = "".join(written for _, written in parts)
+        goes = {"": False, "comment": comments, "literal": strings}
+        self.assertEqual(cpp_text.blank(text, comments, strings),
+                         "".join(blanked(written) if goes[kind] else written for kind, written in parts))
+        at, expected = 0, []
+        for kind, written in parts:
+            if kind:
+                expected.append((kind, at, at + len(written)))
+            at += len(written)
+        self.assertEqual(list(cpp_text.pieces(text)), expected)
+
+
+class PiecesTest(unittest.TestCase):
+    """What the pieces above do not meet: the first and the last character of a
+    text, and what nobody closed."""
+
+    def test_where_each_one_ends(self):
+        for text, expected in (
+                ("", []), ("/", []), ("a/", []), ("//", ["//"]), ("a //", ["//"]), ("/*", ["/*"]),
+                ("/*/", ["/*/"]), ("/**/ a", ["/**/"]), ("/* a", ["/* a"]), ("// a\n// b", ["// a", "// b"]),
+                # The string that opens a text is not raw for the R that ends it.
+                ('"a", R', ['"a"']), ('"a" /**/ R', ['"a"', "/**/"]),
+                ('R"(a"b)"', ['"(a"b)"']), ('R"x(a)"b)x";', ['"x(a)"b)x"']), ('R"(open', ['"(open']),
+                *((f'{prefix}R"(a"//b)" // c', ['"(a"//b)"', "// c"])
+                  for prefix in ("", " ", "=", "f(", "u8", "u", "U", "L", " u8", " u", " U", " L")),
+                *((f'{word}R"(" // c', ['"("', "// c"]) for word in ("a", "_", "9", "ab", "a_")),
+                (r'"a\"b" "c"', [r'"a\"b"', '"c"']), (r'"\\" // c', [r'"\\"', "// c"]),
+                ('"open\n"b"', ['"open\n', '"b"']), ('"open', ['"open']), ('"', ['"']), ('"\\', ['"\\']),
+                (r"'\'' '\\' '" + '"' + "' // c", [r"'\''", r"'\\'", "'\"'", "// c"]),
+                ("'a", ["'a"]), ("'", ["'"]), ("'\n'b'", ["'\n", "'b'"]), ("''", ["''"]),
+                ("1'000 // c", ["// c"]), ("(0xF'F'F) 'x'", ["'x'"]), ("'a''b'", ["'a'", "'b'"]), (".5 1.5'0 'x'", ["'x'"]),
+                ("1_0'0 'x'", ["'x'"]), ("a1'x'", ["'x'"]), ("_1'x'", ["'x'"]), ("u8'x'", ["'x'"])):
+            with self.subTest(text=text):
+                got = list(cpp_text.pieces(text))
+                self.assertEqual([text[start:end] for _, start, end in got], expected)
+                self.assertEqual([kind for kind, *_ in got],
+                                 ["comment" if one[0] == "/" else "literal" for one in expected])
 
 
 class LinesTest(unittest.TestCase):

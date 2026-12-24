@@ -36,6 +36,7 @@ STAGES=(
   "all yarn_scripts"
   "framework yarn_tool_tests"
   "framework analyze_tests"
+  "framework strip_tests"
   "framework rmp_tests"
   "framework api_change_tests"
   "framework binary_check_tests"
@@ -187,6 +188,13 @@ lint_analyze_tests() {
   ci_stage "tools/analyze.py"
   local -x RMP_REQUIRE_CLANG_TIDY=1
   unit 'analyze_test.py'
+}
+
+# rmp strip, which writes in a game's files: over a small one, and over every
+# file of the framework, taken away and put back.
+lint_strip_tests() {
+  ci_stage "rmp strip"
+  unit 'strip_test.py'
 }
 
 lint_yarn_tool_tests() {
