@@ -89,44 +89,46 @@
 1800 release KEY_LEFT
 1852 press KEY_LEFT
 1875 release KEY_LEFT
-1907 press KEY_RIGHT
-1951 release KEY_RIGHT
-1970 press KEY_LEFT
-2007 release KEY_LEFT
-2020 press KEY_RIGHT
-2029 release KEY_RIGHT
-2094 press KEY_RIGHT
-2116 release KEY_RIGHT
-2122 press KEY_RIGHT
-2152 release KEY_RIGHT
-2193 press KEY_LEFT
-2199 release KEY_LEFT
-2203 press KEY_LEFT
-2205 release KEY_LEFT
-2231 press KEY_LEFT
-2249 release KEY_LEFT
-2335 press KEY_LEFT
-2384 release KEY_LEFT
-2395 press KEY_RIGHT
-2461 release KEY_RIGHT
-2515 press KEY_LEFT
-2566 release KEY_LEFT
-2566 press KEY_RIGHT
-2589 release KEY_RIGHT
-2594 press KEY_LEFT
-2637 release KEY_LEFT
-2638 press KEY_RIGHT
-2661 release KEY_RIGHT
-2677 press KEY_RIGHT
-2724 release KEY_RIGHT
+1890 press KEY_RIGHT
+1907 release KEY_RIGHT
+1907 press KEY_LEFT
+1926 release KEY_LEFT
+2002 press KEY_LEFT
+2011 release KEY_LEFT
+2066 press KEY_LEFT
+2070 release KEY_LEFT
+2133 press KEY_RIGHT
+2137 release KEY_RIGHT
+2147 press KEY_RIGHT
+2176 release KEY_RIGHT
+2239 press KEY_LEFT
+2254 release KEY_LEFT
+2335 press KEY_RIGHT
+2386 release KEY_RIGHT
+2419 press KEY_RIGHT
+2430 release KEY_RIGHT
+2494 press KEY_LEFT
+2505 release KEY_LEFT
+2514 press KEY_LEFT
+2522 release KEY_LEFT
+2560 press KEY_RIGHT
+2564 release KEY_RIGHT
+2577 press KEY_LEFT
+2581 release KEY_LEFT
+2581 press KEY_RIGHT
+2583 release KEY_RIGHT
+2586 press KEY_LEFT
+2590 release KEY_LEFT
+2597 press KEY_RIGHT
+2608 release KEY_RIGHT
 
-# The last brick, at frame 2729.
-2729 expect scene BreakoutScene
-2730 expect scene OverScene
-2733 shot you_win
+# The last brick, at frame 2677.
+2677 expect scene BreakoutScene
+2678 expect scene OverScene
+2681 shot you_win
 
 # Play again, from the keyboard: the button has the focus.
-2740 tap KEY_ENTER
-2740 expect scene BreakoutScene
-2742 shot again
-2742 end
+2688 tap KEY_ENTER
+2688 expect scene BreakoutScene
+2690 shot again
+2690 end
