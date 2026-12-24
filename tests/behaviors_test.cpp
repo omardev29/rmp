@@ -1435,3 +1435,281 @@ TEST_CASE_FIXTURE(Fixture,
     CHECK(h.hp == 0);
     CHECK(deaths == 1);
 }
+
+TEST_CASE_FIXTURE(Fixture, "Health: one death, whatever on_damage goes on to do") {
+    // Issue #134. The game's code runs in the middle of a hit, and a hit of its own
+    // there killed: the one outside went on, saw hp at 0 and told of the death again.
+    World world;
+    int deaths = 0;
+    int hits = 0;
+    const auto dies = [&deaths](rmp::Object &) { ++deaths; };
+
+    SUBCASE("it hits again, and that one kills") {
+        for (const bool destroys : { false, true }) {
+            CAPTURE(destroys);
+            deaths = hits = 0;
+            auto &o = world.spawn();
+            auto &health = o.add<rmp::behavior::Health>(
+                { .hp = 2,
+                  .invulnerable_for = 0,
+                  .destroy_on_death = destroys,
+                  .on_death = dies,
+                  .on_damage = [&hits](rmp::Object &self, int) {
+                      if (++hits == 1) self.get<rmp::behavior::Health>()->damage(self, 1);
+                  } });
+            CHECK(health.damage(o, 1));
+            CHECK(health.hp == 0);
+            CHECK(hits == 2);
+            CHECK(deaths == 1);
+            CHECK(o.alive() == !destroys);
+        }
+    }
+    SUBCASE("it hits again, and it is the first that killed") {
+        auto &o = world.spawn();
+        auto &health = o.add<rmp::behavior::Health>(
+            { .hp = 1,
+              .invulnerable_for = 0,
+              .destroy_on_death = false,
+              .on_death = dies,
+              .on_damage = [&hits](rmp::Object &self, int) {
+                  if (++hits < 5) self.get<rmp::behavior::Health>()->damage(self, 1);
+              } });
+        CHECK(health.damage(o, 1));
+        CHECK(deaths == 1);
+        CHECK(health.dead());
+        CHECK(health.hp == 0);
+        CHECK_FALSE(health.damage(o, 1)); // dead is dead
+        CHECK(deaths == 1);
+    }
+    SUBCASE("it heals, and nobody dies") {
+        auto &o = world.spawn();
+        auto &health =
+            o.add<rmp::behavior::Health>({ .hp = 1,
+                                           .max_hp = 5,
+                                           .invulnerable_for = 0,
+                                           .on_death = dies,
+                                           .on_damage = [](rmp::Object &self, int) {
+                                               self.get<rmp::behavior::Health>()->heal(2);
+                                           } });
+        CHECK(health.damage(o, 1));
+        CHECK(health.hp == 2);
+        CHECK(deaths == 0);
+        CHECK(o.alive());
+    }
+    SUBCASE("it destroys the object, which is no death of its own") {
+        auto &o = world.spawn();
+        auto &health = o.add<rmp::behavior::Health>(
+            { .hp = 5, .on_death = dies, .on_damage = [](rmp::Object &self, int) {
+                 self.destroy();
+             } });
+        CHECK(health.damage(o, 1));
+        CHECK(health.hp == 4); // read after the object is gone
+        CHECK_FALSE(o.alive());
+        CHECK(deaths == 0);
+    }
+    SUBCASE("it takes the Health off, or gives another") {
+        for (const bool another : { false, true }) {
+            CAPTURE(another);
+            auto &o = world.spawn();
+            auto &health = o.add<rmp::behavior::Health>(
+                { .hp = 1,
+                  .invulnerable_for = 5,
+                  .on_death = dies,
+                  .on_damage = [another](rmp::Object &self, int) {
+                      if (another)
+                          self.add<rmp::behavior::Health>({ .hp = 9 });
+                      else
+                          self.remove<rmp::behavior::Health>();
+                  } });
+            CHECK(health.damage(o, 1));
+            // It is not this one's to kill any more.
+            CHECK(deaths == 0);
+            CHECK(o.alive());
+            CHECK(o.has<rmp::behavior::Health>() == another);
+            if (another) {
+                CHECK(o.get<rmp::behavior::Health>()->hp == 9);
+                CHECK_FALSE(o.get<rmp::behavior::Health>()->invulnerable());
+            }
+        }
+    }
+    SUBCASE("one that is on no object works the same") {
+        Loose o;
+        rmp::behavior::Health health{ .hp = 1,
+                                      .destroy_on_death = false,
+                                      .on_death = dies,
+                                      .on_damage = [&hits](rmp::Object &, int) {
+                                          ++hits;
+                                      } };
+        health._ready(o);
+        CHECK(health.damage(o, 1));
+        CHECK(hits == 1);
+        CHECK(deaths == 1);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a Timer its own call takes off calls no more") {
+    // A long frame owes several calls, and the first of them may be the end of it.
+    World world;
+    for (const bool another : { false, true }) {
+        CAPTURE(another);
+        auto &o = world.spawn();
+        int calls = 0;
+        int others = 0;
+        o.add<rmp::behavior::Timer>(
+            { .seconds = 0.1f, .on_timeout = [&](rmp::Object &self) {
+                 ++calls;
+                 if (another) {
+                     self.add<rmp::behavior::Timer>(
+                         { .seconds = 0.1f,
+                           .on_timeout = [&](rmp::Object &) { ++others; } });
+                 } else {
+                     self.remove<rmp::behavior::Timer>();
+                 }
+             } });
+        frame(world, 0.55f);
+        CHECK(calls == 1);
+        CHECK(others == 0); // it is the next frame's
+        frame(world, 0.25f);
+        CHECK(calls == 1);
+        CHECK(others == (another ? 2 : 0));
+    }
+    // By hand, on nothing, it is owed what it is owed.
+    Loose loose;
+    int calls = 0;
+    rmp::behavior::Timer timer{ .seconds = 0.1f,
+                                .on_timeout = [&calls](rmp::Object &) { ++calls; } };
+    timer._update(loose, 0.55f);
+    CHECK(calls == 5);
+}
+
+TEST_CASE_FIXTURE(Fixture, "Health: what the game hid stays hidden") {
+    // Issue #141. The end of the window showed the object, blink or no blink: a ghost
+    // that is hit while it is out of sight was given away.
+    for (const float blink : { 0.0f, 12.0f }) {
+        CAPTURE(blink);
+        World world;
+        auto &o = world.spawn();
+        auto &health = o.add<rmp::behavior::Health>(
+            { .hp = 9, .invulnerable_for = 0.25f, .blink_hz = blink });
+        o.visible = false;
+        health.damage(o, 1);
+        for (int i = 0; i < 20; ++i) {
+            frame(world, 1.0f / 60);
+            CHECK_FALSE(o.visible);
+        }
+        CHECK_FALSE(health.invulnerable());
+
+        // Hidden in the middle of the blink, whichever half of it that is: from the
+        // next half on the game's word is the last one.
+        for (int hide_at = 0; hide_at < 12; ++hide_at) {
+            CAPTURE(hide_at);
+            o.visible = true;
+            health.damage(o, 1);
+            for (int i = 0; i < hide_at; ++i) frame(world, 1.0f / 60);
+            const bool shown = o.visible;
+            o.visible = false;
+            for (int i = 0; i < 20; ++i) frame(world, 1.0f / 60);
+            CHECK_FALSE(health.invulnerable());
+            // Hidden while the blink had it hidden too, nobody can tell the two apart.
+            if (shown) CHECK_FALSE(o.visible);
+            health.hp = 9;
+        }
+
+        // And one nobody hid blinks, and is seen when it is over -- or when the
+        // Health goes, in the dark half.
+        o.visible = true;
+        health.damage(o, 1);
+        bool hid = false;
+        for (int i = 0; i < 14; ++i) {
+            frame(world, 1.0f / 60);
+            hid = hid || !o.visible;
+        }
+        CHECK(hid == (blink > 0));
+        frame(world, 1.0f);
+        CHECK(o.visible);
+        health.damage(o, 1);
+        while (blink > 0 && o.visible) frame(world, 1.0f / 60);
+        o.remove<rmp::behavior::Health>();
+        CHECK(o.visible);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "a ping_pong is where its passes leave it, whatever the frame") {
+    // Issue #142. How far into a pass it was and which way that pass went were rounded
+    // on their own: five passes of 25 ms in one frame of 125 were the fifth's way with
+    // the fourth's place, which is the other end of it.
+    for (const float seconds : { 0.025f, 0.1f, 0.3f, 1.0f / 60, 0.7f, 1.1f }) {
+        for (int passes = 1; passes <= 30; ++passes) {
+            CAPTURE(seconds);
+            CAPTURE(passes);
+            Loose o;
+            rmp::behavior::Tween tween{ .to = 100,
+                                        .seconds = seconds,
+                                        .ease = rmp::behavior::Ease::LINEAR,
+                                        .ping_pong = true };
+            tween._update(o, static_cast<float>(passes) * seconds);
+            const float end = passes % 2 == 1 ? 100.0f : 0.0f;
+            CHECK(std::fabs(o.position.y - end) < 0.1f);
+            // And back from there, or on: a pass is where it was, not only what is
+            // drawn in this frame.
+            tween._update(o, seconds / 4);
+            CHECK(std::fabs(o.position.y - (end > 0 ? 75.0f : 25.0f)) < 0.1f);
+            tween._update(o, seconds);
+            CHECK(std::fabs(o.position.y - (end > 0 ? 25.0f : 75.0f)) < 0.1f);
+        }
+    }
+    // The same time in frames of any length is the same place.
+    for (const int frames : { 1, 3, 7, 60 }) {
+        CAPTURE(frames);
+        for (const bool ping_pong : { true, false }) {
+            Loose o;
+            rmp::behavior::Tween tween{ .to = 100,
+                                        .seconds = 0.5f,
+                                        .ease = rmp::behavior::Ease::LINEAR,
+                                        .loop = !ping_pong,
+                                        .ping_pong = ping_pong };
+            for (int i = 0; i < frames; ++i)
+                tween._update(o, 1.7f / static_cast<float>(frames)); // 3.4 passes
+            CHECK(o.position.y == doctest::Approx(ping_pong ? 60 : 40).epsilon(0.001));
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "Spawner: a ruler that is gone is not a way travelled") {
+    // Issue #145. With the tracked object gone the way is measured by its own, and the
+    // gap between the two counted as travelled: a burst of ten in the frames after,
+    // out of a target that never moved.
+    World world;
+    auto &owner = world.spawn();
+    auto &target = world.spawn({ .position = { 1000, 0 } });
+    int made = 0;
+    auto &spawner = owner.add<rmp::behavior::Spawner>(
+        { .every_distance = 100,
+          .track = target.handle<>(),
+          .on_spawn = [&made](rmp::Scene &, Vector2) { ++made; } });
+    frame(world, 1.0f / 60);
+    CHECK(made == 0);
+    target.destroy();
+    for (int i = 0; i < 30; ++i) frame(world, 1.0f / 60);
+    CHECK(made == 0);
+    // Its own way counts from here on, and what had been travelled stays travelled.
+    owner.position.x = 100;
+    frame(world, 1.0f / 60);
+    CHECK(made == 1);
+
+    // Another to track is measured from where that one is.
+    auto &other = world.spawn({ .position = { -5000, 0 } });
+    spawner.track = other.handle<>();
+    frame(world, 1.0f / 60);
+    CHECK(made == 1);
+    other.position.x += 60;
+    frame(world, 1.0f / 60);
+    CHECK(made == 1);
+    spawner.track = {}; // 60 of 100 done, and the rest is walked
+    frame(world, 1.0f / 60);
+    CHECK(made == 1);
+    owner.position.x += 50;
+    frame(world, 1.0f / 60);
+    CHECK(made == 2);
+}

@@ -2,6 +2,11 @@
 #include "prove.h"
 #include "rmp/behavior/behaviors.cpp"
 
+// What an object is asked of its behaviors is answered by files these proofs do not read. It is asked
+// after a callback, and none of them gives one: this object has no behavior.
+int rmp::detail::next_type_id() { return 1; }
+void *rmp::detail::find_behavior(const Object &, int) { return nullptr; }
+
 using namespace rmp::behavior;
 using namespace rmp::behavior::detail;
 

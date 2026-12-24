@@ -4,9 +4,9 @@
 // the shared arithmetic is src/rmp/behavior/behaviors.cpp's, through
 // behavior_internal.h.
 //
-// The map is read through its public questions -- solid_at(), solid_in(),
-// bounds(), tile_size() -- so a path goes around exactly the cells a solid
-// object collides with.
+// A path is looked for over the cells the solid ones are on -- which are not the
+// map's own when an LDtk layer is shifted, or has cells of another size -- so it
+// goes around exactly the cells a solid object collides with.
 // ---------------------------------------------------------------------------
 
 #include <rmp/behavior.h>
@@ -17,6 +17,7 @@
 #include "behavior_internal.h"
 #include "../internal.h"
 #include "../scene/object_internal.h"
+#include "../tilemap/tilemap_internal.h" // the solid cells' own grid, and what is between two places
 
 #include <algorithm>
 #include <cmath>
@@ -25,6 +26,7 @@
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <queue>
 #include <string>
 #include <string_view>
@@ -57,6 +59,11 @@ constexpr std::int64_t MOST_CELLS = std::int64_t{ 1 } << 20;
 // Two goals this close are the same goal.
 constexpr float SAME_PLACE = 0.5f;
 
+// What walks somewhere is there: no float gets it much nearer. And what
+// something stands in the way of is as good as there, this close.
+constexpr float ON_IT = 0.01f;
+constexpr float NEAR_ENOUGH = 2;
+
 Vector2 minus(Vector2 a, Vector2 b) { return Vector2{ a.x - b.x, a.y - b.y }; }
 
 Vector2 times(Vector2 v, float k) { return Vector2{ v.x * k, v.y * k }; }
@@ -72,11 +79,12 @@ void play_if_there(Object &self, std::string_view tag) {
     if (sheet_has(self, tag) && self.sprite.playing() != tag) self.sprite.play(tag);
 }
 
-// The grid find_path() searches: the map's cells, and which of them a walker
-// keeping `clearance` from every solid cell cannot stand in.
+// The grid find_path() searches: the cells the solid ones are on, and which of
+// them a walker keeping `clearance` from every solid cell cannot stand in.
 struct Grid {
-    Rectangle bounds{};
+    Rectangle bounds{}; // the map's
     Vector2 cell{};
+    Vector2 corner{}; // where the first cell begins: the map's corner, or before it
     int columns = 0;
     int rows = 0;
     std::vector<unsigned char> solid; // the map's own
@@ -89,17 +97,59 @@ struct Grid {
         return static_cast<std::size_t>(r) * static_cast<std::size_t>(columns) +
             static_cast<std::size_t>(c);
     }
-    [[nodiscard]] Vector2 centre(int c, int r) const {
-        return Vector2{ bounds.x + (static_cast<float>(c) + 0.5f) * cell.x,
-                        bounds.y + (static_cast<float>(r) + 0.5f) * cell.y };
+
+    // What the map's edge leaves of a cell along one axis: all of it, but for the
+    // first and the last when the map does not begin or end on a line.
+    struct Stretch {
+        float from = 0;
+        float size = 0;
+        bool whole = true;
+    };
+    static Stretch stretch(float corner, float size, int i, float low, float high) {
+        const float from = corner + static_cast<float>(i) * size;
+        const float to = corner + static_cast<float>(i + 1) * size;
+        if (from >= low && to <= high) return Stretch{ .from = from, .size = size };
+        const float left = std::max(from, low);
+        return Stretch{ .from = left,
+                        .size = std::max(std::min(to, high) - left, 0.0f),
+                        .whole = false };
     }
-    // The cell a point is in, or false outside the grid.
+    [[nodiscard]] Stretch column(int c) const {
+        return stretch(corner.x, cell.x, c, bounds.x, bounds.x + bounds.width);
+    }
+    [[nodiscard]] Stretch row(int r) const {
+        return stretch(corner.y, cell.y, r, bounds.y, bounds.y + bounds.height);
+    }
+    [[nodiscard]] Vector2 centre(int c, int r) const {
+        const Stretch across = column(c);
+        const Stretch down = row(r);
+        return Vector2{ across.whole ? corner.x + (static_cast<float>(c) + 0.5f) * cell.x
+                                     : across.from + across.size / 2,
+                        down.whole ? corner.y + (static_cast<float>(r) + 0.5f) * cell.y
+                                   : down.from + down.size / 2 };
+    }
+    // From the middle of one cell to the middle of another, along one axis.
+    static float between(const Stretch &a, const Stretch &b, int cells, float size) {
+        if (cells == 0) return 0;
+        return static_cast<float>(cells - 1) * size + (a.size + b.size) / 2;
+    }
+    // Whether the map's edge cuts any of them.
+    [[nodiscard]] bool cut() const {
+        return !column(0).whole || !column(columns - 1).whole || !row(0).whole ||
+            !row(rows - 1).whole;
+    }
+    // The cell a point is in, or false outside the map.
     bool cell_of(Vector2 p, int &c, int &r) const {
         if (!finite(p)) return false;
-        const float fc = std::floor((p.x - bounds.x) / cell.x);
-        const float fr = std::floor((p.y - bounds.y) / cell.y);
-        if (fc < 0 || fr < 0 || fc >= static_cast<float>(columns) ||
-            fr >= static_cast<float>(rows)) {
+        if (p.x < bounds.x || p.y < bounds.y || p.x >= bounds.x + bounds.width ||
+            p.y >= bounds.y + bounds.height) {
+            return false;
+        }
+        // In double, as the map works out which cell a point is in.
+        const double fc = std::floor((static_cast<double>(p.x) - corner.x) / cell.x);
+        const double fr = std::floor((static_cast<double>(p.y) - corner.y) / cell.y);
+        if (fc < 0 || fr < 0 || fc >= static_cast<double>(columns) ||
+            fr >= static_cast<double>(rows)) {
             return false;
         }
         c = static_cast<int>(fc);
@@ -108,36 +158,10 @@ struct Grid {
     }
 };
 
-bool build_grid(const Tilemap &map, float clearance, Grid &grid) {
-    if (!map.valid()) return false;
-    grid.bounds = map.bounds();
-    grid.cell = map.tile_size();
-    if (!(grid.cell.x > 0) || !(grid.cell.y > 0)) return false;
-    const double columns = std::floor(grid.bounds.width / grid.cell.x);
-    const double rows = std::floor(grid.bounds.height / grid.cell.y);
-    if (!(columns >= 1) || !(rows >= 1)) return false;
-    if (columns * rows > static_cast<double>(MOST_CELLS)) {
-        RMP_REPORT_ONCE(
-            "PATH: the map has %.0f cells, and a path is searched over %lld at "
-            "most. Nothing was found.",
-            columns * rows, static_cast<long long>(MOST_CELLS));
-        return false;
-    }
-    grid.columns = static_cast<int>(columns);
-    grid.rows = static_cast<int>(rows);
-    const std::size_t cells =
-        static_cast<std::size_t>(grid.columns) * static_cast<std::size_t>(grid.rows);
-    grid.solid.assign(cells, 0);
-    for (int r = 0; r < grid.rows; ++r) {
-        for (int c = 0; c < grid.columns; ++c) {
-            grid.solid[grid.at(c, r)] = map.solid_at(grid.centre(c, r)) ? 1 : 0;
-        }
-    }
-    grid.blocked = grid.solid;
-    if (!(clearance > 0) || !std::isfinite(clearance)) return true;
-
-    // A cell is blocked when a solid cell comes nearer its centre than the
-    // clearance: a walker that wide, centred there, would touch it.
+// A cell is blocked when a solid cell comes nearer its centre than the
+// clearance: a walker that wide, centred there, would touch it.
+void keep_clear(Grid &grid, float clearance) {
+    if (!(clearance > 0) || !std::isfinite(clearance)) return;
     // Never further than the grid: a clearance wider than the map blocks it
     // all, and a reach past int's range was undefined.
     const int reach_x = static_cast<int>(
@@ -156,9 +180,9 @@ bool build_grid(const Tilemap &map, float clearance, Grid &grid) {
                     if (!grid.inside(nc, nr) || grid.solid[grid.at(nc, nr)] == 0)
                         continue;
                     const float left =
-                        grid.bounds.x + static_cast<float>(nc) * grid.cell.x;
+                        grid.corner.x + static_cast<float>(nc) * grid.cell.x;
                     const float top =
-                        grid.bounds.y + static_cast<float>(nr) * grid.cell.y;
+                        grid.corner.y + static_cast<float>(nr) * grid.cell.y;
                     const float dx = std::max(
                         { left - middle.x, 0.0f, middle.x - (left + grid.cell.x) });
                     const float dy = std::max(
@@ -169,67 +193,156 @@ bool build_grid(const Tilemap &map, float clearance, Grid &grid) {
             if (near) grid.blocked[grid.at(c, r)] = 1;
         }
     }
+}
+
+bool build_grid(const Tilemap &map, const tilemap::detail::SolidGrid &solids,
+                float clearance, Grid &grid) {
+    grid.bounds = map.bounds();
+    grid.cell = solids.cell;
+    grid.corner = solids.corner;
+    if (!(grid.cell.x > 0) || !(grid.cell.y > 0)) return false;
+    // Rounded UP: LDtk's level may end in the middle of a cell, and what there is
+    // of that one is a place to walk like any other.
+    const double columns = std::ceil(
+        (static_cast<double>(grid.bounds.x) + grid.bounds.width - grid.corner.x) /
+        grid.cell.x);
+    const double rows = std::ceil(
+        (static_cast<double>(grid.bounds.y) + grid.bounds.height - grid.corner.y) /
+        grid.cell.y);
+    if (!(grid.bounds.width > 0) || !(grid.bounds.height > 0) || !(columns >= 1) ||
+        !(rows >= 1)) {
+        return false;
+    }
+    if (columns * rows > static_cast<double>(MOST_CELLS)) {
+        RMP_REPORT_ONCE(
+            "PATH: the map has %.0f cells, and a path is searched over %lld at "
+            "most. Nothing was found.",
+            columns * rows, static_cast<long long>(MOST_CELLS));
+        return false;
+    }
+    grid.columns = static_cast<int>(columns);
+    grid.rows = static_cast<int>(rows);
+    const std::size_t cells =
+        static_cast<std::size_t>(grid.columns) * static_cast<std::size_t>(grid.rows);
+    grid.solid.assign(cells, 0);
+    for (int r = 0; r < grid.rows; ++r) {
+        for (int c = 0; c < grid.columns; ++c) {
+            grid.solid[grid.at(c, r)] = map.solid_at(grid.centre(c, r)) ? 1 : 0;
+        }
+    }
+    grid.blocked = grid.solid;
+    if (solids.whole) {
+        keep_clear(grid, clearance);
+        return true;
+    }
+    // Solid cells that stand across this grid's lines are measured one by one.
+    if (!(clearance > 0) || !std::isfinite(clearance)) return true;
+    const tilemap::detail::MapData &data = *tilemap::detail::Access::data(map);
+    for (int r = 0; r < grid.rows; ++r) {
+        for (int c = 0; c < grid.columns; ++c) {
+            const Vector2 middle = grid.centre(c, r);
+            if (tilemap::detail::solid_near(data, middle, middle, clearance))
+                grid.blocked[grid.at(c, r)] = 1;
+        }
+    }
     return true;
 }
 
-// Whether nothing solid on the map stands between `a` and `b`: the segment,
-// sampled every quarter of a cell.
+// Whether nothing solid on the map stands between `a` and `b`. What only grazes the
+// line does not: its corner, or a face the line runs along.
 bool clear_line(const Tilemap &map, Vector2 a, Vector2 b) {
-    if (!map.valid()) return true;
-    const Vector2 cell = map.tile_size();
-    const float step = std::min(cell.x, cell.y) / 4;
-    if (!(step > 0)) return true;
-    const float d = length_of(minus(b, a));
-    if (!std::isfinite(d)) return false;
-    constexpr float MOST_SAMPLES = 4096;
-    const int samples = static_cast<int>(std::min(std::ceil(d / step), MOST_SAMPLES));
-    for (int i = 1; i < samples; ++i) {
-        const float t = static_cast<float>(i) / static_cast<float>(samples);
-        if (map.solid_at(Vector2{ a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t }))
-            return false;
+    return !map.valid() ||
+        !tilemap::detail::crosses_solid(*tilemap::detail::Access::data(map), a, b);
+}
+
+// Two places in one cell with something solid between them that is smaller than a
+// cell: by the middle of the cell, or of one beside it, whichever is shortest.
+std::vector<Vector2> around_in_cell(const Tilemap &map, const Grid &grid, Vector2 from,
+                                    Vector2 to, int c, int r) {
+    std::vector<Vector2> path;
+    float best = std::numeric_limits<float>::infinity();
+    for (int dr = -1; dr <= 1; ++dr) {
+        for (int dc = -1; dc <= 1; ++dc) {
+            if (!grid.inside(c + dc, r + dr) ||
+                grid.blocked[grid.at(c + dc, r + dr)] != 0) {
+                continue;
+            }
+            const Vector2 by = grid.centre(c + dc, r + dr);
+            const float way = length_of(minus(by, from)) + length_of(minus(to, by));
+            if (way >= best || !clear_line(map, from, by) || !clear_line(map, by, to))
+                continue;
+            best = way;
+            path = { by, to };
+        }
     }
-    return true;
+    return path;
 }
 
 } // namespace
 
 std::vector<Vector2> find_path(const Tilemap &map, Vector2 from, Vector2 to,
                                const PathOptions &options) {
+    if (!map.valid()) return {};
+    const tilemap::detail::MapData &data = *tilemap::detail::Access::data(map);
+    const tilemap::detail::SolidGrid solids = tilemap::detail::solid_grid(data);
     Grid grid;
-    if (!build_grid(map, options.clearance, grid)) return {};
+    if (!build_grid(map, solids, options.clearance, grid)) return {};
     int sc = 0;
     int sr = 0;
     int gc = 0;
     int gr = 0;
     if (!grid.cell_of(from, sc, sr) || !grid.cell_of(to, gc, gr)) return {};
-    if (grid.solid[grid.at(sc, sr)] != 0 || grid.solid[grid.at(gc, gr)] != 0) return {};
+    // The two places themselves, and not the middles of their cells.
+    if (map.solid_at(from) || map.solid_at(to)) return {};
     // Standing near a wall is where a walker starts and ends; only the cells
     // between them have to keep the clearance.
     grid.blocked[grid.at(sc, sr)] = 0;
     grid.blocked[grid.at(gc, gr)] = 0;
-    if (sc == gc && sr == gr) return { to };
+    if (sc == gc && sr == gr) {
+        if (solids.whole || clear_line(map, from, to)) return { to };
+        return around_in_cell(map, grid, from, to, sc, sr);
+    }
 
     const std::size_t cells = grid.blocked.size();
     const float infinity = std::numeric_limits<float>::infinity();
     std::vector<float> cost(cells, infinity);
     std::vector<int> came(cells, -1);
     std::vector<unsigned char> done(cells, 0);
+    // Between two middles: a cell a step, and less into one the map's edge cuts.
     const float wide = grid.cell.x;
     const float tall = grid.cell.y;
-    const float slant = std::sqrt(wide * wide + tall * tall);
+    const bool cut = grid.cut();
+    const auto across = [&grid, wide, cut](int a, int b) {
+        const int steps = std::abs(a - b);
+        return cut ? Grid::between(grid.column(a), grid.column(b), steps, wide)
+                   : static_cast<float>(steps) * wide;
+    };
+    const auto down = [&grid, tall, cut](int a, int b) {
+        const int steps = std::abs(a - b);
+        return cut ? Grid::between(grid.row(a), grid.row(b), steps, tall)
+                   : static_cast<float>(steps) * tall;
+    };
+    const auto slant = [](float dx, float dy) { return std::sqrt(dx * dx + dy * dy); };
     const auto guess = [&](int c, int r) {
-        const float dx = static_cast<float>(std::abs(c - gc)) * wide;
-        const float dy = static_cast<float>(std::abs(r - gr)) * tall;
+        const float dx = across(c, gc);
+        const float dy = down(r, gr);
         if (!options.diagonal) return dx + dy;
+        // With a cell that is cut, eight directions can cost less than the steps
+        // of a whole one say, and a guess may never be over: the straight line.
+        if (cut) return slant(dx, dy);
         // Octile: the diagonal steps first, then the straight ones.
-        const float across = std::min(dx / wide, dy / tall);
-        return dx + dy + across * (slant - wide - tall);
+        const float both = std::min(dx / wide, dy / tall);
+        return dx + dy + both * (slant(wide, tall) - wide - tall);
     };
 
     using Entry = std::pair<float, int>; // (estimate, cell)
     std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
     const std::size_t start = grid.at(sc, sr);
     const std::size_t goal = grid.at(gc, gr);
+    // Where a walker is in a cell: its middle, but for the two ends.
+    const auto place = [&](std::size_t cell, int c, int r) {
+        return cell == start ? from : (cell == goal ? to : grid.centre(c, r));
+    };
     cost[start] = 0;
     open.emplace(guess(sc, sr), static_cast<int>(start));
     while (!open.empty()) {
@@ -258,13 +371,21 @@ std::vector<Vector2> find_path(const Tilemap &map, Vector2 from, Vector2 to,
                     continue;
                 }
                 const std::size_t next = grid.at(nc, nr);
-                const float step = diagonal ? slant : (dc != 0 ? wide : tall);
+                const float step = diagonal ? slant(across(c, nc), down(r, nr))
+                                            : across(c, nc) + down(r, nr);
                 const float through = cost[here] + step;
-                if (through < cost[next]) {
-                    cost[next] = through;
-                    came[next] = here_int;
-                    open.emplace(through + guess(nc, nr), static_cast<int>(next));
+                if (!(through < cost[next])) continue;
+                // Two open middles say nothing of a wall that stands across the
+                // lines, between them.
+                if (!solids.whole &&
+                    tilemap::detail::solid_near(
+                        data, place(here, c, r), place(next, nc, nr),
+                        here == start || next == goal ? 0.0f : options.clearance)) {
+                    continue;
                 }
+                cost[next] = through;
+                came[next] = here_int;
+                open.emplace(through + guess(nc, nr), static_cast<int>(next));
             }
         }
     }
@@ -392,7 +513,13 @@ void Pathfind::_update(Object &self, float delta) {
         return;
     }
     ours.since += seconds;
-    if (ours.arrived && same_place(*where, ours.aimed)) {
+    // It is there, or there is no way there from here, and it stays -- until
+    // something moves it, which is a new place to look for a way from. No more
+    // often than it looks while it walks: a crowd at one goal pushes itself about.
+    const bool settled = ours.arrived && same_place(*where, ours.aimed);
+    const bool moved = length_of(minus(self.position, ours.rested)) > NEAR_ENOUGH &&
+        ours.since >= repath_every;
+    if (settled && !moved) {
         self.velocity = Vector2{};
         return;
     }
@@ -409,27 +536,41 @@ void Pathfind::_update(Object &self, float delta) {
         ours.next = 0;
         ours.since = 0;
         ours.aimed = *where;
+        ours.left = std::numeric_limits<float>::infinity();
         ours.arrived = ours.path.empty();
         if (ours.arrived) {
+            ours.rested = self.position;
             self.velocity = Vector2{};
             return;
         }
     }
-    const float reach = std::max(2.0f, speed * seconds);
-    while (static_cast<std::size_t>(ours.next) < ours.path.size() &&
-           length_of(minus(ours.path[static_cast<std::size_t>(ours.next)],
-                           self.position)) <= reach) {
-        ++ours.next;
-    }
-    if (static_cast<std::size_t>(ours.next) >= ours.path.size()) {
-        ours.arrived = true;
-        self.velocity = Vector2{};
-        return;
+    // A cell on the way is behind it once it is a step off. The goal is not: it
+    // goes there.
+    const float reach = std::max(NEAR_ENOUGH, speed * seconds);
+    const auto ahead = [&] {
+        return minus(ours.path[static_cast<std::size_t>(ours.next)], self.position);
+    };
+    const int last = static_cast<int>(ours.path.size()) - 1;
+    while (ours.next < last && length_of(ahead()) <= reach) ++ours.next;
+    const Vector2 to = ahead();
+    float pace = speed;
+    if (ours.next == last) {
+        // On it, or as near as whatever stands there lets it: it got no nearer.
+        const float left = length_of(to);
+        const bool stopped = left <= NEAR_ENOUGH && left >= ours.left;
+        if (left <= ON_IT || stopped) {
+            ++ours.next;
+            ours.arrived = true;
+            ours.rested = self.position;
+            self.velocity = Vector2{};
+            return;
+        }
+        ours.left = seconds > 0 ? left : std::numeric_limits<float>::infinity();
+        // The last step is as long as what is left of the way.
+        if (seconds > 0) pace = std::min(speed, left / seconds);
     }
     ours.arrived = false;
-    const Vector2 to =
-        minus(ours.path[static_cast<std::size_t>(ours.next)], self.position);
-    put(self.velocity, times(normalised(to), speed), "Pathfind");
+    put(self.velocity, times(normalised(to), pace), "Pathfind");
 }
 
 // ---------------------------------------------------------------------------
@@ -457,20 +598,35 @@ bool can_see(const Chase &chase, const Object &self, const Object &target,
     return true;
 }
 
+// Where a chaser is going, and how: no nearer to it than `stop`.
+struct Heading {
+    Vector2 where{};
+    Handle<Object> follow; // who is there, when it is seen
+    float speed = 0;
+    float stop = 0;
+};
+
 // Steers the Pathfind on `self`, if it has one, or the velocity straight.
-void head_for(Object &self, Vector2 where, float speed, const Handle<Object> &follow) {
+void head_for(Object &self, const Heading &to, float seconds) {
     if (const Ref<Pathfind> path = self.get<Pathfind>()) {
-        path->speed = speed;
-        path->target = follow;
-        path->goal = where;
+        path->speed = to.speed;
+        path->target = to.follow;
+        path->goal = to.where;
         return;
     }
-    const Vector2 to = minus(where, self.position);
-    if (length_of(to) <= 1) {
+    const Vector2 way = minus(to.where, self.position);
+    const float stop = std::max(to.stop, 0.0f);
+    const float distance = length_of(way);
+    if (distance <= std::max(stop + ON_IT, 1.0f)) {
         self.velocity = Vector2{};
         return;
     }
-    put(self.velocity, times(normalised(to), speed), "Chase");
+    // As Follow: it asks for no more than takes it there this frame. At full
+    // speed the last step went past, and the next one back past it again, for
+    // good, with every frame longer than the way across.
+    const float pace =
+        seconds > 0 ? std::min(to.speed, (distance - stop) / seconds) : to.speed;
+    put(self.velocity, times(normalised(way), pace), "Chase");
 }
 
 void stand(Object &self) {
@@ -542,22 +698,26 @@ void Chase::_update(Object &self, float delta) {
     if (ours.chasing) {
         const Vector2 where = ours.sees ? seen->position : ours.last_seen;
         const float d = length_of(minus(where, self.position));
-        if (d <= stop_distance || (!ours.sees && d <= 2)) {
+        if (d <= stop_distance || (!ours.sees && d <= NEAR_ENOUGH)) {
             stand(self);
             return;
         }
-        head_for(self, where, speed, ours.sees ? target : Handle<Object>{});
+        head_for(self,
+                 Heading{ .where = where,
+                          .follow = ours.sees ? target : Handle<Object>{},
+                          .speed = speed,
+                          .stop = ours.sees ? stop_distance : 0 },
+                 seconds);
         return;
     }
     if (ours.going_home) {
-        const float d = length_of(minus(ours.home, self.position));
-        if (d <= std::max(2.0f, speed * seconds)) {
+        if (length_of(minus(ours.home, self.position)) <= NEAR_ENOUGH) {
             stand(self);
             ours.going_home = false;
             self.enable<Patrol>(true);
             return;
         }
-        head_for(self, ours.home, speed, Handle<Object>{});
+        head_for(self, Heading{ .where = ours.home, .speed = speed }, seconds);
     }
 }
 
@@ -581,11 +741,33 @@ void say_no_state(std::string_view name) {
                           static_cast<int>(name.size()), name.data());
 }
 
-void enter(StateMachine &machine, Object &self, int index) {
+// Whether this machine is the one `self` has.
+bool is_on(const Object &self, StateMachine &machine) {
+    return self.get<StateMachine>() == Ref<StateMachine>(machine);
+}
+
+// Whether there is still a machine to go on with after one of the game's calls:
+// it may have destroyed the object, or taken the machine off it.
+class Going {
+public:
+    Going(const Object &self, StateMachine &machine) : _attached(is_on(self, machine)) {}
+    [[nodiscard]] bool on(const Object &self, StateMachine &machine) const {
+        return self.alive() && (!_attached || is_on(self, machine));
+    }
+
+private:
+    bool _attached; // or it is run by hand, and there is only the object to ask
+};
+
+// Out of the state it is in and into another. False when that was the end of it.
+bool enter(StateMachine &machine, Object &self, int index, const Going &going) {
     const auto at = static_cast<std::size_t>(index);
     if (machine.ours.current >= 0 &&
         static_cast<std::size_t>(machine.ours.current) < machine.states.size()) {
         machine.states[static_cast<std::size_t>(machine.ours.current)].on_exit(self);
+        // What the next one does as it begins -- a sound, a spawn -- is not done
+        // for an object that is gone.
+        if (!going.on(self, machine) || at >= machine.states.size()) return false;
     }
     machine.ours.current = index;
     machine.ours.seconds = 0;
@@ -599,6 +781,7 @@ void enter(StateMachine &machine, Object &self, int index) {
         }
     }
     machine.states[at].on_enter(self);
+    return going.on(self, machine);
 }
 
 } // namespace
@@ -612,41 +795,46 @@ std::string_view StateMachine::state() const {
 void StateMachine::_update(Object &self, float delta) {
     const float seconds = seconds_of(delta);
     if (states.empty()) return;
+    const Going going(self, *this);
+    // What go() was asked for up to now. What a call below asks for is the next
+    // update's, whichever call it is: the first state's on_enter had its own
+    // taken back out from under it before it had been the state of any frame.
+    const std::string wanted = std::exchange(ours.pending, std::string());
     if (ours.current < 0 || static_cast<std::size_t>(ours.current) >= states.size()) {
         int first = initial.empty() ? 0 : state_index(*this, initial);
         if (first < 0) {
             say_no_state(initial);
             first = 0;
         }
-        enter(*this, self, first);
-        if (!self.alive()) return;
+        if (!enter(*this, self, first, going)) return;
     }
-    if (!ours.pending.empty()) {
-        const std::string wanted = std::move(ours.pending);
-        ours.pending.clear();
+    if (!wanted.empty()) {
         const int index = state_index(*this, wanted);
         if (index < 0) {
             say_no_state(wanted);
-        } else {
-            enter(*this, self, index);
-            if (!self.alive()) return;
+        } else if (!enter(*this, self, index, going)) {
+            return;
         }
     }
-    for (const Transition &move : transitions) {
-        if (!move.from.empty() && move.from != state()) continue;
-        if (move.to == state()) continue;
-        if (!move.when(self)) continue;
-        const int index = state_index(*this, move.to);
+    // By index, and asked for again after `when`, which is the game's code as well
+    // and may write to this very list.
+    for (std::size_t i = 0; i < transitions.size(); ++i) {
+        if (!transitions[i].from.empty() && transitions[i].from != state()) continue;
+        if (transitions[i].to == state()) continue;
+        const bool moves = transitions[i].when(self);
+        if (!going.on(self, *this)) return;
+        if (!moves || i >= transitions.size()) continue;
+        const int index = state_index(*this, transitions[i].to);
         if (index < 0) {
-            say_no_state(move.to);
+            say_no_state(transitions[i].to);
             continue;
         }
-        enter(*this, self, index);
-        if (!self.alive()) return;
+        if (!enter(*this, self, index, going)) return;
         break;
     }
     ours.seconds += seconds;
-    states[static_cast<std::size_t>(ours.current)].on_update(self, seconds);
+    if (static_cast<std::size_t>(ours.current) < states.size())
+        states[static_cast<std::size_t>(ours.current)].on_update(self, seconds);
 }
 
 } // namespace behavior

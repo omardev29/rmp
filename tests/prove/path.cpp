@@ -9,7 +9,7 @@ bool rmp::behavior::detail::finite(Vector2 v) {
 
 // PROVES src/rmp/behavior/behaviors_ai.cpp: cell_of, inside
 // WITH TEXT 4 ITEMS 2 UNWIND 6
-// BREAKS src/rmp/behavior/behaviors_ai.cpp: `if (fc < 0 || fr < 0 || fc >= static_cast<float>(columns) ||` -> `if (fc < 0 || fr < 0 || fc > static_cast<float>(columns) ||`
+// BREAKS src/rmp/behavior/behaviors_ai.cpp: `if (fc < 0 || fr < 0 || fc >= static_cast<double>(columns) ||` -> `if (fc < 0 || fr < 0 || fc > static_cast<double>(columns) ||`
 // BREAKS src/rmp/behavior/behaviors_ai.cpp: `if (!finite(p)) return false;` -> ``
 void prove_a_place_is_in_a_cell_of_the_grid_or_in_none() {
     rmp::Grid grid;
@@ -17,7 +17,9 @@ void prove_a_place_is_in_a_cell_of_the_grid_or_in_none() {
     grid.rows = any_of(1, 1 << 20);
     grid.bounds = Rectangle{ any<float>(), any<float>(), any<float>(), any<float>() };
     grid.cell = Vector2{ any<float>(), any<float>() };
+    grid.corner = Vector2{ any<float>(), any<float>() };
     RMP_GIVEN(std::isfinite(grid.bounds.x) && std::isfinite(grid.bounds.y) &&
+              std::isfinite(grid.corner.x) && std::isfinite(grid.corner.y) &&
               grid.cell.x > 0 && grid.cell.y > 0);
     RMP_GIVEN(std::isfinite(grid.cell.x) && std::isfinite(grid.cell.y));
     int c = -1;

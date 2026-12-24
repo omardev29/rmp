@@ -53,6 +53,7 @@
 #include "../../src/rmp/scene/object_internal.h"
 #include "../../src/rmp/tilemap/tilemap_internal.h"
 
+#include <rmp/behavior.h>
 #include <rmp/object.h>
 #include <rmp/scene.h>
 #include <rmp/tilemap.h>
@@ -70,6 +71,7 @@
 #include <memory>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -265,6 +267,145 @@ bool same(Rectangle a, Rectangle b) {
     return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
 }
 
+// How far a box has to go one way to be in nothing solid, a quarter of a pixel at a
+// time: everything it asks about is on one, so nothing nearer is missed. Less than 0
+// when it is not within `reach`.
+float quarters_out(const Grid &grid, Rectangle box, int x, int y, float reach) {
+    for (int quarters = 0; static_cast<float>(quarters) <= reach * 4; ++quarters) {
+        const float gone = static_cast<float>(quarters) / 4;
+        const Rectangle at{ box.x + static_cast<float>(x) * gone,
+                            box.y + static_cast<float>(y) * gone, box.width, box.height };
+        if (!model_solid_in(grid, at)) return gone;
+    }
+    return -1;
+}
+
+// Whether the inside of any solid cell is on the way from `a` to `b` moved to one
+// side of itself -- by less than anything on a quarter of a pixel can be from the
+// line without being on it, so what it only grazes is on one side of it or the other.
+// All of the way but a hair at each end: a wall whose corner one of them stands on is
+// behind them, and not between them.
+bool walled(const Grid &grid, Vector2 a, Vector2 b, double side) {
+    constexpr double END = 1e-4;
+    const double dx = static_cast<double>(b.x) - a.x;
+    const double dy = static_cast<double>(b.y) - a.y;
+    const double length = std::hypot(dx, dy);
+    const double side_of_a_hair = std::fabs(side) / 10;
+    const double from_x = a.x - (dy / length * side);
+    const double from_y = a.y + (dx / length * side);
+    for (const GridLayer &layer : grid.layers) {
+        for (int row = 0; row < layer.height; ++row) {
+            for (int column = 0; column < layer.width; ++column) {
+                if (!rmp::test::maps::solid_cell(layer, column, row)) continue;
+                const double left = static_cast<double>(grid.origin_x) + layer.offset_x +
+                    (static_cast<double>(column) * layer.cell_w);
+                const double top = static_cast<double>(grid.origin_y) + layer.offset_y +
+                    (static_cast<double>(row) * layer.cell_h);
+                double in = END / length;
+                double out = 1 - in;
+                const auto clip = [&](double from, double go, double low, double high) {
+                    if (go == 0) return from > low && from < high;
+                    in = std::max(in, std::min((low - from) / go, (high - from) / go));
+                    out = std::min(out, std::max((low - from) / go, (high - from) / go));
+                    return true;
+                };
+                if (clip(from_x, dx, left, left + layer.cell_w) &&
+                    clip(from_y, dy, top, top + layer.cell_h) &&
+                    (out - in) * length > side_of_a_hair) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// The cells one layer's lines make of a map, each of them what the map's edge leaves of
+// it, and the middle of that: the places a walk goes by.
+struct Middles {
+    std::vector<double> x;
+    std::vector<double> y;
+    int first_column = 0;
+    int first_row = 0;
+};
+
+Middles middles_of(const Grid &grid, Rectangle bounds) {
+    const GridLayer &layer = grid.layers[0];
+    const auto along = [](double base, double cell, double low, double high,
+                          std::vector<double> &out) {
+        const double first = std::floor((low - base) / cell);
+        for (int k = 0; base + ((first + k) * cell) < high; ++k) {
+            const double i = first + k;
+            out.push_back((std::max(base + (i * cell), low) +
+                           std::min(base + ((i + 1) * cell), high)) /
+                          2);
+        }
+        return static_cast<int>(first);
+    };
+    Middles out;
+    out.first_column = along(static_cast<double>(grid.origin_x) + layer.offset_x,
+                             layer.cell_w, bounds.x, bounds.x + bounds.width, out.x);
+    out.first_row = along(static_cast<double>(grid.origin_y) + layer.offset_y,
+                          layer.cell_h, bounds.y, bounds.y + bounds.height, out.y);
+    return out;
+}
+
+// The shortest way from a cell to another by those middles: Dijkstra's, which guesses
+// nothing. Infinity when there is none.
+double shortest(const Grid &grid, const Middles &middles, std::pair<int, int> from,
+                std::pair<int, int> to, bool diagonal) {
+    const int wide = static_cast<int>(middles.x.size());
+    const int tall = static_cast<int>(middles.y.size());
+    const auto wall = [&](int c, int r) {
+        return c < 0 || r < 0 || c >= wide || r >= tall ||
+            rmp::test::maps::solid_cell(grid.layers[0], middles.first_column + c,
+                                        middles.first_row + r);
+    };
+    if (wall(from.first, from.second) || wall(to.first, to.second))
+        return std::numeric_limits<double>::infinity();
+    std::vector<double> cost(static_cast<std::size_t>(wide) *
+                                 static_cast<std::size_t>(tall),
+                             std::numeric_limits<double>::infinity());
+    const auto at = [&](int c, int r) -> double & {
+        return cost[(static_cast<std::size_t>(r) * static_cast<std::size_t>(wide)) +
+                    static_cast<std::size_t>(c)];
+    };
+    std::set<std::pair<double, std::pair<int, int>>> open{ { 0.0, from } };
+    at(from.first, from.second) = 0;
+    while (!open.empty()) {
+        const auto [d, here] = *open.begin();
+        open.erase(open.begin());
+        const auto [c, r] = here;
+        if (d > at(c, r)) continue;
+        for (int dr = -1; dr <= 1; ++dr) {
+            for (int dc = -1; dc <= 1; ++dc) {
+                const bool slanted = dc != 0 && dr != 0;
+                if ((dc == 0 && dr == 0) || (slanted && !diagonal) ||
+                    wall(c + dc, r + dr))
+                    continue;
+                if (slanted && (wall(c + dc, r) || wall(c, r + dr))) continue;
+                const auto apart = [](const std::vector<double> &all, const int one,
+                                      const int other) {
+                    return all[static_cast<std::size_t>(one)] -
+                        all[static_cast<std::size_t>(other)];
+                };
+                const double step =
+                    std::hypot(apart(middles.x, c + dc, c), apart(middles.y, r + dr, r));
+                if (d + step >= at(c + dc, r + dr)) continue;
+                at(c + dc, r + dr) = d + step;
+                open.insert({ d + step, { c + dc, r + dr } });
+            }
+        }
+    }
+    return at(to.first, to.second);
+}
+
+bool crossed(const Grid &grid, Vector2 a, Vector2 b) {
+    constexpr double HAIR = 1e-8;
+    if (a.x == b.x && a.y == b.y) return false;
+    return walled(grid, a, b, HAIR) && walled(grid, a, b, -HAIR);
+}
+
 // The empty map's answers.
 void assert_empty(const rmp::Tilemap &map) {
     RC_ASSERT(!map.valid());
@@ -387,6 +528,201 @@ TEST_SUITE("property: tilemap") {
                 RC_PRE(inside(inner, outer.r));
                 const rmp::Tilemap map = rmp::test::maps::to_map(grid);
                 if (map.solid_in(inner)) RC_ASSERT(map.solid_in(outer.r));
+            });
+    }
+
+    TEST_CASE("the way out of what is solid is the shortest there is") {
+        rmp::test::check(
+            "way_out is the nearest free place up, left, right or down, or none", [] {
+                const Grid grid = *rmp::test::maps::nice_grid();
+                const Box box = *rmp::test::maps::touching_box(grid);
+                RC_PRE(box.r.width > 0 && box.r.height > 0);
+                const rmp::Tilemap map = rmp::test::maps::to_map(grid);
+                constexpr float REACH = 96;
+                const auto way = rmp::tilemap::detail::way_out(
+                    *rmp::tilemap::detail::Access::data(map), box.r, REACH);
+                float best = -1;
+                int x = 0;
+                int y = 0;
+                for (const auto &[dx, dy] : { std::pair{ 0, -1 }, std::pair{ -1, 0 },
+                                              std::pair{ 1, 0 }, std::pair{ 0, 1 } }) {
+                    const float out = quarters_out(grid, box.r, dx, dy, REACH);
+                    if (out < 0 || (best >= 0 && out >= best)) continue;
+                    best = out;
+                    x = dx;
+                    y = dy;
+                }
+                if (best < 0) {
+                    // Just past the reach it may still have looked.
+                    RC_ASSERT(!way || way->distance > REACH);
+                    return;
+                }
+                RC_ASSERT(way.has_value());
+                RC_ASSERT(std::fabs(way->distance - best) < 1e-6);
+                RC_ASSERT(way->x == x);
+                RC_ASSERT(way->y == y);
+            });
+    }
+
+    TEST_CASE(
+        "what is between two places is in the way, and what is beside them is not") {
+        rmp::test::check(
+            "crosses_solid is the inside of a cell on both sides of the line", [] {
+                const Grid grid = *rmp::test::maps::nice_grid();
+                const rmp::Tilemap map = rmp::test::maps::to_map(grid);
+                const rmp::tilemap::detail::MapData &data =
+                    *rmp::tilemap::detail::Access::data(map);
+                const Vector2 a = (*rmp::test::maps::cell_point(grid)).p;
+                Vector2 b = (*rmp::test::maps::cell_point(grid)).p;
+                // As often as not along a line of the grid, or down its diagonals.
+                switch (*rc::gen::inRange(0, 6)) {
+                    case 0:
+                        b.x = a.x;
+                        break;
+                    case 1:
+                        b.y = a.y;
+                        break;
+                    case 2:
+                        b.y = a.y + (b.x - a.x);
+                        break;
+                    default:
+                        break;
+                }
+                const bool there = rmp::tilemap::detail::crosses_solid(data, a, b);
+                RC_ASSERT(there == crossed(grid, a, b));
+                RC_ASSERT(there == rmp::tilemap::detail::crosses_solid(data, b, a));
+                // Keeping a distance from it is more to ask.
+                const float keep = std::fabs(*rmp::test::maps::detail::quarter(12));
+                if (there) RC_ASSERT(rmp::tilemap::detail::solid_near(data, a, b, keep));
+                if (!rmp::tilemap::detail::solid_near(data, a, b, keep + 1))
+                    RC_ASSERT(!rmp::tilemap::detail::solid_near(data, a, b, keep));
+            });
+        rmp::test::check("solid_near is a solid cell nearer than that", [] {
+            const Grid grid = *rmp::test::maps::nice_grid();
+            const rmp::Tilemap map = rmp::test::maps::to_map(grid);
+            const Vector2 a = (*rmp::test::maps::cell_point(grid)).p;
+            const Vector2 b = (*rmp::test::maps::cell_point(grid)).p;
+            const float keep = 0.25f + std::fabs(*rmp::test::maps::detail::quarter(24));
+            // Looked at from along the line, a sixteenth of its length at a time: as
+            // near as the nearest of them, and no nearer than half a step less.
+            double nearest = std::numeric_limits<double>::infinity();
+            const double length = std::hypot(static_cast<double>(b.x) - a.x,
+                                             static_cast<double>(b.y) - a.y);
+            constexpr int STEPS = 256;
+            for (int i = 0; i <= STEPS; ++i) {
+                const double t = static_cast<double>(i) / STEPS;
+                const double x = a.x + ((static_cast<double>(b.x) - a.x) * t);
+                const double y = a.y + ((static_cast<double>(b.y) - a.y) * t);
+                for (const GridLayer &layer : grid.layers) {
+                    for (int row = 0; row < layer.height; ++row) {
+                        for (int column = 0; column < layer.width; ++column) {
+                            if (!rmp::test::maps::solid_cell(layer, column, row))
+                                continue;
+                            const double left = static_cast<double>(grid.origin_x) +
+                                layer.offset_x +
+                                (static_cast<double>(column) * layer.cell_w);
+                            const double top = static_cast<double>(grid.origin_y) +
+                                layer.offset_y +
+                                (static_cast<double>(row) * layer.cell_h);
+                            nearest = std::min(
+                                nearest,
+                                std::hypot(
+                                    std::max({ left - x, 0.0, x - left - layer.cell_w }),
+                                    std::max({ top - y, 0.0, y - top - layer.cell_h })));
+                        }
+                    }
+                }
+            }
+            const double slack = (length / STEPS / 2) + 1e-6;
+            const bool near = rmp::tilemap::detail::solid_near(
+                *rmp::tilemap::detail::Access::data(map), a, b, keep);
+            if (nearest < keep) RC_ASSERT(near);
+            if (nearest - slack >= keep) RC_ASSERT(!near);
+        });
+    }
+
+    TEST_CASE("a path goes through nothing, whatever grids the walls are on") {
+        rmp::test::check(
+            "find_path over shifted layers of any cells: every step clear, both ways",
+            [] {
+                Grid grid = *rmp::test::maps::nice_grid();
+                // Room to walk in: fewer walls than one cell in two.
+                for (GridLayer &layer : grid.layers) {
+                    for (auto &&cell : layer.solid)
+                        cell = cell && *rc::gen::inRange(0, 3) == 0;
+                }
+                const rmp::Tilemap map = rmp::test::maps::to_map(grid);
+                const Rectangle bounds = map.bounds();
+                const auto place = [&bounds] {
+                    return Vector2{
+                        bounds.x + static_cast<float>(*rc::gen::inRange(0, 256)) / 4,
+                        bounds.y + static_cast<float>(*rc::gen::inRange(0, 256)) / 4
+                    };
+                };
+                const Vector2 from = place();
+                const Vector2 to = place();
+                const rmp::PathOptions options{ .diagonal = *rc::gen::arbitrary<bool>() };
+                const std::vector<Vector2> path = rmp::find_path(map, from, to, options);
+                const std::vector<Vector2> back = rmp::find_path(map, to, from, options);
+                RC_ASSERT(path.empty() == back.empty());
+                const bool open = !map.solid_at(from) && !map.solid_at(to);
+                if (!open) RC_ASSERT(path.empty());
+                if (path.empty()) return;
+                RC_ASSERT(path.back().x == to.x);
+                RC_ASSERT(path.back().y == to.y);
+                Vector2 was = from;
+                for (const Vector2 p : path) {
+                    RC_ASSERT(!crossed(grid, was, p));
+                    was = p;
+                }
+            });
+    }
+
+    TEST_CASE("a path is the shortest, over cells the map's edge cuts too") {
+        rmp::test::check(
+            "find_path over one layer, wherever its lines are, is as short as Dijkstra's",
+            [] {
+                Grid grid = *rmp::test::maps::nice_grid();
+                grid.layers.resize(1);
+                GridLayer &layer = grid.layers[0];
+                // Big enough to be a few cells of the map's 64 by 64, and no more.
+                layer.cell_w = *rc::gen::element(7, 10, 12, 16, 20, 24);
+                layer.cell_h = *rc::gen::element(7, 10, 12, 16, 20, 24);
+                layer.offset_x = *rmp::test::maps::detail::quarter(24);
+                layer.offset_y = *rmp::test::maps::detail::quarter(24);
+                for (auto &&cell : layer.solid)
+                    cell = cell && *rc::gen::inRange(0, 2) == 0;
+                RC_PRE(std::ranges::find(layer.solid, true) != layer.solid.end());
+                const rmp::Tilemap map = rmp::test::maps::to_map(grid);
+                const Middles middles = middles_of(grid, map.bounds());
+                const auto any_cell = [&middles] {
+                    return std::pair{
+                        *rc::gen::inRange(0, static_cast<int>(middles.x.size())),
+                        *rc::gen::inRange(0, static_cast<int>(middles.y.size()))
+                    };
+                };
+                const auto place = [&middles](std::pair<int, int> cell) {
+                    return Vector2{
+                        static_cast<float>(
+                            middles.x[static_cast<std::size_t>(cell.first)]),
+                        static_cast<float>(
+                            middles.y[static_cast<std::size_t>(cell.second)])
+                    };
+                };
+                const auto from = any_cell();
+                const auto to = any_cell();
+                const bool diagonal = *rc::gen::arbitrary<bool>();
+                const double best = shortest(grid, middles, from, to, diagonal);
+                const std::vector<Vector2> path =
+                    rmp::find_path(map, place(from), place(to), { .diagonal = diagonal });
+                RC_ASSERT(path.empty() == !std::isfinite(best));
+                double length = 0;
+                Vector2 was = place(from);
+                for (const Vector2 p : path) {
+                    length += std::hypot(p.x - was.x, p.y - was.y);
+                    was = p;
+                }
+                if (!path.empty()) RC_ASSERT(std::fabs(length - best) < 1e-2);
             });
     }
 

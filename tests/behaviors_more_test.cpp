@@ -429,6 +429,72 @@ TEST_CASE_FIXTURE(Fixture, "Area: an object destroyed inside leaves with nothing
     CHECK(zone.get<Area>()->overlapping().empty());
 }
 
+TEST_CASE_FIXTURE(Fixture, "Area: a disc holds what is in the disc, not in its box") {
+    // Issue #148. The box around a disc of 10 has corners 14 away: a coin there was
+    // wholly inside an area it only just touched.
+    for (const float x : { -1.0f, 1.0f }) {
+        for (const float y : { -1.0f, 1.0f }) {
+            for (const bool round : { true, false }) {
+                CAPTURE(x);
+                CAPTURE(y);
+                CAPTURE(round);
+                World world;
+                rmp::Object &zone = world.spawn({ .shape = rmp::circle(10) });
+                int inside = 0;
+                int outside = 0;
+                zone.add<Area>(
+                    { .on_inside = [&](rmp::Object &, rmp::Object &) { ++inside; },
+                      .on_outside = [&](rmp::Object &, rmp::Object &) { ++outside; } });
+                rmp::Object &coin = world.spawn(
+                    { .position = { x * 7, y * 7 },
+                      .shape = round ? rmp::circle(1) : rmp::rect({ 2, 2 }) });
+                frame(world);
+                CHECK(zone.get<Area>()->contains(coin));
+                CHECK(inside == 0); // 9.9 out, and it is 1 wide
+                coin.position = { x * 6, y * 6 };
+                frame(world);
+                CHECK(inside == 1); // 8.5 and 1
+                coin.position = { x * 6.5f, y * 6.5f }; // 9.2: the disc's edge is in it
+                frame(world);
+                CHECK(outside == 1);
+                // As big as it goes, in the middle.
+                coin.position = { 0, 0 };
+                coin.shape = round ? rmp::circle(10) : rmp::rect({ 14, 14 });
+                frame(world);
+                CHECK(inside == 2);
+                coin.shape = round ? rmp::circle(10.1f) : rmp::rect({ 14.2f, 14.2f });
+                frame(world);
+                CHECK(outside == 2);
+            }
+        }
+    }
+    // A disc in a box is its box's, as it was; and so is what is scaled, or beside
+    // its object.
+    World world;
+    rmp::Object &zone = box(world, { 0, 0 }, { 20, 20 });
+    int inside = 0;
+    zone.add<Area>({ .on_inside = [&](rmp::Object &, rmp::Object &) { ++inside; } });
+    rmp::Object &ball = world.spawn({ .position = { 9, 9 }, .shape = rmp::circle(1) });
+    frame(world);
+    CHECK(inside == 1);
+    ball.destroy();
+    zone.shape = rmp::circle(5);
+    zone.shape.offset = { 100, 0 };
+    zone.scale = { 2, 2 };
+    const Rectangle at = zone.world_collider();
+    const Vector2 middle{ at.x + at.width / 2, at.y + at.height / 2 };
+    rmp::Object &dot = world.spawn(
+        { .position = { middle.x + 6, middle.y + 6 }, .shape = rmp::circle(1) });
+    frame(world);
+    CHECK(inside == 2);
+    dot.position = { middle.x + 7, middle.y + 7 };
+    frame(world);
+    CHECK(inside == 2);
+    dot.position = { middle.x + 6, middle.y - 6 };
+    frame(world);
+    CHECK(inside == 3);
+}
+
 TEST_CASE_FIXTURE(Fixture, "Area: it sees only what its object collides with") {
     World world;
     rmp::Object &zone = box(world, { 0, 0 }, { 100, 100 });
@@ -465,6 +531,74 @@ TEST_CASE_FIXTURE(
     frame(world); // invulnerable: nothing lands, nothing is said
     CHECK(player.get<Health>()->hp == 8);
     CHECK(hit == 1);
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "Hitbox: a bullet that dies of its hit has decided what it cost") {
+    // Issue #131. The bullet was gone when the Health was asked, and with it its
+    // Hitbox: `hurt_by` charged the touch again -- or not, by who was spawned first.
+    for (const bool bullet_first : { true, false }) {
+        for (const float invulnerable : { 0.0f, 1.0f }) {
+            CAPTURE(bullet_first);
+            CAPTURE(invulnerable);
+            World world;
+            const auto shoot = [&] {
+                rmp::Object &bullet = box(world, { 0, 0 }, { 4, 4 });
+                bullet.collision_layer = 4;
+                bullet.add<Hitbox>({ .damage = 2, .destroy_on_hit = true });
+                bullet.add<Projectile>({ .speed = 0 });
+            };
+            if (bullet_first) shoot();
+            rmp::Object &player = box(world, { 2, 0 }, { 10, 10 });
+            const auto &health = player.add<Health>({ .hp = 10,
+                                                      .invulnerable_for = invulnerable,
+                                                      .hurt_by = 4,
+                                                      .damage_on_hit = 5 });
+            if (!bullet_first) shoot();
+            frame(world);
+            CHECK(health.hp == 8);
+            CHECK(world.object_count() == 1);
+        }
+    }
+    // One that never had a Hitbox is contact, and it costs what contact costs --
+    // dead of it or not.
+    for (const bool bullet_first : { true, false }) {
+        CAPTURE(bullet_first);
+        World world;
+        const auto shoot = [&] {
+            rmp::Object &bullet = box(world, { 0, 0 }, { 4, 4 });
+            bullet.collision_layer = 4;
+            bullet.add<Projectile>({ .speed = 0 });
+        };
+        if (bullet_first) shoot();
+        rmp::Object &player = box(world, { 2, 0 }, { 10, 10 });
+        const auto &health = player.add<Health>(
+            { .hp = 10, .invulnerable_for = 0, .hurt_by = 4, .damage_on_hit = 5 });
+        if (!bullet_first) shoot();
+        frame(world);
+        CHECK(health.hp == 5);
+    }
+    // And with somebody else in between: the one bullet over two of them.
+    for (const bool bullet_first : { true, false }) {
+        CAPTURE(bullet_first);
+        World world;
+        const auto shoot = [&] {
+            rmp::Object &bullet = box(world, { 0, 0 }, { 4, 4 });
+            bullet.collision_layer = 4;
+            bullet.add<Hitbox>({ .damage = 2, .destroy_on_hit = true });
+        };
+        if (bullet_first) shoot();
+        rmp::Object &one = box(world, { 2, 0 }, { 10, 10 });
+        one.collision_mask = 4;
+        one.add<Health>({ .hp = 10, .invulnerable_for = 0, .hurt_by = 4 });
+        rmp::Object &two = box(world, { -2, 0 }, { 10, 10 });
+        two.collision_mask = 4;
+        two.add<Health>({ .hp = 10, .invulnerable_for = 0, .hurt_by = 4 });
+        if (!bullet_first) shoot();
+        frame(world);
+        // One of the two, whichever it met first, and nothing for the other.
+        CHECK(one.get<Health>()->hp + two.get<Health>()->hp == 18);
+    }
 }
 
 TEST_CASE_FIXTURE(Fixture,
@@ -1010,6 +1144,46 @@ TEST_CASE_FIXTURE(Fixture, "Draggable: rejected, it flies back where it was pick
     CHECK(gem.position.x == doctest::Approx(0));
 }
 
+TEST_CASE_FIXTURE(Fixture, "Draggable: a round place takes what is let go of in it") {
+    // Issue #148 again: dropped in the corner of the box around it, beside the disc.
+    World world;
+    rmp::Object &slot = world.spawn({ .shape = rmp::circle(10) });
+    slot.add<Area>();
+    rmp::Object &gem = world.spawn({ .position = { 9, 9 }, .shape = rmp::circle(4) });
+    std::vector<std::string> said;
+    gem.add<Draggable>(
+        { .on_drop = [&](rmp::Object &, rmp::Object &) { said.emplace_back("drop"); },
+          .on_reject = [&](rmp::Object &) { said.emplace_back("reject"); } });
+    frame(world);
+    REQUIRE(slot.get<Area>()->contains(gem)); // it touches it
+    gem.get<Draggable>()->drop(gem);
+    CHECK(said == std::vector<std::string>{ "reject" });
+    gem.position = { 7, 7 };
+    frame(world);
+    gem.get<Draggable>()->drop(gem);
+    CHECK(said == std::vector<std::string>{ "reject", "drop" });
+    CHECK(gem.position.x == doctest::Approx(0));
+}
+
+TEST_CASE_FIXTURE(Fixture, "Draggable: what it tells may be the end of it") {
+    // Let go of by hand, nobody holds it while the game's code runs.
+    World world;
+    rmp::Object &gem = world.spawn({ .shape = rmp::circle(4) });
+    gem.add<Draggable>({ .on_reject = [](rmp::Object &self) { self.destroy(); } });
+    gem.get<Draggable>()->drop(gem);
+    CHECK_FALSE(gem.alive());
+    rmp::Object &slot = world.spawn({ .shape = rmp::circle(10) });
+    slot.add<Area>();
+    rmp::Object &other = world.spawn({ .shape = rmp::circle(4) });
+    other.add<Draggable>(
+        { .on_drop = [](rmp::Object &self, rmp::Object &) { self.destroy(); } });
+    frame(world);
+    other.get<Draggable>()->drop(other);
+    CHECK_FALSE(other.alive());
+    frame(world);
+    CHECK(world.object_count() == 1);
+}
+
 TEST_CASE_FIXTURE(Fixture, "Draggable: snapped, bounded, and thrown") {
     World world;
     rmp::Object &tile = box(world, { 0, 0 }, { 10, 10 });
@@ -1205,6 +1379,368 @@ TEST_CASE_FIXTURE(Fixture, "find_path: the ends, no way, and clearance") {
               .empty());
 }
 
+namespace {
+
+// An LDtk level of one IntGrid layer, '#' a solid cell: the layer's cells of `grid`
+// units, the layer moved by `offset`, and the level as wide and as high as it says.
+struct Ldtk {
+    std::vector<std::string> rows;
+    int width = 0; // 0 = its cells
+    int height = 0;
+    int offset_x = 0;
+    int offset_y = 0;
+    int grid = 16;
+    std::vector<Ldtk> over; // more layers of walls, each with its own cells
+};
+
+std::string ldtk_layer(const Ldtk &layer) {
+    std::string cells;
+    for (const std::string &row : layer.rows) {
+        for (const char c : row) {
+            if (!cells.empty()) cells += ',';
+            cells += c == '#' ? "1" : "0";
+        }
+    }
+    return R"({"__identifier":"Wall","__type":"IntGrid","layerDefUid":1,"__gridSize":)" +
+        std::to_string(layer.grid) + R"(,"__cWid":)" +
+        std::to_string(layer.rows[0].size()) + R"(,"__cHei":)" +
+        std::to_string(layer.rows.size()) + R"(,"__pxTotalOffsetX":)" +
+        std::to_string(layer.offset_x) + R"(,"__pxTotalOffsetY":)" +
+        std::to_string(layer.offset_y) + R"(,"intGridCsv":[)" + cells + "]}";
+}
+
+void give_ldtk(rmp::Tilemap &map, const Ldtk &level) {
+    const auto of_cells = [&level](std::size_t cells) {
+        return std::to_string(cells * static_cast<std::size_t>(level.grid));
+    };
+    const std::string wide =
+        level.width > 0 ? std::to_string(level.width) : of_cells(level.rows[0].size());
+    const std::string high =
+        level.height > 0 ? std::to_string(level.height) : of_cells(level.rows.size());
+    std::string layers = ldtk_layer(level);
+    for (const Ldtk &layer : level.over) layers += "," + ldtk_layer(layer);
+    const std::string text =
+        R"({"jsonVersion":"1.5.3","defs":{"layers":[{"uid":1,"intGridValues":)"
+        R"([{"identifier":"Solid","value":1}]}]},"levels":[{"identifier":"L","pxWid":)" +
+        wide + R"(,"pxHei":)" + high + R"(,"layerInstances":[)" + layers + "]}]}";
+    rmp::tilemap::detail::Access::adopt(
+        map,
+        rmp::tilemap::detail::parse_map(text.data(), static_cast<int>(text.size()),
+                                        "test.ldtk", ""));
+    REQUIRE(map.valid());
+}
+
+// Whether anything solid is met on the way, looked at a sixteenth of a unit at a time:
+// slow, and with nothing to be wrong about.
+bool walked_through_a_wall(const rmp::Tilemap &map, Vector2 a, Vector2 b) {
+    const int steps = static_cast<int>(std::ceil(distance(a, b) * 16)) + 1;
+    for (int i = 0; i <= steps; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(steps);
+        if (map.solid_at(Vector2{ a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t }))
+            return true;
+    }
+    return false;
+}
+
+// A path is one when it starts here, ends there, and nothing is in the way.
+void check_path(const rmp::Tilemap &map, const std::vector<Vector2> &path, Vector2 from,
+                Vector2 to) {
+    REQUIRE_FALSE(path.empty());
+    CHECK(path.back().x == to.x);
+    CHECK(path.back().y == to.y);
+    Vector2 was = from;
+    for (const Vector2 p : path) {
+        CAPTURE(was.x);
+        CAPTURE(was.y);
+        CAPTURE(p.x);
+        CAPTURE(p.y);
+        CHECK_FALSE(walked_through_a_wall(map, was, p));
+        was = p;
+    }
+}
+
+} // namespace
+
+TEST_CASE_FIXTURE(Fixture, "find_path: the ends are where they are, not in what cell") {
+    // Issue #139. A layer moved by half a cell has its walls across the lines of the
+    // map's own grid: the middles of the cells were looked at, and an end inside the
+    // wall was in a cell whose middle was clear.
+    for (const int offset : { 0, 1, 8, 15, -8 }) {
+        CAPTURE(offset);
+        World world;
+        give_ldtk(world.map, { .rows = { "....", ".#..", "...." }, .offset_x = offset });
+        const auto at = static_cast<float>(offset);
+        const Vector2 wall{ 16 + at + 10, 24 }; // in the wall, ten units from its left
+        const Vector2 corner{ 8, 8 };
+        REQUIRE(world.map.solid_at(wall));
+        CHECK(rmp::find_path(world.map, corner, wall).empty());
+        CHECK(rmp::find_path(world.map, wall, corner).empty());
+        // By its two faces, just outside.
+        const Vector2 left{ 16 + at - 0.5f, 24 };
+        const Vector2 right{ 32 + at + 0.5f, 24 };
+        check_path(world.map, rmp::find_path(world.map, corner, left), corner, left);
+        check_path(world.map, rmp::find_path(world.map, right, corner), right, corner);
+        // And from one side of it to the other.
+        check_path(world.map, rmp::find_path(world.map, left, right), left, right);
+        check_path(world.map, rmp::find_path(world.map, right, left), right, left);
+        // Down as across.
+        World down;
+        give_ldtk(down.map,
+                  { .rows = { "...", ".#.", "...", "..." }, .offset_y = offset });
+        const Vector2 top{ 24, 16 + at - 0.5f };
+        const Vector2 bottom{ 24, 32 + at + 0.5f };
+        CHECK(rmp::find_path(down.map, corner, { 24, 16 + at + 10 }).empty());
+        check_path(down.map, rmp::find_path(down.map, top, bottom), top, bottom);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "find_path: what the map's edge leaves of a cell is walked") {
+    // Issue #140. A level 56 wide has three cells and a half, and the half was not
+    // there: nothing in it could be walked to, or from.
+    for (const int extra : { 1, 8, 15 }) {
+        CAPTURE(extra);
+        const int size = 48 + extra;
+        const auto edge = static_cast<float>(size);
+        World world;
+        give_ldtk(world.map,
+                  { .rows = { "....", ".#..", "....", "...." },
+                    .width = size,
+                    .height = size });
+        const Vector2 from{ 8, 8 };
+        for (const Vector2 to : { Vector2{ edge - 0.5f, 8 }, Vector2{ 8, edge - 0.5f },
+                                  Vector2{ edge - 0.5f, edge - 0.5f } }) {
+            check_path(world.map, rmp::find_path(world.map, from, to), from, to);
+            check_path(world.map, rmp::find_path(world.map, to, from), to, from);
+            check_path(world.map,
+                       rmp::find_path(world.map, from, to, { .diagonal = false }), from,
+                       to);
+        }
+        // Past the edge there is no map, though the cell goes on.
+        CHECK(rmp::find_path(world.map, from, { edge, 8 }).empty());
+        CHECK(rmp::find_path(world.map, from, { edge + 0.5f, 8 }).empty());
+        CHECK(rmp::find_path(world.map, from, { 8, edge }).empty());
+    }
+    // A layer that begins before the map, too: its first cell is cut on the left.
+    World world;
+    give_ldtk(world.map,
+              { .rows = { ".....", "..#..", "....." }, .width = 64, .offset_x = -8 });
+    const Vector2 from{ 0.5f, 24 };
+    const Vector2 to{ 60, 24 };
+    check_path(world.map, rmp::find_path(world.map, from, to), from, to);
+}
+
+TEST_CASE_FIXTURE(Fixture, "find_path: the shortest there is, whatever is cut or moved") {
+    // A cell that is cut is less to cross, and a guess that did not know it would
+    // take a way that is longer. Against Dijkstra's, which guesses nothing: the way
+    // back is as long as the way there, and no way through one more place is shorter.
+    const auto length = [](const std::vector<Vector2> &path, Vector2 from) {
+        float all = 0;
+        for (const Vector2 p : path) {
+            all += distance(from, p);
+            from = p;
+        }
+        return all;
+    };
+    for (const int offset : { 0, 5, -5 }) {
+        for (const int width : { 128, 121, 115 }) {
+            for (const bool diagonal : { true, false }) {
+                CAPTURE(offset);
+                CAPTURE(width);
+                CAPTURE(diagonal);
+                World world;
+                give_ldtk(world.map,
+                          { .rows = { "........", ".###.#..", "...#.#..", ".#.....#",
+                                      ".####.#.", "........" },
+                            .width = width,
+                            .offset_x = offset });
+                const rmp::PathOptions options{ .diagonal = diagonal };
+                const auto cx = static_cast<float>(offset);
+                const auto middle = [cx](int c, int r) {
+                    return Vector2{ static_cast<float>(c) * 16 + 8 + cx,
+                                    static_cast<float>(r) * 16 + 8 };
+                };
+                const Vector2 from = middle(1, 0);
+                const Vector2 to = middle(5, 5);
+                const auto there = rmp::find_path(world.map, from, to, options);
+                const auto back = rmp::find_path(world.map, to, from, options);
+                check_path(world.map, there, from, to);
+                const float whole = length(there, from);
+                CHECK(whole == doctest::Approx(length(back, to)));
+                for (int c = 1; c < 7; ++c) {
+                    for (int r = 0; r < 6; ++r) {
+                        const Vector2 by = middle(c, r);
+                        if (world.map.solid_at(by) || (c == 1 && r == 0) ||
+                            (c == 5 && r == 5)) {
+                            continue;
+                        }
+                        const auto one = rmp::find_path(world.map, from, by, options);
+                        const auto two = rmp::find_path(world.map, by, to, options);
+                        if (one.empty() || two.empty()) continue;
+                        CHECK(length(one, from) + length(two, by) >= whole - 0.01f);
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "find_path: two layers of walls, neither on the other's lines") {
+    // Solid cells of two grids: the search is over the one with more of them, and a
+    // wall of the other stands across its cells.
+    const std::vector<std::string> room{ "########", "#......#", "#......#", "#......#",
+                                         "########" };
+    const auto fine = [](int column, int row, int columns, int rows) {
+        std::vector<std::string> made(20, std::string(32, '.'));
+        for (int r = row; r < row + rows; ++r)
+            for (int c = column; c < column + columns; ++c)
+                made[static_cast<std::size_t>(r)][static_cast<std::size_t>(c)] = '#';
+        return made;
+    };
+    // A post of 4 by 8 in the middle of the cell (3, 2), which is x 48 to 64 and
+    // y 32 to 48. Its two sides are one cell, with the post between them.
+    World post;
+    give_ldtk(post.map,
+              { .rows = room, .over = { { .rows = fine(13, 9, 1, 2), .grid = 4 } } });
+    REQUIRE(post.map.solid_at({ 54, 40 }));
+    const Vector2 left{ 50, 40 };
+    const Vector2 right{ 60, 40 };
+    check_path(post.map, rmp::find_path(post.map, left, right), left, right);
+    check_path(post.map, rmp::find_path(post.map, right, left), right, left);
+    // And with nothing in the way in that same cell it is one step.
+    CHECK(rmp::find_path(post.map, { 57, 34 }, { 60, 46 }).size() == 1);
+
+    // A wall four thick from the ceiling to a gap of 8 at the bottom, and from the
+    // ceiling to the floor.
+    for (const bool gap : { true, false }) {
+        CAPTURE(gap);
+        World wall;
+        give_ldtk(wall.map,
+                  { .rows = room,
+                    .over = { { .rows = fine(15, 4, 1, gap ? 10 : 12), .grid = 4 } } });
+        const Vector2 from{ 24, 24 };
+        const Vector2 to{ 104, 24 };
+        const auto path = rmp::find_path(wall.map, from, to);
+        if (gap) {
+            check_path(wall.map, path, from, to);
+            // A walker 10 wide does not go through a gap of 8, and one of 6 does.
+            const auto wide = rmp::find_path(wall.map, from, to, { .clearance = 5 });
+            CHECK(wide.empty());
+        } else {
+            CHECK(path.empty());
+        }
+    }
+
+    // One cell of a corridor has a stud in its ceiling, four units from where a walker
+    // goes through: a wide one has no way past it.
+    World narrow;
+    give_ldtk(narrow.map,
+              { .rows = { "#######", "#.....#", "#######" },
+                .over = { { .rows = fine(14, 4, 1, 1), .grid = 4 } } });
+    const Vector2 before = cell(2, 1);
+    const Vector2 after = cell(4, 1);
+    check_path(narrow.map, rmp::find_path(narrow.map, before, after, { .clearance = 3 }),
+               before, after);
+    CHECK(rmp::find_path(narrow.map, before, after, { .clearance = 5 }).empty());
+
+    // Shifted by half a cell against each other, the same: neither is on the other's
+    // lines, and what is found goes through nothing.
+    World shifted;
+    give_ldtk(shifted.map,
+              { .rows = { "........", ".######.", "........", "........", "........" },
+                .over = { { .rows = { "........", "........", "........", ".####...",
+                                      "........" },
+                            .offset_x = 8,
+                            .offset_y = 8 } } });
+    const Vector2 from{ 60, 40 };
+    for (const Vector2 to : { Vector2{ 60, 8 }, Vector2{ 60, 76 }, Vector2{ 8, 60 },
+                              Vector2{ 120, 60 }, Vector2{ 121, 24 } }) {
+        check_path(shifted.map, rmp::find_path(shifted.map, from, to), from, to);
+        check_path(shifted.map, rmp::find_path(shifted.map, to, from), to, from);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "Pathfind: it goes to the goal, and back when it is moved") {
+    // Issue #136. The goal was reached a whole step short of it, and once there it was
+    // there for good: pushed to the other end of the level it stood where it fell.
+    for (const float delta : { 0.1f, 1.0f / 30, 1.0f / 60, 1.0f / 144 }) {
+        for (const bool map : { false, true }) {
+            CAPTURE(delta);
+            CAPTURE(map);
+            World world;
+            if (map) give_map(world.map, { "................", "................" });
+            const Vector2 goal{ 50, 8 };
+            rmp::Object &walker = world.spawn({ .position = { 0, 8 } });
+            const auto &path = walker.add<Pathfind>(
+                { .goal = goal, .speed = 100, .repath_every = 0.25f });
+            const auto walk = [&](float seconds) {
+                const int most = static_cast<int>(seconds / delta) + 2;
+                float was = distance(walker.position, goal);
+                for (int i = 0; i < most && !path.arrived(); ++i) {
+                    frame(world, delta);
+                    const float now = distance(walker.position, goal);
+                    // Never past it and back, and never faster than it goes.
+                    CHECK(now <= was + 0.001f);
+                    CHECK(was - now <= 100 * delta + 0.001f);
+                    was = now;
+                }
+            };
+            walk(0.6f);
+            CHECK(path.arrived());
+            CHECK(distance(walker.position, goal) <= 0.01f);
+            CHECK(walker.velocity.x == 0);
+            // It stays, and looks for no way every frame.
+            for (int i = 0; i < 10; ++i) frame(world, delta);
+            CHECK(path.arrived());
+            CHECK(distance(walker.position, goal) <= 0.01f);
+            // A nudge is not worth walking back for; the far end of the level is.
+            walker.position.x += 1.5f;
+            frame(world, 0.3f);
+            CHECK(path.arrived());
+            walker.position = Vector2{ 200, 8 };
+            frame(world, 0.3f);
+            CHECK_FALSE(path.arrived());
+            CHECK(walker.position.x < 200);
+            walk(2);
+            CHECK(path.arrived());
+            CHECK(distance(walker.position, goal) <= 0.01f);
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "Pathfind: with no way there it waits, and looks when moved") {
+    World world;
+    give_map(world.map, { "..#.....", "..#.....", "..#....." });
+    rmp::Object &rat = box(world, cell(0, 1), { 4, 4 });
+    const auto &path =
+        rat.add<Pathfind>({ .goal = cell(6, 1), .speed = 80, .repath_every = 0.2f });
+    frames(world, 30);
+    CHECK(path.arrived()); // as near as it gets, which is where it is
+    CHECK(path.path().empty());
+    CHECK(rat.position.x == doctest::Approx(cell(0, 1).x));
+    rat.position = cell(4, 1); // over the wall
+    frames(world, 60);
+    CHECK(distance(rat.position, cell(6, 1)) <= 0.01f);
+    CHECK(path.arrived());
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "Pathfind: somebody standing on the goal does not hold it up") {
+    // A crowd sent to one place: the first is on it, and the others are as near as
+    // that one lets them. They are there, and stay there.
+    World world;
+    rmp::Object &post = box(world, { 100, 0 }, { 2, 2 });
+    post.solid = true;
+    post.immovable = true;
+    rmp::Object &walker = box(world, { 0, 0 }, { 1, 1 });
+    walker.solid = true;
+    const auto &path = walker.add<Pathfind>({ .goal = Vector2{ 100, 0 }, .speed = 120 });
+    frames(world, 90);
+    CHECK(path.arrived());
+    CHECK(walker.velocity.x == 0);
+    CHECK(walker.position.x == doctest::Approx(98.5).epsilon(0.001));
+}
+
 TEST_CASE_FIXTURE(Fixture,
                   "Pathfind: walks round the wall to its goal, and to a target") {
     World world;
@@ -1367,6 +1903,113 @@ TEST_CASE_FIXTURE(Fixture, "Chase: steers a Pathfind round the wall when it has 
     CHECK(distance(hound.position, player.position) < 10);
 }
 
+TEST_CASE_FIXTURE(Fixture, "Chase: it stops at who it chases, however long the frame") {
+    // Issue #135. At full speed the last step went past, and the next one back past it
+    // again, for as long as the two of them stood there.
+    for (const float delta : { 0.25f, 0.1f, 1.0f / 30, 1.0f / 60, 1.0f / 144 }) {
+        for (const float stop : { 0.0f, 5.0f, 20.0f }) {
+            for (const Vector2 at : { Vector2{ 100, 0 }, Vector2{ -60, 80 } }) {
+                CAPTURE(delta);
+                CAPTURE(stop);
+                CAPTURE(at.x);
+                World world;
+                rmp::Object &prey = world.spawn({ .position = at });
+                rmp::Object &hunter = world.spawn();
+                hunter.add<Chase>(
+                    { .target = prey.handle<>(), .speed = 120, .stop_distance = stop });
+                float was = distance(hunter.position, at);
+                for (int i = 0; i < static_cast<int>(1.2f / delta) + 1; ++i) {
+                    frame(world, delta);
+                    const float now = distance(hunter.position, at);
+                    CHECK(now <= was + 0.001f); // never past it
+                    CHECK(now >= stop - 0.001f);
+                    was = now;
+                }
+                // Within a unit of it, or as far from it as it was told to stay.
+                CHECK(was <= std::max(stop + 0.02f, 1.0f));
+                CHECK(hunter.velocity.x == 0);
+                CHECK(hunter.velocity.y == 0);
+                CHECK(hunter.get<Chase>()->sees());
+                // It starts again when the other goes.
+                prey.position.x += 50;
+                const float left = distance(hunter.position, prey.position);
+                frame(world, delta);
+                CHECK(distance(hunter.position, prey.position) < left);
+            }
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "Chase: home is where it goes back to, at any frame's length") {
+    for (const float delta : { 0.1f, 1.0f / 30, 1.0f / 60 }) {
+        CAPTURE(delta);
+        World world;
+        rmp::Object &prey = world.spawn({ .position = { 67, 0 } });
+        rmp::Object &hunter = world.spawn();
+        hunter.add<Patrol>({ .waypoints = { { 0, 0 } } });
+        hunter.add<Chase>(
+            { .target = prey.handle<>(), .speed = 120, .lose_after = 0.1f });
+        for (int i = 0; i < static_cast<int>(1 / delta); ++i) frame(world, delta);
+        CHECK(hunter.position.x > 60);
+        prey.destroy();
+        for (int i = 0; i < static_cast<int>(1.5f / delta); ++i) frame(world, delta);
+        CHECK(distance(hunter.position, { 0, 0 }) <= 2);
+        CHECK(hunter.enabled<Patrol>());
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "Chase: a wall's corner is wall") {
+    // Issue #138. The line of sight was looked at every quarter of a cell, and what it
+    // crossed between two looks was not there.
+    World world;
+    give_ldtk(world.map, { .rows = { "....", ".#..", "...." } });
+    REQUIRE(world.map.solid_at({ 16.5f, 16.5f }));
+    struct Line {
+        Vector2 a, b;
+        bool seen;
+    };
+    for (const Line &line : {
+             Line{ { 13, 20 }, { 20, 13 }, false }, // through the corner, half a unit in
+             Line{ { 13, 18.9f }, { 18.9f, 13 }, true }, // by it, a twentieth outside
+             Line{ { 13, 19.1f }, { 19.1f, 13 }, false },
+             Line{ { 28, 13 }, { 35, 20 }, false }, // the other three
+             Line{ { 13, 28 }, { 20, 35 }, false },
+             Line{ { 35, 28 }, { 28, 35 }, false },
+             Line{ { 8, 16 }, { 40, 16 }, true }, // along its face
+             Line{ { 8, 16.1f }, { 40, 16.1f }, false },
+             Line{ { 8, 32 }, { 40, 32 }, true },
+             Line{ { 8, 31.9f }, { 40, 31.9f }, false },
+             Line{ { 16, 8 }, { 16, 40 }, true },
+             Line{ { 32, 8 }, { 32, 40 }, true },
+             Line{ { 13, 19 }, { 19, 13 }, true }, // over the very corner
+         }) {
+        for (const bool back : { false, true }) {
+            CAPTURE(line.a.x);
+            CAPTURE(line.a.y);
+            CAPTURE(line.b.x);
+            CAPTURE(line.b.y);
+            CAPTURE(back);
+            rmp::Object &watcher = world.spawn({ .position = back ? line.b : line.a });
+            const rmp::Object &other =
+                world.spawn({ .position = back ? line.a : line.b });
+            const auto &eyes = watcher.add<Chase>(
+                { .target = other.handle<>(), .speed = 0, .sight = 0 });
+            rmp::objects::detail::update_behaviors(watcher, 0);
+            CHECK(eyes.sees() == line.seen);
+        }
+    }
+    // Two walls that touch by their corners have nothing to look through between them.
+    World joint;
+    give_ldtk(joint.map, { .rows = { ".#..", "#...", "...." } });
+    rmp::Object &watcher = joint.spawn({ .position = { 8, 8 } });
+    const rmp::Object &other = joint.spawn({ .position = { 24, 24 } });
+    const auto &eyes =
+        watcher.add<Chase>({ .target = other.handle<>(), .speed = 0, .sight = 0 });
+    rmp::objects::detail::update_behaviors(watcher, 0);
+    CHECK_FALSE(eyes.sees());
+}
+
 // ---------------------------------------------------------------------------
 // StateMachine
 // ---------------------------------------------------------------------------
@@ -1439,6 +2082,131 @@ TEST_CASE_FIXTURE(
     b.get<StateMachine>()->states.push_back(State{ .name = "first" });
     frame(world);
     CHECK(b.get<StateMachine>()->state() == "first");
+}
+
+TEST_CASE_FIXTURE(Fixture, "StateMachine: what a state asks for is the next update's") {
+    // Issue #151. go() from the first state's on_enter was taken in the same update,
+    // and that state was never the state of any frame; from any other it was not.
+    World world;
+    rmp::Object &o = box(world, { 0, 0 }, { 8, 8 });
+    o.add<StateMachine>();
+    const auto machine = o.get<StateMachine>();
+    std::vector<std::string> said;
+    const auto on_to = [&said](const std::string &name, const std::string &next) {
+        return State{
+            .name = name,
+            .on_enter =
+                [&said, name, next](rmp::Object &self) {
+                    said.push_back("in " + name);
+                    if (!next.empty()) self.get<StateMachine>()->go(next);
+                },
+            .on_update = [&said, name](rmp::Object &, float) { said.push_back(name); },
+            .on_exit = [&said, name](rmp::Object &) { said.push_back("out " + name); }
+        };
+    };
+    machine->states.push_back(on_to("A", "B"));
+    machine->states.push_back(on_to("B", "C"));
+    machine->states.push_back(on_to("C", ""));
+    for (const std::string_view now : { "A", "B", "C", "C" }) {
+        frame(world);
+        CHECK(machine->state() == now);
+    }
+    CHECK(said ==
+          std::vector<std::string>{ "in A", "A", "out A", "in B", "B", "out B", "in C",
+                                    "C", "C" });
+    // Asked for before there was a state at all, it is still where it goes.
+    rmp::Object &other = box(world, { 50, 0 }, { 8, 8 });
+    other.add<StateMachine>();
+    other.get<StateMachine>()->states.push_back(on_to("X", ""));
+    other.get<StateMachine>()->states.push_back(on_to("Y", ""));
+    other.get<StateMachine>()->go("Y");
+    frame(world);
+    CHECK(other.get<StateMachine>()->state() == "Y");
+}
+
+TEST_CASE_FIXTURE(Fixture, "StateMachine: an object that is gone enters no state") {
+    // Issue #150. on_exit was the end of it, and the next state began all the same:
+    // its sound, its spawn, for nobody.
+    enum class Ends { DESTROYED, REMOVED, REPLACED };
+    for (const Ends ends : { Ends::DESTROYED, Ends::REMOVED, Ends::REPLACED }) {
+        for (const bool from_enter : { false, true }) {
+            CAPTURE(static_cast<int>(ends));
+            CAPTURE(from_enter);
+            World world;
+            rmp::Object &o = box(world, { 0, 0 }, { 8, 8 });
+            std::vector<std::string> said;
+            const auto end = [&said, ends](rmp::Object &self) {
+                said.emplace_back("end");
+                if (ends == Ends::DESTROYED) self.destroy();
+                if (ends == Ends::REMOVED) self.remove<StateMachine>();
+                if (ends == Ends::REPLACED) self.add<StateMachine>();
+            };
+            o.add<StateMachine>();
+            const auto machine = o.get<StateMachine>();
+            State live{ .name = "live" };
+            State next{ .name = "next" };
+            if (from_enter) {
+                next.on_enter = end;
+            } else {
+                live.on_exit = end;
+                next.on_enter = [&said](rmp::Object &) { said.emplace_back("enter"); };
+            }
+            next.on_update = [&said](rmp::Object &, float) { said.emplace_back("next"); };
+            machine->states.push_back(std::move(live));
+            machine->states.push_back(std::move(next));
+            // Two ways on from there, and neither is taken.
+            machine->transitions.push_back(
+                Transition{ .to = "live", .when = [&said](rmp::Object &) {
+                               said.emplace_back("asked");
+                               return true;
+                           } });
+            machine->transitions.back().from = "next";
+            frame(world);
+            machine->go("next");
+            frame(world);
+            CHECK(said == std::vector<std::string>{ "end" });
+        }
+    }
+    // A question that is the end of it, too.
+    World world;
+    rmp::Object &o = box(world, { 0, 0 }, { 8, 8 });
+    int entered = 0;
+    int left = 0;
+    o.add<StateMachine>();
+    const auto machine = o.get<StateMachine>();
+    machine->states.push_back(
+        State{ .name = "live", .on_exit = [&left](rmp::Object &) { ++left; } });
+    machine->states.push_back(
+        State{ .name = "next", .on_enter = [&entered](rmp::Object &) { ++entered; } });
+    machine->transitions.push_back(
+        Transition{ .to = "next", .when = [](rmp::Object &self) {
+                       self.destroy();
+                       return true;
+                   } });
+    frame(world);
+    CHECK(entered == 0);
+    CHECK(left == 0); // it was not moved out of the one it was in, either
+    CHECK(world.object_count() == 0);
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "StateMachine: a question may write to the very list it is in") {
+    World world;
+    rmp::Object &o = box(world, { 0, 0 }, { 8, 8 });
+    o.add<StateMachine>();
+    const auto machine = o.get<StateMachine>();
+    machine->states.push_back(State{ .name = "a" });
+    machine->states.push_back(State{ .name = "b" });
+    machine->transitions.push_back(
+        Transition{ .to = "b", .when = [](rmp::Object &self) {
+                       self.get<StateMachine>()->transitions.clear();
+                       return true;
+                   } });
+    machine->transitions.push_back(
+        Transition{ .to = "b", .when = [](rmp::Object &) { return true; } });
+    frame(world);
+    CHECK(machine->state() == "a"); // the way it was asked about is gone
+    CHECK(machine->transitions.empty());
 }
 
 // ---------------------------------------------------------------------------
