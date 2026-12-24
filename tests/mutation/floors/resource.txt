@@ -12,8 +12,11 @@ tests    unit_test -ts=resources*
 # A resource that remembers its file: changed() and reload() (hot reload, #31).
 tests    unit_test -sf=*watch_test.cpp
 tests    property_test -tc=the?resource?table*
+# A sheet's tags by name are the table's, and Sprite::play() is who asks for them.
+tests    unit_test -sf=*animation_test.cpp
 # Measured 2026-11-16 (Mull 18, deterministic: every test folder its own):
 # 45 of 59, 76.27% -- with watch_test's "what replace_payload brings is the
 # file as it is now", which kills the four mutants of its watch-0 guard. The
 # 80 this branch had came from a run whose folders four workers shared.
-floor    75
+# On 2026-12-24, with the payloads' serials and the sheets' tags: 109 of 130, 83.85 %.
+floor    80

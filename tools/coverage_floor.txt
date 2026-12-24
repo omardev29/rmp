@@ -21,7 +21,7 @@ src/rmp/assets/resource.cpp      99
 src/rmp/audio/audio.cpp          97
 src/rmp/behavior/behavior.cpp    100
 src/rmp/behavior/behaviors.cpp   93
-src/rmp/behavior/behaviors_ai.cpp 95
+src/rmp/behavior/behaviors_ai.cpp 97
 src/rmp/behavior/behaviors_talk.cpp 100
 src/rmp/behavior/behaviors_world.cpp 96
 src/rmp/dialogue/dialogue.cpp    96
@@ -44,10 +44,11 @@ src/rmp/save/save_internal.h     100
 src/rmp/save/value.cpp           95
 src/rmp/scene/camera.cpp         100
 src/rmp/scene/collision.cpp      99
-src/rmp/scene/object.cpp         86
+src/rmp/scene/object.cpp         88
 src/rmp/scene/object_internal.h  100
 src/rmp/scene/scene.cpp          100
-src/rmp/text/text.cpp            87
+src/rmp/text/text.cpp            89
+src/rmp/text/text_internal.h     100
 src/rmp/tilemap/ldtk.cpp         97
 src/rmp/tilemap/tilemap.cpp      97
 src/rmp/tilemap/tilemap_internal.h 100
@@ -57,7 +58,7 @@ src/rmp/ui/containers.cpp        97
 src/rmp/ui/context.cpp           92
 src/rmp/ui/controls.cpp          98
 src/rmp/ui/dialogue_ui.cpp       97
-src/rmp/ui/focus.cpp             95
+src/rmp/ui/focus.cpp             97
 src/rmp/ui/internal.h            92
 src/rmp/ui/kept.cpp              98
 src/rmp/ui/look.cpp              99

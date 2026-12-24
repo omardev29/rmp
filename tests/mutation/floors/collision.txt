@@ -6,6 +6,9 @@ sources  src/rmp/scene/collision.cpp
 # without sanitizers, and Mull's -O0 build with every mutant compiled in took
 # 41 ms on a loaded machine -- the warm-up run failed and no mutant ran.
 tests    unit_test -sf=*collision_test.cpp,*map_collision_test.cpp -tce=*cheap
+# The pointer's half of the file, and what a shot meets before it is out of its bounds.
+tests    unit_test -sf=*input_event_test.cpp
+tests    unit_test -sf=*object_test.cpp -tc=*DESTROY*
 tests    property_test -ts=*collision
 # Measured in the image on 2026-10-11 (P5): 493 of 708 detected, 69.63% --
 # 62.15% before collision_prop.cpp's narrow phase against a reference in

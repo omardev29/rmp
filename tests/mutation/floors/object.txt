@@ -15,4 +15,6 @@ tests    property_test -ts=*object
 # the rest, draw_one() and sprite_source() (76) draw through raylib and need
 # a window no unit test opens, and world_bounds()' sprite and sheet halves
 # need a texture; view_rect() is Stage D's.
-floor    60
+# On GitHub on 2026-12-24, after its issues were fixed with a case each: 433 of
+# 645, 67.13 %.
+floor    65

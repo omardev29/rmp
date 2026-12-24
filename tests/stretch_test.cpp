@@ -310,6 +310,22 @@ TEST_SUITE("app: stretch: the letterbox's clip") {
         if (clip) CHECK(clip->y + clip->height == 7299);
     }
 
+    TEST_CASE("a side of one pixel and one of 2^24 are the first and the last cut") {
+        constexpr auto MOST = static_cast<float>(1 << 24);
+        for (const bool wide : { true, false }) {
+            CAPTURE(wide);
+            const auto cut = [wide](const float side) {
+                const Vector2 screen =
+                    wide ? Vector2{ side, 1000 } : Vector2{ 1000, side };
+                return world_clip(Stretch::LETTERBOX, screen).has_value();
+            };
+            CHECK_FALSE(cut(std::nextafter(1.0f, 0.0f)));
+            CHECK(cut(1));
+            CHECK(cut(MOST));
+            CHECK_FALSE(cut(std::nextafter(MOST, 2 * MOST)));
+        }
+    }
+
     TEST_CASE("the extremes: a 4096 square, a bar under a pixel, one pixel") {
         // A square monitor: the design across its width, bars above and below
         // of exactly (4096 - 4096 / W * H) / 2 pixels each.
