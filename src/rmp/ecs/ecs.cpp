@@ -27,7 +27,7 @@
 #include <rmp/tilemap.h> // Tilemap::solid_in()
 
 #include "../internal.h" // window_open(), the clock's seam
-#include "../tilemap/tilemap_internal.h" // smallest_cell()
+#include "../tilemap/tilemap_internal.h" // smallest_cell(), way_out()
 #include "ecs_internal.h"
 
 #include <raylib.h>
@@ -815,44 +815,16 @@ constexpr float MAX_STEPS = 4096;
 // Out of the solid cells the shortest way among the four, up to a cell plus
 // its own size, up winning a tie. Unmoved when there is no way out.
 void push_out(Rectangle &box, const Tilemap &map, float cell) {
-    const float reach = cell + std::max(box.width, box.height);
-    constexpr std::array<Vector2, 4> DIRECTIONS{
-        { { 0, -1 }, { -1, 0 }, { 1, 0 }, { 0, 1 } }
-    };
-    float best = 0;
-    Vector2 best_direction{};
+    const std::optional<tilemap::detail::WayOut> way = tilemap::detail::way_out(
+        *tilemap::detail::Access::data(map), box, cell + std::max(box.width, box.height));
+    if (!way) return;
     const Vector2 start{ box.x, box.y };
-    const auto at = [&box, &start](Vector2 d, float distance) {
-        box.x = start.x + d.x * distance;
-        box.y = start.y + d.y * distance;
+    const auto put = [&](const double distance) {
+        box.x = static_cast<float>(start.x + way->x * distance);
+        box.y = static_cast<float>(start.y + way->y * distance);
+        return !map.solid_in(box);
     };
-    for (const Vector2 &d : DIRECTIONS) {
-        float out = 0;
-        const int pixels = static_cast<int>(std::min(reach, 4096.0f));
-        for (int px = 1; px <= pixels; ++px) {
-            at(d, static_cast<float>(px));
-            if (!map.solid_in(box)) {
-                out = static_cast<float>(px);
-                break;
-            }
-        }
-        if (out == 0) continue;
-        float lo = out - 1;
-        float hi = out;
-        for (int i = 0; i < CONTACT_BISECTIONS; ++i) {
-            const float mid = (lo + hi) / 2;
-            at(d, mid);
-            if (map.solid_in(box))
-                lo = mid;
-            else
-                hi = mid;
-        }
-        if (best == 0 || hi < best) {
-            best = hi;
-            best_direction = d;
-        }
-    }
-    at(best_direction, best);
+    if (!tilemap::detail::go_out(*way, cell, put)) put(0);
 }
 
 } // namespace

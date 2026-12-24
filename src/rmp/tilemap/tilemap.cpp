@@ -42,6 +42,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -426,14 +427,21 @@ MapPtr parse_tiled(const void *bytes, int size, const char *name) {
                 // where the cursor was when you placed it. Reading y as the
                 // top for both put every stamped chest, torch and door exactly
                 // one tile into the floor.
+                // And that corner is what Tiled turns it around, clockwise, so
+                // the way from it to the centre turns too: left as it was, a
+                // door at 90 degrees stood where it had been drawn at 0.
                 // In double, made a float once: a corner and a size each
                 // inside float's range summed past it.
+                out.rotation = finite_float(object->rotation);
+                const double turn = out.rotation * (std::numbers::pi / 180);
+                const double right = width / 2.0;
+                const double down = out.gid != 0 ? height / -2.0 : height / 2.0;
                 const double x = finite_float(object->x);
                 const double y = finite_float(object->y);
-                const double top = out.gid != 0 ? y - height : y;
-                out.position = Vector2{ finite_float(x + (width / 2.0)),
-                                        finite_float(top + (height / 2.0)) };
-                out.rotation = finite_float(object->rotation);
+                out.position = Vector2{
+                    finite_float(x + (right * std::cos(turn)) - (down * std::sin(turn))),
+                    finite_float(y + (right * std::sin(turn)) + (down * std::cos(turn)))
+                };
             }
             std::reverse(data->objects.begin() + static_cast<std::ptrdiff_t>(before),
                          data->objects.end());
@@ -681,6 +689,149 @@ bool solid_cell(const MapData &data, const Layer &layer, int column, int row) {
     return solid_cell_from_source(data, layer, column, row);
 }
 
+// The cells of a layer that a rectangle of the world covers, the last ones
+// included; none of them when the last is before the first.
+//
+// COVERS, not touches: the right and bottom edges are open, so a box
+// resting exactly on a floor -- bottom edge on the floor's top -- is not
+// in the floor, and one flush against a wall is not in the wall. That is
+// what lets the collision pass stop an object AT a cell instead of
+// calling it stuck there. A rectangle with no area asks about the cell
+// its corner is in, as solid_at() does.
+//
+// The span is clamped to the layer before it becomes an int: a rectangle
+// a million cells wide asks about the cells there are, and a NaN or an
+// infinity asks about none.
+struct CellRange {
+    int first_column = 0;
+    int first_row = 0;
+    int last_column = -1;
+    int last_row = -1;
+};
+
+CellRange covered_cells(const MapData &data, const Layer &layer, const double x0,
+                        const double y0, const double x1, const double y1) {
+    const int w = cell_w(data, layer);
+    const int h = cell_h(data, layer);
+    if (w <= 0 || h <= 0 || layer.width <= 0 || layer.height <= 0) return {};
+    // Each edge from its own coordinate, never the near edge plus the size in
+    // cells: two roundings there put an edge that only touches a cell inside it.
+    const double left = cell_coordinate(x0, data.origin.x, layer.offset.x, w);
+    const double top = cell_coordinate(y0, data.origin.y, layer.offset.y, h);
+    const double right = cell_coordinate(x1, data.origin.x, layer.offset.x, w);
+    const double bottom = cell_coordinate(y1, data.origin.y, layer.offset.y, h);
+    if (!std::isfinite(left) || !std::isfinite(top) || !std::isfinite(right) ||
+        !std::isfinite(bottom)) {
+        return {};
+    }
+    const auto cells_x = static_cast<double>(layer.width);
+    const auto cells_y = static_cast<double>(layer.height);
+    const double first_x = std::floor(left);
+    const double first_y = std::floor(top);
+    const double last_x = std::max(first_x, std::ceil(right) - 1);
+    const double last_y = std::max(first_y, std::ceil(bottom) - 1);
+    if (last_x < 0 || last_y < 0 || first_x >= cells_x || first_y >= cells_y) return {};
+    return CellRange{ .first_column = static_cast<int>(std::max(first_x, 0.0)),
+                      .first_row = static_cast<int>(std::max(first_y, 0.0)),
+                      .last_column = static_cast<int>(std::min(last_x, cells_x - 1)),
+                      .last_row = static_cast<int>(std::min(last_y, cells_y - 1)) };
+}
+
+// Whether the line between two places passes through the inside of the cell at
+// (column, row), all of it measured in cells, if it is moved a hair to one side of
+// itself: `side` is 1 or -1. A line that only reaches a face from outside is not
+// in. One that runs along a face is in the cell on that side, and one that goes by
+// a corner in the cell whose corner it is.
+bool line_in_cell(const double ax, const double ay, const double bx, const double by,
+                  const int column, const int row, const double side) {
+    const double dx = bx - ax;
+    const double dy = by - ay;
+    const auto spans = [](const double from, const double to, const double low,
+                          const double hair) {
+        if (from != to) return std::min(from, to) < low + 1 && std::max(from, to) > low;
+        if (from == low) return hair > 0;
+        if (from == low + 1) return hair < 0;
+        return from > low && from < low + 1;
+    };
+    if (!spans(ax, bx, column, -dy * side) || !spans(ay, by, row, dx * side))
+        return false;
+    // And the cell has corners on both sides of it.
+    constexpr double SAME = 1e-12; // of a product, what two roundings can lose
+    bool one = false;
+    bool other = false;
+    for (const int right : { 0, 1 }) {
+        for (const int down : { 0, 1 }) {
+            const double across = dx * (row + down - ay);
+            const double along = dy * (column + right - ax);
+            double turn = across - along;
+            if (std::fabs(turn) <= SAME * (std::fabs(across) + std::fabs(along)))
+                turn = -side;
+            (turn > 0 ? one : other) = true;
+        }
+    }
+    return one && other;
+}
+
+struct Box {
+    double left = 0;
+    double top = 0;
+    double right = 0;
+    double bottom = 0;
+};
+
+struct Spot {
+    double x = 0;
+    double y = 0;
+};
+
+// How far apart, squared, the line between two places and a box are.
+double apart2(const Spot a, const Spot b, const Box &box) {
+    const Spot by{ b.x - a.x, b.y - a.y };
+    double in = 0;
+    double out = 1;
+    const auto crosses = [&in, &out](const double from, const double go, const double low,
+                                     const double high) {
+        if (go == 0) return from >= low && from <= high;
+        const double one = (low - from) / go;
+        const double other = (high - from) / go;
+        in = std::max(in, std::min(one, other));
+        out = std::min(out, std::max(one, other));
+        return in <= out;
+    };
+    if (crosses(a.x, by.x, box.left, box.right) &&
+        crosses(a.y, by.y, box.top, box.bottom)) {
+        return 0;
+    }
+    // Not crossing, what is nearest is an end of the line or a corner of the box.
+    const auto squared = [](const double x, const double y) { return (x * x) + (y * y); };
+    const auto to_box = [&](const Spot p) {
+        return squared(std::max({ box.left - p.x, 0.0, p.x - box.right }),
+                       std::max({ box.top - p.y, 0.0, p.y - box.bottom }));
+    };
+    double nearest = std::min(to_box(a), to_box(b));
+    const double length2 = squared(by.x, by.y);
+    if (!(length2 > 0)) return nearest;
+    for (const double x : { box.left, box.right }) {
+        for (const double y : { box.top, box.bottom }) {
+            const double along =
+                std::clamp((((x - a.x) * by.x) + ((y - a.y) * by.y)) / length2, 0.0, 1.0);
+            nearest = std::min(
+                nearest, squared(a.x + (by.x * along) - x, a.y + (by.y * along) - y));
+        }
+    }
+    return nearest;
+}
+
+// Where a cell of a layer is in the world.
+Box cell_box(const MapData &data, const Layer &layer, const int column, const int row) {
+    const double w = cell_w(data, layer);
+    const double h = cell_h(data, layer);
+    const double left =
+        static_cast<double>(data.origin.x) + layer.offset.x + (column * w);
+    const double top = static_cast<double>(data.origin.y) + layer.offset.y + (row * h);
+    return Box{ .left = left, .top = top, .right = left + w, .bottom = top + h };
+}
+
 // What one placed tile covers, relative to its layer: its source's size, or a
 // cell when its tileset is gone.
 Rectangle placed_extent(const MapData &data, const Layer &layer,
@@ -725,6 +876,7 @@ void tilemap::detail::index_map(MapData &data) {
                                ? layer.gids.size()
                                : layer.solid_cells.size(),
                            0);
+        layer.solids = 0;
         // The cells the reader stored, and no more: a layer that CLAIMS a
         // billion cells and stores a hundred is a hundred cells of work. An
         // LDtk layer holds a slot for every cell it claims, so only the cells
@@ -737,8 +889,12 @@ void tilemap::detail::index_map(MapData &data) {
                 const auto column = static_cast<int>(at % width);
                 const auto row = static_cast<int>(at / width);
                 if (row >= layer.height) return;
-                layer.solid[at] =
-                    solid_cell_from_source(data, layer, column, row) ? 1 : 0;
+                // Once a cell: two tiles in one mark it twice.
+                if (layer.solid[at] != 0 ||
+                    !solid_cell_from_source(data, layer, column, row))
+                    return;
+                layer.solid[at] = 1;
+                ++layer.solids;
             };
             if (layer.sparse) {
                 for (const std::size_t at : layer.marked) ask(at);
@@ -891,58 +1047,179 @@ bool Tilemap::solid_in(Rectangle world_rect) const {
     // wider than a tile can straddle a solid one with all four corners in empty
     // space, and that is the bug everybody writes the first time. Each layer
     // in its own grid, because LDtk layers can have different ones.
-    //
-    // COVERS, not touches: the right and bottom edges are open, so a box
-    // resting exactly on a floor -- bottom edge on the floor's top -- is not
-    // in the floor, and one flush against a wall is not in the wall. That is
-    // what lets the collision pass stop an object AT a cell instead of
-    // calling it stuck there. A rectangle with no area asks about the cell
-    // its corner is in, as solid_at() does.
-    //
-    // The span is clamped to the layer before it becomes an int: a rectangle
-    // a million cells wide asks about the cells there are, and a NaN or an
-    // infinity asks about none.
     if (!(world_rect.width >= 0) || !(world_rect.height >= 0)) return false;
     for (const Layer &layer : data->layers) {
-        const int w = cell_w(*data, layer);
-        const int h = cell_h(*data, layer);
-        if (w <= 0 || h <= 0 || layer.width <= 0 || layer.height <= 0) continue;
-        // Each edge from its own coordinate -- the far one from x + width,
-        // summed in double -- never the near edge plus the size in cells:
-        // two roundings there put an edge that only touches a cell inside it.
-        const double left =
-            cell_coordinate(world_rect.x, data->origin.x, layer.offset.x, w);
-        const double top =
-            cell_coordinate(world_rect.y, data->origin.y, layer.offset.y, h);
-        const double right =
-            cell_coordinate(static_cast<double>(world_rect.x) + world_rect.width,
-                            data->origin.x, layer.offset.x, w);
-        const double bottom =
-            cell_coordinate(static_cast<double>(world_rect.y) + world_rect.height,
-                            data->origin.y, layer.offset.y, h);
-        if (!std::isfinite(left) || !std::isfinite(top) || !std::isfinite(right) ||
-            !std::isfinite(bottom)) {
-            continue;
-        }
-        const auto cells_x = static_cast<double>(layer.width);
-        const auto cells_y = static_cast<double>(layer.height);
-        const double first_x = std::floor(left);
-        const double first_y = std::floor(top);
-        const double last_x = std::max(first_x, std::ceil(right) - 1);
-        const double last_y = std::max(first_y, std::ceil(bottom) - 1);
-        if (last_x < 0 || last_y < 0 || first_x >= cells_x || first_y >= cells_y)
-            continue;
-        const int first_col = static_cast<int>(std::max(first_x, 0.0));
-        const int first_row = static_cast<int>(std::max(first_y, 0.0));
-        const int last_col = static_cast<int>(std::min(last_x, cells_x - 1));
-        const int last_row = static_cast<int>(std::min(last_y, cells_y - 1));
-        for (int row = first_row; row <= last_row; ++row) {
-            for (int column = first_col; column <= last_col; ++column) {
+        const CellRange cells =
+            covered_cells(*data, layer, world_rect.x, world_rect.y,
+                          static_cast<double>(world_rect.x) + world_rect.width,
+                          static_cast<double>(world_rect.y) + world_rect.height);
+        for (int row = cells.first_row; row <= cells.last_row; ++row) {
+            for (int column = cells.first_column; column <= cells.last_column; ++column) {
                 if (solid_cell(*data, layer, column, row)) return true;
             }
         }
     }
     return false;
+}
+
+std::optional<tilemap::detail::WayOut>
+tilemap::detail::way_out(const MapData &data, const Rectangle &box, const double reach) {
+    // Straight one way: as far as the edge of the last solid cell it covers, and
+    // again from there. Anywhere short of that edge it still covers that cell, so
+    // there is no nearer place -- and the only one there is may be exactly there:
+    // a corridor as wide as the box has one place for it, and looking at one
+    // distance a pixel, from a start between two, went past it on every one.
+    const auto straight = [&data, &box, reach](const int x,
+                                               const int y) -> std::optional<double> {
+        double gone = 0;
+        while (gone <= reach) {
+            const Box at{ .left = box.x + (x * gone),
+                          .top = box.y + (y * gone),
+                          .right = static_cast<double>(box.x) + box.width + (x * gone),
+                          .bottom =
+                              static_cast<double>(box.y) + box.height + (y * gone) };
+            double further = 0;
+            for (const Layer &layer : data.layers) {
+                const CellRange cells =
+                    covered_cells(data, layer, at.left, at.top, at.right, at.bottom);
+                for (int row = cells.first_row; row <= cells.last_row; ++row) {
+                    for (int column = cells.first_column; column <= cells.last_column;
+                         ++column) {
+                        if (!solid_cell(data, layer, column, row)) continue;
+                        const Box cell = cell_box(data, layer, column, row);
+                        if (x > 0) further = std::max(further, cell.right - at.left);
+                        if (x < 0) further = std::max(further, at.right - cell.left);
+                        if (y > 0) further = std::max(further, cell.bottom - at.top);
+                        if (y < 0) further = std::max(further, at.bottom - cell.top);
+                    }
+                }
+            }
+            // Free -- or in by less than a double of this size can say.
+            if (gone + further == gone) return gone;
+            gone += further;
+        }
+        return std::nullopt;
+    };
+    // Shorter by less than this is as long: it is the first of the two that wins.
+    constexpr double TIE = 1.0 / 4096;
+    std::optional<WayOut> best;
+    for (const WayOut &way : { WayOut{ .x = 0, .y = -1 }, WayOut{ .x = -1, .y = 0 },
+                               WayOut{ .x = 1, .y = 0 }, WayOut{ .x = 0, .y = 1 } }) {
+        const std::optional<double> distance = straight(way.x, way.y);
+        if (!distance || (best && *distance >= best->distance - TIE)) continue;
+        best = WayOut{ .x = way.x, .y = way.y, .distance = *distance };
+    }
+    return best;
+}
+
+bool tilemap::detail::crosses_solid(const MapData &data, const Vector2 a,
+                                    const Vector2 b) {
+    if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(b.x) ||
+        !std::isfinite(b.y)) {
+        return true;
+    }
+    if (a.x == b.x && a.y == b.y) return false;
+    // A hair to one side of it, and a hair to the other. With a way past on either
+    // there is one: it only grazes what is on the other side.
+    bool one = false;
+    bool other = false;
+    for (const Layer &layer : data.layers) {
+        const int w = cell_w(data, layer);
+        const int h = cell_h(data, layer);
+        if (layer.solids == 0 || w <= 0 || h <= 0) continue;
+        const double ax = cell_coordinate(a.x, data.origin.x, layer.offset.x, w);
+        const double ay = cell_coordinate(a.y, data.origin.y, layer.offset.y, h);
+        const double bx = cell_coordinate(b.x, data.origin.x, layer.offset.x, w);
+        const double by = cell_coordinate(b.y, data.origin.y, layer.offset.y, h);
+        // The cells it passes, a column at a time, and one more at each end for
+        // what a rounding or a graze puts next door.
+        const auto first = [](const double from, const int cells) {
+            return static_cast<int>(
+                std::clamp(std::floor(from) - 1, 0.0, static_cast<double>(cells)));
+        };
+        const auto last = [](const double to, const int cells) {
+            return static_cast<int>(
+                std::clamp(std::floor(to) + 1, -1.0, static_cast<double>(cells) - 1));
+        };
+        const int end = last(std::max(ax, bx), layer.width);
+        for (int column = first(std::min(ax, bx), layer.width); column <= end; ++column) {
+            double from = ay;
+            double to = by;
+            if (ax != bx) {
+                const auto height = [&](const double x) {
+                    return ay + ((by - ay) * std::clamp((x - ax) / (bx - ax), 0.0, 1.0));
+                };
+                from = height(column);
+                to = height(column + 1);
+            }
+            const int bottom = last(std::max(from, to), layer.height);
+            for (int row = first(std::min(from, to), layer.height); row <= bottom;
+                 ++row) {
+                if (!solid_cell(data, layer, column, row)) continue;
+                one = one || line_in_cell(ax, ay, bx, by, column, row, 1);
+                other = other || line_in_cell(ax, ay, bx, by, column, row, -1);
+                if (one && other) return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool tilemap::detail::solid_near(const MapData &data, const Vector2 a, const Vector2 b,
+                                 const float distance) {
+    if (!(distance > 0)) return crosses_solid(data, a, b);
+    const double keep = distance;
+    const Box around{ .left = std::min(a.x, b.x) - keep,
+                      .top = std::min(a.y, b.y) - keep,
+                      .right = std::max(a.x, b.x) + keep,
+                      .bottom = std::max(a.y, b.y) + keep };
+    for (const Layer &layer : data.layers) {
+        if (layer.solids == 0) continue;
+        const CellRange cells = covered_cells(data, layer, around.left, around.top,
+                                              around.right, around.bottom);
+        for (int row = cells.first_row; row <= cells.last_row; ++row) {
+            for (int column = cells.first_column; column <= cells.last_column; ++column) {
+                if (!solid_cell(data, layer, column, row)) continue;
+                if (apart2(Spot{ a.x, a.y }, Spot{ b.x, b.y },
+                           cell_box(data, layer, column, row)) < keep * keep) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+tilemap::detail::SolidGrid tilemap::detail::solid_grid(const MapData &data) {
+    SolidGrid grid{ .cell = { static_cast<float>(data.tile_width),
+                              static_cast<float>(data.tile_height) },
+                    .corner = data.origin };
+    int most = 0;
+    Vector2 shift{};
+    for (const Layer &layer : data.layers) {
+        if (layer.solids <= most) continue;
+        most = layer.solids;
+        shift = layer.offset;
+        grid.cell = Vector2{ static_cast<float>(cell_w(data, layer)),
+                             static_cast<float>(cell_h(data, layer)) };
+    }
+    if (most == 0 || !(grid.cell.x > 0) || !(grid.cell.y > 0)) return grid;
+    // The last line of it at or before the map's corner.
+    const auto before = [](const float by, const float cell) {
+        const float over = std::fmod(by, cell);
+        return over > 0 ? over - cell : over;
+    };
+    grid.corner.x += before(shift.x, grid.cell.x);
+    grid.corner.y += before(shift.y, grid.cell.y);
+    for (const Layer &layer : data.layers) {
+        if (layer.solids == 0) continue;
+        grid.whole = grid.whole &&
+            static_cast<float>(cell_w(data, layer)) == grid.cell.x &&
+            static_cast<float>(cell_h(data, layer)) == grid.cell.y &&
+            std::fmod(layer.offset.x - shift.x, grid.cell.x) == 0 &&
+            std::fmod(layer.offset.y - shift.y, grid.cell.y) == 0;
+    }
+    return grid;
 }
 
 void Tilemap::on_object(std::string_view type,
