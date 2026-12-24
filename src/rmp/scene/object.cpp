@@ -34,7 +34,7 @@
 #include "../input/input_internal.h"
 #include "../internal.h"
 #include "object_internal.h"
-#include "../tilemap/tilemap_internal.h" // smallest_cell, for the steps through the map
+#include "../tilemap/tilemap_internal.h" // smallest_cell() and way_out(), for the way through the map
 
 #include <algorithm>
 #include <array>
@@ -48,6 +48,7 @@
 #include <string>
 #include <string_view>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 namespace rmp {
@@ -124,6 +125,7 @@ struct {
     std::vector<unsigned> free_slots;
     std::vector<SceneObjects> by_scene;
     std::vector<unsigned> pending_free;
+    std::vector<unsigned> freed; // of those, collect()'s scratch
     // Scratch, reused every draw pass so the sort does not allocate every frame.
     std::vector<Object *> draw_order;
     // And the listeners', in the same order, while one of them hears.
@@ -172,7 +174,16 @@ struct Budget {
 struct {
     std::vector<Budget> budgets; // the innermost last
     std::vector<std::unique_ptr<Object>> inert;
+    // The scenes being torn down (objects::detail::release_scene), the innermost
+    // last. What an _end spawns into one has nowhere to live: it is inert too.
+    std::vector<Ref<const Scene>> closing;
 } spawning;
+
+void free_inert() {
+    // Out of the list first: a destructor is the game's code, and may spawn.
+    static_cast<void>(
+        std::exchange(spawning.inert, std::vector<std::unique_ptr<Object>>()));
+}
 
 // What ObjectOptions says, on the object.
 void take_options(Object &made, const ObjectOptions &options) {
@@ -329,6 +340,13 @@ void Storage::set_entered_bounds(Object &object, bool entered) {
     object.set_entered_bounds(entered);
 }
 
+std::optional<float> Storage::left_at(const Object &object) {
+    return object.left_at() < 0 ? std::nullopt : std::optional<float>(object.left_at());
+}
+void Storage::set_left_at(Object &object, const std::optional<float> share) {
+    object.set_left_at(share.value_or(-1.0f));
+}
+
 void Storage::make_inert(Object &object) { object.make_inert(); }
 
 int Storage::behavior_slot(const Object &object) { return object.behavior_slot(); }
@@ -412,18 +430,44 @@ void Object::apply_impulse(Vector2 impulse) {
     velocity = after;
 }
 
+namespace {
+
+// Where a sprite's picture of `w` by `h`, before its scale, lands: how big it is
+// and how far from its corner the position is. A mirrored scale is still a size,
+// and it turns the picture over the position: what was on the left of it is on
+// the right. One answer for the drawing and for world_bounds(), or a sprite is in
+// one place on the screen and in another, or in none, for whatever it runs into.
+struct Picture {
+    Vector2 size{};
+    Vector2 origin{};
+};
+
+Picture picture_of(const Object &object, const float w, const float h) {
+    const Vector2 at = object.sprite.origin;
+    Picture picture{ .size = { w * std::fabs(object.scale.x),
+                               h * std::fabs(object.scale.y) } };
+    // `origin` is normalised, so this is where the picture actually lands.
+    picture.origin = { (object.scale.x < 0 ? 1 - at.x : at.x) * picture.size.x,
+                       (object.scale.y < 0 ? 1 - at.y : at.y) * picture.size.y };
+    return picture;
+}
+
+Rectangle box_of(const Object &object, const float w, const float h) {
+    const Picture picture = picture_of(object, w, h);
+    return Rectangle{ object.position.x - picture.origin.x,
+                      object.position.y - picture.origin.y, picture.size.x,
+                      picture.size.y };
+}
+
+} // namespace
+
 Rectangle Object::world_bounds() const {
     // A sheet wins over a loose texture, the same way it does when drawing.
     if (sprite.sheet.valid()) {
         const SheetData &data = sprite.sheet.raw();
-        const float w =
-            (sprite.size.x > 0 ? sprite.size.x : static_cast<float>(data.width)) *
-            scale.x;
-        const float h =
-            (sprite.size.y > 0 ? sprite.size.y : static_cast<float>(data.height)) *
-            scale.y;
-        return Rectangle{ position.x - sprite.origin.x * w,
-                          position.y - sprite.origin.y * h, w, h };
+        return box_of(
+            *this, sprite.size.x > 0 ? sprite.size.x : static_cast<float>(data.width),
+            sprite.size.y > 0 ? sprite.size.y : static_cast<float>(data.height));
     }
     // The sprite wins, the same way it wins when drawing.
     if (sprite.texture.valid()) {
@@ -436,11 +480,7 @@ Rectangle Object::world_bounds() const {
             h = sprite.source.height > 0 ? sprite.source.height
                                          : static_cast<float>(tex.height);
         }
-        w *= scale.x;
-        h *= scale.y;
-        // `origin` is normalised, so this is where the picture actually lands.
-        return Rectangle{ position.x - sprite.origin.x * w,
-                          position.y - sprite.origin.y * h, w, h };
+        return box_of(*this, w, h);
     }
     switch (shape.kind) {
         case ShapeKind::RECTANGLE: {
@@ -477,8 +517,10 @@ Object::~Object() {
     // The object may never have been through destroy() -- a stack variable, a
     // member of a scene, a test's object. Its behaviors are heap-allocated and
     // the engine holds a record for it, and this is the last moment either can
-    // be given back. Idempotent: after destroy() there is nothing left to do.
-    objects::detail::release_behaviors(*this);
+    // be given back. After destroy() there is nothing left to do but let go of
+    // what an _end added since.
+    _alive = false; // what their _end adds now starts nothing
+    objects::detail::free_behaviors(*this);
 }
 
 Scene &Object::scene() const {
@@ -515,17 +557,22 @@ void Object::destroy() {
 Object &Scene::detail_spawn(std::unique_ptr<Object> owned, const ObjectOptions &options,
                             const bool hears) {
     Object *made = owned.get(); // non-owning; the slot below takes `owned`
-    // Past a Spawner's max_alive, inside its on_spawn: inert (issue #92). The
-    // caller gets an object to write to; nothing is added, drawn or readied.
-    if (!spawning.budgets.empty() && spawning.budgets.back().scene == Ref<Scene>(*this)) {
+    // Past a Spawner's max_alive, inside its on_spawn (issue #92), or into a
+    // scene that is being torn down: inert. The caller gets an object to write
+    // to; nothing is added, drawn or readied.
+    bool inert = std::ranges::find(spawning.closing, Ref<const Scene>(*this)) !=
+        spawning.closing.end();
+    if (!inert && !spawning.budgets.empty() &&
+        spawning.budgets.back().scene == Ref<Scene>(*this)) {
         int &left = spawning.budgets.back().left;
-        if (left == 0) {
-            take_options(*made, options);
-            Storage::make_inert(*made);
-            spawning.inert.push_back(std::move(owned));
-            return *spawning.inert.back();
-        }
+        inert = left == 0;
         if (left > 0) --left;
+    }
+    if (inert) {
+        take_options(*made, options);
+        Storage::make_inert(*made);
+        spawning.inert.push_back(std::move(owned));
+        return *spawning.inert.back();
     }
     unsigned index = 0;
     if (!pool.free_slots.empty()) {
@@ -624,6 +671,73 @@ void bump_world_version() {
 
 namespace {
 
+// What an edge rule is measured against. Empty bounds mean the MAP when the
+// scene has one and the camera's VIEW when it does not. That is the difference
+// between a paddle in a one-screen game, which wants the window, and a player in
+// a Tiled level, which wants the level -- and neither of them should have to say
+// so. The view and not the window, because a camera that has moved to x = 5000
+// makes "the window" a rectangle nothing on screen is inside.
+Rectangle edge_area(const Object &object) {
+    if (!empty_rect(object.bounds)) return object.bounds;
+    const Ref<Scene> scene = Storage::spawned_in(object);
+    if (!scene) return view_rect();
+    if (scene->map.valid() && !empty_rect(scene->map.bounds()))
+        return scene->map.bounds();
+    return scene->camera.view();
+}
+
+bool wholly_outside(const Rectangle &box, const Rectangle &area) {
+    return box.x + box.width < area.x || box.x > area.x + area.width ||
+        box.y + box.height < area.y || box.y > area.y + area.height;
+}
+
+// The last share of this step at which a box that ends as `box`, having come
+// from `back` away, was not wholly outside; nothing when it was all along.
+std::optional<double> last_inside(const Rectangle &box, const Vector2 back,
+                                  const Rectangle &area) {
+    double in = 0;
+    double out = 1;
+    // One axis: where the near edge began, how far it went, and where it may be.
+    const auto stays = [&in, &out](const double from, const double by,
+                                   const double lowest, const double highest) {
+        if (by == 0) return from >= lowest && from <= highest;
+        const double one = (lowest - from) / by;
+        const double other = (highest - from) / by;
+        in = std::max(in, std::min(one, other));
+        out = std::min(out, std::max(one, other));
+        return in <= out;
+    };
+    const double right = static_cast<double>(area.x) + area.width;
+    const double bottom = static_cast<double>(area.y) + area.height;
+    if (!stays(static_cast<double>(box.x) + back.x, -back.x,
+               static_cast<double>(area.x) - box.width, right)) {
+        return std::nullopt;
+    }
+    if (!stays(static_cast<double>(box.y) + back.y, -back.y,
+               static_cast<double>(area.y) - box.height, bottom)) {
+        return std::nullopt;
+    }
+    return out;
+}
+
+// It has left its bounds, `share` of the step into it, having gone `travel`. What
+// a fast one met on its way out it has still met: the collision pass tells it,
+// and ends it (finish_leaving()). One that moved so little that the last pass saw
+// it, or that nothing can meet, goes at once.
+void leave(Object &object, const double share, const Vector2 travel) {
+    const Rectangle box = object.world_collider();
+    const float smaller = std::min(box.width, box.height);
+    const bool fast = travel.x * travel.x + travel.y * travel.y > (smaller * smaller) / 4;
+    if (!fast || !(smaller > 0) ||
+        (object.collision_layer | object.collision_mask) == 0) {
+        object.destroy();
+        return;
+    }
+    // Less than the whole step, also as a float: that is what says it left.
+    Storage::set_left_at(object,
+                         std::min(static_cast<float>(share), std::nextafter(1.0f, 0.0f)));
+}
+
 // Returns whether the object was TELEPORTED -- moved somewhere it did not
 // travel to. Only WRAP does that; CLAMP and BOUNCE shift it by the depth it had
 // gone past the wall, which is a correction and not a jump. The caller uses it
@@ -632,16 +746,7 @@ namespace {
 bool apply_edges(Object &object) {
     if (object.edges == Edge::NONE) return false;
 
-    // Empty bounds mean the MAP when the scene has one and the camera's VIEW
-    // when it does not. That is the difference between a paddle in a
-    // one-screen game, which wants the window, and a player in a Tiled level,
-    // which wants the level -- and neither of them should have to say so. The
-    // view and not the window, because a camera that has moved to x = 5000
-    // makes "the window" a rectangle nothing on screen is inside.
-    Rectangle area = object.bounds;
-    const Ref<Scene> scene = Storage::spawned_in(object);
-    if (empty_rect(area) && scene && scene->map.valid()) area = scene->map.bounds();
-    if (empty_rect(area)) area = scene ? scene->camera.view() : view_rect();
+    const Rectangle area = edge_area(object);
     const Rectangle box = object.world_bounds();
     // An object somewhere no float can say is nowhere, and has no edge to
     // reach -- at infinity, CLAMP's correction was inf - inf. And an area no
@@ -738,18 +843,19 @@ bool apply_edges(Object &object) {
             // outside the view, and every one of them used to die on its first
             // frame -- DESTROY means "it left", and nothing can leave a place
             // it has not been.
-            const bool out = box.x + box.width < left || box.x > right ||
-                box.y + box.height < top || box.y > bottom;
-            // Where it was before this frame's integration counts as well: a
-            // bullet spawned inside and fast enough to be outside by the time
-            // the edges are checked has still been inside.
+            //
+            // The whole way of this step counts, and not where it began and
+            // ended: a bullet spawned inside and outside again by the time the
+            // edges are checked has been inside, and so has one that crossed
+            // the whole field between two frames -- looked at from its ends
+            // alone, it had never been in, and flew on for ever.
             const Vector2 before = Storage::previous_position(object);
-            const float dx = before.x - object.position.x;
-            const float dy = before.y - object.position.y;
-            const bool was_out = box.x + dx + box.width < left || box.x + dx > right ||
-                box.y + dy + box.height < top || box.y + dy > bottom;
-            if (!out || !was_out) Storage::set_entered_bounds(object, true);
-            if (out && Storage::entered_bounds(object)) object.destroy();
+            const Vector2 back{ before.x - object.position.x,
+                                before.y - object.position.y };
+            const std::optional<double> last = last_inside(box, back, area);
+            if (last) Storage::set_entered_bounds(object, true);
+            if (wholly_outside(box, area) && Storage::entered_bounds(object))
+                leave(object, last.value_or(0), back);
             break;
         }
         case Edge::NONE:
@@ -798,46 +904,16 @@ bool in_map(const Tilemap &map, const Object &object) {
 // case: something pushed into the floor.
 void push_out(Object &object, const Tilemap &map, float cell) {
     const Rectangle box = object.world_collider();
-    const float reach = cell + std::max(box.width, box.height);
-    const std::array<Vector2, 4> directions{
-        { { 0, -1 }, { -1, 0 }, { 1, 0 }, { 0, 1 } }
-    };
-    float best = 0;
-    Vector2 best_direction{};
+    const std::optional<tilemap::detail::WayOut> way = tilemap::detail::way_out(
+        *tilemap::detail::Access::data(map), box, cell + std::max(box.width, box.height));
+    if (!way) return;
     const Vector2 start = object.position;
-    for (const Vector2 &d : directions) {
-        // Out along d, in steps of a pixel, then bisected back to the edge.
-        float out = 0;
-        const int pixels = static_cast<int>(std::min(reach, 4096.0f));
-        for (int px = 1; px <= pixels; ++px) {
-            const auto step = static_cast<float>(px);
-            object.position = Vector2{ start.x + (d.x * step), start.y + (d.y * step) };
-            if (!in_map(map, object)) {
-                out = step;
-                break;
-            }
-        }
-        if (out == 0) continue;
-        float lo = out - 1;
-        float hi = out;
-        for (int i = 0; i < CONTACT_BISECTIONS; ++i) {
-            const float mid = (lo + hi) / 2;
-            object.position = Vector2{ start.x + d.x * mid, start.y + d.y * mid };
-            if (in_map(map, object))
-                lo = mid;
-            else
-                hi = mid;
-        }
-        if (best == 0 || hi < best) {
-            best = hi;
-            best_direction = d;
-        }
-    }
-    object.position = start;
-    if (best > 0) {
-        object.position = Vector2{ start.x + best_direction.x * best,
-                                   start.y + best_direction.y * best };
-    }
+    const auto put = [&](const double distance) {
+        object.position = Vector2{ static_cast<float>(start.x + way->x * distance),
+                                   static_cast<float>(start.y + way->y * distance) };
+        return !in_map(map, object);
+    };
+    if (!tilemap::detail::go_out(*way, cell, put)) put(0);
 }
 
 void move_through_map(Object &object, const Tilemap &map, Vector2 step) {
@@ -988,6 +1064,8 @@ void update(const Scene &scene, float delta) {
         const Cell *slot = slot_at(index);
         if (slot == nullptr || !slot->occupied || slot->object == nullptr) continue;
         Object *object = slot->object.get();
+        // Left its bounds, and no collision pass has come since.
+        if (Storage::left_at(*object)) finish_leaving(*object);
         if (!object->alive()) continue;
 
         // Behaviors first, then the object's own _update: the framework's
@@ -1071,7 +1149,7 @@ void update(const Scene &scene, float delta) {
         // level and collides with everything on it. Same argument as the
         // teleport above, one step later in the frame.
         if (apply_edges(*object)) Storage::remember_position(*object);
-        if (!object->alive()) continue; // Edge::DESTROY
+        if (!object->alive() || Storage::left_at(*object)) continue; // Edge::DESTROY
 
         // The animation clock, once, after the movement. Here and not in the
         // draw pass, because a scene that is updated but not drawn -- one
@@ -1086,6 +1164,12 @@ void update(const Scene &scene, float delta) {
         // WARNING -- OPTIMISED (src/rmp/CLAUDE.md, "Behavior walks"): as above.
         if (Storage::behavior_slot(*object) >= 0) late_update_behaviors(*object, delta);
     }
+}
+
+void finish_leaving(Object &object) {
+    Storage::set_left_at(object, std::nullopt);
+    if (!object.alive() || object.edges != Edge::DESTROY) return;
+    if (wholly_outside(object.world_bounds(), edge_area(object))) object.destroy();
 }
 
 std::span<const unsigned> scene_indices(const Scene &scene) {
@@ -1234,7 +1318,8 @@ void draw(const Scene &scene) {
         // WARNING -- OPTIMISED (src/rmp/CLAUDE.md, "Behavior walks"): an object
         // with no behavior record has no behavior to draw.
         if (Storage::behavior_slot(*object) >= 0) draw_behaviors(*object);
-        object->_draw();
+        // One of them may have destroyed it, and it stops drawing there and then.
+        if (object->alive()) object->_draw();
     }
     // The capacity back to the scratch, for the next frame.
     order.clear();
@@ -1266,21 +1351,24 @@ Rectangle sprite_source(const Sprite &sprite) {
 }
 
 void draw_one(const Object &object) {
+    // Turned over by its flip or by its scale; by both, it is the way it was.
+    const bool mirrored_x = object.flip_x != (object.scale.x < 0);
+    const bool mirrored_y = object.flip_y != (object.scale.y < 0);
     if (object.sprite.sheet.valid()) {
         const SheetData &data = object.sprite.sheet.raw();
         Rectangle source = sprite_source(object.sprite);
-        if (object.flip_x) source.width = -source.width;
-        if (object.flip_y) source.height = -source.height;
+        if (mirrored_x) source.width = -source.width;
+        if (mirrored_y) source.height = -source.height;
 
-        float w = object.sprite.size.x > 0 ? object.sprite.size.x
-                                           : static_cast<float>(data.width);
-        float h = object.sprite.size.y > 0 ? object.sprite.size.y
-                                           : static_cast<float>(data.height);
-        w *= object.scale.x;
-        h *= object.scale.y;
-        const Rectangle dest{ object.position.x, object.position.y, w, h };
-        const Vector2 origin{ object.sprite.origin.x * w, object.sprite.origin.y * h };
-        DrawTexturePro(data.texture, source, dest, origin, object.rotation,
+        const Picture picture =
+            picture_of(object,
+                       object.sprite.size.x > 0 ? object.sprite.size.x
+                                                : static_cast<float>(data.width),
+                       object.sprite.size.y > 0 ? object.sprite.size.y
+                                                : static_cast<float>(data.height));
+        const Rectangle dest{ object.position.x, object.position.y, picture.size.x,
+                              picture.size.y };
+        DrawTexturePro(data.texture, source, dest, picture.origin, object.rotation,
                        object.sprite.tint);
         return;
     }
@@ -1293,8 +1381,8 @@ void draw_one(const Object &object) {
         }
         // Flipping is a negative source rectangle, which is raylib's own
         // convention and costs nothing.
-        if (object.flip_x) source.width = -source.width;
-        if (object.flip_y) source.height = -source.height;
+        if (mirrored_x) source.width = -source.width;
+        if (mirrored_y) source.height = -source.height;
 
         float w = object.sprite.size.x;
         float h = object.sprite.size.y;
@@ -1302,19 +1390,20 @@ void draw_one(const Object &object) {
             w = source.width < 0 ? -source.width : source.width;
             h = source.height < 0 ? -source.height : source.height;
         }
-        w *= object.scale.x;
-        h *= object.scale.y;
-
-        const Rectangle dest{ object.position.x, object.position.y, w, h };
-        const Vector2 origin{ object.sprite.origin.x * w, object.sprite.origin.y * h };
-        DrawTexturePro(tex, source, dest, origin, object.rotation, object.sprite.tint);
+        const Picture picture = picture_of(object, w, h);
+        const Rectangle dest{ object.position.x, object.position.y, picture.size.x,
+                              picture.size.y };
+        DrawTexturePro(tex, source, dest, picture.origin, object.rotation,
+                       object.sprite.tint);
         return;
     }
 
     switch (object.shape.kind) {
         case ShapeKind::RECTANGLE: {
-            const float w = object.shape.size.x * object.scale.x;
-            const float h = object.shape.size.y * object.scale.y;
+            // A size, whatever its sign, as it is for the collider: handed to
+            // raylib with one, a quad is wound the other way round and culled.
+            const float w = std::fabs(object.shape.size.x * object.scale.x);
+            const float h = std::fabs(object.shape.size.y * object.scale.y);
             const Rectangle dest{ object.position.x + object.shape.offset.x,
                                   object.position.y + object.shape.offset.y, w, h };
             // The origin is half the size because position is the centre.
@@ -1332,7 +1421,7 @@ void draw_one(const Object &object) {
             const Vector2 centre{ object.position.x + object.shape.offset.x,
                                   object.position.y + object.shape.offset.y };
             // The same one axis world_bounds() and the collider use.
-            const float r = object.shape.radius * circle_scale(object.scale);
+            const float r = std::fabs(object.shape.radius) * circle_scale(object.scale);
             if (object.shape.filled) {
                 DrawCircleV(centre, r, object.shape.color);
             } else {
@@ -1355,10 +1444,15 @@ void end_spawn_budget() {
 }
 
 void collect() {
-    // The inert ones go with the frame they were handed out in.
-    spawning.inert.clear();
+    // The inert ones go with the frame they were handed out in, and what was
+    // taken off an object with the frame it was taken off in.
+    free_inert();
+    free_taken_off();
     if (pool.pending_free.empty()) return;
-    for (const unsigned index : pool.pending_free) {
+    // By index: a destructor is the game's code, and may destroy another object.
+    pool.freed.clear();
+    for (std::size_t i = 0; i < pool.pending_free.size(); ++i) {
+        const unsigned index = pool.pending_free[i];
         Cell *slot = slot_at(index);
         if (slot == nullptr || !slot->occupied) continue;
         // The generation goes up HERE and not on reuse, so that a handle taken
@@ -1371,8 +1465,9 @@ void collect() {
         slot->generation += 1;
         if (slot->generation == 0) slot->generation = 1;
         slot->occupied = false;
-        slot->object.reset();
-        pool.free_slots.push_back(index);
+        pool.freed.push_back(index);
+        // Out of its slot first, which that same code may move.
+        static_cast<void>(std::exchange(slot->object, std::unique_ptr<Object>()));
     }
     pool.pending_free.clear();
 
@@ -1387,6 +1482,9 @@ void collect() {
         std::erase_if(entry.indices, freed);
         std::erase_if(entry.listeners, freed);
     }
+    // And only now to be used again: an object a destructor spawned into one of
+    // them would have been in its scene's list twice.
+    pool.free_slots.insert(pool.free_slots.end(), pool.freed.begin(), pool.freed.end());
     bump_world_version();
 }
 
@@ -1396,6 +1494,10 @@ void release_scene(Scene &scene) {
     // A copy, because _end() is entitled to touch other objects and anything
     // it does can reach back into this list.
     const std::vector<unsigned> indices = *found;
+    // Until it is gone from the lists below: the loot an enemy drops as it dies
+    // was added to them after the copy above, survived the scene it was in, and
+    // held a reference to it.
+    spawning.closing.emplace_back(scene);
     for (const unsigned index : indices) {
         Cell *slot = slot_at(index);
         if (slot == nullptr || !slot->occupied || slot->object == nullptr) continue;
@@ -1407,13 +1509,17 @@ void release_scene(Scene &scene) {
             return entry.scene == &scene;
         });
     pool.by_scene.erase(gone.begin(), gone.end());
+    spawning.closing.pop_back();
+    free_inert(); // what a destructor spawned on the way
     bump_world_version();
 }
 
 void reset_for_tests() {
     set_test_screen(0, 0);
-    spawning.inert.clear();
+    free_inert();
+    free_taken_off();
     spawning.budgets.clear();
+    spawning.closing.clear();
     pool.by_scene.clear();
     pool.pending_free.clear();
     pool.draw_order.clear();

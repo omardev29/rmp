@@ -19,7 +19,7 @@
 // circle shape, density, restitution 1, friction 0, linear damping 0 and
 // gravity disabled on that body.
 //
-// So: arcade collision, about six hundred lines, tested without a GPU. The door
+// So: arcade collision, in this one file, tested without a GPU. The door
 // to Box2D stays open in the only way that matters -- position, rotation and
 // velocity are public fields, so a game that genuinely needs rigid bodies (a
 // tower that collapses, a car, a ragdoll) can link Box2D, Step it in _update
@@ -39,11 +39,13 @@
 #include "object_internal.h"
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -276,6 +278,13 @@ bool overlap(const Placed &a, const Placed &b, Vector2 *mtv) {
 // Rays
 // ---------------------------------------------------------------------------
 
+// The normal of a ray that starts inside what it hits: it crossed no surface, and
+// back down the ray is the only answer that is not a lie.
+Vector2 back_down(const Vector2 d) {
+    const float len = std::sqrt(d.x * d.x + d.y * d.y);
+    return len > NEAR_ZERO ? Vector2{ -d.x / len, -d.y / len } : Vector2{ 0, -1 };
+}
+
 // Slab method. `t` comes back in [0,1] along from->to, and the normal is the
 // face that was entered.
 bool ray_rect(Vector2 from, Vector2 to, const Placed &box, float *t, Vector2 *normal) {
@@ -322,12 +331,8 @@ bool ray_rect(Vector2 from, Vector2 to, const Placed &box, float *t, Vector2 *no
     }
 
     *t = near;
-    // Starting inside gives near == 0 and no face was crossed. The normal then
-    // points back down the ray, which is the only answer that is not a lie.
-    if (axis.x == 0 && axis.y == 0) {
-        const float len = std::sqrt(d.x * d.x + d.y * d.y);
-        axis = len > NEAR_ZERO ? Vector2{ -d.x / len, -d.y / len } : Vector2{ 0, -1 };
-    }
+    // Starting inside gives near == 0 and no face was crossed.
+    if (axis.x == 0 && axis.y == 0) axis = back_down(d);
     *normal = axis;
     return true;
 }
@@ -348,19 +353,28 @@ bool ray_circle(Vector2 from, Vector2 to, const Placed &circle, float *t,
     const double mx = static_cast<double>(from.x) - circle.centre.x;
     const double my = static_cast<double>(from.y) - circle.centre.y;
     const double a = (dx * dx) + (dy * dy);
+    const double radius = circle.radius;
+    // From inside, or from the edge, it hits at once, as it does from inside a
+    // box: what the ray starts in is the nearest thing there is. Found where the
+    // ray leaves instead, a disc somebody stood in was behind everything in it,
+    // and one the ray ended in was not there at all.
+    if ((mx * mx) + (my * my) <= radius * radius) {
+        *t = 0;
+        *normal = back_down(Vector2{ to.x - from.x, to.y - from.y });
+        return true;
+    }
     // Written so a NaN fails each test from here on: `!(x >= 0)`, never `x < 0`.
     if (!(a >= NEAR_ZERO)) return false;
 
     const double along = -((mx * dx) + (my * dy)) / a; // t of the nearest point
     const double px = mx + (dx * along);
     const double py = my + (dy * along);
-    const double radius = circle.radius;
     const double gap = (radius * radius) - ((px * px) + (py * py));
     if (!(gap >= 0)) return false;
 
-    const double half = std::sqrt(gap / a); // half the chord, in t
-    double hit = along - half;
-    if (hit < 0) hit = along + half; // the origin is inside
+    // Where it goes in, half a chord before the nearest point, in t. Behind the
+    // origin for a disc the ray leaves behind.
+    const double hit = along - std::sqrt(gap / a);
     if (!(hit >= 0) || !(hit <= 1)) return false;
 
     *t = static_cast<float>(hit);
@@ -379,23 +393,7 @@ bool ray_shape(Vector2 from, Vector2 to, const Placed &shape, float *t, Vector2 
     return false;
 }
 
-// Is a point already inside a shape? The sweep asks it about the grown shape,
-// which is the Minkowski sum -- so "the mover's centre started inside" means
-// "the two were already overlapping when the step began".
-bool point_inside(const Placed &shape, Vector2 point) {
-    if (shape.kind == ShapeKind::CIRCLE) {
-        const float dx = point.x - shape.centre.x;
-        const float dy = point.y - shape.centre.y;
-        return (dx * dx) + (dy * dy) <= shape.radius * shape.radius;
-    }
-    if (shape.kind == ShapeKind::RECTANGLE) {
-        const float dx = point.x - shape.centre.x;
-        const float dy = point.y - shape.centre.y;
-        return (dx < 0 ? -dx : dx) <= shape.half.x && (dy < 0 ? -dy : dy) <= shape.half.y;
-    }
-    return false;
-}
-
+// ---------------------------------------------------------------------------
 // The swept test, and the other half of the answer to tunnelling.
 //
 // [app] max_delta stops a stalled frame teleporting everything. It does not
@@ -405,47 +403,184 @@ bool point_inside(const Placed &shape, Vector2 point) {
 // and the bullet goes through.
 //
 // So a fast mover is tested against the SEGMENT it travelled rather than
-// against the box it ended in. Minkowski: grow the stationary shape by the
-// mover's extents and cast a ray from the old centre to the new one. For
-// rect-against-rect and circle-against-circle that is exact. For a circle
-// against a rectangle the true sum is a rounded rectangle and this uses the
-// square one, which over-reports by at most a corner -- the error is a hit
-// reported a fraction of a unit early, never one missed.
-bool sweep(const Placed &mover, Vector2 from, const Placed &other, float *t,
-           Vector2 *normal) {
-    Placed grown = other;
-    if (mover.kind == ShapeKind::CIRCLE) {
-        if (other.kind == ShapeKind::CIRCLE) {
-            grown.radius += mover.radius;
-        } else {
-            grown.half.x += mover.radius;
-            grown.half.y += mover.radius;
-        }
+// against the box it ended in -- the segment as the OTHER one sees it, because
+// that one may have moved too. Two that flew side by side never met, however
+// long each one's own way was, and two that crossed did, at a moment when
+// neither was where it started or where it ended.
+//
+// Minkowski: add the two shapes up, and one centre against the sum is the two
+// shapes against each other. The sum of any two of ours is a box with round
+// corners -- no radius for two boxes, no box for two circles -- so this one test
+// is exact for all of them.
+//
+// In double: a way is a difference of two places the size of the world, and
+// what is left of it has to say which side of a wall something is on.
+// ---------------------------------------------------------------------------
+
+struct Point {
+    double x = 0;
+    double y = 0;
+};
+
+double dot(const Point a, const Point b) { return (a.x * b.x) + (a.y * b.y); }
+
+// Where one centre may not be, seen from the other, if the two are not to touch.
+struct Sum {
+    double half_x = 0;
+    double half_y = 0;
+    double radius = 0;
+};
+
+void add_to(Sum &sum, const Placed &shape) {
+    if (shape.kind == ShapeKind::CIRCLE) {
+        sum.radius += shape.radius;
     } else {
-        if (other.kind == ShapeKind::CIRCLE) {
-            // A circle grown by a box is a rounded box; the box is the
-            // conservative stand-in, same as above and in the same direction.
-            grown.kind = ShapeKind::RECTANGLE;
-            grown.half =
-                Vector2{ other.radius + mover.half.x, other.radius + mover.half.y };
-        } else {
-            grown.half.x += mover.half.x;
-            grown.half.y += mover.half.y;
-        }
+        sum.half_x += shape.half.x;
+        sum.half_y += shape.half.y;
     }
+}
 
-    // A ray that starts inside reports a hit at t = 0, which is the right
-    // answer for a RAYCAST and the wrong one for a sweep: rewinding to t = 0 is
-    // rewinding to where the object already was -- inside. An object that
-    // starts overlapping and leaves during the step was then put straight back
-    // every frame and never got out, which is what a bullet spawned at a muzzle
-    // inside the shooter, or anything a level editor placed in a wall, does.
-    // There is nothing for the sweep to say about a pair that was already
-    // touching: the overlap test and the MTV are what separate those, and they
-    // do it on the frame the overlap is real.
-    if (point_inside(grown, from)) return false;
+// One centre going past the other in a straight line.
+struct Way {
+    Point from;
+    Point by;
+};
 
-    return ray_shape(from, mover.centre, grown, t, normal);
+// A contact: the share of the way done when it begins, and the way out of it,
+// from the second shape towards the first.
+struct Contact {
+    double at = 0;
+    Point normal;
+};
+
+// The point of a sum's box nearest to `p`.
+Point nearest_of(const Sum &sum, const Point p) {
+    return Point{ std::clamp(p.x, -sum.half_x, sum.half_x),
+                  std::clamp(p.y, -sum.half_y, sum.half_y) };
+}
+
+bool within(const Sum &sum, const Point p) {
+    if (std::fabs(p.x) < sum.half_x && std::fabs(p.y) < sum.half_y) return true;
+    const Point near = nearest_of(sum, p);
+    const Point out{ p.x - near.x, p.y - near.y };
+    return dot(out, out) < sum.radius * sum.radius;
+}
+
+// The share of the way at which it goes into a box around the origin, if it
+// does. Along a face, or up to it and no further, is not into.
+std::optional<double> into_box(const Way &way, const double half_x, const double half_y) {
+    double in = 0;
+    double out = 1;
+    const auto crosses = [&in, &out](const double from, const double by,
+                                     const double half) {
+        if (by == 0) return std::fabs(from) < half;
+        const double side = by > 0 ? half : -half;
+        in = std::max(in, (-side - from) / by);
+        out = std::min(out, (side - from) / by);
+        return in < out;
+    };
+    if (!crosses(way.from.x, way.by.x, half_x)) return std::nullopt;
+    if (!crosses(way.from.y, way.by.y, half_y)) return std::nullopt;
+    return in;
+}
+
+// The same, of a disc.
+std::optional<double> into_disc(const Way &way, const Point centre, const double radius) {
+    const double length2 = dot(way.by, way.by);
+    if (!(length2 > 0)) return std::nullopt;
+    const Point from{ way.from.x - centre.x, way.from.y - centre.y };
+    const double nearest = -dot(from, way.by) / length2;
+    const Point there{ from.x + (way.by.x * nearest), from.y + (way.by.y * nearest) };
+    const double gap = (radius * radius) - dot(there, there);
+    if (!(gap > 0)) return std::nullopt;
+    const double half = std::sqrt(gap / length2);
+    if (nearest + half <= 0 || nearest - half >= 1) return std::nullopt;
+    return std::max(nearest - half, 0.0);
+}
+
+// The same, of a sum. One with round corners is two boxes and a disc in each
+// corner, and it is gone into where the first of them is.
+std::optional<double> into(const Sum &sum, const Way &way) {
+    if (!(sum.radius > 0)) return into_box(way, sum.half_x, sum.half_y);
+    std::optional<double> first;
+    const auto sooner = [&first](const std::optional<double> at) {
+        if (at && (!first || *at < *first)) first = at;
+    };
+    if (sum.half_y > 0) sooner(into_box(way, sum.half_x + sum.radius, sum.half_y));
+    if (sum.half_x > 0) sooner(into_box(way, sum.half_x, sum.half_y + sum.radius));
+    for (const double side_x : { 1.0, -1.0 }) {
+        for (const double side_y : { 1.0, -1.0 }) {
+            sooner(into_disc(way, Point{ side_x * sum.half_x, side_y * sum.half_y },
+                             sum.radius));
+            if (sum.half_y == 0) break; // both of them are this one
+        }
+        if (sum.half_x == 0) break;
+    }
+    return first;
+}
+
+// How deep two shapes may be in each other and still be only touching: a
+// thousandth of a unit, or what a float loses out where they are. What was put
+// back against a wall is against it, on whichever side of the last bit it came
+// to rest -- and never more than an eighth of the thinner shape.
+double slack_of(const Sum &sum, const Way &way, const double farthest) {
+    constexpr double UNIT = 1e-3;
+    constexpr double SHARE = 1e-6; // some sixteen of a float's steps
+    const double reach = farthest + std::fabs(way.by.x) + std::fabs(way.by.y);
+    const double thin = sum.radius > 0 ? sum.radius : std::min(sum.half_x, sum.half_y);
+    return std::min(std::max(UNIT, SHARE * reach), thin / 8);
+}
+
+// When a centre going `way` past the other brings the two shapes together, and
+// which way is out. Nothing for two that are in each other as it begins: what
+// is there to say of those is the overlap test's, and stopping one of them where
+// it is would hold a bullet in the muzzle it was spawned in for ever. Nothing,
+// either, for two that only slide along each other, or meet at an edge and go
+// no further.
+//
+// Two that TOUCH as it begins are not in each other: they meet at once if they
+// go on into each other -- a box pushed against a wall it is already against --
+// and never if they do not.
+std::optional<Contact> meet(const Sum &sum, const Way &way, const double slack) {
+    // Into each other is past the slack. The shapes themselves meet a hair
+    // sooner, and that is the moment it is about.
+    Sum core = sum;
+    if (sum.radius > 0) {
+        core.radius -= slack;
+    } else {
+        core.half_x -= slack;
+        core.half_y -= slack;
+    }
+    if (within(core, way.from)) return std::nullopt;
+    const std::optional<double> deep = into(core, way);
+    if (!deep) return std::nullopt;
+
+    Contact contact;
+    if (sum.radius > 0) {
+        contact.at = within(sum, way.from) ? 0.0 : into(sum, way).value_or(*deep);
+        const Point there{ way.from.x + (way.by.x * contact.at),
+                           way.from.y + (way.by.y * contact.at) };
+        const Point near = nearest_of(sum, there);
+        const Point out{ there.x - near.x, there.y - near.y };
+        const double length = std::sqrt(dot(out, out));
+        contact.normal =
+            length > 0 ? Point{ out.x / length, out.y / length } : Point{ 0, -1 };
+        return contact;
+    }
+    // Two boxes meet at the face the core is gone into by, which is the last of
+    // the two to be crossed.
+    const auto reached = [](const double from, const double by, const double half) {
+        return by == 0 ? -std::numeric_limits<double>::infinity()
+                       : ((by > 0 ? -half : half) - from) / by;
+    };
+    const bool by_x = reached(way.from.x, way.by.x, core.half_x) >=
+        reached(way.from.y, way.by.y, core.half_y);
+    contact.at = std::max(by_x ? reached(way.from.x, way.by.x, sum.half_x)
+                               : reached(way.from.y, way.by.y, sum.half_y),
+                          0.0);
+    contact.normal = by_x ? Point{ way.by.x > 0 ? -1.0 : 1.0, 0 }
+                          : Point{ 0, way.by.y > 0 ? -1.0 : 1.0 };
+    return contact;
 }
 
 // ---------------------------------------------------------------------------
@@ -463,6 +598,9 @@ struct Entry {
     Placed shape;
     Rectangle swept; // start box merged with end box
     Vector2 from{}; // where its centre was before this frame's integration
+    // The share of the step it was there for: less than all of it for one that
+    // left its bounds and is discarded for it (Edge::DESTROY).
+    float until = 1;
     bool moved_fast = false;
 };
 
@@ -563,6 +701,9 @@ struct Index {
     unsigned version = 0;
     bool built = false;
     bool grid_built = false; // the grid is of these entries (built_grid())
+    // Something moved further than an overlap test can see, or left on its way:
+    // the pass has a step to play through (play()), and not only an end to look at.
+    bool sweeps = false;
     std::vector<Entry> entries;
     Grid grid;
     std::vector<int> cursor; // the counting sort's write head per cell
@@ -875,8 +1016,20 @@ struct Touch {
     Object *a = nullptr;
     Object *b = nullptr;
     Vector2 mtv{};
-    Object *rewind = nullptr; // the swept case: who to pull back to contact
-    Vector2 rewind_to{};
+    double when = 0; // of the step: what a fast one met first is told first
+};
+
+// A fast solid that something stopped, where that left it, and where it was when
+// it did, which it may have gone on from along a face.
+struct Settled {
+    Object *object = nullptr;
+    Vector2 position{};
+    Vector2 stopped_at{};
+};
+
+struct Found {
+    std::vector<Touch> touching;
+    std::vector<Settled> settled;
 };
 
 // Build the index for one scene, or hand back the one that is already current.
@@ -892,6 +1045,7 @@ const Index &index_for(const Scene &scene) {
     broad.index.version = objects::detail::world_version();
     broad.index.built = true;
     broad.index.grid_built = false;
+    broad.index.sweeps = false;
 
     std::vector<Entry> &entries = broad.index.entries;
     entries.clear();
@@ -925,6 +1079,8 @@ const Index &index_for(const Scene &scene) {
         const float travel2 = travel_x * travel_x + travel_y * travel_y;
         const float smaller = now.width < now.height ? now.width : now.height;
         e.moved_fast = travel2 > (smaller * smaller) / 4;
+        if (const std::optional<float> left = Storage::left_at(object)) e.until = *left;
+        broad.index.sweeps = broad.index.sweeps || e.moved_fast || e.until < 1;
 
         if (e.moved_fast) {
             Placed start = e.shape;
@@ -949,11 +1105,375 @@ const Grid &built_grid() {
     return broad.index.grid;
 }
 
-std::vector<Touch> detect(const Scene &scene, bool use_grid) {
-    std::vector<Touch> touching;
+// ---------------------------------------------------------------------------
+// The step, played through.
+//
+// Every contact of a fast solid used to work out a stop of its own, on the way
+// the mover had MEANT to go, and the last one written won: a box shot at two
+// walls came to rest at the far one whenever that was the one spawned last. But
+// what is behind the first wall is never reached, so it is no contact at all.
+//
+// So the contacts of the solids are taken in the order they happen. Whoever goes
+// into the soonest one goes on without that part of its motion, and whatever it
+// was going to meet later is asked about again, on the way it has left. The part
+// ALONG a face stays, as it does for a slow box and for the velocity (collide(),
+// below), or a runner would stop at every block of a floor it runs over. A
+// corner and a round one have no face to go along: they stop it where it is.
+//
+// An immovable one is not stopped by anything. What it runs into, it carries.
+//
+// The way of everything else is straight, so what is not solid is asked about
+// last, against the ways as they turned out: a coin behind the wall that stopped
+// the player was not picked up.
+// ---------------------------------------------------------------------------
 
-    const std::vector<Entry> &entries = index_for(scene).entries;
-    if (entries.size() < 2) return touching;
+// A straight stretch of a way: at `at` when `since` of the step is gone, going
+// `by` in a whole one.
+struct Leg {
+    double since = 0;
+    Point at;
+    Point by;
+};
+
+// The most turns a way takes in one step. Two faces stop anything and a round one
+// stops it alone, so this is for what is carried from one into the next; the last
+// is a stop, and what still goes into that is a crush, which the overlap at the
+// end of the step shows.
+constexpr std::size_t MOST_TURNS = 6;
+
+struct Turned {
+    std::array<Leg, MOST_TURNS + 1> legs{};
+    std::size_t count = 0;
+};
+
+struct Meeting {
+    double when = 0;
+    Point normal; // the way out, towards the pair's first
+    double slack = 0; // how deep is only touching, for this pair
+    double tie = 0; // how much later is still the same moment
+};
+
+// A pair of solids that can stop one another.
+struct Stop {
+    std::size_t pair = 0; // its place in `broad.pairs`
+    std::optional<Meeting> next; // on the ways as they are now
+    std::optional<Meeting> met; // the last time they did
+};
+
+struct Coming {
+    double when = 0;
+    std::size_t stop = 0;
+    // How many legs the two ways had: with more by now, this is out of date.
+    std::size_t legs = 0;
+};
+
+// The step's scratch, as `broad` is the pairs'. Nothing in it outlives detect().
+struct {
+    std::vector<int> turned; // each entry's place in `ways`, or -1: it went straight
+    std::vector<Turned> ways;
+    std::vector<Stop> stops; // in the order of their pairs
+    std::vector<Coming> coming; // a heap, the soonest on top
+    // Whose stops are whose: entry i's are stops_of[firsts[i]] to
+    // stops_of[firsts[i + 1]], like the grid's cells.
+    std::vector<std::size_t> firsts;
+    std::vector<std::size_t> stops_of;
+} this_step;
+
+const Entry &entry_at(const std::vector<Entry> &entries RMP_LIFETIMEBOUND, const int i) {
+    return entries[static_cast<std::size_t>(i)];
+}
+
+bool went_straight(const int i) {
+    return this_step.turned[static_cast<std::size_t>(i)] < 0;
+}
+
+Turned &way_of(const int i) {
+    return this_step
+        .ways[static_cast<std::size_t>(this_step.turned[static_cast<std::size_t>(i)])];
+}
+
+std::size_t legs_of(const int i) { return went_straight(i) ? 1 : way_of(i).count; }
+
+Leg leg_of(const std::vector<Entry> &entries, const int i, const std::size_t which) {
+    if (!went_straight(i)) return way_of(i).legs[which];
+    const Entry &e = entry_at(entries, i);
+    const Point from{ e.from.x, e.from.y };
+    return Leg{ .since = 0,
+                .at = from,
+                .by = { e.shape.centre.x - from.x, e.shape.centre.y - from.y } };
+}
+
+// The same stretch from a later moment on.
+Leg from(const Leg &leg, const double when) {
+    const double gone = when - leg.since;
+    return Leg{ .since = when,
+                .at = { leg.at.x + (leg.by.x * gone), leg.at.y + (leg.by.y * gone) },
+                .by = leg.by };
+}
+
+Leg leg_at(const std::vector<Entry> &entries, const int i, const double when) {
+    return from(leg_of(entries, i, legs_of(i) - 1), when);
+}
+
+// How much of the step it was there for. One that something stopped did not leave
+// when it was going to: whether it left at all is asked when the pass is over.
+double there_until(const std::vector<Entry> &entries, const int i) {
+    return went_straight(i) ? entry_at(entries, i).until : 1.0;
+}
+
+// The two going straight from `a.since`, which is `b.since`, until `until`.
+std::optional<Meeting> meeting_of(const Placed &shape_a, const Placed &shape_b,
+                                  const Leg &a, const Leg &b, const double until) {
+    const double left = until - a.since;
+    if (!(left > 0)) return std::nullopt;
+    Sum sum;
+    add_to(sum, shape_a);
+    add_to(sum, shape_b);
+    const Way way{ .from = { a.at.x - b.at.x, a.at.y - b.at.y },
+                   .by = { (a.by.x - b.by.x) * left, (a.by.y - b.by.y) * left } };
+    const double farthest = std::max(
+        { std::fabs(a.at.x), std::fabs(a.at.y), std::fabs(b.at.x), std::fabs(b.at.y) });
+    const double slack = slack_of(sum, way, farthest);
+    const std::optional<Contact> contact = meet(sum, way, slack);
+    if (!contact) return std::nullopt;
+    return Meeting{ .when = a.since + (contact->at * left),
+                    .normal = contact->normal,
+                    .slack = slack,
+                    .tie = slack * left / std::sqrt(dot(way.by, way.by)) };
+}
+
+void expect(const std::vector<Entry> &entries, const std::vector<Pair> &pairs,
+            const std::size_t which, const double since) {
+    Stop &stop = this_step.stops[which];
+    const Pair &pair = pairs[stop.pair];
+    stop.next =
+        meeting_of(entry_at(entries, pair.a).shape, entry_at(entries, pair.b).shape,
+                   leg_at(entries, pair.a, since), leg_at(entries, pair.b, since),
+                   std::min(there_until(entries, pair.a), there_until(entries, pair.b)));
+    if (!stop.next) return;
+    this_step.coming.push_back(Coming{ .when = stop.next->when,
+                                       .stop = which,
+                                       .legs = legs_of(pair.a) + legs_of(pair.b) });
+    // The first pair first at one moment, whatever the heap's own order is.
+    std::ranges::push_heap(this_step.coming, [](const Coming &x, const Coming &y) {
+        return x.when != y.when ? x.when > y.when : x.stop > y.stop;
+    });
+}
+
+// An entry goes on from `now` with `pace` along the normal, where it had `along`.
+// False when its way has had all the turns there are.
+bool turn(const std::vector<Entry> &entries, const int i, const Leg &now,
+          const Point normal, const double along, const double pace) {
+    if (went_straight(i)) {
+        Turned straight;
+        straight.legs[0] = leg_of(entries, i, 0);
+        straight.count = 1;
+        this_step.turned[static_cast<std::size_t>(i)] =
+            static_cast<int>(this_step.ways.size());
+        this_step.ways.push_back(straight);
+    }
+    Turned &way = way_of(i);
+    if (way.count == way.legs.size()) return false;
+    Leg next = now;
+    if (way.count + 1 == way.legs.size()) {
+        next.by = {};
+    } else if (normal.x == 0 || normal.y == 0) {
+        next.by = { now.by.x + (normal.x * (pace - along)),
+                    now.by.y + (normal.y * (pace - along)) };
+    } else {
+        next.by = { normal.x * pace, normal.y * pace };
+    }
+    way.legs[way.count] = next;
+    ++way.count;
+    return true;
+}
+
+// The two of a stop have met, and whoever goes into the other stops doing so.
+void take_away(const std::vector<Entry> &entries, const std::vector<Pair> &pairs,
+               const std::size_t which) {
+    const std::optional<Meeting> next = this_step.stops[which].next;
+    if (!next) return;
+    const Meeting now = *next;
+    this_step.stops[which].met = now;
+    const Pair pair = pairs[this_step.stops[which].pair];
+    const Leg a = leg_at(entries, pair.a, now.when);
+    const Leg b = leg_at(entries, pair.b, now.when);
+    const bool a_stays = entry_at(entries, pair.a).object->immovable;
+    const bool b_stays = entry_at(entries, pair.b).object->immovable;
+
+    // How fast each goes along the normal, which points from b towards a, and the
+    // pace they are left with: an immovable one's own; the slower one's when one
+    // runs after the other; and none when they run into each other.
+    const double a_along = dot(a.by, now.normal);
+    const double b_along = dot(b.by, now.normal);
+    double pace = 0;
+    if (a_stays) {
+        pace = a_along;
+    } else if (b_stays) {
+        pace = b_along;
+    } else if ((a_along < 0) == (b_along < 0)) {
+        pace = a_along < 0 ? std::max(a_along, b_along) : std::min(a_along, b_along);
+    }
+
+    const auto goes_on = [&](const int i, const Leg &leg, const double along) {
+        if (!turn(entries, i, leg, now.normal, along, pace)) return;
+        const auto first = this_step.firsts[static_cast<std::size_t>(i)];
+        const auto last = this_step.firsts[static_cast<std::size_t>(i) + 1];
+        for (std::size_t k = first; k < last; ++k) {
+            Stop &other = this_step.stops[this_step.stops_of[k]];
+            // Two walls in one line are both met, and not only the one that was
+            // asked about first: it is against the second too, going nowhere.
+            if (other.next && other.next->when <= now.when + other.next->tie)
+                other.met = other.next;
+            expect(entries, pairs, this_step.stops_of[k], now.when);
+        }
+    };
+    if (!a_stays && a_along < pace) goes_on(pair.a, a, a_along);
+    if (!b_stays && b_along > pace) goes_on(pair.b, b, b_along);
+}
+
+// Whose stops are whose, by a counting sort.
+void sort_stops(const std::vector<Pair> &pairs, const std::size_t entries) {
+    this_step.firsts.assign(entries + 1, 0);
+    for (const Stop &stop : this_step.stops) {
+        ++this_step.firsts[static_cast<std::size_t>(pairs[stop.pair].a) + 1];
+        ++this_step.firsts[static_cast<std::size_t>(pairs[stop.pair].b) + 1];
+    }
+    for (std::size_t i = 1; i < this_step.firsts.size(); ++i)
+        this_step.firsts[i] += this_step.firsts[i - 1];
+    this_step.stops_of.assign(this_step.stops.size() * 2, 0);
+    std::vector<std::size_t> head(this_step.firsts.begin(), this_step.firsts.end() - 1);
+    for (std::size_t k = 0; k < this_step.stops.size(); ++k) {
+        for (const int i :
+             { pairs[this_step.stops[k].pair].a, pairs[this_step.stops[k].pair].b }) {
+            this_step.stops_of[head[static_cast<std::size_t>(i)]] = k;
+            ++head[static_cast<std::size_t>(i)];
+        }
+    }
+}
+
+void play(const std::vector<Entry> &entries, const std::vector<Pair> &pairs) {
+    this_step.turned.assign(entries.size(), -1);
+    this_step.ways.clear();
+    this_step.stops.clear();
+    this_step.coming.clear();
+    for (std::size_t k = 0; k < pairs.size(); ++k) {
+        const Entry &a = entry_at(entries, pairs[k].a);
+        const Entry &b = entry_at(entries, pairs[k].b);
+        if (!a.object->solid || !b.object->solid) continue;
+        if (a.object->immovable && b.object->immovable) continue;
+        if (!a.moved_fast && !b.moved_fast) continue;
+        if (would_meet(a, b)) this_step.stops.push_back(Stop{ .pair = k });
+    }
+    if (this_step.stops.empty()) return;
+    sort_stops(pairs, entries.size());
+    for (std::size_t k = 0; k < this_step.stops.size(); ++k) expect(entries, pairs, k, 0);
+    while (!this_step.coming.empty()) {
+        std::ranges::pop_heap(this_step.coming, [](const Coming &x, const Coming &y) {
+            return x.when != y.when ? x.when > y.when : x.stop > y.stop;
+        });
+        const Coming soonest = this_step.coming.back();
+        this_step.coming.pop_back();
+        const Pair &pair = pairs[this_step.stops[soonest.stop].pair];
+        if (soonest.legs == legs_of(pair.a) + legs_of(pair.b))
+            take_away(entries, pairs, soonest.stop);
+    }
+}
+
+// The first time two met on the ways as they turned out.
+std::optional<Meeting> first_meeting(const std::vector<Entry> &entries,
+                                     const Pair &pair) {
+    const double until =
+        std::min(there_until(entries, pair.a), there_until(entries, pair.b));
+    std::size_t at_a = 0;
+    std::size_t at_b = 0;
+    double now = 0;
+    while (now < until) {
+        const auto next_leg = [&](const int i, const std::size_t at) {
+            return at + 1 < legs_of(i) ? leg_of(entries, i, at + 1).since : until;
+        };
+        const double a_turns = next_leg(pair.a, at_a);
+        const double b_turns = next_leg(pair.b, at_b);
+        const double then = std::min({ a_turns, b_turns, until });
+        const std::optional<Meeting> met =
+            meeting_of(entry_at(entries, pair.a).shape, entry_at(entries, pair.b).shape,
+                       from(leg_of(entries, pair.a, at_a), now),
+                       from(leg_of(entries, pair.b, at_b), now), then);
+        if (met) return met;
+        if (then >= until) break;
+        if (a_turns <= then) ++at_a;
+        if (b_turns <= then) ++at_b;
+        now = then;
+    }
+    return std::nullopt;
+}
+
+// An entry's shape where the step left it.
+Placed placed_at_the_end(const std::vector<Entry> &entries, const int i) {
+    Placed shape = entry_at(entries, i).shape;
+    if (went_straight(i)) return shape;
+    const Point end = leg_at(entries, i, 1).at;
+    shape.centre = Vector2{ static_cast<float>(end.x), static_cast<float>(end.y) };
+    return shape;
+}
+
+// A pair of a step that was played through: whether the two touched in it, since
+// when, and the way out.
+bool touched(const std::vector<Entry> &entries, const Pair &pair,
+             const std::optional<Meeting> &stopped, Touch &touch) {
+    const bool a_sweeps = entry_at(entries, pair.a).moved_fast || !went_straight(pair.a);
+    const bool b_sweeps = entry_at(entries, pair.b).moved_fast || !went_straight(pair.b);
+    std::optional<Meeting> met = stopped;
+    if (!met && (a_sweeps || b_sweeps)) met = first_meeting(entries, pair);
+    touch.when = met ? met->when : 0;
+
+    const bool both_there =
+        there_until(entries, pair.a) >= 1 && there_until(entries, pair.b) >= 1;
+    if (both_there &&
+        overlap(placed_at_the_end(entries, pair.a), placed_at_the_end(entries, pair.b),
+                &touch.mtv)) {
+        // What a stop left is the last bit of a float, whose shortest way out may
+        // be any; the stop knows which way it was. Deeper than that is a crush,
+        // or two that were in each other before.
+        const float depth =
+            std::sqrt(touch.mtv.x * touch.mtv.x + touch.mtv.y * touch.mtv.y);
+        if (!stopped || !(depth <= static_cast<float>(stopped->slack))) return true;
+    }
+    if (!met) return false;
+    // Contact with no depth: the way out and nothing to speak of along it.
+    touch.mtv = Vector2{ static_cast<float>(met->normal.x) * NEAR_ZERO,
+                         static_cast<float>(met->normal.y) * NEAR_ZERO };
+    return true;
+}
+
+// Where the stopped ones are, as their objects' positions.
+std::vector<Settled> settled(const std::vector<Entry> &entries) {
+    std::vector<Settled> out;
+    for (std::size_t i = 0; i < this_step.turned.size(); ++i) {
+        if (this_step.turned[i] < 0) continue;
+        const Entry &e = entries[i];
+        const auto position = [&e](const Point centre) {
+            return Vector2{
+                static_cast<float>(e.object->position.x + (centre.x - e.shape.centre.x)),
+                static_cast<float>(e.object->position.y + (centre.y - e.shape.centre.y))
+            };
+        };
+        const int entry = static_cast<int>(i);
+        const Settled s{ .object = e.object,
+                         .position = position(leg_at(entries, entry, 1).at),
+                         .stopped_at =
+                             position(leg_of(entries, entry, legs_of(entry) - 1).at) };
+        if (finite(s.position) && finite(s.stopped_at)) out.push_back(s);
+    }
+    return out;
+}
+
+Found detect(const Scene &scene, bool use_grid) {
+    Found found;
+
+    const Index &index = index_for(scene);
+    const std::vector<Entry> &entries = index.entries;
+    if (entries.size() < 2) return found;
 
     std::vector<Pair> &pairs = broad.pairs;
     pairs.clear();
@@ -965,7 +1485,7 @@ std::vector<Touch> detect(const Scene &scene, bool use_grid) {
         const Unions unions = unions_of(entries);
         if (unions.none_meet()) {
             broad.handed_over = 0;
-            return touching;
+            return found;
         }
         candidate_pairs(entries, built_grid(), unions, &pairs);
     } else {
@@ -975,9 +1495,15 @@ std::vector<Touch> detect(const Scene &scene, bool use_grid) {
         }
     }
 
-    for (const Pair &pair : pairs) {
-        const Entry &ea = entries[static_cast<std::size_t>(pair.a)];
-        const Entry &eb = entries[static_cast<std::size_t>(pair.b)];
+    // Nothing moved further than an overlap test can see: where everything ended
+    // up says it all. Most frames of most games.
+    const bool sweeps = index.sweeps;
+    if (sweeps) play(entries, pairs);
+
+    std::size_t stop = 0;
+    for (std::size_t k = 0; k < pairs.size(); ++k) {
+        const Entry &ea = entry_at(entries, pairs[k].a);
+        const Entry &eb = entry_at(entries, pairs[k].b);
         Object &a = *ea.object;
         Object &b = *eb.object;
 
@@ -987,43 +1513,25 @@ std::vector<Touch> detect(const Scene &scene, bool use_grid) {
         Touch touch;
         touch.a = &a;
         touch.b = &b;
-        if (overlap(ea.shape, eb.shape, &touch.mtv)) {
-            touching.push_back(touch);
+        if (!sweeps) {
+            if (overlap(ea.shape, eb.shape, &touch.mtv)) found.touching.push_back(touch);
             continue;
         }
-        if (!ea.moved_fast && !eb.moved_fast) continue;
-
-        // The swept test, for the pair the overlap test cannot see. The one
-        // that travelled further is treated as the mover, because that is the
-        // one more likely to have jumped the other.
-        const float da =
-            (ea.shape.centre.x - ea.from.x) * (ea.shape.centre.x - ea.from.x) +
-            (ea.shape.centre.y - ea.from.y) * (ea.shape.centre.y - ea.from.y);
-        const float db =
-            (eb.shape.centre.x - eb.from.x) * (eb.shape.centre.x - eb.from.x) +
-            (eb.shape.centre.y - eb.from.y) * (eb.shape.centre.y - eb.from.y);
-        const bool a_moves = da >= db;
-        const Entry &mover = a_moves ? ea : eb;
-        const Entry &fixed = a_moves ? eb : ea;
-
-        float t = 0;
-        Vector2 normal{};
-        if (!sweep(mover.shape, mover.from, fixed.shape, &t, &normal)) continue;
-
-        // Where the mover should end up: at the moment of contact, not inside
-        // or beyond. Recorded rather than applied, so detection stays pure.
-        Object &moving = a_moves ? a : b;
-        touch.rewind = &moving;
-        touch.rewind_to =
-            Vector2{ moving.position.x + (mover.from.x - mover.shape.centre.x) * (1 - t),
-                     moving.position.y +
-                         (mover.from.y - mover.shape.centre.y) * (1 - t) };
-        // Contact with no depth: the MTV is the contact normal, pointing at a.
-        touch.mtv = a_moves ? Vector2{ normal.x * NEAR_ZERO, normal.y * NEAR_ZERO }
-                            : Vector2{ -normal.x * NEAR_ZERO, -normal.y * NEAR_ZERO };
-        touching.push_back(touch);
+        while (stop < this_step.stops.size() && this_step.stops[stop].pair < k) ++stop;
+        const bool can_stop =
+            stop < this_step.stops.size() && this_step.stops[stop].pair == k;
+        if (touched(entries, pairs[k],
+                    can_stop ? this_step.stops[stop].met : std::nullopt, touch))
+            found.touching.push_back(touch);
     }
-    return touching;
+    if (sweeps) {
+        // What was met first is told first: the enemy in front takes the shot,
+        // whichever of the two was spawned before the other. In the pairs' own
+        // order where the moment is the same, or is not known.
+        std::ranges::stable_sort(found.touching, {}, &Touch::when);
+        found.settled = settled(entries);
+    }
+    return found;
 }
 
 } // namespace
@@ -1039,6 +1547,12 @@ Rectangle Object::world_collider() const {
 }
 
 namespace objects::detail {
+
+std::optional<Disc> disc_of(const Object &object) {
+    const Placed p = placed_of(object);
+    if (p.kind != ShapeKind::CIRCLE) return std::nullopt;
+    return Disc{ .centre = p.centre, .radius = p.radius };
+}
 
 namespace {
 
@@ -1059,23 +1573,34 @@ void collide(const Scene &scene) {
     // everything actually ended up, so it starts by saying the world moved.
     bump_world_version();
 
-    const std::vector<Touch> touching = detect(scene, true);
+    const Found found = detect(scene, true);
+    const std::vector<Touch> &touching = found.touching;
+    // Copied before any of the game's code runs, which may spawn, and a ray after
+    // that builds the index again.
+    const bool in_time = broad.index.sweeps;
+    std::vector<Object *> leaving;
+    if (in_time) {
+        for (const Entry &e : broad.index.entries) {
+            if (e.until < 1) leaving.push_back(e.object);
+        }
+    }
 
-    // Rewinds first: an object caught by the swept test is put back where it
-    // met the other one, and then separation works from a sane position.
+    // The fast solids something stopped, first: separation works from where they
+    // really are. Only a pair that is `solid` on both sides stops anything, and
+    // that is the same rule the separation below follows, because it is the same
+    // kind of act: it RESOLVES a contact, and `solid` is the field that says
+    // whether a contact resolves. A bullet stopped dead by a coin, a projectile
+    // parked inside a trigger dealing damage sixty times a second, is what it was
+    // before. The notification still happens, which is the whole point of the
+    // swept test for a trigger: you are told it went through, and it goes through.
     //
-    // ONLY when both are solid, and that is the same rule the separation below
-    // follows because it is the same kind of act: a rewind RESOLVES a contact,
-    // and `solid` is the field that says whether a contact resolves. Applied to
-    // a pair that is not solid it pins the mover at the thing it was passing --
-    // a bullet stopped dead by a coin, a projectile parked inside a trigger
-    // dealing damage sixty times a second. The notification below still
-    // happens, which is the whole point of the swept test for a trigger: you
-    // are told it went through, and it goes through.
-    for (const Touch &touch : touching) {
-        if (touch.rewind == nullptr || !touch.rewind->alive()) continue;
-        if (!touch.a->solid || !touch.b->solid) continue;
-        touch.rewind->position = touch.rewind_to;
+    // The map outranks where it went on to, as it does a push, below: it was
+    // walked along the way the object meant to go, and not along the face, or in
+    // front of what carried it.
+    for (const Settled &s : found.settled) {
+        s.object->position = s.position;
+        if (scene.map.valid() && scene.map.solid_in(s.object->world_collider()))
+            s.object->position = s.stopped_at;
     }
 
     // THE MAP OUTRANKS A PUSH. Separation moves objects without looking at
@@ -1161,6 +1686,21 @@ void collide(const Scene &scene) {
     // Notification last, so that by the time the user's code runs, the
     // positions it reads are the resolved ones. The other order hands them an
     // overlap that is about to be undone.
+    begin_contacts();
+    // Who one of them was the end of, and when in the step: whatever that one was
+    // going to meet after that it never got to. A bullet that dies of its first
+    // hit used to hit everybody in a line behind it as well.
+    struct Fallen {
+        const Object *object;
+        double when;
+    };
+    std::vector<Fallen> fallen;
+    const auto fell_before = [&fallen](const Object &object, const double when) {
+        constexpr double SAME_MOMENT = 1e-6;
+        return std::ranges::any_of(fallen, [&](const Fallen &f) {
+            return f.object == &object && f.when + SAME_MOMENT < when;
+        });
+    };
     for (const Touch &touch : touching) {
         Object &a = *touch.a;
         Object &b = *touch.b;
@@ -1182,6 +1722,10 @@ void collide(const Scene &scene) {
         const bool a_was = a.alive();
         const bool b_was = b.alive();
         if (!a_was && !b_was) continue;
+        if ((!a_was && fell_before(a, touch.when)) ||
+            (!b_was && fell_before(b, touch.when))) {
+            continue;
+        }
         if (a_was) {
             a._collision(b);
             collide_behaviors(a, b);
@@ -1192,7 +1736,11 @@ void collide(const Scene &scene) {
         }
         if (a_was) Storage::notify_collision(a, b);
         if (b_was) Storage::notify_collision(b, a);
+        // With nothing fast in the scene every contact is of one moment.
+        if (in_time && a_was && !a.alive()) fallen.push_back({ &a, touch.when });
+        if (in_time && b_was && !b.alive()) fallen.push_back({ &b, touch.when });
     }
+    end_contacts();
 
     // A push takes away the velocity INTO the contact, the way the map does:
     // a box resting on another under gravity is pushed back up every frame,
@@ -1220,6 +1768,9 @@ void collide(const Scene &scene) {
         }
     }
 
+    // What left its bounds in this step has now met what it met on its way out.
+    for (Object *object : leaving) finish_leaving(*object);
+
     // The pass is over: what counts by it is published, for the next frame.
     if (pass_end.hook != nullptr) {
         for (const auto &each : live_objects(scene)) pass_end.hook(*each);
@@ -1244,7 +1795,7 @@ std::size_t candidates_for_tests(const Scene &scene) {
 }
 
 int touching_pairs_for_tests(const Scene &scene, bool use_grid, Object **out, int max) {
-    const std::vector<Touch> touching = detect(scene, use_grid);
+    const std::vector<Touch> touching = detect(scene, use_grid).touching;
     int written = 0;
     for (const Touch &touch : touching) {
         if (written + 1 > max) break;
@@ -1261,10 +1812,12 @@ int touching_pairs_for_tests(const Scene &scene, bool use_grid, Object **out, in
 // ---------------------------------------------------------------------------
 
 namespace {
-// The object a press landed on, and where.
+// The object a press landed on, while it is down, and the one whose press came up
+// in this frame. Whose they are is the object's own scene: that one's turn, and
+// no other's, hands them what they are told.
 struct {
     Handle<Object> captured;
-    Vector2 at{};
+    Handle<Object> let_go;
 } press;
 
 Placed point_at(const Vector2 at) {
@@ -1275,15 +1828,15 @@ Placed point_at(const Vector2 at) {
     return point;
 }
 
-// The pointer went down: on what?
-void take_hold(const Scene &scene, const Vector2 at) {
-    // A new press holds nothing until it finds something, and clearing it
-    // HERE rather than only on release is what makes that true. A release can
-    // go missing -- the window loses focus mid-drag, the platform drops the up
-    // event, the UI takes the pointer for exactly that frame -- and the old
-    // capture then survived a press over empty space and fired on_click on the
-    // next release, on an object nobody had pressed.
-    press.captured = Handle<Object>();
+bool is_in(const Handle<Object> &held, const Scene &scene) {
+    const Ref<Object> object = held.get();
+    if (!object) return false;
+    const Ref<Scene> home = Storage::spawned_in(*object);
+    return home && &*home == &scene;
+}
+
+// The object of a scene that a press at `at` lands on, or none.
+Handle<Object> pressed_in(const Scene &scene, const Vector2 at) {
     // Topmost first: the last thing drawn is the first thing clicked, which is
     // the order a player sees. draw_order() is layer then creation, so walking
     // it backwards is exactly that.
@@ -1295,40 +1848,30 @@ void take_hold(const Scene &scene, const Vector2 at) {
         const Placed p = placed_of(*object);
         if (p.kind == ShapeKind::NONE) continue;
         Vector2 ignored{};
-        if (overlap(point_at(at), p, &ignored)) {
-            press.captured = object->handle();
-            press.at = at;
-            break;
-        }
+        if (overlap(point_at(at), p, &ignored)) return object->handle();
     }
+    return {};
 }
 
-// The pointer came up. A click is a press and a release on the same object,
-// which is what every UI on every platform means by one and what lets a player
-// change their mind by dragging off the thing before letting go.
-void let_go(const Vector2 at) {
-    const Ref<Object> captured = press.captured.get();
-    press.captured = Handle<Object>();
-    if (!captured) return;
-    const Placed p = placed_of(*captured);
-    Vector2 ignored{};
-    if (p.kind != ShapeKind::NONE && overlap(point_at(at), p, &ignored))
-        Storage::notify_click(*captured);
+// The pointer in a scene's WORLD units: the objects live there, and the pointer
+// arrives in pixels. Per scene, because each scene has its own camera.
+Vector2 pointer_in(const Scene &scene) {
+    return scene.camera.to_world(rmp::input::pointer_screen());
 }
 } // namespace
 
-void pointer(const Scene &scene) {
+void aim_pointer(const std::span<const Ref<const Scene>> reached) {
+    press.let_go = Handle<Object>();
     // The UI gets first refusal. Without this, a button drawn over the world
     // fires the gun underneath it, which is the single most common complaint
-    // about hand-rolled input in a game with a HUD.
-    if (rmp::input::consumed_pointer()) {
-        press.captured = Handle<Object>();
-        return;
-    }
-
-    // In WORLD units: the objects live there, and the pointer arrives in
-    // pixels. Per scene, because each scene has its own camera.
-    const Vector2 at = scene.camera.to_world(rmp::input::pointer_screen());
+    // about hand-rolled input in a game with a HUD. And what a menu was opened
+    // over is held no more: the pointer does not get there.
+    const bool taken = rmp::input::consumed_pointer();
+    const bool lost = std::ranges::none_of(reached, [](const Ref<const Scene> &scene) {
+        return is_in(press.captured, *scene);
+    });
+    if (taken || lost) press.captured = Handle<Object>();
+    if (taken) return;
 
     // A tap can begin and end inside one frame, and so can the end of one press
     // and the start of the next: both edges are asked, and `down` says which of
@@ -1336,16 +1879,42 @@ void pointer(const Scene &scene) {
     const bool down = rmp::input::pointer_down();
     const bool pressed = rmp::input::pointer_pressed();
     const bool released = rmp::input::pointer_released();
-    if (released && (down || !pressed)) let_go(at);
-    if (pressed) {
-        take_hold(scene, at);
-        if (!down) let_go(at);
+    if (released && (down || !pressed))
+        press.let_go = std::exchange(press.captured, Handle<Object>());
+    if (!pressed) return;
+    // A new press holds nothing until it finds something, and clearing it
+    // HERE rather than only on release is what makes that true. A release can
+    // go missing -- the window loses focus mid-drag, the platform drops the up
+    // event, the UI takes the pointer for exactly that frame -- and the old
+    // capture then survived a press over empty space and fired on_click on the
+    // next release, on an object nobody had pressed.
+    press.captured = Handle<Object>();
+    Handle<Object> found;
+    for (const Ref<const Scene> &scene : reached) {
+        found = pressed_in(*scene, pointer_in(*scene));
+        if (found) break;
+    }
+    (down ? press.captured : press.let_go) = found;
+}
+
+void pointer(const Scene &scene) {
+    // The pointer came up. A click is a press and a release on the same object,
+    // which is what every UI on every platform means by one and what lets a player
+    // change their mind by dragging off the thing before letting go.
+    if (is_in(press.let_go, scene)) {
+        const Ref<Object> object = std::exchange(press.let_go, Handle<Object>()).get();
+        const Placed p = placed_of(*object);
+        Vector2 ignored{};
+        if (p.kind != ShapeKind::NONE &&
+            overlap(point_at(pointer_in(scene)), p, &ignored)) {
+            Storage::notify_click(*object);
+        }
+    }
+    if (!is_in(press.captured, scene) || !rmp::input::pointer_down() ||
+        rmp::input::pointer_pressed()) {
         return;
     }
-    if (!down) return;
-    const Ref<Object> captured = press.captured.get();
-    if (!captured) return;
-    // In WORLD units, like `at`, because what a drag is for is
+    // In WORLD units, like the pointer, because what a drag is for is
     // `self.position += moved`: in pixels, a camera zoomed to 2 moved the
     // object twice as far as the finger and it slid out from under it. The
     // difference of two points through the camera, and not the pixels divided
@@ -1353,12 +1922,13 @@ void pointer(const Scene &scene) {
     const Vector2 pixels = rmp::input::pointer_delta();
     if (pixels.x == 0 && pixels.y == 0) return;
     const Vector2 screen = rmp::input::pointer_screen();
+    const Vector2 at = pointer_in(scene);
     const Vector2 was =
         scene.camera.to_world(Vector2{ screen.x - pixels.x, screen.y - pixels.y });
-    Storage::notify_drag(*captured, Vector2{ at.x - was.x, at.y - was.y });
+    Storage::notify_drag(*press.captured.get(), Vector2{ at.x - was.x, at.y - was.y });
 }
 
-void reset_pointer_for_tests() { press.captured = Handle<Object>(); }
+void reset_pointer_for_tests() { press = {}; }
 
 } // namespace objects::detail
 

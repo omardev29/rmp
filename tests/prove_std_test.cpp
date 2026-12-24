@@ -97,6 +97,15 @@ struct Real {
     template <class V> static auto biggest(V &v) {
         return std::ranges::max_element(v) - v.begin();
     }
+    template <class V, class W> static auto count(V &v, W wanted) {
+        return std::ranges::count_if(v, wanted);
+    }
+    template <class V, class W> static void push_heap(V &v, W less) {
+        std::ranges::push_heap(v, less);
+    }
+    template <class V, class W> static void pop_heap(V &v, W less) {
+        std::ranges::pop_heap(v, less);
+    }
 };
 struct Model {
     using String = model::string;
@@ -138,6 +147,15 @@ struct Model {
     }
     template <class V> static auto biggest(V &v) {
         return model::ranges::max_element(v) - v.begin();
+    }
+    template <class V, class W> static auto count(V &v, W wanted) {
+        return model::ranges::count_if(v, wanted);
+    }
+    template <class V, class W> static void push_heap(V &v, W less) {
+        model::ranges::push_heap(v, less);
+    }
+    template <class V, class W> static void pop_heap(V &v, W less) {
+        model::ranges::pop_heap(v, less);
     }
 };
 
@@ -460,6 +478,25 @@ template <class L, class T> void queues_program(Dice dice, Said &said) {
     }
 }
 
+// What comes out of a heap, and when: the largest there is. How it is laid out inside is each
+// library's own, and not asked.
+template <class L, class T> void heap_program(Dice dice, Said &said) {
+    typename L::template Vector<T> heap;
+    for (int step = 0; step < 80; ++step) {
+        if (heap.empty() || (heap.size() < 24 && dice(4) > 1)) {
+            heap.push_back(static_cast<T>(dice(12)));
+            L::push_heap(heap, std::less<>{});
+        } else {
+            L::pop_heap(heap, std::less<>{});
+            said(heap.back());
+            heap.pop_back();
+        }
+        if (!heap.empty()) said(heap.front());
+        said(L::count(heap,
+                      [](const T &x) { return static_cast<std::int64_t>(x) % 3 == 0; }));
+    }
+}
+
 template <class Program> void on_both(Program program) {
     refused = 0;
     for (unsigned seed = 0; seed < 300; ++seed) {
@@ -487,6 +524,13 @@ TEST_SUITE("prove: the library the proofs run on") {
     TEST_CASE("a vector of what has to be made and thrown away once each") {
         on_both([]<class L>(L, Dice dice, Said &said) {
             items_program<L, Counted>(dice, said);
+        });
+    }
+    TEST_CASE("a heap gives the largest there is, and a count counts") {
+        on_both(
+            []<class L>(L, Dice dice, Said &said) { heap_program<L, int>(dice, said); });
+        on_both([]<class L>(L, Dice dice, Said &said) {
+            heap_program<L, Counted>(dice, said);
         });
     }
     TEST_CASE("a map, a hash table and a set") {

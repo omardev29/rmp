@@ -1045,7 +1045,10 @@ TEST_CASE_FIXTURE(Fixture, "Edge::DESTROY waits until the object is completely o
                                            .velocity = { 100, 0 },
                                            .edges = rmp::Edge::DESTROY,
                                            .bounds = area });
+        // A frame, and not only its update: what a fast one met on its way out is
+        // the collision pass's to tell it, and then it is gone (#155).
         rmp::objects::detail::update(world, 1.0f);
+        rmp::objects::detail::collide(world);
         CHECK_FALSE(bullet.alive());
         rmp::objects::detail::collect();
         CHECK(world.object_count() == 0);
@@ -1070,10 +1073,127 @@ TEST_CASE_FIXTURE(Fixture, "Edge::DESTROY waits until the object is completely o
                                          .edges = rmp::Edge::DESTROY,
                                          .bounds = area });
         rmp::objects::detail::update(world, 1.0f);
+        rmp::objects::detail::collide(world);
         CHECK_FALSE(left.alive());
         CHECK_FALSE(up.alive());
         CHECK_FALSE(down.alive());
     }
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "Edge::DESTROY is the same whether a crossing takes one step or two") {
+    // Issue #155. Asked only where a step began and where it ended, a shot that
+    // crossed the whole field between two frames had never been in it, and flew on
+    // for ever; and one that had been was gone before it was told what it hit.
+    const Rectangle area{ 0, 0, 30, 40 };
+    struct Way {
+        Vector2 from;
+        Vector2 velocity;
+        Vector2 enemy;
+    };
+    for (const Way &way : { Way{ { -5, 20 }, { 2400, 0 }, { 20, 20 } }, // from outside
+                            Way{ { 5, 20 }, { 2400, 0 }, { 20, 20 } }, // from inside
+                            Way{ { 35, 20 }, { -2400, 0 }, { 10, 20 } },
+                            Way{ { 15, -5 }, { 0, 3000 }, { 15, 30 } },
+                            Way{ { 15, 45 }, { 0, -3000 }, { 15, 10 } } }) {
+        for (const int steps : { 1, 2, 4 }) {
+            CAPTURE(way.from.x);
+            CAPTURE(way.from.y);
+            CAPTURE(steps);
+            World world;
+            const auto &shot = world.spawn({ .position = way.from,
+                                             .shape = rmp::rect({ 2, 2 }),
+                                             .velocity = way.velocity,
+                                             .edges = rmp::Edge::DESTROY,
+                                             .bounds = area });
+            int hits = 0;
+            auto &enemy =
+                world.spawn({ .position = way.enemy, .shape = rmp::rect({ 4, 4 }) });
+            enemy.on_collision([&hits](rmp::Object &, rmp::Object &) { ++hits; });
+            // And one behind the field, which nothing gets to.
+            auto &beyond = world.spawn({ .position = { way.from.x + way.velocity.x / 60,
+                                                       way.from.y + way.velocity.y / 60 },
+                                         .shape = rmp::rect({ 2, 2 }) });
+            int past = 0;
+            beyond.on_collision([&past](rmp::Object &, rmp::Object &) { ++past; });
+            for (int i = 0; i < steps; ++i) {
+                rmp::objects::detail::update(world,
+                                             1.0f / static_cast<float>(60 * steps));
+                rmp::objects::detail::collide(world);
+            }
+            CHECK_FALSE(shot.alive());
+            CHECK(hits == 1);
+            CHECK(past == 0);
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "Edge::DESTROY leaves alone what never entered") {
+    World world;
+    const Rectangle area{ 0, 0, 30, 30 };
+    // By a corner: the box around its way has the corner in it, and its way not.
+    const auto &by = world.spawn({ .position = { -20, 5 },
+                                   .shape = rmp::rect({ 2, 2 }),
+                                   .velocity = { 2400, -2400 },
+                                   .edges = rmp::Edge::DESTROY,
+                                   .bounds = area });
+    // The same way, a little lower: through the corner.
+    const auto &through = world.spawn({ .position = { -20, 25 },
+                                        .shape = rmp::rect({ 2, 2 }),
+                                        .velocity = { 2400, -2400 },
+                                        .edges = rmp::Edge::DESTROY,
+                                        .bounds = area });
+    for (int i = 0; i < 3; ++i) {
+        rmp::objects::detail::update(world, 1.0f / 60);
+        rmp::objects::detail::collide(world);
+        CHECK(by.alive());
+        CHECK_FALSE(through.alive());
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "Edge::DESTROY does not take what a wall kept inside") {
+    // Its step would have ended outside, and what it met on the way stopped it.
+    World world;
+    const Rectangle area{ 0, 0, 100, 100 };
+    auto &wall = world.spawn({ .position = { 90, 50 }, .shape = rmp::rect({ 4, 100 }) });
+    wall.solid = true;
+    wall.immovable = true;
+    auto &ball = world.spawn({ .position = { 50, 50 },
+                               .shape = rmp::rect({ 10, 10 }),
+                               .velocity = { 6000, 0 },
+                               .edges = rmp::Edge::DESTROY,
+                               .bounds = area });
+    ball.solid = true;
+    for (int i = 0; i < 3; ++i) {
+        rmp::objects::detail::update(world, 1.0f / 60);
+        rmp::objects::detail::collide(world);
+        CHECK(ball.alive());
+        CHECK(ball.position.x == doctest::Approx(83).epsilon(0.001));
+        ball.velocity.x = 6000;
+    }
+    // And a hook that puts it back keeps it, too.
+    const auto &shot = world.spawn({ .position = { 20, 20 },
+                                     .shape = rmp::rect({ 2, 2 }),
+                                     .velocity = { 0, -6000 },
+                                     .edges = rmp::Edge::DESTROY,
+                                     .bounds = area });
+    auto &spring = world.spawn({ .position = { 20, 10 }, .shape = rmp::rect({ 4, 4 }) });
+    spring.on_collision([](rmp::Object &, rmp::Object &other) {
+        other.position = { 20, 50 };
+        other.velocity = {};
+    });
+    rmp::objects::detail::update(world, 1.0f / 60);
+    rmp::objects::detail::collide(world);
+    CHECK(shot.alive());
+    // With no collision pass at all, what left is gone by the next update.
+    const auto &lost = world.spawn({ .position = { 50, 20 },
+                                     .shape = rmp::rect({ 2, 2 }),
+                                     .velocity = { 0, -6000 },
+                                     .edges = rmp::Edge::DESTROY,
+                                     .bounds = area });
+    rmp::objects::detail::update(world, 1.0f / 60);
+    rmp::objects::detail::update(world, 1.0f / 60);
+    CHECK_FALSE(lost.alive());
 }
 
 TEST_CASE_FIXTURE(Fixture,
@@ -1185,6 +1305,121 @@ TEST_CASE_FIXTURE(Fixture, "invisible and destroyed objects are not drawn") {
     // The destroyed one stays out, whatever its `visible` says.
     dead.visible = true;
     CHECK(rmp::objects::detail::draw_order(world).size() == 2);
+}
+
+TEST_CASE_FIXTURE(Fixture, "an object a behavior destroys as it is drawn draws no more") {
+    // Issue #162. The behaviors draw first, and one of them may be the end of it:
+    // its own _draw() still ran, on an object whose _end() had.
+    struct Ender {
+        void _update(rmp::Object & /*self*/, float /*delta*/) {}
+        // NOLINTNEXTLINE(readability-convert-member-functions-to-static): a hook is a method
+        void _draw(rmp::Object &self) { self.destroy(); }
+    };
+    World world;
+    auto &goes = world.spawn<Probe>();
+    goes.name = "goes";
+    goes.add<Ender>();
+    auto &stays = world.spawn<Probe>();
+    stays.name = "stays";
+    trace.log.clear();
+    rmp::objects::detail::draw(world);
+    CHECK(trace.log == "goes.end stays.draw");
+    CHECK(goes.draws == 0);
+    CHECK_FALSE(goes.alive());
+    CHECK(stays.draws == 1);
+}
+
+namespace {
+
+// Drops something as it dies, which drops something as it dies.
+class Dropper : public Probe {
+public:
+    static inline rmp::Handle<rmp::Object> loot;
+    void _end() override {
+        Probe::_end();
+        auto &made = scene().spawn<Dropper>({ .position = { 3, 4 } });
+        made.name = "loot";
+        loot = made.handle<rmp::Object>();
+        // It can be written to, and asked, like any that was just made.
+        CHECK(made.position.x == 3);
+    }
+};
+
+// And one whose behaviors do.
+struct Litter {
+    void _update(rmp::Object & /*self*/, float /*delta*/) {}
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static): a hook is a method
+    void _end(rmp::Object &self) {
+        note("litter");
+        self.scene().spawn().add<Litter>();
+    }
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(Fixture,
+                  "what is spawned into a scene as it is torn down is not in it") {
+    // Issue #161. The enemies of a level that was popped dropped their loot into it:
+    // each one stayed, with a reference to a scene that was gone, and a level more
+    // every time.
+    {
+        World level;
+        level.spawn<Dropper>().name = "enemy";
+        level.spawn().add<Litter>();
+        World other;
+        const auto &elsewhere = other.spawn();
+        rmp::objects::detail::release_scene(level);
+        CHECK(trace.log == "?.ready enemy.end litter");
+        CHECK_FALSE(static_cast<bool>(Dropper::loot));
+        CHECK(level.object_count() == 0);
+        CHECK(other.object_count() == 1); // nobody else's scene is closing
+        CHECK(elsewhere.alive());
+        CHECK(rmp::objects::detail::live_count() == 1);
+        // And it can be used again.
+        level.spawn<Probe>().name = "again";
+        CHECK(level.object_count() == 1);
+    }
+    CHECK(rmp::objects::detail::live_count() == 0);
+
+    // While the game goes on, loot is loot.
+    trace.log.clear();
+    World level;
+    auto &enemy = level.spawn<Dropper>();
+    enemy.name = "enemy";
+    enemy.destroy();
+    CHECK(static_cast<bool>(Dropper::loot));
+    CHECK(level.object_count() == 1);
+    CHECK(trace.log == "?.ready enemy.end ?.ready");
+}
+
+TEST_CASE_FIXTURE(Fixture, "a destructor may destroy and spawn, too") {
+    // It is the game's code, and it runs as the frame's dead are freed: the list of
+    // them grew while it was walked.
+    struct Owner : rmp::Object {
+        std::vector<rmp::Handle<rmp::Object>> mine;
+        Owner() = default;
+        Owner(const Owner &) = delete;
+        Owner &operator=(const Owner &) = delete;
+        Owner(Owner &&) = delete;
+        Owner &operator=(Owner &&) = delete;
+        ~Owner() override {
+            for (const auto &h : mine)
+                if (h) h->destroy();
+            scene().spawn({ .position = { 9, 9 } });
+        }
+    };
+    World world;
+    auto &owner = world.spawn<Owner>();
+    for (int i = 0; i < 200; ++i) owner.mine.push_back(world.spawn().handle());
+    const int slots = rmp::objects::detail::slot_count();
+    owner.destroy();
+    rmp::objects::detail::collect();
+    CHECK(world.object_count() == 1); // what it made as it went, and once
+    CHECK(rmp::objects::detail::live_count() == 1);
+    // The slots of the rest are there to be used again.
+    for (int i = 0; i < 201; ++i) world.spawn();
+    CHECK(rmp::objects::detail::slot_count() == slots + 1);
+    CHECK(world.object_count() == 202);
 }
 
 TEST_CASE_FIXTURE(Fixture, "changing the layer changes the order next frame") {
@@ -1531,6 +1766,65 @@ TEST_CASE_FIXTURE(
     frame(world, 1.0f / 60);
     CHECK(negative.position.x == doctest::Approx(10)); // pushed right, in
     CHECK(negative.position.y == doctest::Approx(5));
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "a mirrored sprite is as big as the sprite, over its position") {
+    // Issue #160. A shape mirrored by a negative scale had its box back (above), and
+    // a sprite did not: its bounds ran backwards, so it had no collider and nothing
+    // ever touched it. A box is as big either way, and what was on the left of the
+    // position is on its right.
+    rmp::SheetData data;
+    data.width = 8;
+    data.height = 16;
+    data.frames.push_back({ .source = { 0, 0, 8, 16 }, .seconds = 0.1f });
+    const rmp::SpriteSheet sheet(
+        rmp::detail::adopt(rmp::detail::ResourceKind::SHEET, std::move(data)));
+    const rmp::Texture texture(rmp::detail::adopt(rmp::detail::ResourceKind::TEXTURE,
+                                                  Texture2D{ .width = 8, .height = 16 }));
+    for (const bool has_sheet : { true, false }) {
+        for (const float sx : { 1.0f, -1.0f, 2.0f, -2.0f }) {
+            for (const float sy : { 1.0f, -1.0f }) {
+                CAPTURE(has_sheet);
+                CAPTURE(sx);
+                CAPTURE(sy);
+                World world;
+                auto &o = world.spawn({ .position = { 100, 50 }, .scale = { sx, sy } });
+                if (has_sheet)
+                    o.sprite.sheet = sheet;
+                else
+                    o.sprite.texture = texture;
+                // Centred, it is where it was.
+                const Rectangle centred = o.world_bounds();
+                CHECK(centred.width == doctest::Approx(8 * std::fabs(sx)));
+                CHECK(centred.height == doctest::Approx(16));
+                CHECK(centred.x == doctest::Approx(100 - 4 * std::fabs(sx)));
+                CHECK(centred.y == doctest::Approx(42));
+                // From a corner, it turns over it: the position is the hinge.
+                o.sprite.origin = { 0, 0.25f };
+                const Rectangle box = o.world_bounds();
+                CHECK(box.width == doctest::Approx(8 * std::fabs(sx)));
+                CHECK(box.x == doctest::Approx(sx > 0 ? 100 : 100 + 8 * sx));
+                CHECK(box.y == doctest::Approx(sy > 0 ? 46 : 38));
+                CHECK(o.world_collider().x == doctest::Approx(box.x));
+                CHECK(o.world_collider().width == doctest::Approx(box.width));
+                // And something in it touches it.
+                int hits = 0;
+                o.on_collision([&hits](rmp::Object &, rmp::Object &) { ++hits; });
+                world.spawn({ .position = { box.x + 1, box.y + 1 },
+                              .shape = rmp::rect({ 1, 1 }) });
+                rmp::objects::detail::update(world, 0);
+                rmp::objects::detail::collide(world);
+                CHECK(hits == 1);
+            }
+        }
+        // No size is no size.
+        World world;
+        auto &flat = world.spawn({ .position = { 100, 50 }, .scale = { 0, -1 } });
+        flat.sprite.sheet = sheet;
+        CHECK(flat.world_bounds().width == 0);
+        CHECK(flat.world_collider().width == 0);
+    }
 }
 
 TEST_CASE_FIXTURE(Fixture, "a disc of negative radius is the same disc, edges included") {

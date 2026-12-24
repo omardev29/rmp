@@ -107,6 +107,35 @@ template <class It, class Less> constexpr void sort(It first, It last, Less less
     RMP_STD::stable_sort(first, last, less);
 }
 template <class It> constexpr void sort(It first, It last) { RMP_STD::stable_sort(first, last, std::less<>{}); }
+// A heap, one item up its branch, and the two that keep it one.
+template <class It, class Less> constexpr void rise(It first, std::ptrdiff_t hole, Less less) {
+    auto held = std::move(*(first + hole));
+    while (hole > 0 && less(*(first + (hole - 1) / 2), held)) {
+        *(first + hole) = std::move(*(first + (hole - 1) / 2));
+        hole = (hole - 1) / 2;
+    }
+    *(first + hole) = std::move(held);
+}
+template <class It, class Less> constexpr void push_heap(It first, It last, Less less) {
+    if (first != last) rise(first, (last - first) - 1, less);
+}
+template <class It, class Less> constexpr void pop_heap(It first, It last, Less less) {
+    const std::ptrdiff_t count = (last - first) - 1;
+    if (count < 1) return;
+    // The first goes to the end, and the one that was there takes its place: down to the bottom by
+    // the larger of each two, and up again to where it belongs.
+    auto held = std::move(*(first + count));
+    *(first + count) = std::move(*first);
+    std::ptrdiff_t hole = 0;
+    while (2 * hole + 1 < count) {
+        std::ptrdiff_t child = 2 * hole + 2;
+        if (child == count || less(*(first + child), *(first + (child - 1)))) --child;
+        *(first + hole) = std::move(*(first + child));
+        hole = child;
+    }
+    *(first + hole) = std::move(held);
+    rise(first, hole, less);
+}
 template <class It, class Less>
 constexpr void nth_element(It first, It nth, It last, Less less) {
     RMP_STD_NEEDS(nth - first >= 0 && last - nth >= 0, "nth_element() outside its range");
@@ -193,6 +222,15 @@ constexpr bool all_of(R &&range, W wanted, P through = {}) {
     }
     return true;
 }
+template <class R, class W, class P = identity>
+constexpr std::ptrdiff_t count_if(R &&range, W wanted, P through = {}) {
+    std::ptrdiff_t count = 0;
+    const auto end = rmp_model::last_of(range);
+    for (auto at = rmp_model::first_of(range); at != end; ++at) {
+        if (seen(wanted, seen(through, *at))) ++count;
+    }
+    return count;
+}
 template <class R, class Out> constexpr void copy(R &&range, Out out) {
     RMP_STD::copy(rmp_model::first_of(range), rmp_model::last_of(range), out);
 }
@@ -219,6 +257,20 @@ constexpr void stable_sort(R &&range, Less order = {}, P through = {}) {
 template <class R, class Less = less, class P = identity>
 constexpr void sort(R &&range, Less order = {}, P through = {}) {
     stable_sort(range, order, through);
+}
+template <class R, class Less = less, class P = identity>
+constexpr void push_heap(R &&range, Less order = {}, P through = {}) {
+    RMP_STD::push_heap(rmp_model::first_of(range), rmp_model::last_of(range),
+                       [&](const auto &a, const auto &b) {
+                           return order(seen(through, a), seen(through, b));
+                       });
+}
+template <class R, class Less = less, class P = identity>
+constexpr void pop_heap(R &&range, Less order = {}, P through = {}) {
+    RMP_STD::pop_heap(rmp_model::first_of(range), rmp_model::last_of(range),
+                      [&](const auto &a, const auto &b) {
+                          return order(seen(through, a), seen(through, b));
+                      });
 }
 template <class R, class Less = less, class P = identity>
 constexpr bool is_sorted(R &&range, Less order = {}, P through = {}) {

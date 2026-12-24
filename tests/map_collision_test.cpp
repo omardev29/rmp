@@ -375,6 +375,115 @@ TEST_SUITE("map collision") {
         CHECK_FALSE(world.map.solid_in(box.world_collider()));
     }
 
+    TEST_CASE_FIXTURE(Fixture, "a corridor as wide as the box is a way out of the wall") {
+        // Issue #147. The way out was looked for a pixel at a time, from wherever the
+        // box was: with the one place it fits in between two of them, it was passed by
+        // on every side, and the box was buried where it stood.
+        const std::vector<std::string> shaft{ "##.##", "##.##", "##.##", "##.##",
+                                              "##.##" };
+        const std::vector<std::string> hall{ "#####", "#####", ".....", "#####",
+                                             "#####" };
+        for (const bool down : { true, false }) {
+            for (int eighths = -56; eighths <= 56; ++eighths) {
+                CAPTURE(down);
+                CAPTURE(eighths);
+                World world;
+                load(world, down ? shaft : hall);
+                const float off = static_cast<float>(eighths) / 8 +
+                    (eighths % 3 == 0 ? 0.0317f : 0); // and off the eighths
+                rmp::Object &box =
+                    world.spawn({ .position = down ? Vector2{ 40 + off, 40 }
+                                                   : Vector2{ 40, 40 + off },
+                                  .shape = rmp::rect({ 16, 16 }) });
+                box.solid = true;
+                box.velocity = down ? Vector2{ 0, 60 } : Vector2{ 60, 0 };
+                frame(world);
+                CHECK_FALSE(world.map.solid_in(box.world_collider()));
+                CHECK((down ? box.position.x : box.position.y) == doctest::Approx(40));
+                CHECK((down ? box.position.y : box.position.x) == doctest::Approx(41));
+            }
+        }
+    }
+
+    TEST_CASE_FIXTURE(Fixture,
+                      "the way out of a wall is the shortest, to its very edge") {
+        // By every side of a block, from any depth: flush against it, and no further.
+        struct Way {
+            Vector2 at; // the centre, in the block or half in it
+            Vector2 out;
+        };
+        for (const Way &way :
+             { Way{ { 80, 57.3f }, { 80, 54 } }, // the block is y 64 to 80
+               Way{ { 80, 86.4f }, { 80, 90 } },
+               Way{ { 61.2f, 72 }, { 59, 72 } }, // and x 64 to 96
+               Way{ { 98.9f, 72 }, { 101, 72 } },
+               Way{ { 80, 72 }, { 80, 54 } } }) { // as far: up
+            CAPTURE(way.at.x);
+            CAPTURE(way.at.y);
+            World world;
+            load(world,
+                 { "..........", "..........", "..........", "..........", "....##....",
+                   "..........", ".........." });
+            rmp::Object &box =
+                world.spawn({ .position = way.at, .shape = rmp::rect({ 10, 20 }) });
+            box.solid = true;
+            frame(world);
+            CHECK_FALSE(world.map.solid_in(box.world_collider()));
+            CHECK(box.position.x == doctest::Approx(way.out.x).epsilon(1e-6));
+            CHECK(box.position.y == doctest::Approx(way.out.y).epsilon(1e-6));
+        }
+    }
+
+    TEST_CASE_FIXTURE(Fixture,
+                      "what stops a fast one on its way does not put it in a wall") {
+        // The map was walked along the way it meant to go. Something solid turned it
+        // aside before the end of that, along a face -- and where the face leads
+        // nobody had looked.
+        for (const bool wall_first : { true, false }) {
+            CAPTURE(wall_first);
+            World world;
+            load(world,
+                 { "..........", "..........", "..........", "..........", "..........",
+                   "...#......", "..........", ".........." });
+            const auto wall = [&world] {
+                rmp::Object &made = world.spawn(
+                    { .position = { 62, 60 }, .shape = rmp::rect({ 4, 120 }) });
+                made.solid = true;
+                made.immovable = true;
+            };
+            if (wall_first) wall();
+            rmp::Object &box =
+                world.spawn({ .position = { 30, 30 }, .shape = rmp::rect({ 10, 10 }) });
+            box.solid = true;
+            box.velocity = { 3600, 3600 }; // to (90, 90), which is free
+            if (!wall_first) wall();
+            frame(world);
+            CHECK_FALSE(world.map.solid_in(box.world_collider()));
+            CHECK(box.position.x == doctest::Approx(55).epsilon(0.001)); // the face
+            CHECK(box.position.y ==
+                  doctest::Approx(55).epsilon(0.001)); // where it met it
+            // It goes on along the face as far as the cell below lets it.
+            for (int i = 0; i < 3; ++i) frame(world);
+            CHECK(box.position.x == doctest::Approx(55).epsilon(0.001));
+            CHECK(box.position.y == doctest::Approx(75).epsilon(0.001)); // on row 5
+        }
+        // A lift too fast to see, with somebody between it and the ceiling: a crush
+        // for the game to resolve, and nobody is in the ceiling.
+        World world;
+        load(world, room());
+        rmp::Object &rider =
+            world.spawn({ .position = { 80, 40 }, .shape = rmp::rect({ 10, 10 }) });
+        rider.solid = true;
+        rmp::Object &lift =
+            world.spawn({ .position = { 80, 90 }, .shape = rmp::rect({ 40, 4 }) });
+        lift.solid = true;
+        lift.immovable = true;
+        lift.velocity = { 0, -3900 }; // 65 up, to 25
+        frame(world);
+        CHECK_FALSE(world.map.solid_in(rider.world_collider()));
+        CHECK(rider.position.x == doctest::Approx(80));
+    }
+
     TEST_CASE_FIXTURE(Fixture, "buried with no way out, it stays where it is") {
         // Deeper in solid cells than a cell plus its own size, in every
         // direction: there is no right answer. It used to move freely, and
