@@ -693,6 +693,85 @@ TEST_SUITE("property: input") {
             });
 
         rmp::test::check(
+            "a tap of what an action is not bound to is nothing to that action", [] {
+                // The same frames twice, one time with taps of three things no action
+                // has in them, and every answer the same.
+                const Devices devices;
+                const float zone = *dead_zone();
+                std::vector<Binding> bindings;
+                const auto count = *rc::gen::inRange<std::size_t>(1, 5);
+                while (bindings.size() < count) {
+                    const Binding b = draw_told_binding();
+                    const bool tapped = b.device == Device::MOUSE ||
+                        (b.device == Device::KEY &&
+                         (b.code == KEY_KP_7 || b.code == KEY_KP_8));
+                    if (!tapped) bindings.push_back(b);
+                }
+                struct Played {
+                    DeviceState state;
+                    std::array<bool, 3> taps{};
+                };
+                std::vector<Played> frames;
+                const int length = *rc::gen::inRange(1, 6);
+                for (int f = 0; f < length; ++f) {
+                    Played played{ .state = draw_devices() };
+                    // Taps, and not presses that go on.
+                    played.state.keys[KEY_KP_7] = false;
+                    played.state.keys[KEY_KP_8] = false;
+                    played.state.mouse = {};
+                    if (*rc::gen::arbitrary<bool>()) draw_between_frames(played.state);
+                    played.state.clicks = {};
+                    for (bool &tap : played.taps) tap = *rc::gen::arbitrary<bool>();
+                    frames.push_back(played);
+                }
+                struct Said {
+                    Edges asked;
+                    Edges told;
+                    bool held = false;
+                    bool operator==(const Said &) const = default;
+                };
+                const auto play = [&](const bool with_taps) {
+                    const Devices fresh;
+                    rmp::input::set_deadzone(zone);
+                    define("one", bindings);
+                    frame();
+                    std::vector<Said> said;
+                    for (const Played &played : frames) {
+                        fake.devices = played.state;
+                        DeviceState &now = fake.devices;
+                        const auto tap = [](const int key) {
+                            DeviceState &state = fake.devices;
+                            state.queued =
+                                std::clamp(state.queued, 0, DeviceState::QUEUE - 1);
+                            state.queue[static_cast<std::size_t>(state.queued++)] =
+                                static_cast<std::int16_t>(key);
+                        };
+                        // Room for them either way: the queue is only so long.
+                        now.queued = std::min(now.queued, DeviceState::QUEUE - 2);
+                        if (with_taps && played.taps[0]) tap(KEY_KP_7);
+                        if (with_taps && played.taps[1]) tap(KEY_KP_8);
+                        if (with_taps && played.taps[2])
+                            now.clicks[MOUSE_BUTTON_LEFT] = 1;
+                        frame();
+                        Said one{ .asked = { rmp::input::just_pressed("one"),
+                                             rmp::input::just_released("one") },
+                                  .held = rmp::input::pressed("one") };
+                        for (std::size_t i = 0; i < rmp::input::detail::Delivery::count();
+                             ++i) {
+                            const rmp::input::detail::Delivery turn(i);
+                            one.told.down =
+                                one.told.down || turn.event().just_pressed("one");
+                            one.told.up =
+                                one.told.up || turn.event().just_released("one");
+                        }
+                        said.push_back(one);
+                    }
+                    return said;
+                };
+                RC_ASSERT(play(false) == play(true));
+            });
+
+        rmp::test::check(
             "a press is heard front to back, once each, until somebody consumes it", [] {
                 const Devices devices;
                 rmp::scenes::detail::start(std::make_unique<Hall>());

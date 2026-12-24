@@ -640,6 +640,135 @@ TEST_SUITE("input: a tap shorter than a frame") {
     }
 }
 
+TEST_SUITE("input: the pointer over more than one scene") {
+    TEST_CASE("one press is one object's, whichever scenes run") {
+        // Issue #149. Each scene that ran looked for what was under the pointer, and the
+        // press was the one's that looked last -- the scene on top's, unless it was
+        // let through, and then what was held heard of each move twice.
+        for (const bool through : { false, true }) {
+            CAPTURE(through);
+            const Fixture fix;
+            Stage &stage = Fixture::start();
+            std::string said;
+            const auto card = [&said](rmp::Scene &scene, Vector2 at,
+                                      const std::string &name) {
+                rmp::Object &made = scene.spawn({ .position = at });
+                made.collider = rmp::rect({ 40, 40 });
+                made.on_click([&said, name](rmp::Object &) { said += name; });
+                made.on_drag([&said, name](rmp::Object &self, Vector2 moved) {
+                    said += name + std::to_string(static_cast<int>(moved.x));
+                    self.position.x += moved.x;
+                });
+            };
+            card(stage, { 100, 100 }, "low");
+            card(stage, { 300, 100 }, "alone");
+            auto &above = Fixture::push<Above>();
+            above.updates_below = true;
+            above.input_below = through;
+            card(above, { 100, 100 }, "top");
+            const auto pointer_at = [](float px) {
+                feed.devices.pointer = { px, 100 };
+                feed.pointer = { px, 100 };
+            };
+            pointer_at(100);
+            run_frame();
+            hold(MOUSE_BUTTON_LEFT);
+            run_frame();
+            pointer_at(105);
+            run_frame();
+            CHECK(std::exchange(said, std::string{}) == "top5");
+            run_frame(); // held still
+            CHECK(said.empty());
+            hold(MOUSE_BUTTON_LEFT, false);
+            run_frame();
+            CHECK(std::exchange(said, std::string{}) == "top");
+            // A tap shorter than a frame is one, too.
+            feed.devices.clicks[MOUSE_BUTTON_LEFT] = 1;
+            run_frame();
+            CHECK(std::exchange(said, std::string{}) == "top");
+
+            // Where the one on top has nothing, it is the one below's, if it is let
+            // through -- and that one is not held by both of them either.
+            pointer_at(300);
+            hold(MOUSE_BUTTON_LEFT);
+            run_frame();
+            pointer_at(310);
+            run_frame();
+            CHECK(std::exchange(said, std::string{}) == (through ? "alone10" : ""));
+            hold(MOUSE_BUTTON_LEFT, false);
+            run_frame();
+            CHECK(std::exchange(said, std::string{}) == (through ? "alone" : ""));
+        }
+    }
+
+    TEST_CASE("each scene's camera says where in it the pointer is") {
+        const Fixture fix;
+        Stage &stage = Fixture::start();
+        int low = 0;
+        rmp::Object &far = stage.spawn({ .position = { 5000, 5000 } });
+        far.collider = rmp::rect({ 10, 10 });
+        far.on_click([&low](rmp::Object &) { ++low; });
+        Vector2 moved{};
+        far.on_drag([&moved](rmp::Object &, Vector2 by) { moved = by; });
+        stage.camera.position = { 5000, 5000 };
+        stage.camera.zoom = 2;
+        auto &above = Fixture::push<Above>();
+        above.updates_below = true;
+        above.input_below = true;
+        const Vector2 at = stage.camera.to_screen({ 5000, 5000 });
+        feed.devices.pointer = at;
+        feed.pointer = { at.x, at.y };
+        run_frame();
+        hold(MOUSE_BUTTON_LEFT);
+        run_frame();
+        feed.devices.pointer.x += 4;
+        run_frame();
+        CHECK(moved.x == doctest::Approx(2)); // half as far in the world
+        hold(MOUSE_BUTTON_LEFT, false);
+        run_frame();
+        CHECK(low == 1);
+    }
+
+    TEST_CASE("what a menu is opened over is let go of") {
+        // Held in the scene below when the menu that stops the pointer came up: it is
+        // dragged no further, and the release is no click of its.
+        const Fixture fix;
+        Stage &stage = Fixture::start();
+        std::string said;
+        rmp::Object &card = stage.spawn({ .position = { 100, 100 } });
+        card.collider = rmp::rect({ 40, 40 });
+        card.on_click([&said](rmp::Object &) { said += "click"; });
+        card.on_drag([&said](rmp::Object &, Vector2) { said += "drag"; });
+        feed.devices.pointer = { 100, 100 };
+        feed.pointer = { 100, 100 };
+        run_frame();
+        hold(MOUSE_BUTTON_LEFT);
+        run_frame();
+        for (const bool updates : { true, false }) {
+            CAPTURE(updates);
+            auto &above = Fixture::push<Above>();
+            above.updates_below = updates;
+            above.input_below = false;
+            run_frame();
+            feed.devices.pointer.x += 3;
+            run_frame();
+            rmp::Scene::pop();
+            run_frame();
+            run_frame();
+            CHECK(said.empty());
+        }
+        hold(MOUSE_BUTTON_LEFT, false);
+        run_frame();
+        CHECK(said.empty());
+        // And the next press is a press.
+        hold(MOUSE_BUTTON_LEFT);
+        run_frame();
+        hold(MOUSE_BUTTON_LEFT, false);
+        run_frame();
+        CHECK(said == "click");
+    }
+}
+
 TEST_SUITE("input: sticks and triggers") {
     TEST_CASE("half a stick is pressed past the dead zone, and let go under it") {
         const Fixture fix;
@@ -698,6 +827,70 @@ TEST_SUITE("input: sticks and triggers") {
         run_frame();
         CHECK(told.empty());
         CHECK(asked == "h"); // and the two never disagree
+    }
+
+    TEST_CASE("a tap of something else is nothing to an action that is held") {
+        // Issue #146. A frame with a tap in it has edges the state does not show, and
+        // every action was then asked of the list of what happened -- where a stick
+        // that changed ends is let go before it is pushed.
+        const Fixture fix;
+        Fixture::start();
+        rmp::input::action("sideways", rmp::input::stick(GAMEPAD_AXIS_LEFT_X, -1),
+                           rmp::input::stick(GAMEPAD_AXIS_LEFT_X, 1));
+        rmp::input::action("either", rmp::input::stick(GAMEPAD_AXIS_LEFT_X, -1),
+                           rmp::input::stick(GAMEPAD_AXIS_LEFT_X, 1), KEY_J);
+        std::string told;
+        std::string asked;
+        test.scene = [&told](const Event &event) {
+            for (const std::string_view name : { "sideways", "either" }) {
+                if (event.just_pressed(name)) told += std::string(1, name[0]) + "d ";
+                if (event.just_released(name)) told += std::string(1, name[0]) + "u ";
+            }
+        };
+        test.update = [&asked] {
+            const auto of = [](const std::string_view name) {
+                return polled(rmp::input::just_pressed(name),
+                              rmp::input::just_released(name), rmp::input::pressed(name));
+            };
+            asked = of("sideways") + " " + of("either");
+        };
+        float &x = feed.devices.axes[GAMEPAD_AXIS_LEFT_X];
+        x = -1;
+        run_frame();
+        CHECK(std::exchange(told, std::string{}) == "sd ed ");
+        CHECK(asked == "dh dh");
+        // A key nothing is bound to, one that another action is, one of the action's
+        // own, a click, and all of it at once -- each while the stick goes over.
+        for (int which = 0; which < 5; ++which) {
+            CAPTURE(which);
+            x = -x;
+            if (which == 0 || which == 4) queue(KEY_P);
+            if (which == 1 || which == 4) queue(KEY_SPACE);
+            if (which == 2 || which == 4) queue(KEY_J);
+            if (which == 3 || which == 4) feed.devices.clicks[MOUSE_BUTTON_LEFT] = 1;
+            run_frame();
+            CHECK(told.empty());
+            CHECK(asked == "h h");
+        }
+        // The tap is still what it is to whoever it is for.
+        x = 0;
+        run_frame();
+        CHECK(std::exchange(told, std::string{}) == "su eu ");
+        queue(KEY_J);
+        run_frame();
+        CHECK(std::exchange(told, std::string{}) == "ed eu ");
+        CHECK(asked == " du");
+        // And beside one that is let go, or pushed, it hides neither.
+        queue(KEY_P);
+        x = 1;
+        run_frame();
+        CHECK(std::exchange(told, std::string{}) == "sd ed ");
+        CHECK(asked == "dh dh");
+        queue(KEY_P);
+        x = 0;
+        run_frame();
+        CHECK(std::exchange(told, std::string{}) == "su eu ");
+        CHECK(asked == "u u");
     }
 
     TEST_CASE("two sticks change ends at once, and an action of half of each is held") {
