@@ -1,0 +1,11 @@
+# rmp::utils: the formatter under println(), and where each line goes. The unit
+# tests give it formats with an answer written by hand, and the properties any
+# format at all beside std::format. Measured in the image on 2026-12-24 (Mull
+# 0.34.1): 206 of 222, 92.79%. The sixteen that live change nothing anybody
+# sees: none, one or two spaces more where none go, a comparison at its own
+# edge, a string freed later.
+kind     cxx
+sources  src/rmp/utils/utils.cpp
+tests    unit_test -ts=utils
+tests    property_test -ts=*utils
+floor    90

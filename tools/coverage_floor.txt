@@ -71,3 +71,4 @@ src/rmp/ui/style.cpp             100
 src/rmp/ui/theme.cpp             100
 src/rmp/ui/tooltip.cpp           100
 src/rmp/ui/widgets.cpp           90
+src/rmp/utils/utils.cpp          100
