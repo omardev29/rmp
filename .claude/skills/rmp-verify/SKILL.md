@@ -38,6 +38,9 @@ rmp test lifetimes    # (in `rmp test`) the mistakes of tests/fixtures/lifetimes
 rmp test raylib-check # (in `rmp test`) [dev] check_raylib: each of raylib's rules broken once
 rmp test bits32       # every test and fuzz input as a 32-bit program, in build/bits32: after a change
                       # to a size, a count, a hash or a conversion. The image, or g++-multilib
+rmp test variants     # every test built as the release a player downloads, and again with libstdc++'s
+                      # debug mode and an unsigned char (build/variants): after code that walks a
+                      # container while it changes, reads a char as a number, or is under a release's #if
 rmp test proofs       # (in `rmp test`) what tests/prove/ says it is about, held to the code
 rmp test prove [NAME] # ESBMC proves tests/prove/ for every input, on 64 and 32 bits, and each proof is
                       # seen failing on the code it is about, broken. The image; NAME is a file of

@@ -1310,6 +1310,32 @@ one back.
   `-DRMP_RELEASE_PIE=OFF` only to measure.
   `binary_check.py elf` reads RELRO, BIND_NOW and the NX stack off every Linux
   binary before UPX.
+- **What hardens a release hardens every platform's, and costs what it says.**
+  OpenSSF's guide of compiler options is the list, read flag by flag; the
+  table over the release hardening in `CMakeLists.txt` has what each one costs
+  and which platform gives it by itself. A variable nobody set is 0
+  (`-ftrivial-auto-var-init=zero`) and an array at the end of a struct is as
+  long as it says (`-fstrict-flex-arrays=3`) in every release, and the C++
+  library checks its bounds on all of them: libstdc++ and libc++ by a define,
+  Microsoft's by `_MSVC_STL_HARDENING`, and Emscripten's through a copy of its
+  own `__config_site`, because that header writes the mode over any `-D` and
+  says nothing. Android is raymob's CMake and iOS XcodeGen's project, so both
+  are written apart, held to the same flags by a test each, and
+  `binary_check.py elf --branches` reads arm64's BTI and PAC marks off the
+  `.so` Android ships. **Not here, each tried:** `-fcf-protection` and
+  `-fzero-call-used-regs` cost 2 to 4 % of a frame's instructions, and the
+  first marks nothing in what zig links; `-fno-strict-overflow` costs up to
+  73 %, and UBSan stops a Debug build at the overflow; the linker's clean-up
+  flags change nothing in these binaries.
+- **`src/rmp` does no arithmetic on a pointer.** The framework's own checks
+  compile the library with clang's `-Wunsafe-buffer-usage` as an error: `[i]`
+  and `+` on a pointer do not build, and there is no list of exceptions. What
+  a C library hands over as a pointer and a count goes through
+  `rmp::detail::counted()` (`src/rmp/internal.h`), the one place that trusts
+  the two, and is a `std::span` from there on, whose index a release checks.
+  The library also builds with `-Wconversion`; every target of ours, a
+  game's too, with `-Wformat=2`, `-Werror=format-security` and
+  `-Wimplicit-fallthrough`.
 - **No memory is lost, whoever lost it.** Every definite
   or indirect leak in a game's process is fixed: in our code, in raylib, GLFW,
   RGFW, miniaudio, in any library raylib brings or the process loads. The one
@@ -1439,7 +1465,8 @@ one back.
   its real number and a dot where a comment was, a folder is a read-only copy in
   `build/strip/`, `toml` is `rmp.toml`, `all` is `src/rmp`, `include/rmp` and
   the `.toml`, and `rmp strip diff [PR]` is a branch or a pull request. What
-  says CRITICAL or WARNING is still there (`tools/strip.py`,
+  says CRITICAL or WARNING is still there, and where a comment was all there was
+  between two declarations there is an empty line (`tools/strip.py`,
   `tests/strip_test.py`).
   - **In a game, `save` takes them out of the files, and `back` puts them back.**
     Each file is kept whole in `thirdparty/rmp/comments/<path>.txt`, so it comes
@@ -1494,6 +1521,28 @@ one back.
   ran there: a count times a size in the dialogue reader overflowed and asked for
   536 million nodes, and a slider of more than 2^31 steps jumped to its start --
   on Windows as well, whose `long` has 32 bits.
+- **Every test runs as a release, and as strict as they get.** `rmp test
+  variants` (`tools/variants_check.sh`, a CI job of its own) builds the unit
+  tests, the properties, the layout and the game's tests twice more. `release`
+  is what a player downloads: the pinned zig, its C++ library, `-O3`, LTO, no
+  assert, the hardening. `strict` has libstdc++'s debug mode, which sees an
+  iterator used after its container changed while the memory is still the
+  program's and AddressSanitizer says nothing, and an unsigned `char`, which is
+  what it is on ARM. `tests/variant_test.cpp` asks the program itself how it
+  was built.
+- **A save survives the disk and the plug.** `tests/save_test.cpp` takes over
+  `fsync()` and `rename()`, with nothing in the game for it: each fails alone,
+  and a process is killed at every step of a write, half way through the bytes
+  too. What is read next is the old save or the new one, whole. The folder is
+  synced after the rename, or a power cut could bring the old one back.
+- **`rmp::utils` prints, and its formatter is ours.** `print()`, `println()` and
+  `printerr()` take what `std::format` takes and give what it gives; with a
+  raylib level first they are a line of `TraceLog()`. Not `std::format` itself:
+  NetBSD's GCC 10.5 has none, nor macOS before 13.3 or iOS before 16.3, and its
+  numbers bring 126 KB of tables. A wrong format does not compile, with the
+  reason in the error; nothing throws; a game that prints nothing carries none
+  of it. The tests and a property compare it with the real `std::format`, so a
+  difference is a bug of ours or one of theirs, written in the test.
 - **The framework is proved where it can be.** `rmp test prove`
   (`tools/prove.py`, a CI job in four parts) hands ESBMC the framework's own functions, on 64
   and on 32 bits: the claims of `tests/prove/*.cpp`, for every input there is, and
@@ -2168,7 +2217,8 @@ render and smoke), `rmp test examples` before touching the public API (it builds
 and boots all of them with a screenshot each, plays the platformer to the flag at 60 and
 240 Hz, and plays `tests/e2e/` -- compared exactly only inside the image), `rmp test coverage`
 after adding or testing framework code, `rmp test fuzz` after touching a parser (every committed input replayed under libFuzzer and the
-sanitizers), `rmp test bits32` after a size or a count, `rmp test prove NAME` after a function a proof is
+sanitizers), `rmp test bits32` after a size or a count, `rmp test variants` after a container is
+walked while it changes or an `#if` on a release, `rmp test prove NAME` after a function a proof is
 about, `rmp test sanitize` after touching anything that parses, casts or frees (`rmp test`
 already runs the unit tests under ASan and UBSan with the default compiler, because every
 framework Debug build is sanitized; `sanitize` is the same under gcc, with `RMP_WERROR` -- the
@@ -2177,7 +2227,7 @@ when the
 change is visual — looking at pixels is how most of the bugs above were
 found. Every stage of `rmp test` has a step in CI -- in the `lint` job (one a game's CI runs too,
 for the stages a game has), or in the job of its own that `StagesAgreeWithLintTest.JOBS` names
-(`examples`, `coverage`, `deep`, `bits32`, `prove`; `mutation` is `deep.yml`'s weekly job, a shard a module:
+(`examples`, `coverage`, `deep`, `bits32`, `variants`, `prove`; `mutation` is `deep.yml`'s weekly job, a shard a module:
 `SHARDED`), or, for one step of a stage, `STEP_JOBS` (`examples_build.sh e2e`, the `e2e` job)
 -- and the test checks each stage against that job. `rmp lint` is the `tidy` job. In the image, run
 `xvfb-run -a ./rmp test` as CI's lint job does: with no display the desktop smoke dies in
