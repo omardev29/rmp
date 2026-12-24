@@ -82,6 +82,9 @@ struct Real {
         v.erase(rest.begin(), rest.end());
     }
     template <class V> static void reverse(V &v) { std::ranges::reverse(v); }
+    template <class V, class W> static bool equal(const V &v, const W &w) {
+        return std::ranges::equal(v, w);
+    }
     template <class V, class T> static auto lower(V &v, const T &x) {
         return std::ranges::lower_bound(v, x) - v.begin();
     }
@@ -133,6 +136,9 @@ struct Model {
         v.erase(rest.begin(), rest.end());
     }
     template <class V> static void reverse(V &v) { model::ranges::reverse(v); }
+    template <class V, class W> static bool equal(const V &v, const W &w) {
+        return model::ranges::equal(v, w);
+    }
     template <class V, class T> static auto lower(V &v, const T &x) {
         return model::ranges::lower_bound(v, x) - v.begin();
     }
@@ -259,6 +265,10 @@ template <class L> void text_program(Dice dice, Said &said) {
         }
         said.text(s);
         said(s.c_str()[s.size()]);
+        std::array<char, 4> letters{};
+        said(word.copy(letters.data(), letters.size(),
+                       static_cast<std::size_t>(dice(static_cast<int>(word.size())))));
+        for (const char each : letters) said(each);
         const std::size_t from = dice(3) == 0 ? std::string::npos : at();
         said(s.find(word, from));
         said(s.find(letter, from));
@@ -361,6 +371,13 @@ template <class L, class T> void items_program(Dice dice, Said &said) {
                 break;
             default: {
                 typename L::template Vector<T> other = v;
+                said(L::equal(v, other));
+                other.push_back(x);
+                said(L::equal(v, other));
+                said(L::equal(other, v));
+                if (v.size() > 1) other[dice(2)] = x;
+                other.pop_back();
+                said(L::equal(v, other));
                 other.push_back(x);
                 v.swap(other);
                 said(v == other);

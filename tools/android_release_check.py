@@ -17,6 +17,12 @@ import pathlib
 import shlex
 import sys
 
+# What raymob's CMakeLists.txt compiles the release with against a bug of
+# memory: every object of the game and of raylib, the C++ ones, and arm64's.
+HARDENED = ("-ftrivial-auto-var-init=zero", "-fstrict-flex-arrays=3")
+HARDENED_CXX = ("-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",)
+HARDENED_ARM64 = ("-mbranch-protection=standard",)
+
 RELEASE_VARIANTS = ("RelWithDebInfo", "Release", "MinSizeRel")
 
 
@@ -59,6 +65,16 @@ def flags(entry):
         raise Unreadable(f"an entry whose command does not split into words ({e}): {command}")
 
 
+def not_hardened(source, args):
+    """The hardening flags this object was not compiled with."""
+    wanted = HARDENED
+    if source.endswith(".cpp"):
+        wanted += HARDENED_CXX
+    if any(a.startswith("--target=aarch64") for a in args):
+        wanted += HARDENED_ARM64
+    return [f"no {flag}" for flag in wanted if flag not in args]
+
+
 def main(argv):
     root = pathlib.Path(argv[1] if len(argv) > 1 else "raymob/app/.cxx")
     databases = sorted(p for p in root.rglob("compile_commands.json")
@@ -83,6 +99,7 @@ def main(argv):
                 # raylib's own copy: the old branch forced -O0 on it as well.
                 if "-O0" in args:
                     problems.append("-O0")
+                problems += not_hardened(source, args)
             elif "/src/" in source and "/thirdparty/" not in source:
                 # The game and the framework: the files the old option got wrong.
                 checked += 1
@@ -92,6 +109,7 @@ def main(argv):
                     problems.append("-O0")
                 if "-D_DEBUG" in args or "-DDEBUG" in args:
                     problems.append("_DEBUG/DEBUG defined")
+                problems += not_hardened(source, args)
             else:
                 continue
             if problems:
@@ -100,14 +118,14 @@ def main(argv):
     if unread:
         print(f"FAIL: {unread} release compile database(s) could not be read")
     if fails:
-        print(f"FAIL: {fails} release translation unit(s) were compiled as debug")
+        print(f"FAIL: {fails} release translation unit(s) were not compiled as a release is")
     if unread or fails:
         return 1
     if checked == 0:
         print(f"FAIL: the release compile databases under {root} hold no file from src/")
         return 1
     print(f"PASS: {checked} release translation unit(s) in {len(databases)} database(s): "
-          "RMP_PRODUCTION_BUILD=1, no -O0, no _DEBUG")
+          "RMP_PRODUCTION_BUILD=1, no -O0, no _DEBUG, and hardened")
     return 0
 
 

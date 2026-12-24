@@ -434,14 +434,17 @@ endif()
 function(rmp_apply_compile_flags target)
   if(PRODUCTION_BUILD)
     if(MSVC)
-      target_compile_options(${target} PRIVATE /O2)
+      target_compile_options(${target} PRIVATE /O2
+        "$<$<COMPILE_LANGUAGE:CXX>:${RMP_RELEASE_CXX_FLAGS}>")
       if(RMP_IPO_SUPPORTED)
         target_compile_options(${target} PRIVATE /GL)
         set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
       endif()
     elseif(EMSCRIPTEN)
       # Emscripten/WebAssembly - skip LTO, use -Oz for size optimization
-      target_compile_options(${target} PRIVATE -Oz)
+      target_compile_options(${target} PRIVATE -Oz
+        "$<$<COMPILE_LANGUAGE:C>:${RMP_RELEASE_C_FLAGS}>"
+        "$<$<COMPILE_LANGUAGE:CXX>:${RMP_RELEASE_CXX_FLAGS}>")
     else() # Linux, macOS, MinGW
       target_compile_options(${target} PRIVATE -O3
         "$<$<COMPILE_LANGUAGE:C>:${RMP_RELEASE_C_FLAGS}>"
@@ -559,6 +562,23 @@ endif()
 #       pack-relative-relocs) needs glibc 2.36, and [linux] glibc is 2.28, so
 #       that is the price until the floor moves. RMP_RELEASE_PIE=OFF, to measure.
 #
+# And two more, measured when the game was 1 498 056 bytes with all of those:
+#
+#   -ftrivial-auto-var-init=zero -fstrict-flex-arrays=3
+#                                  +7.4 KB  (+0.49%)  1 505 448 bytes; 0.3 to 0.8%
+#       more instructions a frame. A local variable read before it has a value
+#       is 0 in every run, and not what the last function left there; and an
+#       array at the end of a struct is as long as it says, to FORTIFY.
+#
+# Tried and not here: -fcf-protection=full and -fzero-call-used-regs=used-gpr,
+# OpenSSF's for x86-64, are +15.8 KB more and 2.7 to 4.7% of a frame's
+# instructions, and what zig links carries no mark for the processor to act
+# on; -fno-strict-overflow and -fno-delete-null-pointer-checks are +10.9 KB
+# (+0.72%) and 4 to 73% of a frame's instructions -- what the optimiser knows
+# of a loop's counter is how it makes one fast -- and an overflow is what
+# UBSan stops every Debug build at; -Wl,-z,nodlopen, --as-needed and --no-copy-dt-needed-entries change
+# nothing in a binary that names five libraries and needs them all.
+#
 # linux-x64-musl (zig, dynamic): +19.4 KB (+1.72%) together, the same flags
 # within 0.1% each, FORTIFY aside. The gcc-built targets (riscv64, the DRM
 # pair) get them from Ubuntu's gcc already, which defaults to every one of
@@ -570,6 +590,8 @@ endif()
 # Ubuntu's gcc defines it already and a second -D would be a warning.
 #
 # The other platforms, said rather than assumed:
+#   All of them   -ftrivial-auto-var-init=zero, -fstrict-flex-arrays=3 and the
+#            C++ library's bounds checks. Microsoft's compiler has neither flag.
 #   macOS    -fstack-protector-strong and the libc++ check (the measurement
 #            above, made with the same clang; there is no Mac here). PIE and a
 #            non-executable stack are the platform's own and always on.
@@ -581,11 +603,20 @@ endif()
 #            binutils' defaults since 2.36, asked for anyway where the linker
 #            takes them; -fstack-protector-strong is not, because on MinGW it
 #            can mean shipping libssp-0.dll and nothing here could check that.
+#            The bounds checks: _GLIBCXX_ASSERTIONS under MinGW, and
+#            _MSVC_STL_HARDENING for Microsoft's library, whichever compiler.
 #   Web      a wasm module has no executable stack and no loader to randomise.
+#            Emscripten's libc++ takes its mode from a header of its own, over any
+#            -D, so it is handed that header with ours: +11 KB (+1.8%) of the
+#            .wasm with the two flags, 616 449 bytes against 627 562.
 #   Android  the NDK compiles with -fstack-protector-strong and
 #            -D_FORTIFY_SOURCE=2 by itself ($ANDROID_NDK/build/cmake/flags.cmake), and
-#            Android has required PIE since 5.0. raymob's CMakeLists builds it.
-#   iOS      PIE and the stack protector are Xcode's defaults.
+#            Android has required PIE since 5.0. raymob's CMakeLists builds it,
+#            with the two flags and the checks, and on arm64
+#            -mbranch-protection=standard: return addresses that are signed (PAC)
+#            and indirect jumps that land where they may (BTI).
+#   iOS      PIE and the stack protector are Xcode's defaults; the rest is in the
+#            project tools/configure.py writes (IOS_RELEASE_FLAGS).
 #
 # Checked, every one, like the strip above: a flag a toolchain does not take is
 # left out and said, never a broken build. What the linker made of them is read
@@ -595,8 +626,15 @@ set(RMP_RELEASE_C_FLAGS "")
 set(RMP_RELEASE_CXX_FLAGS "")
 set(RMP_RELEASE_LINK_FLAGS "")
 set(RMP_RELEASE_PIE_APPLIED OFF)
+# The bounds checks of Microsoft's C++ library, cl.exe's and Clang's for that
+# ABI: its own name for what the two others below do. A library older than the
+# macro (Visual Studio 2022 17.14) reads nothing in it.
+if(PRODUCTION_BUILD AND RMP_MSVC_ABI)
+  list(APPEND RMP_RELEASE_CXX_FLAGS -D_MSVC_STL_HARDENING=1)
+  message(STATUS "=== RELEASE HARDENING: C++ library bounds checks ===")
+endif()
 option(RMP_RELEASE_PIE "Link a Linux or BSD release position-independent (+5.5% on linux-x64-glibc)" ON)
-if(PRODUCTION_BUILD AND NOT RMP_MSVC_ABI AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
+if(PRODUCTION_BUILD AND NOT RMP_MSVC_ABI AND NOT ANDROID AND NOT IOS)
   include(CheckCCompilerFlag)
   include(CheckCSourceCompiles)
   set(CMAKE_REQUIRED_QUIET ON)
@@ -619,7 +657,27 @@ if(PRODUCTION_BUILD AND NOT RMP_MSVC_ABI AND NOT EMSCRIPTEN AND NOT ANDROID AND 
     endif()
   endmacro()
 
-  if(NOT WIN32)
+  # What a variable nobody gave a value holds: 0, and not what was in memory.
+  _rmp_release_check(compile -ftrivial-auto-var-init=zero RMP_HAS_AUTO_VAR_ZERO)
+  if(RMP_HAS_AUTO_VAR_ZERO)
+    list(APPEND RMP_RELEASE_C_FLAGS -ftrivial-auto-var-init=zero)
+    list(APPEND _said auto-var-init=zero)
+  else()
+    _rmp_release_lost(-ftrivial-auto-var-init=zero
+      "a local variable read before it was given a value holds whatever was in memory")
+  endif()
+  # An array at the end of a struct is as long as it says, for the bounds
+  # FORTIFY checks: only one written [] has no size.
+  _rmp_release_check(compile -fstrict-flex-arrays=3 RMP_HAS_STRICT_FLEX_ARRAYS)
+  if(RMP_HAS_STRICT_FLEX_ARRAYS)
+    list(APPEND RMP_RELEASE_C_FLAGS -fstrict-flex-arrays=3)
+    list(APPEND _said strict-flex-arrays)
+  else()
+    _rmp_release_lost(-fstrict-flex-arrays=3
+      "an overrun of an array at the end of a struct is not one FORTIFY can see")
+  endif()
+
+  if(NOT WIN32 AND NOT EMSCRIPTEN)
     _rmp_release_check(compile -fstack-protector-strong RMP_HAS_SSP_STRONG)
     if(RMP_HAS_SSP_STRONG)
       list(APPEND RMP_RELEASE_C_FLAGS -fstack-protector-strong)
@@ -628,7 +686,20 @@ if(PRODUCTION_BUILD AND NOT RMP_MSVC_ABI AND NOT EMSCRIPTEN AND NOT ANDROID AND 
       _rmp_release_lost(-fstack-protector-strong
         "a buffer overrun on the stack is not caught before the function returns through it")
     endif()
-    # Bounds checks in the C++ library: libstdc++'s and libc++'s cheap ones.
+  endif()
+
+  # Bounds checks in the C++ library: libstdc++'s and libc++'s cheap ones.
+  if(EMSCRIPTEN)
+    # Not by a -D, which its libc++ takes no notice of: cmake/web/libcxx_checks.cmake.
+    include(cmake/web/libcxx_checks.cmake)
+    if(RMP_WEB_LIBCXX_CHECKS)
+      list(APPEND RMP_RELEASE_CXX_FLAGS ${RMP_WEB_LIBCXX_FLAGS})
+      list(APPEND _said "C++ library bounds checks")
+    else()
+      _rmp_release_lost("libc++'s bounds checks"
+        "an index past the end of a std::vector reads what is there instead of stopping the game")
+    endif()
+  else()
     # Each is a define the other library ignores. zig c++ already defines
     # _LIBCPP_HARDENING_MODE on its own command line, ahead of ours, so ours
     # redefined it -- the same value in the end, and a -Wmacro-redefined in
@@ -638,7 +709,9 @@ if(PRODUCTION_BUILD AND NOT RMP_MSVC_ABI AND NOT EMSCRIPTEN AND NOT ANDROID AND 
     list(APPEND _said "C++ library bounds checks")
   endif()
 
-  if(WIN32)
+  if(EMSCRIPTEN)
+    # Nothing to ask of the linker: see "Web" above.
+  elseif(WIN32)
     foreach(_flag -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)
       string(MAKE_C_IDENTIFIER "RMP_LD_TAKES${_flag}" _var)
       _rmp_release_check(link ${_flag} ${_var})
@@ -837,6 +910,21 @@ endif()
 #   -Wno-missing-field-initializers  `{ .width = 8 }` leaves the other fields
 #       at their defaults ON PURPOSE: it is how every options struct of the API
 #       is written, and clang warns on each one.
+#   -Wformat=2 -Werror=format-security  a printf format that its values do not
+#       fit, and one that is not written where it is used with nothing after it,
+#       which a text of the player's would fill. With values after it
+#       (-Wformat-nonliteral) it is what the listener of raylib's
+#       SetTraceLogCallback() is handed, so only the library is asked that.
+#   -Wimplicit-fallthrough  a case that runs into the next with no
+#       [[fallthrough]] saying so.
+#   -Wconversion  a number that loses something on the way: the framework's
+#       library alone, since a game's `float x = width / 2` is one. Not the sign
+#       (-Wno-sign-conversion): gcc leaves it out of -Wconversion in C++ and clang
+#       does not, and what it says of this code is an int that indexes a vector.
+#   -Wunsafe-buffer-usage  Clang's: [i] and + on a pointer. The framework's
+#       library alone, and only with RMP_WERROR; what a C library hands over as
+#       a pointer and a count goes through rmp::detail::counted()
+#       (src/rmp/internal.h), and is a std::span from there on.
 #
 # RMP_WERROR turns them into errors. The framework's unit stage and the CI
 # lint job pass it, and so does tools/sanitize_check.sh, whose gcc is the
@@ -921,7 +1009,8 @@ function(rmp_apply_warnings target)
   if(MSVC)
     return()
   endif()
-  target_compile_options(${target} PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -Wno-missing-field-initializers
+    -Wformat=2 -Wno-format-nonliteral -Werror=format-security -Wimplicit-fallthrough)
   if(RMP_LIFETIME_FLAGS)
     target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${RMP_LIFETIME_FLAGS}>")
   endif()
@@ -929,6 +1018,27 @@ function(rmp_apply_warnings target)
     target_compile_options(${target} PRIVATE -Werror)
   endif()
 endfunction()
+
+# The library's own, over every warning above: see the list there. src/rmp/app/
+# app.cpp is compiled into each game and not into the library, so it has them
+# as a file.
+set(RMP_LIBRARY_WARNINGS "")
+if(NOT MSVC)
+  list(APPEND RMP_LIBRARY_WARNINGS -Wformat-nonliteral -Wconversion -Wno-sign-conversion)
+  if(RMP_WERROR AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    include(CheckCXXCompilerFlag)
+    check_cxx_compiler_flag(-Wunsafe-buffer-usage RMP_HAS_UNSAFE_BUFFER_USAGE)
+    if(RMP_HAS_UNSAFE_BUFFER_USAGE)
+      list(APPEND RMP_LIBRARY_WARNINGS -Wunsafe-buffer-usage)
+    endif()
+    # Clang 20 and later count memcpy() and snprintf() too, whose sizes are
+    # what the other checks of a release are about.
+    check_cxx_compiler_flag(-Wunsafe-buffer-usage-in-libc-call RMP_HAS_UNSAFE_LIBC_CALL)
+    if(RMP_HAS_UNSAFE_LIBC_CALL)
+      list(APPEND RMP_LIBRARY_WARNINGS -Wno-unsafe-buffer-usage-in-libc-call)
+    endif()
+  endif()
+endif()
 
 # --- coverage ----------------------------------------------------------------
 # tools/coverage_check.sh, and nothing else, turns this on, in build/coverage:
@@ -1107,6 +1217,9 @@ if(NOT PRODUCTION_BUILD)
 endif()
 rmp_apply_compile_flags(rmp)
 rmp_apply_warnings(rmp)
+target_compile_options(rmp PRIVATE ${RMP_LIBRARY_WARNINGS})
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/rmp/app/app.cpp"
+  PROPERTIES COMPILE_OPTIONS "${RMP_LIBRARY_WARNINGS}")
 rmp_apply_coverage(rmp)
 else()
   message(STATUS "=== NO src/rmp/: no framework library, a plain C game ===")

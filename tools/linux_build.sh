@@ -21,6 +21,7 @@
 # WITH [linux] glibc EMPTY this does nothing but the ordinary build.
 #
 # Usage: tools/linux_build.sh <build-dir> [extra cmake args...]
+#        RMP_BUILD_TARGETS="unit_test ..." builds those alone (tools/variants_check.sh)
 
 set -euo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,7 +34,9 @@ shift || true
 # not shown). In CI one fails the build, so the next is seen the day it
 # appears; on a laptop it is said and the build goes on.
 quiet_build() {
-  cmake --build "$BUILD_DIR" 2>&1 | tee "$BUILD_DIR/build.log"
+  # shellcheck disable=SC2086 # one target a word, or nothing: everything
+  cmake --build "$BUILD_DIR" ${RMP_BUILD_TARGETS:+--target $RMP_BUILD_TARGETS} 2>&1 \
+    | tee "$BUILD_DIR/build.log"
   if ! python3 tools/build_noise.py check "$BUILD_DIR/build.log"; then
     if [ "${CI:-}" = "true" ]; then exit 1; fi
   fi

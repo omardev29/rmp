@@ -140,14 +140,10 @@ double pair_at(const cJSON *object, const char *key, int i, double fallback) {
     return item != nullptr && cJSON_IsNumber(item) ? item->valuedouble : fallback;
 }
 
-bool same_word(const char *a, const char *b) {
-    for (; *a != '\0' && *b != '\0'; ++a, ++b) {
-        if (std::tolower(static_cast<unsigned char>(*a)) !=
-            std::tolower(static_cast<unsigned char>(*b))) {
-            return false;
-        }
-    }
-    return *a == *b;
+bool same_word(std::string_view a, std::string_view b) {
+    return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
+        return std::tolower(x) == std::tolower(y);
+    });
 }
 
 // ---- the project, as far as one level needs it -----------------------------
@@ -594,11 +590,16 @@ MapPtr parse_ldtk(const void *bytes, int size, const char *name, std::string_vie
     // Written by an LDtk older than the format this reads. Read anyway, and
     // said once: most of it is the same, and saving it again fixes the rest.
     const char *version = text(root.get(), "jsonVersion");
-    char *rest = nullptr;
-    const std::int64_t major = std::strtol(version, &rest, 10);
-    const std::int64_t minor =
-        rest != version && *rest == '.' ? std::strtol(rest + 1, nullptr, 10) : 0;
-    if (rest != version && (major < 1 || (major == 1 && minor < 5))) {
+    // "1.5.3": what is before the first point, and the digits after it.
+    const std::string_view said = version;
+    const std::size_t point = std::min(said.find('.'), said.size());
+    const std::string_view after = said.substr(std::min(point + 1, said.size()));
+    int major = 0;
+    int minor = 0;
+    const bool numbered = rmp::detail::whole_number(said.substr(0, point), 10, major);
+    (void)rmp::detail::whole_number(
+        after.substr(0, after.find_first_not_of("0123456789")), 10, minor);
+    if (numbered && (major < 1 || (major == 1 && minor < 5))) {
         RMP_REPORT_ONCE_KEYED(
             name,
             "MAP: [%s] was saved by LDtk %s, and this reads the format of "

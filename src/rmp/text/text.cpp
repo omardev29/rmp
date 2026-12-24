@@ -24,7 +24,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -255,11 +254,7 @@ std::string number_text(double n, bool integer) {
     if (!std::isfinite(n) || std::fabs(n) >= limit || n != std::trunc(n)) {
         return rmp::detail::shortest_number(n, false);
     }
-    std::array<char, 24> buffer{};
-    const std::to_chars_result done = std::to_chars(
-        buffer.data(), buffer.data() + buffer.size(), static_cast<std::int64_t>(n));
-    if (done.ec != std::errc{}) return {};
-    return { buffer.data(), done.ptr };
+    return std::to_string(static_cast<std::int64_t>(n));
 }
 
 // The forms of `text`, split on | -- only when a number chooses among them.

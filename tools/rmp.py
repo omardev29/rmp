@@ -96,6 +96,7 @@ BUILD_DIRS = {
     "sanitize": "tools/sanitize_check.sh: the unit tests under gcc's ASan and UBSan",
     "coverage": "tools/coverage_check.sh: the tests under clang's coverage, and its report",
     "bits32": "tools/bits32_check.sh: the tests as a 32-bit program, under ASan and UBSan",
+    "variants": "tools/variants_check.sh: the tests as a release, and with every check of the library",
     "examples": "rmp example",
     "examples-drm": "rmp example on a Linux console",
     "examples-check": "tools/examples_build.sh: every example, built, booted and played",
@@ -1516,6 +1517,10 @@ STAGES = [
     Stage("bits32", "every test as a 32-bit program, under ASan and UBSan",
           [("run", ["bash", "tools/test_locales.sh", "build/test-locales"]),
            ("run", ["bash", "tools/bits32_check.sh"])], in_all=False),
+    # What a player runs, tested: a release's tree and a strict one (build/variants).
+    Stage("variants", "every test built as a release, and with libstdc++'s checks",
+          [("run", ["bash", "tools/test_locales.sh", "build/test-locales"]),
+           ("run", ["bash", "tools/variants_check.sh"])], in_all=False),
     # What the proofs say they are about, held to the code; and, by name, the proofs.
     Stage("proofs", "every proof is about code that is there; what runs them",
           [("run", ["{python}", "tools/prove.py", "check"]),
@@ -2954,6 +2959,7 @@ FRAMEWORK_ONLY = {
     "tools/ci/e2e.sh": "CI's e2e job: the framework's examples played from tests/e2e/",
     "tools/ci/coverage.sh": "CI's coverage job: src/rmp against the framework's floors",
     "tools/ci/bits32.sh": "CI's bits32 job: the framework's tests as a 32-bit program",
+    "tools/ci/variants.sh": "CI's variants job: the framework's tests as a release, and as strict as they get",
     "tools/ci/prove.sh": "CI's prove job: the framework's tests/prove/, with ESBMC; a game's "
                          "is a stage of tools/ci/lint.sh",
     "tools/ci/deep.sh": "CI's deep job: the framework's test campaign",

@@ -59,6 +59,7 @@ bool already(const void *site, std::string_view key) {
         reports.seen, [&](const Seen &s) { return s.site == site && s.key == key; });
 }
 
+RMP_PRINTF_FORMAT(3, 0)
 void emit(const void *site, std::string_view key, const char *fmt, va_list args) {
     if (already(site, key)) return;
     reports.seen.push_back(Seen{ site, std::string(key) });

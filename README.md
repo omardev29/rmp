@@ -251,13 +251,14 @@ them changing a signature. On top of it, a few small namespaces, all under `rmp:
 | **`rmp::lang`** | The game in more than one language: every literal the UI is handed translated from a TSV table, `{placeholders}`, CLDR plurals, the player's system language. [Manual](https://omardev29.github.io/rmp-docs/manual/modules/localization.html) |
 | **`rmp::Dialogue`** | Conversations written in Yarn Spinner 3 — options, conditions, variables, line and node groups — compiled by the framework's own compiler. [Manual](https://omardev29.github.io/rmp-docs/manual/modules/dialogue.html) |
 | **`rmp::ecs`** | For a crowd too big for objects, kept in the game's own arrays, Flecs or EnTT: one draw call for thousands of sprites, a grid of who touches whom that any number of threads may query, a box moved through the map. [Manual](https://omardev29.github.io/rmp-docs/manual/core/ecs.html) |
+| **`rmp::utils`** | A line on the console: `println("{} coins", coins)`, `print`, `printerr`, checked when it compiles, and through raylib's log with a level first. [Manual](https://omardev29.github.io/rmp-docs/manual/modules/utils.html) |
 | **`rmp::random`** | Seeded and reproducible. [Manual](https://omardev29.github.io/rmp-docs/manual/modules/random.html) |
 | **`rmp::ads`** | Interstitial and rewarded ads on Android, nothing everywhere else, no `#ifdef`s. [Manual](https://omardev29.github.io/rmp-docs/manual/modules/ads.html) |
 
 There is no umbrella header: you include what you use — `rmp/app.h`, `rmp/scene.h`,
 `rmp/object.h`, `rmp/behavior.h`, `rmp/input.h`, `rmp/ui.h`, `rmp/assets.h`, `rmp/tilemap.h`,
 `rmp/audio.h`, `rmp/save.h`, `rmp/text.h`, `rmp/dialogue.h`, `rmp/ecs.h`, `rmp/random.h`, `rmp/ads.h`,
-`rmp/math.h` — and `rmp/config.h`, which
+`rmp/utils.h`, `rmp/math.h` — and `rmp/config.h`, which
 every one of them already carries for you.
 
 Rather write plain C? [`examples/plain_c/src/main.c`](examples/plain_c/src/main.c) is a whole

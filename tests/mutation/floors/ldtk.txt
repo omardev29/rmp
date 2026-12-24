@@ -2,11 +2,11 @@
 # collision cases (every one parses an LDtk project) and by the properties of
 # both readers (tests/property/ldtk_prop.cpp). Measured 2026-10-11 in the
 # image (Mull 0.34.1, cxx_all): 197 of 244 (80.74%), 72.54% before the cases
-# the first run asked for. The survivors are log lines (say_levels, a level
-# file that is not there), defaults a later check makes equivalent (int
-# column = 0, a columns > 0 that no area of 0 tiles reaches), cJSON calls
-# whose wrong answer the next lookup refuses anyway, and the map's own
-# width/height, which bounds() reads only for a level of no pixel size.
+# the first run asked for; on 2026-12-24, with the list of a project's levels
+# and the map's own width and height held too, 204 of 245 (83.27%). The
+# survivors are log lines (a level file that is not there), defaults a later
+# check makes equivalent (int column = 0, a columns > 0 that no area of 0 tiles
+# reaches) and cJSON calls whose wrong answer the next lookup refuses anyway.
 kind     cxx
 sources  src/rmp/tilemap/ldtk.cpp
 tests    unit_test -sf=*ldtk_test.cpp,*map_collision_test.cpp

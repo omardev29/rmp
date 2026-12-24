@@ -469,7 +469,7 @@ class MacosTest(Files, unittest.TestCase):
 
 def elf(etype=bc.ET_DYN, interp=True, relro=True, stack_flags=6, dynamic=None,
         wide=True, big=False, machine=0x3E, interp_path="/lib/ld-musl-x86_64.so.1",
-        needed=(), strtab=True):
+        needed=(), strtab=True, note=b""):
     """An ELF executable's header, program headers and dynamic section --
     what binary_check.py elf reads, and nothing it does not. stack_flags is
     PT_GNU_STACK's p_flags (6 = RW, 7 = RWX), None for no such segment;
@@ -479,7 +479,8 @@ def elf(etype=bc.ET_DYN, interp=True, relro=True, stack_flags=6, dynamic=None,
     order: they are written into a string table after the dynamic section,
     which a PT_LOAD maps at LOAD_ADDRESS, so DT_STRTAB is an ADDRESS that has
     to be turned back into a place in the file -- the way a linker writes it.
-    strtab=False leaves DT_STRTAB out."""
+    strtab=False leaves DT_STRTAB out. note is what PT_GNU_PROPERTY holds, at
+    the end of the file, and no such segment without one."""
     o = ">" if big else "<"
     dynamic = {bc.DT_FLAGS: bc.DF_BIND_NOW} if dynamic is None else dynamic
     entry = "qQ" if wide else "iI"
@@ -500,6 +501,8 @@ def elf(etype=bc.ET_DYN, interp=True, relro=True, stack_flags=6, dynamic=None,
         segments.append((bc.PT_GNU_RELRO, 4, 0, 0x100))
     if stack_flags is not None:
         segments.append((bc.PT_GNU_STACK, stack_flags, 0, 0))
+    if note:
+        segments.append((bc.PT_GNU_PROPERTY, 4, 0, len(note)))
     ehsize, phentsize = (64, 56) if wide else (52, 32)
     dyn_at = ehsize + phentsize * len(segments)
     dyn_size = count * struct.calcsize(o + entry)
@@ -526,11 +529,26 @@ def elf(etype=bc.ET_DYN, interp=True, relro=True, stack_flags=6, dynamic=None,
             offset = dyn_at
         elif kind == bc.PT_INTERP:
             offset = interp_at
+        elif kind == bc.PT_GNU_PROPERTY:
+            offset = total
         if wide:
             table += struct.pack(o + "IIQQQQQQ", kind, flags, offset, vaddr, vaddr, size, size, 8)
         else:
             table += struct.pack(o + "IIIIIIII", kind, offset, vaddr, vaddr, size, size, flags, 4)
-    return header + table + dyn + interp_bytes + names
+    return header + table + dyn + interp_bytes + names + note
+
+
+def property_note(*properties, big=False, kind=5, owner=b"GNU\0", padding=8):
+    """The .note.gnu.property a linker writes: (type, data) of each."""
+    o = ">" if big else "<"
+    desc = b"".join(struct.pack(o + "II", tag, len(data)) + data
+                    + b"\0" * (-len(data) % padding) for tag, data in properties)
+    return struct.pack(o + "III", len(owner), len(desc), kind) + owner.ljust(
+        len(owner) + 3 & ~3, b"\0") + desc
+
+
+def marks(bits, big=False):
+    return (0xC0000000, struct.pack(">I" if big else "<I", bits))
 
 
 # Where the fixture's one PT_LOAD maps the file: not 0, so an address read as
@@ -546,8 +564,9 @@ ZIG_RELEASE = dict(etype=bc.ET_EXEC, dynamic={bc.DT_FLAGS: bc.DF_BIND_NOW,
 
 class ElfTest(Files, unittest.TestCase):
 
-    def check(self, *datas, pie=True):
+    def check(self, *datas, pie=True, branches=False):
         return self.run_main(["elf", *(["--pie"] if pie else []),
+                              *(["--branches"] if branches else []),
                               *(self.file(d, f"game{i}") for i, d in enumerate(datas))])
 
     def test_the_zig_release_is_not_pie_and_only_pie_asks_for_it(self):
@@ -597,6 +616,55 @@ class ElfTest(Files, unittest.TestCase):
                 self.assertEqual(code, 1, out)
                 self.assertIn(says, out)
                 self.assertEqual(out.count("FAIL  "), 1, out)
+
+    def branches(self, note, machine=0xB7, **how):
+        return self.check(elf(machine=machine, note=note, **how), pie=False, branches=True)
+
+    def test_an_arm64_library_marked_with_both_passes(self):
+        code, out = self.branches(property_note(marks(bc.BTI | bc.PAC)))
+        self.assertEqual(code, 0, out)
+        self.assertIn("ok    BTI: ", out)
+        self.assertIn("ok    PAC: ", out)
+
+    def test_each_mark_missing_is_named(self):
+        """Every object of the library has to be compiled with it, and one that
+        was not is how the linker drops the mark: no note, the note of another
+        property, or one bit of the two."""
+        both = ("no BTI mark", "no PAC mark")
+        for what, note, says in (
+                ("no note", b"", both), ("another property", property_note((0xC0000001, b"\3\0\0\0")), both),
+                ("no property", property_note(), both),
+                ("another note", property_note(marks(3), kind=1), both),
+                ("BTI alone", property_note(marks(bc.BTI)), both[1:]),
+                ("PAC alone", property_note(marks(bc.PAC)), both[:1])):
+            with self.subTest(what=what):
+                code, out = self.branches(note)
+                self.assertEqual(code, 1, out)
+                self.assertEqual(out.count("FAIL  "), len(says), out)
+                for sentence in says:
+                    self.assertIn(f"FAIL  {sentence}: one object of it was not compiled with "
+                                  "-mbranch-protection=standard", out)
+
+    def test_the_mark_is_found_after_the_others(self):
+        """Properties are padded to 8 bytes in a 64-bit file and to 4 in a
+        32-bit one, the owner's name to 4 in both."""
+        for wide, big in ((True, False), (True, True), (False, False)):
+            with self.subTest(wide=wide, big=big):
+                note = property_note((0xB0008000, b"\1\2\3\4"), (2, b""), (0xB0000000, b"\0" * 9),
+                                     marks(3, big), big=big, padding=8 if wide else 4,
+                                     owner=b"GNUs\0")
+                code, out = self.branches(note, wide=wide, big=big)
+                self.assertEqual(code, 0, out)
+
+    def test_only_arm64_has_marks_and_only_when_asked(self):
+        code, out = self.branches(b"", machine=0x3E)
+        self.assertEqual((code, "BTI" in out), (0, False), out)
+        code, out = self.check(elf(machine=0xB7), pie=False)
+        self.assertEqual((code, "BTI" in out), (0, False), out)
+
+    def test_a_note_cut_short_cannot_be_read(self):
+        code, out = self.branches(property_note(marks(3))[:-9])
+        self.assertEqual(code, 2, out)
 
     def test_every_spelling_of_bind_now(self):
         for dynamic in ({bc.DT_BIND_NOW: 0}, {bc.DT_FLAGS: bc.DF_BIND_NOW},

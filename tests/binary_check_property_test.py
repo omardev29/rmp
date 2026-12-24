@@ -64,6 +64,7 @@ ELFS = [
     built.elf(**built.MUSL_HEADLESS),
     built.elf(wide=False, big=True, needed=["libc.so", "libc.so.6"]),
     built.elf(machine=0xB7, interp_path="/lib/ld-musl-aarch64.so.1", needed=["libc.so"]),
+    built.elf(machine=0xB7, note=built.property_note((2, b"abc"), built.marks(3))),
 ]
 
 # The numbers a reader is most likely to trust: zero, the top of a field, one
@@ -213,7 +214,7 @@ class ChecksAlwaysGiveAVerdictTest(unittest.TestCase):
 
     @given(st.one_of(damaged(ELFS), NOISE), st.booleans(), st.booleans())
     def test_elf(self, data, pie, musl):
-        holds_its_exit_promise(self, *verdict(bc.check_elf, data, pie, musl))
+        holds_its_exit_promise(self, *verdict(bc.check_elf, data, pie, musl, True))
 
 
 class EveryCutIsAVerdictTest(unittest.TestCase):
@@ -246,7 +247,7 @@ class EveryCutIsAVerdictTest(unittest.TestCase):
         self.every_cut(MACHOS, bc.check_macos, ("10.15",))
 
     def test_elf(self):
-        self.every_cut(ELFS, bc.check_elf, (True, False), (True, True), (False, False))
+        self.every_cut(ELFS, bc.check_elf, (True, False), (True, True, True), (False, False))
 
 
 # What can follow a binary: anything, zeros, and bytes shaped like the records

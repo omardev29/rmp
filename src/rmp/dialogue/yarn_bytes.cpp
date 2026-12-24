@@ -6,6 +6,7 @@
 // way back so a damaged blob is refused rather than read past.
 // ===========================================================================
 
+#include "../internal.h" // chars_of
 #include "yarn.h"
 
 #include <cstring>
@@ -93,8 +94,7 @@ public:
             ok = false;
             return {};
         }
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes as chars
-        std::string s(reinterpret_cast<const char *>(_b.data() + _at), n);
+        std::string s(rmp::detail::chars_of(_b.subspan(_at, n)));
         _at += n;
         return s;
     }

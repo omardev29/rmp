@@ -2964,6 +2964,12 @@ def gen_android_manifest(cfg: dict, targets: list[str]) -> None:
 # What CMakeLists.txt calls RMP_STRICT_CXX_FLAGS for Clang, for the Xcode project.
 IOS_STRICT_CXX_FLAGS = "-Werror=reorder-init-list"
 
+# What a release has against a bug of memory and Xcode does not give by itself:
+# the same as RMP_RELEASE_C_FLAGS there, whose comment says what each one does.
+IOS_RELEASE_FLAGS = "-ftrivial-auto-var-init=zero -fstrict-flex-arrays=3"
+# And a Debug build, as cmake/sanitize.cmake gives it to the desktop's.
+IOS_DEBUG_FLAGS = "-ftrivial-auto-var-init=pattern"
+
 
 def yaml_scalar(v) -> str:
     """`v` as YAML that reads back as `v`. A string is always double-quoted,
@@ -3008,12 +3014,18 @@ def gen_ios_project(cfg: dict) -> None:
     # CMakeLists.txt gives it to every CMake target and raymob's CMake to
     # Android; this is the third build system. An OTHER_CPLUSPLUSFLAGS of the
     # game's own in [ios.settings] is kept, after ours, as one key -- YAML takes
-    # the last of two, and either one alone would lose the other.
+    # the last of two, and either one alone would lose the other. RMP_HARDENING
+    # is a setting of ours, which each configuration gives a value.
     settings = dict(ios["settings"])
-    cxx_flags = "$(inherited) " + IOS_STRICT_CXX_FLAGS
-    if "OTHER_CPLUSPLUSFLAGS" in settings:
-        flags = settings.pop("OTHER_CPLUSPLUSFLAGS")
-        cxx_flags += " " + (" ".join(map(str, flags)) if isinstance(flags, list) else str(flags))
+
+    def with_the_games(key: str, ours: str) -> str:
+        flags = settings.pop(key, "")
+        flags = " ".join(map(str, flags)) if isinstance(flags, list) else str(flags)
+        return f"{ours} {flags}".rstrip()
+
+    c_flags = with_the_games("OTHER_CFLAGS", "$(inherited) $(RMP_HARDENING)")
+    cxx_flags = with_the_games("OTHER_CPLUSPLUSFLAGS",
+                               f"$(inherited) {IOS_STRICT_CXX_FLAGS} $(RMP_HARDENING)")
     # The names quoted too: they are the game's, "copied verbatim", and a `:`
     # or a `#` in one broke the YAML around it.
     extra = "".join(f"        {yaml_scalar(k)}: {yaml_scalar(v)}\n" for k, v in settings.items())
@@ -3114,6 +3126,7 @@ targets:
         {'ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon' if icon else '# no app icon generated'}
         CLANG_CXX_LANGUAGE_STANDARD: c++20
         CLANG_CXX_LIBRARY: libc++
+        OTHER_CFLAGS: {yaml_scalar(c_flags)}
         OTHER_CPLUSPLUSFLAGS: {yaml_scalar(cxx_flags)}
         HEADER_SEARCH_PATHS:
           - $(SRCROOT)/../include
@@ -3134,18 +3147,22 @@ targets:
       # than adding to it, so each configuration carries the whole list.
       configs:
         Debug:
+          RMP_HARDENING: {yaml_scalar(IOS_DEBUG_FLAGS)}
           GCC_PREPROCESSOR_DEFINITIONS:
             - PLATFORM_IOS
             - GRAPHICS_API_OPENGL_ES3
             # Escaped quotes so RMP_RESOURCES_PATH expands to a real string literal
             - RMP_RESOURCES_PATH=\\"./resources/\\"
             - RMP_PRODUCTION_BUILD=0
+            - _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE
 {flecs_defines}        Release:
+          RMP_HARDENING: {yaml_scalar(IOS_RELEASE_FLAGS)}
           GCC_PREPROCESSOR_DEFINITIONS:
             - PLATFORM_IOS
             - GRAPHICS_API_OPENGL_ES3
             - RMP_RESOURCES_PATH=\\"./resources/\\"
             - RMP_PRODUCTION_BUILD=1
+            - _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST
 {flecs_defines}""")
 
 
@@ -3583,6 +3600,7 @@ GITLAB_FRAMEWORK_JOBS = {
                                "build/coverage/untested_api.txt", "build/ci/summary.md"]},
     "deep": {"timeout": "45m", "artifacts": []},
     "bits32": {"timeout": "30m", "artifacts": []},
+    "variants": {"timeout": "40m", "artifacts": []},
     "prove": {"timeout": "60m", "artifacts": []}, # all four parts of GitHub's, one after another
     "docs": {"timeout": "30m", "artifacts": ["build/ci/summary.md"]},
 }

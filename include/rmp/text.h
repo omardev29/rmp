@@ -159,9 +159,12 @@ private:
     template <std::size_t N>
     // NOLINTNEXTLINE(modernize-avoid-c-arrays): the literal's own array
     static std::size_t length_of(const char (&text)[N]) {
-        std::size_t i = 0;
-        while (i + 1 < N && text[i] != '\0') ++i;
-        return i;
+        std::size_t length = 0;
+        for (const char c : text) {
+            if (c == '\0' || length + 1 == N) break;
+            ++length;
+        }
+        return length;
     }
 
     std::string _key;

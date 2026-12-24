@@ -136,7 +136,8 @@ VALUE = st.recursive(SCALAR, lambda inner: st.one_of(
     max_leaves=6)
 NAME = st.text(alphabet="abcdefghijklmnopqrstuvwxyz_", min_size=1, max_size=8)
 SETTING = st.one_of(st.sampled_from(["DEVELOPMENT_TEAM", "CODE_SIGN_STYLE",
-                                     "OTHER_CPLUSPLUSFLAGS", "OTHER_LDFLAGS[sdk=iphoneos*]",
+                                     "OTHER_CFLAGS", "OTHER_CPLUSPLUSFLAGS",
+                                     "OTHER_LDFLAGS[sdk=iphoneos*]",
                                      "ENABLE_BITCODE"]), TEXT.filter(bool))
 
 
@@ -831,7 +832,7 @@ class BuildFilesTest(unittest.TestCase):
                          else spec["settings"]["base"]["IPHONEOS_DEPLOYMENT_TARGET"],
                          str(cfg["ios"]["deployment_target"]))
         for key, value in cfg["ios"]["settings"].items():
-            if key == "OTHER_CPLUSPLUSFLAGS":
+            if key in ("OTHER_CFLAGS", "OTHER_CPLUSPLUSFLAGS"):
                 continue
             self.assertIn(key, base)
             self.assertEqual(as_setting(base[key]), as_setting(value), key)

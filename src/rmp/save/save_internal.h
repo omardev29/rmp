@@ -27,6 +27,7 @@
 #include <rmp/save.h>
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,7 +64,7 @@ namespace rmp::save::detail {
 using Bytes = std::vector<unsigned char>;
 
 // CRC-32 (IEEE 802.3, the zlib one): crc32("123456789") == 0xCBF43926.
-std::uint32_t crc32(const unsigned char *data, std::size_t size);
+std::uint32_t crc32(std::span<const unsigned char> data);
 
 // A whole save file, as bytes. False only when the Value could not be read
 // back -- more lists and objects inside each other than cJSON reads, a NUL in

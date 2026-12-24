@@ -64,7 +64,7 @@ Bytes framed(std::string_view payload, int version) {
     std::string covered = prefix + "\n";
     covered += payload;
     const std::uint32_t crc = rmp::save::detail::crc32(
-        reinterpret_cast<const unsigned char *>(covered.data()), covered.size());
+        { reinterpret_cast<const unsigned char *>(covered.data()), covered.size() });
     std::array<char, 16> hex{};
     std::snprintf(hex.data(), hex.size(), " %08x\n", static_cast<unsigned>(crc));
     Bytes file(prefix.begin(), prefix.end());

@@ -117,10 +117,10 @@ Bytes with_fixed_crc(Bytes file) {
     covered += '\n';
     covered.append(file.begin() + static_cast<std::ptrdiff_t>(newline) + 1, file.end());
     std::array<char, 9> hex{};
-    std::snprintf(
-        hex.data(), hex.size(), "%08x",
-        static_cast<unsigned>(rmp::save::detail::crc32(
-            reinterpret_cast<const unsigned char *>(covered.data()), covered.size())));
+    std::snprintf(hex.data(), hex.size(), "%08x",
+                  static_cast<unsigned>(rmp::save::detail::crc32(
+                      { reinterpret_cast<const unsigned char *>(covered.data()),
+                        covered.size() })));
     std::memcpy(file.data() + at, hex.data(), 8);
     return file;
 }

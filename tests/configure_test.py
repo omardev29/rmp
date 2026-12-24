@@ -1094,6 +1094,16 @@ class ReleaseHardeningTest(unittest.TestCase):
                 if self.libc_is_glibc():
                     self.assertRegex(command, r"-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=[23]\b")
 
+    def test_what_nobody_set_is_0_and_an_array_is_as_long_as_it_says(self):
+        """On every object, raylib's too: the ones a toolchain refuses are named
+        (ReleaseDegradesTest), and the ones it takes cost 0.5 % together."""
+        for suffix in ("src/rmp/app/app.cpp", "src/rmp/save/save.cpp", "src/rmp/save/cjson_impl.c",
+                       "thirdparty/raylib/src/rcore.c"):
+            with self.subTest(file=suffix):
+                command = self.command_for(suffix)
+                self.assertIn("-ftrivial-auto-var-init=zero", command)
+                self.assertIn("-fstrict-flex-arrays=3", command)
+
     def test_the_cxx_library_checks_its_bounds(self):
         command = self.command_for("src/rmp/app/app.cpp")
         self.assertIn("-D_GLIBCXX_ASSERTIONS", command)
@@ -1960,7 +1970,12 @@ class ReleaseDegradesTest(unittest.TestCase):
     plugin -- does. Seen red before the change: CMP0069 stopped the configure
     ("IPO is not supported") and the flag left in silence."""
 
-    REFUSED = ("-fstack-clash-protection",)
+    # Each with what a player's binary does not have without it.
+    REFUSED = {
+        "-fstack-clash-protection": "a large stack allocation can step over the guard page",
+        "-ftrivial-auto-var-init=zero": "a local variable read before it was given a value",
+        "-fstrict-flex-arrays=3": "an overrun of an array at the end of a struct",
+    }
 
     @classmethod
     def setUpClass(cls):
@@ -2012,12 +2027,13 @@ class ReleaseDegradesTest(unittest.TestCase):
 
     def test_a_refused_flag_is_left_out_and_said_with_its_loss(self):
         self.assertIn("does not take every release hardening flag", self.configure)
-        self.assertIn("-fstack-clash-protection: a large stack allocation can step over the "
-                      "guard page", self.configure)
         commands = json.loads((self.tree / "compile_commands.json").read_text())
         self.assertTrue(commands)
-        for entry in commands:
-            self.assertNotIn("-fstack-clash-protection", entry["command"])
+        for flag, loss in self.REFUSED.items():
+            with self.subTest(flag=flag):
+                self.assertIn(f"{flag}: {loss}", self.configure)
+                for entry in commands:
+                    self.assertNotIn(flag, entry["command"])
         # What the toolchain did take is still applied.
         self.assertTrue(any("-fstack-protector-strong" in e["command"] for e in commands))
 
@@ -3285,7 +3301,10 @@ class AndroidReleaseCheckTest(unittest.TestCase):
             return subprocess.run(["python3", str(self.SCRIPT), tmp],
                                   capture_output=True, text=True)
 
-    RELEASE = "clang++ -DRMP_PRODUCTION_BUILD=1 -O2 -g -DNDEBUG -O3 -flto -c x.cpp"
+    HARD = "-ftrivial-auto-var-init=zero -fstrict-flex-arrays=3"
+    RELEASE = ("clang++ --target=aarch64-none-linux-android24 -DRMP_PRODUCTION_BUILD=1 -O2 -g "
+               f"-DNDEBUG -O3 -flto {HARD} -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST "
+               "-mbranch-protection=standard -c x.cpp")
     OLD = "clang++ -D_DEBUG -DDEBUG -O2 -g -DNDEBUG -O0 -c x.cpp"
 
     def test_a_release_compiled_as_a_release_passes(self):
@@ -3301,14 +3320,30 @@ class AndroidReleaseCheckTest(unittest.TestCase):
         self.assertIn("no -DRMP_PRODUCTION_BUILD=1", got.stdout)
         self.assertIn("_DEBUG", got.stdout)
 
-    def test_raylib_is_checked_for_its_optimisation_only(self):
+    def test_a_release_that_was_not_hardened_fails(self):
+        """Seen red on the release before the flags: each one is named, the
+        library's checks of a .cpp alone and the branches' of arm64 alone."""
+        for flag in ("-ftrivial-auto-var-init=zero", "-fstrict-flex-arrays=3",
+                     "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
+                     "-mbranch-protection=standard"):
+            with self.subTest(flag=flag):
+                got = self.run_on("RelWithDebInfo",
+                                  ("rmp/app.cpp", self.RELEASE.replace(flag + " ", "")))
+                self.assertEqual(got.returncode, 1, got.stdout)
+                self.assertIn(f"app.cpp: no {flag}  (", got.stdout)
+        other = self.RELEASE.replace("aarch64-none-linux-android24", "x86_64-none-linux-android24")
+        got = self.run_on("RelWithDebInfo",
+                          ("rmp/app.cpp", other.replace("-mbranch-protection=standard ", "")))
+        self.assertEqual(got.returncode, 0, got.stdout)
+
+    def test_raylib_is_checked_for_what_it_is_compiled_with(self):
         """raylib's sources sit under thirdparty/raylib/src/ and never get our
         define; the old branch forced -O0 on them too, and that is what fails."""
         ok = self.run_on("RelWithDebInfo", ("rmp/app.cpp", self.RELEASE),
-                         ("/w/thirdparty/raylib/src/rcore.c", "clang -O2 -O3 -c rcore.c"))
+                         ("/w/thirdparty/raylib/src/rcore.c", f"clang -O2 -O3 {self.HARD} -c rcore.c"))
         self.assertEqual(ok.returncode, 0, ok.stdout)
         bad = self.run_on("RelWithDebInfo", ("rmp/app.cpp", self.RELEASE),
-                          ("/w/thirdparty/raylib/src/rcore.c", "clang -O2 -O0 -c rcore.c"))
+                          ("/w/thirdparty/raylib/src/rcore.c", f"clang -O2 -O0 {self.HARD} -c rcore.c"))
         self.assertEqual(bad.returncode, 1, bad.stdout)
         self.assertIn("rcore.c: -O0", bad.stdout)
 
@@ -6365,16 +6400,47 @@ class IosRefusesOutOfOrderInitialisersTest(unittest.TestCase):
 
     def test_the_flag_is_in_the_ios_project(self):
         text = self.project()
-        self.assertRegex(text, r'\n        OTHER_CPLUSPLUSFLAGS: "?\$\(inherited\) -Werror=reorder-init-list"?\n')
+        self.assertRegex(text, r'\n        OTHER_CPLUSPLUSFLAGS: "?\$\(inherited\) -Werror=reorder-init-list '
+                               r'\$\(RMP_HARDENING\)"?\n')
 
     def test_it_is_the_flag_cmake_gives_clang(self):
         cmake = (REPO / "CMakeLists.txt").read_text()
         self.assertIn(f"set(RMP_STRICT_CXX_FLAGS {cfgmod.IOS_STRICT_CXX_FLAGS})", cmake)
 
     def test_a_games_own_flags_are_kept_in_the_same_key(self):
-        text = self.project(OTHER_CPLUSPLUSFLAGS="-DMY_GAME=1")
+        text = self.project(OTHER_CPLUSPLUSFLAGS="-DMY_GAME=1", OTHER_CFLAGS=["-DC=1", "-DD"])
         self.assertEqual(text.count("OTHER_CPLUSPLUSFLAGS:"), 1)
-        self.assertIn("$(inherited) -Werror=reorder-init-list -DMY_GAME=1", text)
+        self.assertEqual(text.count("OTHER_CFLAGS:"), 1)
+        self.assertIn("$(inherited) -Werror=reorder-init-list $(RMP_HARDENING) -DMY_GAME=1", text)
+        self.assertIn("$(inherited) $(RMP_HARDENING) -DC=1 -DD", text)
+
+
+class IosReleaseIsHardenedTest(IosRefusesOutOfOrderInitialisersTest):
+    """The iOS project is its own build system: what CMakeLists.txt gives a
+    release against a bug of memory has to be written there too, and a debug
+    build's checks in the other configuration."""
+
+    def test_each_configuration_gives_the_setting_its_value(self):
+        text = self.project()
+        base, configs = text.split("      configs:\n")
+        debug, release = configs.split("        Release:\n")
+        self.assertNotIn("RMP_HARDENING:", base)
+        self.assertIn(f'          RMP_HARDENING: "{cfgmod.IOS_DEBUG_FLAGS}"', debug)
+        self.assertIn(f'          RMP_HARDENING: "{cfgmod.IOS_RELEASE_FLAGS}"', release)
+        self.assertEqual(text.count("$(RMP_HARDENING)"), 2)
+
+    def test_the_cxx_library_checks_its_bounds(self):
+        _, configs = self.project().split("      configs:\n")
+        debug, release = configs.split("        Release:\n")
+        self.assertIn("- _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE\n", debug)
+        self.assertIn("- _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST\n", release)
+
+    def test_they_are_the_flags_of_every_other_release(self):
+        root = (REPO / "CMakeLists.txt").read_text()
+        android = (REPO / "raymob/app/src/main/cpp/CMakeLists.txt").read_text()
+        for flag in cfgmod.IOS_RELEASE_FLAGS.split():
+            self.assertIn(f"list(APPEND RMP_RELEASE_C_FLAGS {flag})", root)
+        self.assertIn(f"set(RMP_HARDENING {cfgmod.IOS_RELEASE_FLAGS}\n", android)
 
 
 class WarningsOnOurCodeTest(unittest.TestCase):
@@ -6419,6 +6485,49 @@ class WarningsOnOurCodeTest(unittest.TestCase):
         # raylib keeps -w, and its headers reach our files as SYSTEM.
         self.assertNotIn("rmp_apply_warnings(raylib)", self.CMAKE)
         self.assertIn("set_property(TARGET raylib PROPERTY SYSTEM TRUE)", self.CMAKE)
+
+    def test_every_target_is_asked_about_its_formats_and_its_cases(self):
+        body = self.CMAKE[self.CMAKE.index("function(rmp_apply_warnings"):]
+        body = body[:body.index("endfunction()")]
+        for flag in ("-Wformat=2", "-Werror=format-security", "-Wimplicit-fallthrough"):
+            self.assertIn(flag, body)
+        # What a listener of SetTraceLogCallback() is handed is no literal, in a
+        # game too, and a game's `float x = width / 2` is a conversion.
+        self.assertIn("-Wno-format-nonliteral", body)
+        self.assertNotIn("-Wconversion", body)
+        library = self.CMAKE[self.CMAKE.index('set(RMP_LIBRARY_WARNINGS "")'):]
+        self.assertIn("-Wformat-nonliteral -Wconversion -Wno-sign-conversion", library)
+        self.assertIn("target_compile_options(rmp PRIVATE ${RMP_LIBRARY_WARNINGS})", library)
+        self.assertRegex(library, r'set_source_files_properties\("[^"]*/src/rmp/app/app.cpp"\s+'
+                                  r'PROPERTIES COMPILE_OPTIONS "\$\{RMP_LIBRARY_WARNINGS\}"\)')
+
+    def test_arithmetic_on_a_pointer_does_not_compile_in_the_library(self):
+        """What the framework's checks are built with, on a probe: [i] and + on a
+        pointer are refused, and the same through counted() is not."""
+        clang = shutil.which("clang++")
+        if clang is None or not IN_BUILD_IMAGE and subprocess.run(
+                [clang, "-Werror", "-Wunsafe-buffer-usage", "-fsyntax-only", "-x", "c++", "/dev/null"],
+                capture_output=True).returncode:
+            self.skipTest("no clang++ with -Wunsafe-buffer-usage")
+        library = self.CMAKE[self.CMAKE.index("  if(RMP_WERROR AND CMAKE_CXX_COMPILER_ID MATCHES"):]
+        self.assertIn("list(APPEND RMP_LIBRARY_WARNINGS -Wunsafe-buffer-usage)",
+                      library[:library.index("# --- coverage")])
+
+        def compiles(code: str) -> tuple[bool, str]:
+            got = subprocess.run(
+                [clang, "-std=c++20", "-Werror", "-Wunsafe-buffer-usage", "-fsyntax-only",
+                 f"-I{REPO}/include", f"-I{REPO}/src", "-isystem", f"{REPO}/thirdparty/raylib/src",
+                 "-x", "c++", "-"], input='#include "rmp/internal.h"\n' + code,
+                capture_output=True, text=True)
+            return got.returncode == 0, got.stderr
+
+        self.assertEqual(compiles("int at(int *p, int n) { return rmp::detail::counted(p, n)[0]; }"),
+                         (True, ""))
+        for code in ("int at(int *p, int i) { return p[i]; }", "int *past(int *p) { return p + 1; }"):
+            with self.subTest(code=code):
+                ok, said = compiles(code)
+                self.assertFalse(ok)
+                self.assertIn("-Wunsafe-buffer-usage", said)
 
     def test_no_vendored_directory_is_a_plain_include(self):
         """With thirdparty/ as plain -I, gcc printed 1293 warnings that were
@@ -10142,7 +10251,7 @@ class ConfigureReadBackTest(unittest.TestCase):
         self.assertEqual(base["OTHER_LDFLAGS"], ["-ObjC", "-lz"])
         self.assertEqual(base["A B: c"], "x")
         self.assertEqual(base["OTHER_CPLUSPLUSFLAGS"],
-                         f"$(inherited) {cfgmod.IOS_STRICT_CXX_FLAGS} -DONE -DTWO")
+                         f"$(inherited) {cfgmod.IOS_STRICT_CXX_FLAGS} $(RMP_HARDENING) -DONE -DTWO")
 
     def test_xcodegen_reads_the_project_name_and_ids_as_strings(self):
         """`name: NULL` was YAML's null and `bundleIdPrefix: yes` its true:
@@ -11105,6 +11214,7 @@ class DocumentedTreeTest(unittest.TestCase):
                "tilemap.h": ["rmp::Tilemap"], "audio.h": ["rmp::audio"], "save.h": ["rmp::save"],
                "random.h": ["rmp::random"], "ads.h": ["rmp::ads"],
                "text.h": ["rmp::lang"], "dialogue.h": ["rmp::Dialogue"], "ecs.h": ["rmp::ecs"],
+               "utils.h": ["rmp::utils"],
                "math.h": [], "config.h": []}  # math and config are not modules with a row
 
     def test_the_readme_namespace_table_names_every_module(self):
@@ -16873,7 +16983,7 @@ class LifetimeWarningsTest(unittest.TestCase):
         apply = apply[:apply.index("endfunction()")]
         self.assertIn("$<$<COMPILE_LANGUAGE:CXX>:${RMP_LIFETIME_FLAGS}>", apply)
         # Before -Werror, which makes them errors under RMP_WERROR like the rest.
-        self.assertLess(apply.index("RMP_LIFETIME_FLAGS"), apply.index("-Werror"))
+        self.assertLess(apply.index("RMP_LIFETIME_FLAGS"), apply.index("PRIVATE -Werror)"))
 
 
 class LintDebtTest(unittest.TestCase):

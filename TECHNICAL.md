@@ -94,6 +94,8 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       ├── ecs/              #   rmp::ecs -- a crowd outside the object model
 │       │   ├── ecs.cpp       #     instanced sprites, the grid, move_box()
 │       │   ├── ecs_internal.h #    the tests' way to the one-by-one drawing
+│       ├── utils/            #   rmp::utils -- println() and the formatter under it
+│       │   ├── utils.cpp     #     the half that runs: numbers, texts, lists, where a line goes
 │       ├── dialogue/         #   rmp::Dialogue -- Yarn Spinner 3, ported to C++
 │       │   ├── yarn.h        #     the tree, the program, the machine
 │       │   ├── yarn_parse.cpp #    .yarn -> the tree, a line at a time
@@ -142,6 +144,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       ├── text.h            #   rmp::Text and rmp::lang -- the game in more than one language
 │       ├── dialogue.h        #   rmp::Dialogue -- conversations written in Yarn
 │       ├── ecs.h             #   rmp::ecs -- instanced sprites, a grid, move_box(), for a game's own ECS
+│       ├── utils.h           #   rmp::utils -- print(), println(), printerr(), format()
 │       ├── random.h          #   rmp::random -- seeded, reproducible
 │       ├── ads.h             #   rmp::ads -- interstitial and rewarded ads; no-ops off Android
 │       ├── math.h            #   vectors, rectangles, colours (raymath, raylib-cpp)
@@ -1545,6 +1548,13 @@ nothing ran there. The arithmetic is SSE's (`-msse2 -mfpmath=sse`), as every tar
 because a 64-bit atomic is a call there. It needs the 32-bit C and C++ libraries, which the image has
 (`g++-multilib` on Debian and Ubuntu); without them it says so, and `RMP_REQUIRE_BITS32=1` makes that
 a failure.
+
+**As a release, and strict** -- `tools/variants_check.sh` (`rmp test variants`, the `variants` job) builds
+the unit tests, the properties, the layout test and the game's tests twice more, in
+`build/variants/`. `release` goes through `tools/linux_build.sh`, as what a player downloads: zig, its
+libc++, `-O3`, LTO, `NDEBUG`, `RMP_PRODUCTION_BUILD` and the hardening. `strict` is a Debug build with
+`_GLIBCXX_DEBUG` and `-funsigned-char`, and no sanitizer. One of them alone:
+`bash tools/variants_check.sh strict`.
 
 **Asked of raylib** -- `[dev] check_raylib` (`cmake/raylib_check.cmake`), on in the framework's Debug
 builds: `raylib_check.h` is included before every file of ours and of the game, and calls each of

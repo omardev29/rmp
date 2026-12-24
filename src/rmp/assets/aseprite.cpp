@@ -39,6 +39,7 @@
 // always fails, leaving the cel's pixels uninitialised.
 // ---------------------------------------------------------------------------
 
+#include "../internal.h" // chars_of
 #include "animation_internal.h"
 
 #include <rmp/assets.h> // SheetSlice, which the walk reads slices into
@@ -133,7 +134,7 @@ public:
     std::string_view text() {
         const std::size_t length = u16();
         if (!take(length)) return {};
-        return { reinterpret_cast<const char *>(_bytes.data() + _at - length), length };
+        return rmp::detail::chars_of(_bytes.subspan(_at - length, length));
     }
     // What is left, taken whole.
     std::span<const unsigned char> rest() {
@@ -350,7 +351,7 @@ bool dynamic_tables(Bits &bits, Table &literal, Table &distance) {
             repeat = 11 + extra;
         }
         if (repeat > nlit + ndist - n) return false;
-        std::fill_n(lengths.begin() + static_cast<std::ptrdiff_t>(n), repeat, value);
+        std::ranges::fill(std::span(lengths).subspan(n, repeat), value);
         n += repeat;
     }
     build(literal, std::span<const std::uint8_t>(lengths).first(nlit));
@@ -368,10 +369,11 @@ std::string_view inflates_to(std::span<const unsigned char> stream, std::int64_t
     Table fixed_distance;
     {
         std::array<std::uint8_t, 288> lengths{};
-        std::fill(lengths.begin(), lengths.begin() + 144, 8);
-        std::fill(lengths.begin() + 144, lengths.begin() + 256, 9);
-        std::fill(lengths.begin() + 256, lengths.begin() + 280, 7);
-        std::fill(lengths.begin() + 280, lengths.end(), 8);
+        const std::span<std::uint8_t> all(lengths);
+        std::ranges::fill(all.first(144), 8);
+        std::ranges::fill(all.subspan(144, 112), 9);
+        std::ranges::fill(all.subspan(256, 24), 7);
+        std::ranges::fill(all.subspan(280), 8);
         build(fixed_literal, lengths);
         std::array<std::uint8_t, 32> distances{};
         distances.fill(5);

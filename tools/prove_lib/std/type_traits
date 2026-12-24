@@ -1,8 +1,9 @@
-// ESBMC 8.9's std::decay leaves a function as it is, and rmp::Callback keeps a pointer to one.
+// ESBMC 8.9 has no std::is_constant_evaluated(), and its std::decay leaves a function as it is, and rmp::Callback keeps a pointer to one.
 #pragma once
 #include_next <type_traits>
 
 namespace std {
+constexpr bool is_constant_evaluated() noexcept { return __builtin_is_constant_evaluated(); }
 template <class R, class... A> struct decay<R(A...)> {
     using type = R (*)(A...);
 };

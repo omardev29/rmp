@@ -450,12 +450,18 @@ def check_macos(path: str, min_os: str) -> int:
 
 ET_EXEC, ET_DYN = 2, 3
 PT_LOAD, PT_DYNAMIC, PT_INTERP = 1, 2, 3
-PT_GNU_STACK, PT_GNU_RELRO = 0x6474E551, 0x6474E552
+PT_GNU_STACK, PT_GNU_RELRO, PT_GNU_PROPERTY = 0x6474E551, 0x6474E552, 0x6474E553
 PF_X = 1
 DT_NULL, DT_NEEDED, DT_STRTAB, DT_STRSZ = 0, 1, 5, 10
 DT_BIND_NOW, DT_FLAGS, DT_FLAGS_1 = 24, 30, 0x6FFFFFFB
 DF_BIND_NOW = 0x8
 DF_1_NOW, DF_1_PIE = 0x1, 0x08000000
+# The note the linker writes when EVERY object it linked has the property: what
+# arm64 calls BTI and PAC, a bit each.
+EM_AARCH64 = 0xB7
+NT_GNU_PROPERTY_TYPE_0 = 5
+GNU_PROPERTY_AARCH64_FEATURE_1_AND = 0xC0000000
+BTI, PAC = 0x1, 0x2
 
 
 class Elf:
@@ -552,6 +558,25 @@ class Elf:
         _kind, _flags, offset, filesz = seg
         return self.string(offset, offset + filesz)
 
+    def branch_protection(self) -> int:
+        """The bits of arm64's branch protection it is marked with: BTI, PAC."""
+        seg = self.segment(PT_GNU_PROPERTY)
+        if seg is None:
+            return 0
+        _kind, _flags, at, _filesz = seg
+        namesz, descsz, kind = (self.field("I", at + i) for i in (0, 4, 8))
+        if kind != NT_GNU_PROPERTY_TYPE_0:
+            return 0
+        at += 12 + (namesz + 3 & ~3)
+        end = at + descsz
+        padding = 8 if self.wide else 4
+        while at + 8 <= end:
+            tag, size = self.field("I", at), self.field("I", at + 4)
+            if tag == GNU_PROPERTY_AARCH64_FEATURE_1_AND:
+                return self.field("I", at + 8)
+            at += 8 + -(-size // padding) * padding
+        return 0
+
     def needed(self) -> list[str]:
         """Every library it names (DT_NEEDED), in order."""
         entries = self.dynamic_entries()
@@ -591,6 +616,20 @@ def elf_findings(elf: Elf) -> list[tuple[bool, str]]:
           if stack is not None else
           "no PT_GNU_STACK segment, which many kernels read as an executable stack: "
           "link with -Wl,-z,noexecstack")),
+    ]
+
+
+def branch_findings(elf: Elf) -> list[tuple[bool, str]]:
+    """What an arm64 binary is marked with; nothing to ask of another machine."""
+    if elf.machine != EM_AARCH64:
+        return []
+    marks = elf.branch_protection()
+    lost = "one object of it was not compiled with -mbranch-protection=standard"
+    return [
+        (bool(marks & BTI), "BTI: an indirect jump lands only where one is meant to"
+                            if marks & BTI else f"no BTI mark: {lost}"),
+        (bool(marks & PAC), "PAC: a return address that was written over is refused"
+                            if marks & PAC else f"no PAC mark: {lost}"),
     ]
 
 
@@ -644,7 +683,8 @@ def musl_findings(elf: Elf) -> list[tuple[bool, str]]:
     return out
 
 
-def check_elf(paths: list[str], pie: bool = False, musl: bool = False) -> int:
+def check_elf(paths: list[str], pie: bool = False, musl: bool = False,
+              branches: bool = False) -> int:
     worst = 0
     hardening = needs = False
     for path in paths:
@@ -653,7 +693,7 @@ def check_elf(paths: list[str], pie: bool = False, musl: bool = False) -> int:
         # not a traceback.
         try:
             elf = Elf(Path(path).read_bytes())
-            hardened = elf_findings(elf)
+            hardened = elf_findings(elf) + (branch_findings(elf) if branches else [])
             libraries = musl_findings(elf) if musl else []
         except (OSError, NotReadable) as e:
             print(f"FAIL: {path}: {e}")
@@ -706,11 +746,13 @@ def main(argv: list[str]) -> int:
     elf.add_argument("--musl", action="store_true",
                      help="require musl's loader and musl's libc and nothing else "
                           "(or a static binary, which asks for nothing)")
+    elf.add_argument("--branches", action="store_true",
+                     help="require arm64's BTI and PAC marks of an arm64 binary")
     args = ap.parse_args(argv)
     if args.os == "windows":
         return check_windows(args.exe, args.require_icon)
     if args.os == "elf":
-        return check_elf(args.binary, args.pie, args.musl)
+        return check_elf(args.binary, args.pie, args.musl, args.branches)
     return check_macos(args.binary, args.min_os)
 
 

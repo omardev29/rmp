@@ -6,8 +6,9 @@
 # 3 children, once each rule decided alone in some example and an unreadable
 # database sat beside one that passes (72.85%, floor 70, before: the -DDEBUG
 # rule and the exit of an unreadable database were among the survivors);
-# what is left is mostly the words of its sentences.
+# what is left is mostly the words of its sentences. With the hardening flags
+# asked of every object, on 2026-12-24: 176 mutants, 150 detected = 85.23%.
 kind     py
 sources  tools/android_release_check.py
 tests    tests/android_release_check_property_test.py tests/gates_red_test.py::AndroidReleaseCheckCounterexamplesTest
-floor    80
+floor    85

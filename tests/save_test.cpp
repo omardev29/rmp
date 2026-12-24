@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <climits>
 #include <cstdarg>
@@ -48,6 +49,12 @@
 #if !defined(_WIN32)
 #include <csignal>
 #include <sys/resource.h>
+#endif
+#if defined(__linux__)
+#include <dlfcn.h> // dlsym: the system's own fsync() and rename()
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -121,6 +128,31 @@ struct Fixture {
     Fixture &operator=(const Fixture &) = delete;
 };
 
+#if defined(__linux__)
+// The calls a write makes of the disk, in the order it makes them.
+enum class DiskCall : std::uint8_t { WRITE, SYNC_FILE, RENAME, SYNC_FOLDER, NONE };
+enum class Fault : std::uint8_t { REFUSE, DIE };
+// What this program's fsync() and rename() do at one of them, and which they
+// were asked for.
+struct Disk {
+    DiskCall at = DiskCall::NONE;
+    Fault then = Fault::REFUSE;
+    int met = 0;
+    std::string order;
+};
+Disk disk;
+
+// True when the call is the one to refuse.
+bool refused(DiskCall call, std::string_view name) {
+    disk.order += std::string(name) + ", ";
+    if (call != disk.at) return false;
+    ++disk.met;
+    if (disk.then == Fault::DIE) (void)raise(SIGKILL);
+    errno = EIO;
+    return true;
+}
+#endif
+
 // The six types, nested three levels.
 Value sample() {
     Value v;
@@ -172,10 +204,10 @@ Bytes with_fixed_crc(Bytes file) {
     std::string covered = prefix + "\n";
     covered.append(file.begin() + static_cast<std::ptrdiff_t>(nl) + 1, file.end());
     std::array<char, 9> crc{};
-    std::snprintf(
-        crc.data(), crc.size(), "%08x",
-        static_cast<unsigned>(rmp::save::detail::crc32(
-            reinterpret_cast<const unsigned char *>(covered.data()), covered.size())));
+    std::snprintf(crc.data(), crc.size(), "%08x",
+                  static_cast<unsigned>(rmp::save::detail::crc32(
+                      { reinterpret_cast<const unsigned char *>(covered.data()),
+                        covered.size() })));
     std::memcpy(file.data() + space + 1, crc.data(), 8);
     return file;
 }
@@ -731,9 +763,9 @@ TEST_SUITE("save: Value") {
 TEST_SUITE("save: format") {
     TEST_CASE("CRC-32 is the standard one") {
         const char *check = "123456789";
-        CHECK(rmp::save::detail::crc32(reinterpret_cast<const unsigned char *>(check),
-                                       9) == 0xCBF43926U);
-        CHECK(rmp::save::detail::crc32(nullptr, 0) == 0U);
+        CHECK(rmp::save::detail::crc32(
+                  { reinterpret_cast<const unsigned char *>(check), 9 }) == 0xCBF43926U);
+        CHECK(rmp::save::detail::crc32({}) == 0U);
     }
 
     TEST_CASE("the six types, nested three levels, survive a round trip") {
@@ -1831,6 +1863,119 @@ TEST_SUITE("save: files") {
     }
 #endif
 }
+
+#if defined(__linux__)
+// The program's own fsync() and rename(), which the linker takes before the C
+// library's: they ask `disk`, and then do what they are called.
+// NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name): the C library's is __fd
+extern "C" int fsync(int handle) {
+    using Call = decltype(&::fsync);
+    static const auto REAL = reinterpret_cast<Call>(dlsym(RTLD_NEXT, "fsync"));
+    struct stat what{};
+    const bool folder = fstat(handle, &what) == 0 && S_ISDIR(what.st_mode);
+    if (refused(folder ? DiskCall::SYNC_FOLDER : DiskCall::SYNC_FILE,
+                folder ? "fsync folder" : "fsync file"))
+        return -1;
+    return REAL(handle);
+}
+// NOLINTNEXTLINE(custom-rmp-raw-pointer,readability-inconsistent-declaration-parameter-name): rename()'s
+extern "C" int rename(const char *from, const char *to) noexcept {
+    using Call = decltype(&::rename);
+    static const auto REAL = reinterpret_cast<Call>(dlsym(RTLD_NEXT, "rename"));
+    if (refused(DiskCall::RENAME, "rename")) return -1;
+    return REAL(from, to);
+}
+
+// Every step of a write, failing alone, and the process killed at every step.
+// The steps are the system's calls, taken over below by functions of the same
+// name: the ones the game's own build calls, with nothing in it for a test.
+TEST_SUITE("save: the disk") {
+    TEST_CASE_FIXTURE(Fixture,
+                      "each call failing alone keeps the old save, and says so once") {
+        Value old;
+        old["level"] = 3;
+        for (const DiskCall call : { DiskCall::SYNC_FILE, DiskCall::RENAME }) {
+            CAPTURE(static_cast<int>(call));
+            REQUIRE(rmp::save::write("slot", old));
+            heard.lines.clear();
+            SetTraceLogCallback(hear);
+            disk = { .at = call, .then = Fault::REFUSE };
+            const bool wrote = rmp::save::write("slot", sample());
+            const int calls = disk.met;
+            disk = {};
+            SetTraceLogCallback(nullptr);
+            CHECK(calls == 1); // or nothing was refused at all
+            CHECK_FALSE(wrote);
+            CHECK(heard_lines_with("SAVE: could not write") == 1);
+            CHECK_FALSE(fs::exists(dir.path / "slot.save.tmp"));
+            Value back;
+            REQUIRE(rmp::save::read("slot", back));
+            CHECK(back == old);
+        }
+    }
+
+    TEST_CASE_FIXTURE(Fixture, "the folder is written after the rename, and may refuse") {
+        REQUIRE(rmp::save::write("slot", sample())); // the folder made once
+        disk = {};
+        REQUIRE(rmp::save::write("slot", sample()));
+        CHECK(disk.order == "fsync file, rename, fsync folder, ");
+        disk = { .at = DiskCall::SYNC_FOLDER, .then = Fault::REFUSE };
+        const bool wrote = rmp::save::write("slot", Value(7));
+        disk = {};
+        CHECK(wrote); // the save is there, and whole
+        Value back;
+        REQUIRE(rmp::save::read("slot", back));
+        CHECK(back == Value(7));
+    }
+
+    TEST_CASE_FIXTURE(Fixture,
+                      "killed at any step, the save is the old one or the new one") {
+        // What a crash, a power cut or an impatient player leaves: a child
+        // process writes over a save and dies at one step of it. The next run
+        // reads a whole save and can write again, over what was left.
+        Value old;
+        old["level"] = 3;
+        Value fresh;
+        for (int i = 0; i < 2000; ++i) fresh["items"].push(i);
+        struct Death {
+            DiskCall at;
+            bool renamed;
+        };
+        for (const Death death :
+             { Death{ DiskCall::WRITE, false }, Death{ DiskCall::SYNC_FILE, false },
+               Death{ DiskCall::RENAME, false }, Death{ DiskCall::SYNC_FOLDER, true } }) {
+            CAPTURE(static_cast<int>(death.at));
+            REQUIRE(rmp::save::write("slot", old));
+            std::fflush(nullptr);
+            const pid_t child = fork();
+            REQUIRE(child >= 0);
+            if (child == 0) {
+                if (death.at == DiskCall::WRITE) {
+                    // Half a kilobyte in, the system ends it itself: SIGXFSZ.
+                    const rlimit half{ 512, 512 };
+                    signal(SIGXFSZ, SIG_DFL);
+                    setrlimit(RLIMIT_FSIZE, &half);
+                }
+                disk = { .at = death.at, .then = Fault::DIE };
+                (void)rmp::save::write("slot", fresh);
+                _exit(0); // it lived: the parent says so
+            }
+            int status = 0;
+            REQUIRE(waitpid(child, &status, 0) == child);
+            REQUIRE(WIFSIGNALED(status));
+            CHECK(WTERMSIG(status) == (death.at == DiskCall::WRITE ? SIGXFSZ : SIGKILL));
+            CHECK(fs::exists(dir.path / "slot.save.tmp") == !death.renamed);
+            Value back;
+            REQUIRE(rmp::save::read("slot", back));
+            CHECK(back == (death.renamed ? fresh : old));
+            REQUIRE(rmp::save::write("slot", sample()));
+            CHECK_FALSE(fs::exists(dir.path / "slot.save.tmp"));
+            REQUIRE(rmp::save::read("slot", back));
+            CHECK(back == sample());
+        }
+    }
+}
+#endif
 
 TEST_SUITE("save: portable") {
     TEST_CASE(

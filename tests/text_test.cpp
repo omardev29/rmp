@@ -232,16 +232,22 @@ TEST_SUITE("text: rmp::lang") {
         CHECK(d::starting_language() == RMP_LANG_DEFAULT);
     }
 
-    TEST_CASE_FIXTURE(Tables, "a missing text is collected once, with its context") {
+    TEST_CASE_FIXTURE(Tables,
+                      "a missing text is collected once, with its context, and by a "
+                      "debug build alone") {
         rmp::lang::set("es");
         (void)say("Nowhere");
         (void)say("Nowhere");
         (void)say(rmp::Text("Nowhere", { .context = "map" }));
         (void)say("Play"); // in the tables: not collected
         const std::vector<std::string> seen = d::missing_seen();
-        CHECK(seen.size() == 2);
+#if RMP_PRODUCTION_BUILD
+        CHECK(seen.empty());
+#else
+        REQUIRE(seen.size() == 2);
         CHECK(seen[0] == "Nowhere\t");
         CHECK(seen[1] == "Nowhere\tmap");
+#endif
     }
 }
 
@@ -457,5 +463,22 @@ TEST_SUITE("text: the pieces") {
     TEST_CASE("a font per language, and down the chain") {
         // [lang] fonts is empty in the framework's own .toml.
         CHECK(d::font_for("ja").empty());
+    }
+
+    TEST_CASE("a letter is read off the front, and never past the text's end") {
+        const auto letters = [](std::string_view text) {
+            std::vector<int> all;
+            while (!text.empty()) all.push_back(rmp::detail::take_codepoint(text));
+            return all;
+        };
+        CHECK(letters("a\u00F1\u20AC\U0001F680") ==
+              std::vector<int>{ 'a', 0xF1, 0x20AC, 0x1F680 });
+        // Cut in the middle of the euro: what follows is not part of the text.
+        const std::string euro = "\u20AC";
+        for (const std::size_t kept : { std::size_t{ 1 }, std::size_t{ 2 } }) {
+            const std::vector<int> cut = letters(std::string_view(euro).substr(0, kept));
+            CHECK(cut.size() == kept);
+            CHECK(cut.front() != 0x20AC);
+        }
     }
 }

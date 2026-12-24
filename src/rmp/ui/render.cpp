@@ -11,6 +11,7 @@
 // third-party file to keep in sync is not worth 120 lines.
 // ===========================================================================
 
+#include "../internal.h" // counted
 #include "internal.h"
 
 #include <rlgl.h> // rlPushMatrix(): a moving element and what is inside it
@@ -415,8 +416,8 @@ void draw(Clay_RenderCommandArray commands) {
     };
     Motions moving;
     // Already sorted by z order, so drawing them in sequence is correct.
-    for (int32_t i = 0; i < commands.length; ++i) {
-        const Clay_RenderCommand &cmd = commands.internalArray[i];
+    for (const Clay_RenderCommand &cmd :
+         rmp::detail::counted(commands.internalArray, commands.length)) {
         const Rectangle rect = to_rect(cmd.boundingBox);
 
         // Out of the box of what was moving: no longer inside it.

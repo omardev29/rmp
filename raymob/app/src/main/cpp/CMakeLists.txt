@@ -132,7 +132,31 @@ if(PRODUCTION_BUILD)
       -ffunction-sections -fdata-sections)
   target_compile_options(raylib PRIVATE -fvisibility=hidden -ffunction-sections -fdata-sections)
   target_link_options(${APP_LIB_NAME} PRIVATE -Wl,--gc-sections)
+
+  # What a bug of memory finds in the way: the release hardening of the root
+  # CMakeLists.txt, whose comment says what each one does and which of it the
+  # NDK gives by itself. On every object of the .so, raymob's and Flecs's too.
+  set(RMP_HARDENING -ftrivial-auto-var-init=zero -fstrict-flex-arrays=3
+      "$<$<COMPILE_LANGUAGE:CXX>:-U_LIBCPP_HARDENING_MODE>"
+      "$<$<COMPILE_LANGUAGE:CXX>:-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST>")
+  if(ANDROID_ABI STREQUAL "arm64-v8a")
+    # A return goes back to where it was called from, and an indirect call lands
+    # at the start of something (PAC and BTI, on the processors that have them).
+    # The linker marks the .so only when every object in it was compiled so.
+    list(APPEND RMP_HARDENING -mbranch-protection=standard)
+  endif()
+  foreach(_target ${APP_LIB_NAME} raylib raymoblib)
+    target_compile_options(${_target} PRIVATE ${RMP_HARDENING})
+  endforeach()
 else()
+  # The checks every other Debug build has (cmake/sanitize.cmake), less the
+  # sanitizers: a variable nobody set holds what crashes, not a 0 that works.
+  foreach(_target ${APP_LIB_NAME} raylib)
+    target_compile_options(${_target} PRIVATE -ftrivial-auto-var-init=pattern
+        "$<$<COMPILE_LANGUAGE:CXX>:-U_LIBCPP_HARDENING_MODE>"
+        "$<$<COMPILE_LANGUAGE:CXX>:-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE>")
+  endforeach()
+
   # Debug optimizations
   target_compile_options(${APP_LIB_NAME} PRIVATE -O0)
   target_compile_options(raylib PRIVATE -O0)
@@ -150,7 +174,8 @@ include("${USER_ROOT_DIR}/cmake/flecs.cmake")
 rmp_game_flecs(${APP_LIB_NAME} "${USER_ROOT_DIR}" "${USER_ROOT_DIR}" TRUE)
 if(TARGET flecs)
   if(PRODUCTION_BUILD)
-    target_compile_options(flecs PRIVATE -O3 -flto -fvisibility=hidden -ffunction-sections -fdata-sections)
+    target_compile_options(flecs PRIVATE -O3 -flto -fvisibility=hidden -ffunction-sections -fdata-sections
+        ${RMP_HARDENING})
   else()
     target_compile_options(flecs PRIVATE -O0)
   endif()

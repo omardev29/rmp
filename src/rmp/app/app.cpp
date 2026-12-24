@@ -24,7 +24,14 @@
 #include <rmp/save.h>
 #include <rmp/scene.h>
 #include <rmp/ui.h>
+// C99, which a game in plain C compiles too: it has no std::span to walk with.
+#if defined(__clang__)
+#pragma clang unsafe_buffer_usage begin
+#endif
 #include <smoke_test.h>
+#if defined(__clang__)
+#pragma clang unsafe_buffer_usage end
+#endif
 
 #include <chrono> // the value rmp::random is seeded from
 #include <cstdlib>

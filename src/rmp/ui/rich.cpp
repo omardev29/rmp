@@ -8,6 +8,7 @@
 // ===========================================================================
 
 #include "../dialogue/yarn.h"
+#include "../internal.h" // take_codepoint
 #include "internal.h"
 
 #include <rmp/ui.h>
@@ -119,13 +120,7 @@ Color theme_color(const Theme &t, ColorRole role) {
 // The code points of a UTF-8 text, a malformed byte taken as itself.
 std::vector<int> code_points(std::string_view s) {
     std::vector<int> out;
-    std::size_t i = 0;
-    while (i < s.size()) {
-        int bytes = 0;
-        const int cp = GetCodepointNext(s.data() + i, &bytes);
-        out.push_back(cp);
-        i += static_cast<std::size_t>(std::max(1, bytes));
-    }
+    while (!s.empty()) out.push_back(rmp::detail::take_codepoint(s));
     return out;
 }
 

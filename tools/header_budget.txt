@@ -18,3 +18,4 @@ scene.h          42334
 text.h           26600
 tilemap.h        41488
 ui.h             44027
+utils.h          27725

@@ -575,8 +575,8 @@ std::vector<unsigned char> load_data(std::string_view name_view) {
     // one place the framework touches raylib's C loader contract on the way
     // in, so nobody downstream has to remember UnloadFileData.
     const auto owned = [](unsigned char *data, int size) {
-        std::vector<unsigned char> out;
-        if (data != nullptr && size > 0) out.assign(data, data + size);
+        const auto read = rmp::detail::counted(data, size);
+        std::vector<unsigned char> out(read.begin(), read.end());
         if (data != nullptr) UnloadFileData(data);
         return out;
     };

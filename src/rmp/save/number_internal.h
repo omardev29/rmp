@@ -6,12 +6,14 @@
 // names cJSON, so the host tool rmp_yarnc compiles it too.
 // ---------------------------------------------------------------------------
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <clocale>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -47,52 +49,96 @@ private:
     bool _switched = false;
 };
 
-// The shortest text that reads back as exactly `n` -- as a float when `single`
-// -- in the "C" numeric locale: the fewest significant digits that read back,
-// the digits std::to_chars gives, laid out as C# lays them out (Yarn's
-// numbers are C#'s): plainly while the exponent is from -4 to 6 for a float
-// and to 14 for a double -- 10, 0.0001, 1234567 -- and with an exponent past
-// that -- 1e-05, 1.2345679e+08. Not to_chars itself: a floating-point
-// to_chars brings libc++'s Ryu tables into every static link, and a number in
-// a sentence cost the demo game 126 KB of its linux-x64 release (zig's
-// libc++, 1510904 bytes against 1384760).
-inline std::string shortest_number(double n, bool single) {
-    const CNumbers c_numbers;
-    std::array<char, 48> text{};
-    if (!std::isfinite(n)) {
-        std::snprintf(text.data(), text.size(), "%g", n);
-        return text.data();
-    }
-    const int most = single ? 9 : 17;
-    int digits = most;
-    for (int d = 1; d <= most; ++d) {
-        std::snprintf(text.data(), text.size(), "%.*e", d - 1, n);
-        const bool exact = single
-            ? std::strtof(text.data(), nullptr) == static_cast<float>(n)
-            : std::strtod(text.data(), nullptr) == n;
-        if (exact) {
-            digits = d;
-            break;
+// A whole number that is all of `text`: digits, a - before them if T takes one,
+// every one of them used, and in range for T. from_chars and not sscanf or
+// strtol: those take "+1", " 1" and "1x", and say nothing when it does not fit.
+template <class T> bool whole_number(std::string_view text, int base, T &out) {
+    const std::from_chars_result read = std::from_chars(
+        std::to_address(text.begin()), std::to_address(text.end()), out, base);
+    return read.ec == std::errc() && read.ptr == std::to_address(text.end());
+}
+
+// The fewest significant digits that read back as exactly a number -- as a
+// float when `single` -- in the "C" numeric locale, which are the ones
+// std::to_chars gives. Not to_chars itself: a floating-point to_chars brings
+// libc++'s Ryu tables into every static link, and a number in a sentence cost
+// the demo game 126 KB of its linux-x64 release (zig's libc++, 1510904 bytes
+// against 1384760).
+struct ShortestDigits {
+    std::string scientific; // 1.25e+01
+    int digits = 0; // 3
+    int exponent = 0; // 1
+
+    // With no exponent: 12.5. A whole number of more digits than it takes to
+    // read it back is written whole, as `n` has them.
+    std::string plain(double n) const {
+        if (exponent + 1 >= digits) {
+            std::string whole(static_cast<std::size_t>(std::max(exponent, 0)) + 3, '\0');
+            const int size = std::snprintf(whole.data(), whole.size(), "%.0f", n);
+            whole.resize(static_cast<std::size_t>(size));
+            return whole;
         }
+        std::string out;
+        for (const char c : scientific) {
+            if (c == 'e') break;
+            if (c != '.') out += c;
+        }
+        const std::size_t sign = n < 0 ? 1 : 0;
+        if (exponent < 0) out.insert(sign, static_cast<std::size_t>(-exponent), '0');
+        out.insert(sign + 1 + static_cast<std::size_t>(std::max(exponent, 0)), 1, '.');
+        return out;
     }
-    // The exponent of the shortest form, which rounding can have moved.
-    std::snprintf(text.data(), text.size(), "%.*e", digits - 1, n);
-    std::string scientific = text.data();
-    int exponent = 0;
+};
+
+// Of a finite number, before anybody lays them out, and under CNumbers.
+inline ShortestDigits shortest_digits(double n, bool single) {
+    std::array<char, 48> text{};
+    const auto reads_back = [&] {
+        return single ? std::strtof(text.data(), nullptr) == static_cast<float>(n)
+                      : std::strtod(text.data(), nullptr) == n;
+    };
+    const int most = single ? 9 : 17;
+    int digits = 0;
+    while (digits < most) {
+        ++digits;
+        std::snprintf(text.data(), text.size(), "%.*e", digits - 1, n);
+        if (reads_back()) break;
+        // Above a power of two the numbers are twice as far apart as below it,
+        // so the next one up can read back where the nearest does not: 2^90 is
+        // 1.2379401e+27 as a float. (After a 9 it is one of fewer digits.)
+        const std::string_view tried = text.data();
+        char &last = text[tried.find('e') - 1];
+        if (last == '9') continue;
+        ++last;
+        if (reads_back()) break;
+    }
+    ShortestDigits out{ .scientific = text.data(), .digits = digits };
+    const std::string_view scientific = out.scientific;
     if (const std::size_t e = scientific.find('e'); e != std::string::npos) {
         // e+08 or e-05: from_chars takes the minus and not the plus. (An
         // integer from_chars, which brings no tables.)
         const std::size_t from = scientific[e + 1] == '+' ? e + 2 : e + 1;
-        (void)std::from_chars(scientific.data() + from,
-                              scientific.data() + scientific.size(), exponent);
+        const std::string_view said = scientific.substr(from);
+        (void)whole_number(said, 10, out.exponent);
     }
-    const int plain_below = single ? 7 : 15;
-    if (exponent >= -4 && exponent < plain_below) {
-        const int decimals = digits - 1 - exponent;
-        std::snprintf(text.data(), text.size(), "%.*f", decimals > 0 ? decimals : 0, n);
+    return out;
+}
+
+// Those digits laid out as C# lays them out (Yarn's numbers are C#'s): plainly
+// while the exponent is from -4 to 6 for a float and to 14 for a double -- 10,
+// 0.0001, 1234567 -- and with an exponent past that -- 1e-05, 1.2345679e+08.
+inline std::string shortest_number(double n, bool single) {
+    const CNumbers c_numbers;
+    if (!std::isfinite(n)) {
+        std::array<char, 16> text{};
+        std::snprintf(text.data(), text.size(), "%g", n);
         return text.data();
     }
-    return scientific; // the fewest digits never end in a 0: nothing to trim
+    const ShortestDigits shortest = shortest_digits(n, single);
+    const int plain_below = single ? 7 : 15;
+    if (shortest.exponent >= -4 && shortest.exponent < plain_below)
+        return shortest.plain(n);
+    return shortest.scientific; // the fewest digits never end in a 0: nothing to trim
 }
 
 } // namespace rmp::detail

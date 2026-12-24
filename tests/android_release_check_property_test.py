@@ -48,15 +48,34 @@ FLAGS = ["-DRMP_PRODUCTION_BUILD=1", "-O0", "-O2", "-O3", "-D_DEBUG", "-DDEBUG",
          "-g", "-DRMP_PRODUCTION_BUILD=0"]
 
 
+# What a release object is hardened with: any of them, the C++ ones, arm64's.
+ARM64 = "--target=aarch64-none-linux-android24"
+HARD = ["-ftrivial-auto-var-init=zero", "-fstrict-flex-arrays=3"]
+HARD_CXX = "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST"
+HARD_ARM64 = "-mbranch-protection=standard"
+RELEASE = ["-DRMP_PRODUCTION_BUILD=1", "-O2", ARM64, *HARD, HARD_CXX, HARD_ARM64]
+
 # What makes a file of ours a debug one, each alone: the check names each.
-ONE_AWAY = ["-O0", "-D_DEBUG", "-DDEBUG", "no production build"]
+ONE_AWAY = ["-O0", "-D_DEBUG", "-DDEBUG", "no production build",
+            *(f"no {flag}" for flag in [*HARD, HARD_CXX, HARD_ARM64])]
 
 
 def one_away(flags: list[str], mistake: str) -> list[str]:
-    """A release's flags with one mistake: a flag added, or the define gone."""
+    """A release's flags with one mistake: a flag added, or one gone."""
     if mistake == "no production build":
         return [f for f in flags if f != "-DRMP_PRODUCTION_BUILD=1"]
+    if mistake.startswith("no "):
+        return [f for f in flags if f != mistake[3:]]
     return [*flags, mistake]
+
+
+def hardened(e) -> bool:
+    wanted = {*HARD}
+    if e["file"].endswith(".cpp"):
+        wanted.add(HARD_CXX)
+    if ARM64 in e["flags"]:
+        wanted.add(HARD_ARM64)
+    return wanted <= set(e["flags"])
 
 
 @st.composite
@@ -70,11 +89,12 @@ def entry(draw):
     shape = draw(st.sampled_from(["release", "one away", "any"]))
     if shape != "any":
         flags = ["-DRMP_PRODUCTION_BUILD=1", *draw(st.lists(
-            st.sampled_from(["-O2", "-O3", "-g", "-DNDEBUG"]), max_size=3))]
+            st.sampled_from(["-O2", "-O3", "-g", "-DNDEBUG", ARM64]), max_size=3)),
+                 *HARD, HARD_CXX, HARD_ARM64]
         if shape == "one away":
             flags = one_away(flags, draw(st.sampled_from(ONE_AWAY)))
     else:
-        flags = draw(st.lists(st.sampled_from(FLAGS), max_size=5))
+        flags = draw(st.lists(st.sampled_from([*FLAGS, *HARD, ARM64]), max_size=5))
     form = draw(st.sampled_from(["arguments", "command"]))
     return {"kind": kind, "file": draw(st.sampled_from(KINDS[kind])), "flags": flags,
             "form": form}
@@ -98,7 +118,8 @@ def written(e) -> dict:
 def expected(databases) -> int:
     """The docstring's rule, over the model: every file of the game and the
     framework in a release database has RMP_PRODUCTION_BUILD=1, no -O0 and
-    no _DEBUG/DEBUG; raylib's no -O0; and there is at least one of ours."""
+    no _DEBUG/DEBUG; raylib's no -O0; both are hardened; and there is at least
+    one of ours."""
     release = [entries for variant, entries in databases if variant != "Debug"]
     if not release:
         return 1
@@ -111,6 +132,8 @@ def expected(databases) -> int:
                                         or {"-O0", "-D_DEBUG", "-DDEBUG"} & set(e["flags"])):
                 return 1
             if e["kind"] == "raylib" and "-O0" in e["flags"]:
+                return 1
+            if e["kind"] != "other" and not hardened(e):
                 return 1
     return 0
 
@@ -146,7 +169,7 @@ class TheRuleTest(unittest.TestCase):
         """Beside a file of ours compiled as a release, one entry: the verdict
         is that entry's alone."""
         good = {"kind": "game", "file": "/w/src/main.cpp", "form": "arguments",
-                "flags": ["-DRMP_PRODUCTION_BUILD=1", "-O2"]}
+                "flags": RELEASE}
         databases = [(variant, [good, one])]
         with tempfile.TemporaryDirectory() as tmp:
             lay_out(Path(tmp), databases)
@@ -175,30 +198,31 @@ TEXTS = st.one_of(
 
 class OneMistakeTest(unittest.TestCase):
     """Each rule alone: a file of ours compiled as a release but for one
-    mistake fails, and says which; the same mistake on raylib's own copy
-    fails only for -O0, and on a vendored file never."""
+    mistake fails, and says which; on raylib's own copy, which is C, the
+    mistakes are -O0 and what every object is hardened with; and on a vendored
+    file none is."""
 
     def test_each_mistake_alone(self):
-        release = ["-DRMP_PRODUCTION_BUILD=1", "-O2", "-g", "-DNDEBUG"]
         said = {"-O0": "-O0", "-D_DEBUG": "_DEBUG/DEBUG defined",
                 "-DDEBUG": "_DEBUG/DEBUG defined",
                 "no production build": "no -DRMP_PRODUCTION_BUILD=1"}
         good = {"kind": "game", "file": "/w/src/main.cpp", "form": "arguments",
-                "flags": release}
+                "flags": RELEASE}
+        raylibs = ["-O0", *(f"no {flag}" for flag in [*HARD, HARD_ARM64])]
         for mistake in ONE_AWAY:
             for kind, file in (("game", "/w/src/rmp/app/app.cpp"),
                                ("raylib", "/w/thirdparty/raylib/src/rcore.c"),
                                ("other", "/w/thirdparty/src/vendored.c")):
                 with self.subTest(mistake=mistake, kind=kind):
                     one = {"kind": kind, "file": file, "form": "command",
-                           "flags": one_away(release, mistake)}
+                           "flags": one_away(RELEASE, mistake)}
                     with tempfile.TemporaryDirectory() as tmp:
                         lay_out(Path(tmp), [("Release", [good, one])])
                         code, out = check(Path(tmp))
-                    fails = kind == "game" or (kind == "raylib" and mistake == "-O0")
+                    fails = kind == "game" or (kind == "raylib" and mistake in raylibs)
                     self.assertEqual(code, 1 if fails else 0, out)
                     if fails:
-                        self.assertIn(f"  FAIL  {file}: {said[mistake]}", out)
+                        self.assertIn(f"  FAIL  {file}: {said.get(mistake, mistake)}", out)
 
 
 # A database nobody can read, whatever it was going to say: every prefix of
@@ -240,7 +264,7 @@ class AnyDatabaseTest(unittest.TestCase):
         database it cannot read is a FAIL naming it, and exit 1 -- the
         files it would have listed were compiled with nobody looking."""
         good = {"kind": "game", "file": "/w/src/main.cpp", "form": "arguments",
-                "flags": ["-DRMP_PRODUCTION_BUILD=1", "-O2"]}
+                "flags": RELEASE}
         with tempfile.TemporaryDirectory() as tmp:
             lay_out(Path(tmp), [*databases, ("Release", [good])])
             db = Path(tmp) / variant / "cut" / "compile_commands.json"

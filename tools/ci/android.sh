@@ -219,6 +219,13 @@ build() {
   ci_stage "The release was compiled as a release"
   python3 tools/android_release_check.py raymob/app/.cxx
 
+  # The branches' marks are the linker's word that every object of the .so was
+  # compiled with them, the ones out of the NDK too.
+  ci_stage "Each library is hardened"
+  rm -rf "$CI_DIR/aab-libs"
+  unzip -q "$bundle" 'base/lib/*' -d "$CI_DIR/aab-libs"
+  python3 tools/binary_check.py elf --branches "$CI_DIR"/aab-libs/base/lib/*/*.so
+
   ci_stage "The AAB is well-formed and correctly signed"
   [ -s "$bundle" ] || ci_fail "$bundle is empty"
   echo "ok: $bundle ($(wc -c < "$bundle" | tr -d ' ') bytes)"

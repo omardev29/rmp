@@ -5217,6 +5217,7 @@ class StagesAgreeWithLintTest(unittest.TestCase):
         "fuzz": "deep",
         # A tree of its own, of 32-bit programs, and ESBMC's minutes: a job each.
         "bits32": "bits32",
+        "variants": "variants",  # two more trees, one of them with link-time optimisation
         "prove": "prove",
         # Hours of Mull and mutmut: every Sunday, one job a module.
         "mutation": "deep.yml/mutation",
@@ -5602,7 +5603,7 @@ class CiModeTest(unittest.TestCase):
         # the release does not wait for is a check a tag can skip.
         own = sorted(name for name, job in jobs.items() if gated(job.get("if")))
         self.assertEqual(own, ["bits32", "coverage", "deep", "docs", "e2e", "examples", "perf",
-                               "prove", "rmp_new", "tidy"])
+                               "prove", "rmp_new", "tidy", "variants"])
         for name in own:
             with self.subTest(job=name):
                 self.assertTrue(gated(jobs[name].get("if")))
