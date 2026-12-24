@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# What the tests run of the framework: clang's source-based coverage of
-# src/rmp/, held by two ratchets.
+# What the tests run of the framework, and which conditions they show to decide:
+# clang's source-based coverage of src/rmp/, held by ratchets.
 #
 # Builds the unit tests, the headless UI layout test and tests/input_play.cpp
 # (the one program that drives src/rmp/app/app.cpp, through the real runner) with
-# -fprofile-instr-generate -fcoverage-mapping -- RMP_COVERAGE in
+# -fprofile-instr-generate -fcoverage-mapping -fcoverage-mcdc -- RMP_COVERAGE in
 # CMakeLists.txt, which also links librmp.a WHOLE, so a file no test reaches is
 # in the report at 0% instead of missing from it. Runs them, merges the
-# profiles, and hands llvm-cov's per-line export to tools/coverage_report.py,
-# whose exit status is this script's: the floors in tools/coverage_floor.txt,
-# which only rise, and tools/untested_api.txt, the public functions no test
-# calls, which only shrinks. See that file for what fails where.
+# profiles, and hands llvm-cov's exports, per line and per decision (MC/DC), to
+# tools/coverage_report.py, whose exit status is this script's: the floors in
+# tools/coverage_floor.txt, which only rise, and tools/untested_api.txt, the
+# public functions no test calls, which only shrinks. See that file for what
+# fails where, and for what MC/DC is.
 #
 # The numbers are the pinned image's: its clang, its tests (the audio device
 # and the test locales are required there). Anywhere else they are printed.
@@ -19,8 +20,9 @@
 #   bash tools/coverage_check.sh --update     in the image: raise the floors
 #                                             to this run, drop what is called
 #
-# Writes build/coverage/: coverage.lcov (what the report reads),
-# coverage.json, summary.md, untested_api.txt (this run's list) and html/,
+# Writes build/coverage/: coverage.lcov and mcdc.json (what the report reads),
+# coverage.json, summary.md, mcdc.txt (each decision with a condition nobody has
+# shown to decide, and which), untested_api.txt (this run's list) and html/,
 # llvm-cov's annotated sources.
 #
 # Its own build directory, so it never disturbs build/debug; a Debug build
@@ -43,7 +45,7 @@ for arg in "$@"; do
 done
 
 hint() {
-  echo "      Coverage needs clang with its profile runtime (compiler-rt) and the"
+  echo "      Coverage needs clang 18 or later with its profile runtime (compiler-rt) and the"
   echo "      llvm-profdata, llvm-cov and llvm-cxxfilt of the same LLVM release."
   echo "      The pinned build image has all of them, and its numbers are the ones"
   echo "      the floors were measured with:"
@@ -54,8 +56,9 @@ hint() {
 
 # --- the probe ---------------------------------------------------------------
 # Never a skip: a coverage run that quietly measured nothing would print the
-# floors as notes and pass. Every tool is asked for and RUN, on a program
-# with one called and one uncalled function, all the way to the export.
+# floors as notes and pass. Every tool is asked for and RUN, on a program with
+# one called and one uncalled function, and a decision whose first condition alone
+# is shown to decide, all the way to the exports.
 echo "== coverage: the toolchain =="
 if ! command -v clang++ >/dev/null 2>&1 || ! command -v clang >/dev/null 2>&1; then
   echo "FAIL: there is no clang/clang++ here, and the coverage is clang's."
@@ -95,7 +98,10 @@ mkdir -p "$PROBE"
 cat > "$PROBE/probe.cpp" <<'EOF'
 int ran(int x) { return x + 1; }
 int never(int x) { return x - 1; }
-int main(int argc, char **) { return ran(argc) > argc ? 0 : 1; }
+bool both(bool a, bool b) { return a && b; }
+int main(int argc, char **) {
+    return ran(argc) > argc && both(argc == 1, true) && !both(argc != 1, true) ? 0 : 1;
+}
 EOF
 probe_failed() {
   echo "FAIL: $1"
@@ -103,8 +109,9 @@ probe_failed() {
   hint
   exit 1
 }
-clang++ -fprofile-instr-generate -fcoverage-mapping "$PROBE/probe.cpp" -o "$PROBE/probe" \
-  > "$PROBE/log" 2>&1 || probe_failed "clang++ cannot link a program with -fprofile-instr-generate"
+clang++ -fprofile-instr-generate -fcoverage-mapping -fcoverage-mcdc "$PROBE/probe.cpp" \
+  -o "$PROBE/probe" > "$PROBE/log" 2>&1 \
+  || probe_failed "clang++ cannot link a program with -fprofile-instr-generate -fcoverage-mcdc"
 LLVM_PROFILE_FILE="$PROBE/probe.profraw" "$PROBE/probe" > "$PROBE/log" 2>&1 < /dev/null \
   || probe_failed "the instrumented probe did not run"
 [ -s "$PROBE/probe.profraw" ] || probe_failed "the instrumented probe wrote no profile"
@@ -114,6 +121,11 @@ LLVM_PROFILE_FILE="$PROBE/probe.profraw" "$PROBE/probe" > "$PROBE/log" 2>&1 < /d
   > "$PROBE/probe.lcov" 2> "$PROBE/log" || probe_failed "$LLVMCOV could not export the probe"
 if ! grep -q '^FNDA:1,_Z3rani$' "$PROBE/probe.lcov" || ! grep -q '^FNDA:0,_Z5neveri$' "$PROBE/probe.lcov"; then
   probe_failed "$LLVMCOV's export does not say which function ran"
+fi
+"$LLVMCOV" export -instr-profile "$PROBE/probe.profdata" "$PROBE/probe" \
+  > "$PROBE/probe.json" 2> "$PROBE/log" || probe_failed "$LLVMCOV could not export the probe's decisions"
+if ! grep -q '"mcdc_records":\[\[3,36,[0-9,]*\[true,false\]' "$PROBE/probe.json"; then
+  probe_failed "$LLVMCOV's export does not say which condition was shown to decide"
 fi
 [ "$(echo _Z5neveri | "$CXXFILT")" = "never(int)" ] || probe_failed "$CXXFILT does not demangle"
 echo "  ok    a probe was built, run, merged, exported and demangled"
@@ -227,13 +239,18 @@ OBJECTS="$BUILD/unit_test -object $BUILD/ui_layout_test -object $BUILD/input_pla
   > "$BUILD/coverage.lcov" 2> "$BUILD/export.log" \
   || { cat "$BUILD/export.log"; echo "FAIL: $LLVMCOV export"; exit 1; }
 grep -v 'functions have mismatched data$' "$BUILD/export.log" || true
+# shellcheck disable=SC2086
+"$LLVMCOV" export -skip-functions -skip-expansions -instr-profile "$BUILD/coverage.profdata" \
+  $OBJECTS > "$BUILD/mcdc.json" 2> "$BUILD/export.log" \
+  || { cat "$BUILD/export.log"; echo "FAIL: $LLVMCOV export of the decisions"; exit 1; }
 rm -rf "$BUILD/html"
 # shellcheck disable=SC2086
-"$LLVMCOV" show -format=html -output-dir "$BUILD/html" -show-line-counts-or-regions \
+"$LLVMCOV" show -format=html -output-dir "$BUILD/html" -show-line-counts-or-regions -show-mcdc \
   -instr-profile "$BUILD/coverage.profdata" $OBJECTS 2> /dev/null \
   || { echo "FAIL: $LLVMCOV show -format=html"; exit 1; }
 [ -s "$BUILD/html/index.html" ] || { echo "FAIL: no $BUILD/html/index.html"; exit 1; }
 
-python3 tools/coverage_report.py --lcov "$BUILD/coverage.lcov" \
+python3 tools/coverage_report.py --lcov "$BUILD/coverage.lcov" --mcdc "$BUILD/mcdc.json" \
+  --build-log "$BUILD.build.log" \
   --compile-commands "$BUILD/compile_commands.json" --cxx clang++ --cxxfilt "$CXXFILT" \
   --out "$BUILD" ${UPDATE:+"$UPDATE"}

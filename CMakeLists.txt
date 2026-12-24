@@ -1055,7 +1055,9 @@ if(RMP_COVERAGE AND (PRODUCTION_BUILD OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clan
 endif()
 function(rmp_apply_coverage target)
   if(RMP_COVERAGE)
-    target_compile_options(${target} PRIVATE -fprofile-instr-generate -fcoverage-mapping)
+    # -fcoverage-mcdc: which conditions of a decision the tests have shown to decide.
+    target_compile_options(${target} PRIVATE -fprofile-instr-generate -fcoverage-mapping
+                                             -fcoverage-mcdc)
     target_link_options(${target} PRIVATE -fprofile-instr-generate)
   endif()
 endfunction()

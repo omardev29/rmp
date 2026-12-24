@@ -800,7 +800,8 @@ one back.
   with clang's source-based coverage -- `RMP_COVERAGE` links `librmp.a` whole,
   so a file no test reaches shows at 0% instead of missing -- and
   `tools/coverage_report.py` holds two lists. `tools/coverage_floor.txt` is each
-  `src/rmp` file's line coverage, rounded down, and only rises: below its line
+  `src/rmp` file's line coverage, rounded down, and beside it its MC/DC, and
+  each only rises: below its line
   fails, two points over it fails too (raise the line in the commit that earned
   it), a file with lines and no line fails, and a source file missing from the
   report fails unless it has no code of its own (`cjson_impl.c`).
@@ -815,6 +816,17 @@ one back.
   between `// RMP_COVERAGE_OFF(<why>)` and `// RMP_COVERAGE_ON` and are counted
   apart. The probe fails, never skips, without compiler-rt or with llvm tools of
   another release. A new `src/rmp` file needs its floor line in the same commit.
+  - **The second number is MC/DC, the measure SQLite and avionics hold
+    themselves to**: of an `a && b || c`, which conditions the tests have shown
+    to decide the outcome, each on its own. A line runs, and both its branches,
+    with nobody having asked what `b` is there for. It is a floor and no goal of
+    100, and `build/coverage/mcdc.txt` names every condition nobody has shown,
+    with its text, for whoever writes the next test.
+  - **What clang cannot measure is said by its name and counted nowhere**: a
+    decision of more than six conditions, one inside another, and that of an
+    `a && b ? object : object`, whose runs clang 18 forgets to write down. The
+    last is told apart by its branch counts, not by its look, and
+    `ClangsOwnExportTest` says the day a clang no longer does it.
 - **The deep campaign searches for what nobody wrote a test for, and only
   ratchets.** `tests/deep.cmake` (one OPTIONAL line in `CMakeLists.txt`, so a
   game has none of it) builds `property_test` -- RapidCheck, vendored

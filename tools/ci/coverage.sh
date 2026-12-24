@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# CI's coverage job, the framework's alone: src/rmp's line coverage against
-# tools/coverage_floor.txt, and the public functions no test calls against
+# CI's coverage job, the framework's alone: src/rmp's line coverage and its
+# MC/DC against tools/coverage_floor.txt, and the public functions no test calls against
 # tools/untested_api.txt -- both only in the pinned image, where they were
 # measured (tools/coverage_check.sh says the rest). A release waits for it.
 #
 #   rmp ci coverage    in the build image (tools/dev_shell.sh ./rmp ci coverage)
 #
 # What it leaves for the run's artifacts: build/coverage/ -- the annotated
-# sources (html/index.html), the numbers, and this run's list of public
-# functions no test calls -- and its summary on the run's page.
+# sources (html/index.html), the numbers, the conditions no test has shown to
+# decide (mcdc.txt), and this run's list of public functions no test calls -- and
+# its summary on the run's page.
 
 set -euo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

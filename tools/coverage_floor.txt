@@ -1,74 +1,75 @@
-# Line coverage per file of src/rmp/, in percent, measured inside the pinned
-# build image by tools/coverage_check.sh and rounded down. The floor only rises:
-# tools/coverage_report.py fails a file below its line, and one 2 points or
-# more above it. `bash tools/coverage_check.sh --update` in the image raises the
-# lines to what it measured; lowering one is an edit somebody has to explain.
-src/rmp/ads/ads.cpp              100
-src/rmp/app/app.cpp              95
-src/rmp/app/clock.cpp            100
-src/rmp/app/console.cpp          94
-src/rmp/app/global.cpp           100
-src/rmp/app/report.cpp           98
-src/rmp/app/stretch.cpp          97
-src/rmp/app/watch.cpp            98
-src/rmp/assets/animation.cpp     100
-src/rmp/assets/aseprite.cpp      100
-src/rmp/assets/assets.cpp        84
-src/rmp/assets/loader_hook.cpp   100
-src/rmp/assets/pack.cpp          100
-src/rmp/assets/pack_internal.h   100
-src/rmp/assets/resource.cpp      99
-src/rmp/audio/audio.cpp          97
-src/rmp/behavior/behavior.cpp    100
-src/rmp/behavior/behaviors.cpp   93
-src/rmp/behavior/behaviors_ai.cpp 97
-src/rmp/behavior/behaviors_talk.cpp 100
-src/rmp/behavior/behaviors_world.cpp 99
-src/rmp/dialogue/dialogue.cpp    96
-src/rmp/dialogue/yarn.h          100
-src/rmp/dialogue/yarn_bytes.cpp  94
-src/rmp/dialogue/yarn_compile.cpp 91
-src/rmp/dialogue/yarn_markup.cpp 92
-src/rmp/dialogue/yarn_parse.cpp  86
-src/rmp/dialogue/yarn_value.cpp  88
-src/rmp/dialogue/yarn_vm.cpp     89
-src/rmp/ecs/ecs.cpp              86
-src/rmp/input/input.cpp          93
-src/rmp/input/input_internal.h   100
-src/rmp/internal.h               100
-src/rmp/random/random.cpp        100
-src/rmp/save/json_internal.h     100
-src/rmp/save/number_internal.h   100
-src/rmp/save/save.cpp            96
-src/rmp/save/save_internal.h     100
-src/rmp/save/value.cpp           98
-src/rmp/scene/camera.cpp         100
-src/rmp/scene/collision.cpp      99
-src/rmp/scene/object.cpp         88
-src/rmp/scene/object_internal.h  100
-src/rmp/scene/scene.cpp          100
-src/rmp/text/text.cpp            89
-src/rmp/text/text_internal.h     100
-src/rmp/tilemap/ldtk.cpp         97
-src/rmp/tilemap/tilemap.cpp      97
-src/rmp/tilemap/tilemap_internal.h 100
-src/rmp/ui/at.cpp                100
-src/rmp/ui/backdrop.cpp          100
-src/rmp/ui/containers.cpp        97
-src/rmp/ui/context.cpp           92
-src/rmp/ui/controls.cpp          98
-src/rmp/ui/dialogue_ui.cpp       97
-src/rmp/ui/focus.cpp             97
-src/rmp/ui/internal.h            92
-src/rmp/ui/kept.cpp              98
-src/rmp/ui/look.cpp              99
-src/rmp/ui/notify.cpp            100
-src/rmp/ui/overlay.cpp           100
-src/rmp/ui/render.cpp            50
-src/rmp/ui/rich.cpp              98
-src/rmp/ui/sound.cpp             100
-src/rmp/ui/style.cpp             100
-src/rmp/ui/theme.cpp             100
-src/rmp/ui/tooltip.cpp           100
-src/rmp/ui/widgets.cpp           90
-src/rmp/utils/utils.cpp          100
+# Per file of src/rmp/, in percent, measured inside the pinned build image by
+# tools/coverage_check.sh and rounded down: the lines the tests run, and then the
+# conditions they have shown to decide (MC/DC), where the file has an && or an ||.
+# Each floor only rises: tools/coverage_report.py fails a file below one, and one
+# 2 points or more above it. `bash tools/coverage_check.sh --update` in the image
+# raises them to what it measured; lowering one is an edit somebody has to explain.
+src/rmp/ads/ads.cpp                  100
+src/rmp/app/app.cpp                  95 23
+src/rmp/app/clock.cpp                100 90
+src/rmp/app/console.cpp              94 47
+src/rmp/app/global.cpp               100
+src/rmp/app/report.cpp               98 100
+src/rmp/app/stretch.cpp              97 75
+src/rmp/app/watch.cpp                98 61
+src/rmp/assets/animation.cpp         100 72
+src/rmp/assets/aseprite.cpp          100 65
+src/rmp/assets/assets.cpp            84 70
+src/rmp/assets/loader_hook.cpp       100 100
+src/rmp/assets/pack.cpp              100 63
+src/rmp/assets/pack_internal.h       100
+src/rmp/assets/resource.cpp          99 58
+src/rmp/audio/audio.cpp              97 70
+src/rmp/behavior/behavior.cpp        100 59
+src/rmp/behavior/behaviors.cpp       93 74
+src/rmp/behavior/behaviors_ai.cpp    97 70
+src/rmp/behavior/behaviors_talk.cpp  100 75
+src/rmp/behavior/behaviors_world.cpp 99 84
+src/rmp/dialogue/dialogue.cpp        96 58
+src/rmp/dialogue/yarn.h              100
+src/rmp/dialogue/yarn_bytes.cpp      94 52
+src/rmp/dialogue/yarn_compile.cpp    91 51
+src/rmp/dialogue/yarn_markup.cpp     92 45
+src/rmp/dialogue/yarn_parse.cpp      86 51
+src/rmp/dialogue/yarn_value.cpp      88 42
+src/rmp/dialogue/yarn_vm.cpp         89 57
+src/rmp/ecs/ecs.cpp                  86 62
+src/rmp/input/input.cpp              93 83
+src/rmp/input/input_internal.h       100
+src/rmp/internal.h                   100 100
+src/rmp/random/random.cpp            100 100
+src/rmp/save/json_internal.h         100
+src/rmp/save/number_internal.h       100 83
+src/rmp/save/save.cpp                96 83
+src/rmp/save/save_internal.h         100
+src/rmp/save/value.cpp               98 92
+src/rmp/scene/camera.cpp             100 90
+src/rmp/scene/collision.cpp          99 74
+src/rmp/scene/object.cpp             88 51
+src/rmp/scene/object_internal.h      100
+src/rmp/scene/scene.cpp              100 91
+src/rmp/text/text.cpp                89 78
+src/rmp/text/text_internal.h         100
+src/rmp/tilemap/ldtk.cpp             97 87
+src/rmp/tilemap/tilemap.cpp          97 67
+src/rmp/tilemap/tilemap_internal.h   100 100
+src/rmp/ui/at.cpp                    100 92
+src/rmp/ui/backdrop.cpp              100 35
+src/rmp/ui/containers.cpp            97 44
+src/rmp/ui/context.cpp               92 56
+src/rmp/ui/controls.cpp              98 82
+src/rmp/ui/dialogue_ui.cpp           97 66
+src/rmp/ui/focus.cpp                 97 85
+src/rmp/ui/internal.h                92 92
+src/rmp/ui/kept.cpp                  98 57
+src/rmp/ui/look.cpp                  99 53
+src/rmp/ui/notify.cpp                100 100
+src/rmp/ui/overlay.cpp               100 83
+src/rmp/ui/render.cpp                50 34
+src/rmp/ui/rich.cpp                  98 69
+src/rmp/ui/sound.cpp                 100
+src/rmp/ui/style.cpp                 100 100
+src/rmp/ui/theme.cpp                 100 100
+src/rmp/ui/tooltip.cpp               100 84
+src/rmp/ui/widgets.cpp               90 56
+src/rmp/utils/utils.cpp              100 97

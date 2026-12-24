@@ -1583,13 +1583,16 @@ the 64 are proved and the 32 are said to be left out. A game's CI proves what is
 **Covered, by a ratchet** — `tools/coverage_check.sh` (`rmp test coverage`, the `coverage` job)
 builds the unit tests, the layout test and `tests/input_play.cpp` with clang's source-based
 coverage, linking `librmp.a` whole so that a file no test reaches shows at 0% instead of not at
-all, and `tools/coverage_report.py` reads llvm-cov's per-line export. Two lists hold it, both
+all, and `tools/coverage_report.py` reads llvm-cov's exports. Two lists hold it, both
 measured in the pinned image and gated only there: `tools/coverage_floor.txt`, the line coverage
-of each file of `src/rmp/` rounded down, which only rises (a file below its line fails, and so
+of each file of `src/rmp/` and its MC/DC -- the conditions of its decisions that the tests have
+shown to decide, each on its own -- rounded down, which only rise (a file below one fails, and so
 does one two points over it until the line is raised); and `tools/untested_api.txt`, the public
 functions of `include/rmp/` no test calls, which only shrinks (a new one fails, and so does a
 listed one a test now calls). Lines no test can run go between `// RMP_COVERAGE_OFF(<why>)` and
-`// RMP_COVERAGE_ON` and are counted apart. `bash tools/coverage_check.sh --update` in the image
+`// RMP_COVERAGE_ON` and are counted apart, and a decision clang cannot measure is named in the
+report. `build/coverage/mcdc.txt` has each condition no test has shown to decide, with its text.
+`bash tools/coverage_check.sh --update` in the image
 raises the floors and removes what is called now; it never lowers one or adds a function.
 
 **Searched, as well as run** -- the deep test campaign (phase 16). A unit test checks the cases its

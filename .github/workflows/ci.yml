@@ -374,7 +374,8 @@ jobs:
       - name: rmp ci rmp_new
         run: ./rmp ci rmp_new
 
-  # What the tests run of src/rmp, line by line: the unit tests, the headless
+  # What the tests run of src/rmp, line by line, and which conditions they show
+  # to decide (MC/DC): the unit tests, the headless
   # UI layout test and tests/input_play.cpp built with clang's source-based
   # coverage, against tools/coverage_floor.txt (per file, measured in this
   # image, only rises) and tools/untested_api.txt (the public functions no test
@@ -419,6 +420,7 @@ jobs:
             build/coverage/coverage.json
             build/coverage/coverage.lcov
             build/coverage/summary.md
+            build/coverage/mcdc.txt
             build/coverage/untested_api.txt
           if-no-files-found: warn
 
