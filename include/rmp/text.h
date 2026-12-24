@@ -33,6 +33,7 @@
 
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
 #include <span>
 #include <string>
@@ -48,6 +49,10 @@ struct TextOptions {
     std::string_view context{}; // the row's context column; empty: none
 };
 
+namespace lang::detail {
+struct ArgAccess; // reads an integer with all its digits, for the plural it takes
+} // namespace lang::detail
+
 // One placeholder's value: a name and a number or a text.
 class TextArg {
 public:
@@ -56,24 +61,54 @@ public:
         requires(std::is_arithmetic_v<N> && !std::is_same_v<N, bool> &&
                  !std::is_same_v<N, char>)
     TextArg(std::string_view name, N value)
-        : _name(name), _number(static_cast<double>(value)), _numeric(true),
-          _integer(std::is_integral_v<N>), _single(std::is_same_v<N, float>) {}
+        : _name(name), _number(static_cast<double>(value)),
+          _magnitude(magnitude_of(value)), _numeric(true),
+          _integer(std::is_integral_v<N>), _exact(kept_whole<N>()),
+          _negative(below_zero(value)), _single(std::is_same_v<N, float>) {}
     // A text: it fills {name} as it is, never translated.
     TextArg(std::string_view name, std::string_view value) : _name(name), _text(value) {}
 
     // The {name} it fills.
     [[nodiscard]] std::string_view name() const RMP_LIFETIMEBOUND { return _name; }
     [[nodiscard]] bool numeric() const { return _numeric; } // a number, not a text
-    [[nodiscard]] double number() const { return _number; } // the number; 0 for a text
+    // The number, as a double; 0 for a text. An integer past 2^53 is written, and
+    // takes its plural, with the digits a double has no room for.
+    [[nodiscard]] double number() const { return _number; }
     // The value as it is written into the text.
     [[nodiscard]] std::string text() const;
 
 private:
+    friend struct lang::detail::ArgAccess;
+
+    // Whether an N is an integer that 64 bits hold, with a sign or without one.
+    template <class N> static constexpr bool kept_whole() {
+        return std::is_integral_v<N> && sizeof(N) <= sizeof(std::uint64_t);
+    }
+    template <class N> static constexpr bool below_zero([[maybe_unused]] N value) {
+        if constexpr (std::is_signed_v<N>) return value < N{};
+        return false;
+    }
+    template <class N>
+    static constexpr std::uint64_t magnitude_of([[maybe_unused]] N value) {
+        if constexpr (kept_whole<N>()) {
+            return below_zero(value) ? 0 - static_cast<std::uint64_t>(value)
+                                     : static_cast<std::uint64_t>(value);
+        } else {
+            return 0;
+        }
+    }
+    [[nodiscard]] bool exact() const { return _exact; }
+    [[nodiscard]] std::uint64_t magnitude() const { return _magnitude; }
+    [[nodiscard]] bool negative() const { return _negative; }
+
     std::string _name;
     std::string _text;
     double _number = 0;
+    std::uint64_t _magnitude = 0; // of an integer, without its sign
     bool _numeric = false;
     bool _integer = false;
+    bool _exact = false; // `_magnitude` is it
+    bool _negative = false;
     bool _single =
         false; // a float: written as the float it is, 0.1 and not 0.10000000149
 };

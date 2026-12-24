@@ -20,9 +20,10 @@ namespace rmp::ui::detail {
 // Around a frame hook of RMP_ENTRY_POINT's -- rmp::app::detail::begin_frame()
 // and end_frame() -- so that a game with no scenes and two begin()/end() pairs
 // (a screen and its overlay()) has one UI frame and not two: the pointer
-// sampled once, released once. With RMP_GAME, rmp::app::detail::frame() marks
-// it itself, and these leave it alone. end_frame() is also where a frame the
-// game left open is reported and closed.
+// sampled once, released once. And one in the frames it draws nothing in, which
+// is when what it drew before lets go. With RMP_GAME, rmp::app::detail::frame()
+// marks it itself, and these leave it alone. end_frame() is also where a frame
+// the game left open is reported and closed.
 void runner_begin_frame();
 void runner_end_frame();
 

@@ -5,15 +5,20 @@
 
 #include "doctest.h"
 
-#include "../src/rmp/internal.h" // text_begin_frame()
+#include "../src/rmp/internal.h" // text_begin_frame(), the resources root
 #include "../src/rmp/text/text_internal.h"
 
 #include <rmp/text.h>
 
 #include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <limits>
+#include <random>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -177,6 +182,34 @@ TEST_SUITE("text: rmp::lang") {
         CHECK(rmp::lang::name("es") == "Español");
         CHECK(rmp::lang::name("ja") == "日本語");
         CHECK(rmp::lang::name("ru") == "ru"); // no row in its file
+    }
+
+    TEST_CASE("a language's name is in the tables from the first time it is asked for") {
+        // Issue #164. name() did not load them: a language menu, which asks before a
+        // word of it is translated, showed the code instead -- the first time only.
+        namespace fs = std::filesystem;
+        std::random_device rd;
+        const fs::path dir =
+            fs::temp_directory_path() / ("rmp_text_" + std::to_string(rd()));
+        fs::create_directories(dir);
+        std::ofstream(dir / "lang.tsv", std::ios::binary) << WIDE;
+        const std::string root = rmp::assets::detail::resources_root();
+        rmp::assets::detail::set_resources_root((dir.string() + "/").c_str());
+        d::reset_for_tests();
+        d::set_persist(false);
+        d::set_system_locale_for_tests("en");
+        CHECK(rmp::lang::name("es") == "Español");
+        CHECK(rmp::lang::name("ja") == "日本語");
+        CHECK(rmp::lang::name("xx") == "xx"); // none of the tables'
+        // And so is what there is to choose from.
+        d::reset_for_tests();
+        d::set_persist(false);
+        d::set_system_locale_for_tests("en");
+        CHECK(rmp::lang::available() == std::vector<std::string>{ "en", "es", "ja" });
+        d::reset_for_tests();
+        rmp::assets::detail::set_resources_root(root.c_str());
+        std::error_code ec;
+        fs::remove_all(dir, ec);
     }
 
     TEST_CASE_FIXTURE(Tables, "translate is what rmp::Text draws") {
@@ -349,6 +382,76 @@ TEST_SUITE("text: the pieces") {
         CHECK(rmp::TextArg("n", std::size_t{ 12 }).text() == "12");
         CHECK(rmp::TextArg("s", "word").text() == "word");
         CHECK_FALSE(rmp::TextArg("s", "word").numeric());
+    }
+
+    TEST_CASE("an integer is written with every digit it has") {
+        // Issue #165. It went through a double, which has 53 bits: 2^53 + 1 coins were
+        // written as 2^53 of them.
+        constexpr std::int64_t EDGE = std::int64_t{ 1 } << 53;
+        for (const std::int64_t n :
+             { std::int64_t{ 0 }, std::int64_t{ 1 }, EDGE - 1, EDGE, EDGE + 1, EDGE + 2,
+               std::int64_t{ 9007199254741001 },
+               std::numeric_limits<std::int64_t>::max() - 1,
+               std::numeric_limits<std::int64_t>::max(),
+               std::numeric_limits<std::int64_t>::min(),
+               std::numeric_limits<std::int64_t>::min() + 1 }) {
+            CAPTURE(n);
+            CHECK(rmp::TextArg("n", n).text() == std::to_string(n));
+            CHECK(rmp::TextArg("n", -(n / 2)).text() == std::to_string(-(n / 2)));
+            CHECK(rmp::TextArg("n", n).number() == static_cast<double>(n));
+            CHECK(rmp::TextArg("n", n).numeric());
+        }
+        CHECK(rmp::TextArg("n", std::numeric_limits<std::uint64_t>::max()).text() ==
+              "18446744073709551615");
+        // Every kind of integer there is, at its ends.
+        const auto ends = [](auto zero) {
+            using N = decltype(zero);
+            CHECK(rmp::TextArg("n", std::numeric_limits<N>::max()).text() ==
+                  std::to_string(std::numeric_limits<N>::max()));
+            CHECK(rmp::TextArg("n", std::numeric_limits<N>::min()).text() ==
+                  std::to_string(std::numeric_limits<N>::min()));
+        };
+        ends(static_cast<signed char>(0));
+        ends(static_cast<unsigned char>(0));
+        ends(std::int16_t{ 0 });
+        ends(std::uint16_t{ 0 });
+        ends(0);
+        ends(0U);
+        // NOLINTBEGIN(google-runtime-int): a game's own long is the case
+        ends(0L);
+        ends(0UL);
+        ends(0LL);
+        ends(0ULL);
+        // NOLINTEND(google-runtime-int)
+    }
+
+    TEST_CASE_FIXTURE(Tables, "and its plural is the one of those digits") {
+        rmp::lang::set("ru");
+        const auto of = [](auto n) {
+            return rmp::Text("{count} gem|{count} gems", { { "count", n } }).str();
+        };
+        CHECK(of(991) == "991 самоцвет");
+        CHECK(of(std::int64_t{ 9007199254740993 }) == "9007199254740993 самоцвета");
+        CHECK(of(std::int64_t{ 9007199254740995 }) == "9007199254740995 самоцветов");
+        CHECK(of(std::int64_t{ 9007199254741001 }) == "9007199254741001 самоцвет");
+        CHECK(of(std::int64_t{ -9007199254741001 }) == "-9007199254741001 самоцвет");
+        CHECK(of(std::uint64_t{ 18446744073709551601U }) ==
+              "18446744073709551601 самоцвет");
+        CHECK(of(std::uint64_t{ 18446744073709551611U }) ==
+              "18446744073709551611 самоцветов"); // eleven is many
+        // The same rule by either way in, wherever a double holds the number.
+        for (const std::string code :
+             { "en", "es", "fr", "ru", "pl", "cs", "ar", "ja", "lt", "ga", "sl", "cy" }) {
+            for (std::int64_t n = -210; n <= 210; ++n) {
+                CAPTURE(code);
+                CAPTURE(n);
+                const d::Integer exact{ .magnitude =
+                                            static_cast<std::uint64_t>(n < 0 ? -n : n),
+                                        .negative = n < 0 };
+                CHECK(d::plural_form(code, exact) ==
+                      d::plural_form(code, static_cast<double>(n), true));
+            }
+        }
     }
 
     TEST_CASE("a font per language, and down the chain") {
