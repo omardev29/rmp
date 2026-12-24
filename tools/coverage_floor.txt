@@ -23,7 +23,7 @@ src/rmp/behavior/behavior.cpp    100
 src/rmp/behavior/behaviors.cpp   93
 src/rmp/behavior/behaviors_ai.cpp 97
 src/rmp/behavior/behaviors_talk.cpp 100
-src/rmp/behavior/behaviors_world.cpp 96
+src/rmp/behavior/behaviors_world.cpp 99
 src/rmp/dialogue/dialogue.cpp    96
 src/rmp/dialogue/yarn.h          100
 src/rmp/dialogue/yarn_bytes.cpp  94
@@ -41,7 +41,7 @@ src/rmp/save/json_internal.h     100
 src/rmp/save/number_internal.h   100
 src/rmp/save/save.cpp            96
 src/rmp/save/save_internal.h     100
-src/rmp/save/value.cpp           95
+src/rmp/save/value.cpp           98
 src/rmp/scene/camera.cpp         100
 src/rmp/scene/collision.cpp      99
 src/rmp/scene/object.cpp         88
