@@ -11,7 +11,7 @@
 # runner time. Paying that on every commit means either a slow loop or (much
 # worse) people learning to ignore CI. The subset below covers the four targets
 # that catch most regressions, beside the framework's own jobs (lint, tidy,
-# examples, e2e, coverage, deep, bits32, prove, docs, rmp_new), every one side by
+# examples, e2e, coverage, deep, bits32, variants, prove, docs, rmp_new), every one side by
 # side. None takes over about seven minutes on the runner -- at c93818c
 # (runs 38140549914 and 38140551313) lint and tidy about six, deep three to
 # five -- and each job's timeout-minutes is a ceiling well above that, from 5
@@ -478,6 +478,28 @@ jobs:
       - name: rmp ci bits32
         run: ./rmp ci bits32
 
+  # Every test twice more: built as the release a player downloads
+  # is, and with every check libstdc++ has and an unsigned char.
+  variants:
+    needs: config
+    if: needs.config.outputs.framework == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.config.outputs.build_image }}
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: rmp ci variants
+        run: ./rmp ci variants
+
   # The framework proved: every claim of tests/prove/ asked of
   # ESBMC for every input there is, on 64 and on 32 bits, and each seen failing on
   # the code it is about, broken. A quarter a runner; `rmp ci prove PART` is one
@@ -776,13 +798,13 @@ jobs:
   # [targets] reports `skipped`, and demanding success would mean disabling any
   # platform silently disables releases too.
   #
-  # tidy, examples, e2e, rmp_new, coverage, deep, docs, perf, bits32 and prove are the framework's
-  # own; a game skips them. Skipped passes ONLY in a game: in the framework a skipped job is one that did
+  # tidy, examples, e2e, rmp_new, coverage, deep, docs, perf, bits32, variants and prove are the
+  # framework's own; a game skips them. Skipped passes ONLY in a game: in the framework a skipped job is one that did
   # not run, and a release it did not check.
   # ---------------------------------------------------------------------------
   release:
-    needs: [config, lint, tidy, examples, e2e, rmp_new, coverage, deep, docs, perf, bits32, prove,
-            linux, web, windows, android, apple, bsd]
+    needs: [config, lint, tidy, examples, e2e, rmp_new, coverage, deep, docs, perf, bits32, variants,
+            prove, linux, web, windows, android, apple, bsd]
     if: >
       always() &&
       github.ref_type == 'tag' &&
@@ -805,6 +827,8 @@ jobs:
        (needs.config.outputs.framework == 'false' && needs.perf.result == 'skipped')) &&
       (needs.bits32.result == 'success' ||
        (needs.config.outputs.framework == 'false' && needs.bits32.result == 'skipped')) &&
+      (needs.variants.result == 'success' ||
+       (needs.config.outputs.framework == 'false' && needs.variants.result == 'skipped')) &&
       (needs.prove.result == 'success' ||
        (needs.config.outputs.framework == 'false' && needs.prove.result == 'skipped')) &&
       needs.linux.result != 'failure'   && needs.linux.result != 'cancelled' &&

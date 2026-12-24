@@ -61,6 +61,7 @@ GATES = {
                          "in FloorTest. A clean run is a full instrumented build: the "
                          "coverage job runs it on every push",
     "bits32_check.sh": "here",
+    "variants_check.sh": "here",
     "cppcheck_check.sh": "configure_test.py::CppcheckCheckTest: a finding, a suppression "
                          "without its reason and one that matches nothing, each on a probe; "
                          "the tree needs cppcheck and the lint preset's compile database",
@@ -1045,6 +1046,58 @@ class Bits32CheckTest(StubbedBuildTest):
         code, out = self.bits32(self.GOOD, status=1)
         self.assertEqual(code, 1, out)
         self.assertIn("(exit 1)", out)
+
+
+class VariantsCheckTest(StubbedBuildTest):
+    """variants_check.sh's verdict on what each build says and each program does."""
+
+    SCRIPT = "variants_check.sh"
+    GOOD = "doctest-pass ui-pass"
+    HARDENED = "-- === RELEASE HARDENING: stack-protector-strong ==="
+
+    def variants(self, game, *names, status=0, release=HARDENED, **env):
+        # The release's own script, whose toolchain is not this test's to have.
+        build = self.tree.root / "tools" / "linux_build.sh"
+        build.write_text(f"#!/bin/sh\necho '{release}'\n"
+                         'mkdir -p "$1"; for t in $RMP_BUILD_TARGETS; do\n'
+                         'cmake --build "$1" --target "$t"; done\n')
+        return self.check(*names, env={**self.stubbed(game, status), **env})
+
+    def test_the_tree_as_it_is_passes(self):
+        code, out = self.variants(self.GOOD)
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS: every test is clean built as: release strict", out)
+        for name in ("release", "strict"):
+            for program in ("unit_test", "property_test", "game_test", "ui_layout_test"):
+                self.assertIn(f"  ok    {name}, {program}: ", out)
+
+    def test_one_of_them_by_its_name_and_no_other_name(self):
+        code, out = self.variants(self.GOOD, "strict")
+        self.assertEqual((code, "release" in out), (0, False), out)
+        code, out = self.variants(self.GOOD, "stricter")
+        self.assertEqual(code, 2, out)
+
+    def test_planted_a_release_nobody_hardened(self):
+        code, out = self.variants(self.GOOD, release="-- built")
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL: the release tests are not built as a release is", out)
+
+    def test_planted_tests_that_exit_0_and_never_said_success(self):
+        code, out = self.variants("ui-pass")
+        self.assertEqual(code, 1, out)
+        for name in ("release", "strict"):
+            for program in ("unit_test", "property_test", "game_test"):
+                self.assertIn(f"FAIL: {program} is not clean, built {name} (exit 0)", out)
+
+    def test_planted_a_layout_test_that_says_nothing(self):
+        code, out = self.variants("doctest-pass", "strict")
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL: ui_layout_test is not clean, built strict (exit 0)", out)
+
+    def test_planted_a_program_that_ends_badly(self):
+        code, out = self.variants(self.GOOD, "strict", status=134)
+        self.assertEqual(code, 1, out)
+        self.assertIn("(exit 134)", out)
 
 
 # ---------------------------------------------------------------------------

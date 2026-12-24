@@ -520,7 +520,7 @@ TEST_SUITE("property: input") {
                     if (first) before = now;
                     first = false;
                     // A layer the input cannot reach hears nothing by name.
-                    const bool reachable = *rc::gen::element(true, true, true, false);
+                    const bool reachable = *rc::gen::inRange(0, 4) > 0;
                     rmp::input::detail::set_layer_input(reachable);
                     const bool was = held(before);
                     const bool is = held(now);
