@@ -114,10 +114,10 @@ Bytes with_fixed_crc(Bytes file) {
     std::string covered = header.substr(0, space) + "\n";
     covered.append(file.begin() + static_cast<std::ptrdiff_t>(newline) + 1, file.end());
     std::array<char, 9> crc{};
-    std::snprintf(
-        crc.data(), crc.size(), "%08x",
-        static_cast<unsigned>(rmp::save::detail::crc32(
-            reinterpret_cast<const unsigned char *>(covered.data()), covered.size())));
+    std::snprintf(crc.data(), crc.size(), "%08x",
+                  static_cast<unsigned>(rmp::save::detail::crc32(
+                      { reinterpret_cast<const unsigned char *>(covered.data()),
+                        covered.size() })));
     std::memcpy(file.data() + space + 1, crc.data(), 8);
     return file;
 }

@@ -30,7 +30,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
@@ -42,6 +41,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <span>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -49,6 +49,7 @@
 #if defined(_WIN32)
 #include <io.h> // _commit, _fileno
 #else
+#include <fcntl.h> // open, for the folder
 #include <unistd.h> // fsync, fileno
 #endif
 
@@ -92,6 +93,7 @@ constexpr std::array<std::uint32_t, 256> CRC_TABLE = make_crc_table();
 using rmp::detail::CNumbers;
 using rmp::detail::Json;
 using rmp::detail::JsonText;
+using rmp::detail::whole_number;
 
 // A number as text that reads back as exactly the same double: 15 significant
 // digits when they do, else 16, else 17, which always do. Not cJSON's printer:
@@ -270,7 +272,7 @@ std::array<std::uint8_t, NONCE> make_nonce() {
         std::random_device device;
         for (std::size_t i = 0; i < NONCE; i += 4) {
             const std::uint32_t r = device();
-            std::memcpy(nonce.data() + i, &r, 4);
+            std::memcpy(std::span(nonce).subspan(i, 4).data(), &r, 4);
         }
     } catch (...) {
         const auto t = static_cast<std::uint64_t>(
@@ -285,31 +287,19 @@ std::array<std::uint8_t, NONCE> make_nonce() {
     return nonce;
 }
 
-// A field of the header as a number: digits only, all of them used, and in
-// range for T. from_chars and not sscanf: sscanf takes "+1", " 1" and "1x",
-// and says nothing when the number does not fit.
-template <class T> bool whole_number(std::string_view text, int base, T *out) {
-    if (text.empty()) return false;
-    const std::from_chars_result r =
-        std::from_chars(text.data(), text.data() + text.size(), *out, base);
-    return r.ec == std::errc() && r.ptr == text.data() + text.size();
-}
-
 std::string header_prefix(int version, bool sealed, std::size_t payload) {
     return std::string(MAGIC) + " " + std::to_string(FORMAT) + " " +
         std::to_string(version) + " " + (sealed ? "sealed" : "plain") + " " +
         std::to_string(payload);
 }
 
-std::uint32_t crc_of(const std::string &prefix, const unsigned char *payload,
-                     std::size_t size) {
+std::uint32_t crc_of(const std::string &prefix, std::span<const std::uint8_t> payload) {
     // The CRC covers "prefix\n" and the payload, as one run of bytes.
     const std::string head = prefix + "\n";
     std::uint32_t c = 0xFFFFFFFFU;
     for (const char ch : head)
         c = CRC_TABLE[(c ^ static_cast<unsigned char>(ch)) & 0xFFU] ^ (c >> 8U);
-    for (std::size_t i = 0; i < size; ++i)
-        c = CRC_TABLE[(c ^ payload[i]) & 0xFFU] ^ (c >> 8U);
+    for (const std::uint8_t byte : payload) c = CRC_TABLE[(c ^ byte) & 0xFFU] ^ (c >> 8U);
     return c ^ 0xFFFFFFFFU;
 }
 
@@ -321,10 +311,9 @@ std::uint32_t crc_of(const std::string &prefix, const unsigned char *payload,
 
 namespace detail {
 
-std::uint32_t crc32(const unsigned char *data, std::size_t size) {
+std::uint32_t crc32(std::span<const unsigned char> data) {
     std::uint32_t c = 0xFFFFFFFFU;
-    for (std::size_t i = 0; i < size; ++i)
-        c = CRC_TABLE[(c ^ data[i]) & 0xFFU] ^ (c >> 8U);
+    for (const unsigned char byte : data) c = CRC_TABLE[(c ^ byte) & 0xFFU] ^ (c >> 8U);
     return c ^ 0xFFFFFFFFU;
 }
 
@@ -362,8 +351,9 @@ bool encode(const Value &value, int version, bool sealed, Bytes *out) {
         const std::array<std::uint8_t, NONCE> nonce = make_nonce();
         std::memcpy(payload.data(), nonce.data(), NONCE);
         const std::string prefix = header_prefix(version, true, payload.size());
+        const std::span<std::uint8_t> all(payload);
         crypto_aead_lock(
-            payload.data() + NONCE + TAG, payload.data() + NONCE, seal_key().data(),
+            all.subspan(NONCE + TAG).data(), all.subspan(NONCE).data(), seal_key().data(),
             nonce.data(), reinterpret_cast<const std::uint8_t *>(prefix.data()),
             prefix.size(), reinterpret_cast<const std::uint8_t *>(json.data()),
             json.size());
@@ -374,9 +364,10 @@ bool encode(const Value &value, int version, bool sealed, Bytes *out) {
     const std::string prefix = header_prefix(version, sealed, payload.size());
     std::array<char, 16> crc{};
     std::snprintf(crc.data(), crc.size(), " %08x\n",
-                  static_cast<unsigned>(crc_of(prefix, payload.data(), payload.size())));
+                  static_cast<unsigned>(crc_of(prefix, payload)));
     out->assign(prefix.begin(), prefix.end());
-    out->insert(out->end(), crc.data(), crc.data() + std::strlen(crc.data()));
+    const std::string_view crc_field = crc.data();
+    out->insert(out->end(), crc_field.begin(), crc_field.end());
     out->insert(out->end(), payload.begin(), payload.end());
     return true;
 }
@@ -403,16 +394,16 @@ Status decode(const Bytes &file, Value *out, bool sealed_only) {
     std::vector<std::string_view> field;
     for (std::size_t at = 0; at <= header.size();) {
         const std::size_t space = std::min(header.find(' ', at), header.size());
-        field.emplace_back(header.data() + at, space - at);
+        field.push_back(std::string_view(header).substr(at, space - at));
         at = space + 1;
     }
     int format = 0;
     int version = 0;
     std::size_t declared = 0;
     std::uint32_t crc = 0;
-    if (field.size() != 6 || field[0] != MAGIC || !whole_number(field[1], 10, &format) ||
-        !whole_number(field[2], 10, &version) || !whole_number(field[4], 10, &declared) ||
-        field[5].size() != 8 || !whole_number(field[5], 16, &crc)) {
+    if (field.size() != 6 || field[0] != MAGIC || !whole_number(field[1], 10, format) ||
+        !whole_number(field[2], 10, version) || !whole_number(field[4], 10, declared) ||
+        field[5].size() != 8 || !whole_number(field[5], 16, crc)) {
         return Status::UNREADABLE;
     }
     const std::string_view kind = field[3];
@@ -436,24 +427,25 @@ Status decode(const Bytes &file, Value *out, bool sealed_only) {
     if (have < declared) return Status::TRUNCATED;
     if (have > declared) return Status::MODIFIED; // something was appended
 
-    const unsigned char *payload = file.data() + newline + 1;
+    const std::span<const std::uint8_t> payload = std::span(file).subspan(newline + 1);
     const std::string prefix = header_prefix(version, sealed, have);
-    if (crc_of(prefix, payload, have) != crc) return Status::MODIFIED;
+    if (crc_of(prefix, payload) != crc) return Status::MODIFIED;
 
     std::string json;
     if (sealed) {
         if (have < NONCE + TAG) return Status::MODIFIED;
         json.resize(have - NONCE - TAG);
-        if (crypto_aead_unlock(reinterpret_cast<std::uint8_t *>(json.data()),
-                               payload + NONCE, seal_key().data(), payload,
-                               reinterpret_cast<const std::uint8_t *>(prefix.data()),
-                               prefix.size(), payload + NONCE + TAG, json.size()) != 0) {
+        if (crypto_aead_unlock(
+                reinterpret_cast<std::uint8_t *>(json.data()),
+                payload.subspan(NONCE).data(), seal_key().data(), payload.data(),
+                reinterpret_cast<const std::uint8_t *>(prefix.data()), prefix.size(),
+                payload.subspan(NONCE + TAG).data(), json.size()) != 0) {
             // The CRC matched and the seal did not: somebody recomputed the
             // CRC, or the game was renamed and the key moved with it.
             return Status::MODIFIED;
         }
     } else {
-        json.assign(reinterpret_cast<const char *>(payload), have);
+        json.assign(rmp::detail::chars_of(payload));
     }
 
     Value parsed;
@@ -790,6 +782,19 @@ bool read_file(const fs::path &path, detail::Bytes *out) {
     return std::fread(out->data(), 1, out->size(), f.get()) == out->size();
 }
 
+// The rename onto the disk as well: it is the folder that has a file's name, and
+// until the folder is written a power cut can bring the old save back after
+// write() said yes. The save is whole either way, so a file system that takes
+// no fsync of a folder is not a write that failed. Windows has no such call.
+void sync_folder([[maybe_unused]] const fs::path &folder) {
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    const int handle = open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (handle < 0) return;
+    (void)fsync(handle);
+    close(handle);
+#endif
+}
+
 // The bytes into `path`, all or nothing: a temporary next to it, flushed to
 // the disk, then renamed over it. rename() replaces atomically on POSIX, and
 // std::filesystem::rename does on Windows too (MoveFileExW with
@@ -823,6 +828,7 @@ bool write_atomically(const fs::path &path, const detail::Bytes &bytes) {
         fs::remove(temp, ec);
         return false;
     }
+    sync_folder(path.parent_path());
     return true;
 }
 
