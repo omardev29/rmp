@@ -13,38 +13,27 @@ from __future__ import annotations
 import pathlib
 
 
-def blank(text: str, comments: bool = True, strings: bool = True) -> str:
-    """The text with comments (when `comments`) and string and character
-    literals (when `strings`) turned into spaces, newlines kept, so every
-    offset and line number still holds.
+def pieces(text: str):
+    """(kind, start, end) of every "comment" and every "literal" -- a string or a
+    character -- of the text, in order.
 
     A scanner and not a regex, because the cases interleave: a `//` inside a
     string is not a comment, a quote inside a comment is not a string, a raw
     string R"x( ... )x" may hold both, and `1'000` is a digit separator rather
-    than the start of a character literal. What is not blanked is still
-    scanned, so a kept comment still hides the quotes inside it."""
-    out = list(text)
+    than the start of a character literal."""
     n = len(text)
     i = 0
-
-    def wipe(a, b, really):
-        if not really:
-            return
-        for k in range(a, b):
-            if out[k] != "\n":
-                out[k] = " "
-
     while i < n:
         c = text[i]
         if c == "/" and i + 1 < n and text[i + 1] == "/":
             j = text.find("\n", i)
             j = n if j < 0 else j
-            wipe(i, j, comments)
+            yield "comment", i, j
             i = j
         elif c == "/" and i + 1 < n and text[i + 1] == "*":
             j = text.find("*/", i + 2)
             j = n if j < 0 else j + 2
-            wipe(i, j, comments)
+            yield "comment", i, j
             i = j
         elif c == '"':
             # A raw string: R"delim( ... )delim", with an optional prefix.
@@ -54,18 +43,19 @@ def blank(text: str, comments: bool = True, strings: bool = True) -> str:
                 delim = text[i + 1:paren]
                 end = text.find(")" + delim + '"', paren)
                 j = n if end < 0 else end + len(delim) + 2
-                wipe(i, j, strings)
+                yield "literal", i, j
                 i = j
                 continue
             j = i + 1
             while j < n and text[j] != '"' and text[j] != "\n":
                 j += 2 if text[j] == "\\" else 1
-            wipe(i, min(j + 1, n), strings)
+            yield "literal", i, min(j + 1, n)
             i = j + 1
         elif c == "'":
-            # A digit separator when the token before it is a number.
+            # A digit separator when the token before it is a number, which may have
+            # others in it already: the second of 0xF'F'F is no character's quote.
             k = i - 1
-            while k >= 0 and (text[k].isalnum() or text[k] in "_."):
+            while k >= 0 and (text[k].isalnum() or text[k] in "_.'"):
                 k -= 1
             token = text[k + 1:i]
             if token[:1].isdigit():
@@ -74,10 +64,23 @@ def blank(text: str, comments: bool = True, strings: bool = True) -> str:
             j = i + 1
             while j < n and text[j] != "'" and text[j] != "\n":
                 j += 2 if text[j] == "\\" else 1
-            wipe(i, min(j + 1, n), strings)
+            yield "literal", i, min(j + 1, n)
             i = j + 1
         else:
             i += 1
+
+
+def blank(text: str, comments: bool = True, strings: bool = True) -> str:
+    """The text with comments (when `comments`) and string and character
+    literals (when `strings`) turned into spaces, newlines kept, so every
+    offset and line number still holds. What is not blanked is still scanned
+    (pieces()), so a kept comment still hides the quotes inside it."""
+    out = list(text)
+    for kind, start, end in pieces(text):
+        if comments if kind == "comment" else strings:
+            for k in range(start, end):
+                if out[k] != "\n":
+                    out[k] = " "
     return "".join(out)
 
 

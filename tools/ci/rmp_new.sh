@@ -114,6 +114,29 @@ mv "$SCRATCH/ci_game_tests" tests/game
 echo "PASS: a game's tests run when it has them, and nothing asks when it has none"
 
 # ---------------------------------------------------------------------------
+# The same game with no comment in it: rmp strip takes them out of the
+# framework's part, the .toml and the game's own code, and it configures, builds,
+# draws its frame and passes its tests. Then every file is as it was, which git
+# says and nothing of rmp's does.
+ci_stage "rmp strip, in the game"
+BEFORE=$(git status --porcelain)
+./rmp strip all src tests/game save
+for f in src/rmp/app/app.cpp include/rmp/scene.h rmp.toml; do
+  [ -f "thirdparty/rmp/comments/$f.txt" ] || ci_fail "rmp strip all save kept no copy of $f"
+done
+./rmp test config
+OUT=$(./rmp test render 2>&1) || {
+  printf '%s\n' "$OUT"; ci_fail "rmp test render, in the game without comments"; }
+OUT=$(./rmp test unit 2>&1) || {
+  printf '%s\n' "$OUT"; ci_fail "rmp test unit, in the game without comments"; }
+grep -Eq "$RAN" <<< "$OUT" || {
+  printf '%s\n' "$OUT"; ci_fail "rmp test unit ran no test of the game without comments"; }
+./rmp strip all src tests/game back
+[ "$(git status --porcelain)" = "$BEFORE" ] || {
+  git status --porcelain; ci_fail "rmp strip back left the game another one"; }
+echo "PASS: a game without comments is the same game, and they come back"
+
+# ---------------------------------------------------------------------------
 # The game's code read for mistakes, as its own CI asks: what rmp new writes
 # has none, by either tool, and one planted in it is found by both -- where a
 # mistake in the framework's part of the game is nobody's here.

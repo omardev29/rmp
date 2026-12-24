@@ -34,6 +34,15 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
   where it ran -- the laptop or the pinned image -- what was seen red first, and
   what is not verified. A pull request is ready when its required checks are
   green, not before.
+- **What a change costs is part of the change.** Whoever touches what runs in a
+  frame -- `src/rmp`, `include/rmp`, our copy of raylib -- minds its cost while
+  writing it, and **reads the benchmarks of CI's `perf` job on every such pull
+  request**: each case against its line of `tools/perf_budget.txt`, and not only
+  that the job is green, because a few percent pass in silence. What moved is in
+  the pull request, with why. The cases time a whole frame, its drawing
+  included, so what a pass costs on its own shows there much smaller than it is.
+  **Nothing is given up for speed**: no feature, no behaviour a game sees, no
+  fix. Right comes first, and then as cheap as right can be.
 - **What needs the repository's owner -- "the owner", in this file -- and nobody
   else** (`../next_architecture/08-plan.md` §1.4 says how it falls on the plan's
   cards):
@@ -1423,6 +1432,32 @@ one back.
     first one and fails; with no ESBMC it fails and says where there is one. A
     game's CI, which has it in the image, proves what there is and says when
     there is nothing.
+- **`rmp strip` takes the comments out of somebody's sight, and never out of the
+  framework.** They are what an agent that has not read all of this needs to
+  change it safely, and what a person who has reads around. So a person looks
+  at the same code without them: `rmp strip PATH` prints a file, each line with
+  its real number and a dot where a comment was, a folder is a read-only copy in
+  `build/strip/`, `toml` is `rmp.toml`, `all` is `src/rmp`, `include/rmp` and
+  the `.toml`, and `rmp strip diff [PR]` is a branch or a pull request. What
+  says CRITICAL or WARNING is still there (`tools/strip.py`,
+  `tests/strip_test.py`).
+  - **In a game, `save` takes them out of the files, and `back` puts them back.**
+    Each file is kept whole in `thirdparty/rmp/comments/<path>.txt`, so it comes
+    back byte for byte; one edited in between keeps the edit and every comment,
+    and the lines where the code is another now are said. What a tool reads
+    (`NOLINT`, `clang-format off`, a fall through), a licence and what a proof is
+    about stay in the file, and so do the comments the game wrote in its
+    `rmp.toml`: the framework's are the ones of `thirdparty/rmp/rmp.toml.txt`,
+    which every game carries as shipped. A file whose code would not be the same
+    is left alone.
+  - **Those copies are how `rmp update` knows.** It takes the comments out of
+    both versions of the framework before it compares them, so three texts
+    without comments merge: over a stripped game, the update that brought the
+    fixes of #168 had 96 conflicts in 25 of the 29 files it changes, and has
+    none this way. The new copies come with it.
+  - **In the framework `save` and `back` are refused**, by `tools/strip.py`
+    itself, and `tools/repo_check.sh` fails a tracked file with its mark or one
+    of its copies.
 - **What gives back a view says whose it is.** A function
   that returns a `std::string_view`, a `std::span`, a reference, a pointer or a
   `Ref` into an argument of its or into its own object carries

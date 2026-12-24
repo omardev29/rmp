@@ -257,6 +257,21 @@ class RepoCheckTest(GateTest):
         self.tree.commit()
         self.assert_red("tracked AND matched by .gitignore", "notes.tmp")
 
+    def test_planted_a_file_rmp_strip_took_the_comments_from(self):
+        mark = "rmp strip: its comments are in thirdparty/rmp/comments/\n"
+        self.tree.plant("src/rmp/app/bare.cpp", f"// {mark}int a;\n")
+        self.tree.plant("rmp.toml", f"# {mark}[project]\n")
+        self.tree.plant("thirdparty/rmp/comments/src/x.cpp.txt", "x\n")
+        # Whoever says it, and is not one, is let by.
+        self.tree.plant("tools/strip.py", f'MARK = "{mark[:-1]}"\n')
+        self.tree.plant("src/said.cpp", f'auto said = "// {mark[:-1]}";\n')
+        self.tree.commit()
+        said = self.assert_red("files of the framework without their comments",
+                               "    src/rmp/app/bare.cpp\n", "    rmp.toml\n",
+                               "    thirdparty/rmp/comments/src/x.cpp.txt\n")
+        self.assertNotIn("strip.py", said)
+        self.assertNotIn("said.cpp", said)
+
 
 # ---------------------------------------------------------------------------
 # The text gates: what clang-tidy cannot see, over every #if branch

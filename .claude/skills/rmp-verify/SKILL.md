@@ -166,6 +166,14 @@ of the `.toml` is labelled `api-change` and waits for the owner's
 `api-approved`.
 `deep.yml` runs the long half every night and every Sunday.
 
+**The `perf` job is read, not only waited for**, on every pull request that
+touches `src/rmp`, `include/rmp` or our raylib: eight groups, a `PERF_LINE` per
+case, to be put beside its line of `tools/perf_budget.txt`. Under 1.5 % it says
+nothing and under 10 % it only warns, so a green job can be dearer. A case is a
+whole frame with its drawing: time a pass alone (`tests/perf/`, callgrind) when
+that is what changed. What moved goes in the pull request, with why; no feature
+and no fix is given up for it.
+
 One fast lane per two stages; when it is red, the fix goes through a **debug
 lane** limited to the platforms involved -- Linux, Windows and macOS by
 default, Android or iOS only when the bug is there -- and the full matrix runs

@@ -1,4 +1,6 @@
 thirdparty/** linguist-vendored=true
+# What `rmp strip save` keeps of a game's files: a review has no use for it.
+thirdparty/rmp/comments/** linguist-generated=true
 * text=auto eol=native
 *.bat text eol=crlf
 *.cmd text eol=crlf

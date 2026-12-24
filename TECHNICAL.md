@@ -185,6 +185,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── lint.sh               # clang-tidy over src/, tests/ and examples/ (rmp lint, and CI)
 │   ├── analyze.py            # clang-tidy over a game's own code (rmp analyze, and a game's CI)
 │   ├── game.clang-tidy       # what it asks: a game's .clang-tidy, which rmp new puts at its top
+│   ├── strip.py              # rmp strip: code and the .toml without their comments, shown, saved in a game, and back
 │   ├── prove.py              # the proofs of tests/prove/, with ESBMC: the framework's (rmp test prove), a game's (rmp analyze esbmc)
 │   ├── prove_lib/            # what a proof is written with (prove.h, raylib_rules.h) and the C++ library it runs on (std/)
 │   ├── examples_build.sh     # builds and boots every example headless, with a screenshot each, and plays tests/e2e/
@@ -253,6 +254,12 @@ only find a Python 3.11+ and hand it the arguments. In the framework it also has
 commands (`rmp lint`, `rmp example`) and every gate as a stage of `rmp test`; a game has
 `rmp analyze`, which reads its author's code and nothing of the framework's, and `rmp analyze esbmc`,
 which proves what the author claims of it.
+
+`rmp strip` is for whoever knows the code and wants to see it without its comments: a file, a
+folder, the `.toml`, or `rmp strip diff 168`, a pull request. It writes in no file. In a game
+`rmp strip all save` takes them out for good, and `rmp strip all back` puts them back: each file
+is kept whole in `thirdparty/rmp/comments/`, which is also what tells `rmp update` to compare
+without them.
 
 ---
 

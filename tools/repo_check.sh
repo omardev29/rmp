@@ -81,4 +81,21 @@ if [ -n "$IGNORED_BUT_TRACKED" ]; then
   exit 1
 fi
 
+# The third: a file of the framework without its comments. They are what every
+# game and every agent starts from, so `rmp strip save` is refused here
+# (tools/strip.py), and this is for the day a file gets in some other way -- one
+# copied from a game, or the refusal gone. In a game, whose tree this is not read
+# in, both are what `rmp strip` leaves.
+MARK='rmp strip: its comments are in thirdparty/rmp/comments/'
+STRIPPED=$(git ls-files -z -- thirdparty/rmp/comments | tr '\0' '\n'
+           git grep -l -E "^(//|#) $MARK" -- '*.c' '*.cc' '*.cpp' '*.cxx' '*.h' '*.hh' '*.hpp' \
+             '*.hxx' '*.inl' '*.ipp' '*.toml' || true)
+if [ -n "$STRIPPED" ]; then
+  echo "FAIL: files of the framework without their comments, or the copies"
+  echo "      \`rmp strip save\` keeps of them. That is a game's to do; put them"
+  echo "      back as they are in git: git checkout -- FILE"
+  awk '{ print "    " $0 }' <<< "$STRIPPED"
+  exit 1
+fi
+
 echo "  ok    the index holds no build output ($(printf '%s\n' "$INDEX" | grep -c .) files tracked)"

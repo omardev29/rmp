@@ -280,8 +280,10 @@ class Machine:
         self.calls.append((argv, code, out))
         self.envs.append(dict(kwargs.get("env") or {}))
         captured = kwargs.get("capture_output") or kwargs.get("stdout") == subprocess.PIPE
-        return subprocess.CompletedProcess(argv, code, out if captured else None,
-                                           "" if captured else None)
+        said, erred = (out, "") if kwargs.get("text") or kwargs.get("encoding") \
+            else (out.encode(), b"")
+        return subprocess.CompletedProcess(argv, code, said if captured else None,
+                                           erred if captured else None)
 
 
 def terminal():
@@ -865,8 +867,9 @@ class ManifestCopyTest(unittest.TestCase):
             copied = sorted(p.relative_to(target).as_posix() for p in target.rglob("*")
                             if p.is_file())
             # What rmp new writes itself is not copied: the README, the record
-            # of the commit the game was made from, and the submodule.
-            written = {"README.md", rmp.MADE_FROM, rmp.GITLINKS[0]}
+            # of the commit the game was made from, the .toml as it ships, and
+            # the submodule.
+            written = {"README.md", rmp.MADE_FROM, rmp.SHIPPED_TOML, rmp.GITLINKS[0]}
             want = sorted(set(rmp.new_game_paths(entries)) - written)
             self.assertEqual(copied, want)
             for path, mode in files:

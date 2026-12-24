@@ -3,7 +3,11 @@
 # 12 min 44 s with 3 children -- after its Lines and tree() got properties of
 # their own (WP0's pilot, without them: 196 detected, 41 with no test at all,
 # 68.29%, floor 65).
+# On 2026-12-24 its scanner became pieces(), which rmp strip reads every file
+# through, and with nothing that asked pieces() itself it was 75.37%: with its
+# own cases, 272 mutants, 260 detected = 95.59%, 7 min with 4 children. What is
+# left changes no answer (an offset that is never 0 compared with 0).
 kind     py
 sources  tools/cpp_text.py
 tests    tests/cpp_text_property_test.py
-floor    80
+floor    95
