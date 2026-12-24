@@ -1540,9 +1540,18 @@ one back.
   raylib level first they are a line of `TraceLog()`. Not `std::format` itself:
   NetBSD's GCC 10.5 has none, nor macOS before 13.3 or iOS before 16.3, and its
   numbers bring 126 KB of tables. A wrong format does not compile, with the
-  reason in the error; nothing throws; a game that prints nothing carries none
-  of it. The tests and a property compare it with the real `std::format`, so a
-  difference is a bug of ours or one of theirs, written in the test.
+  reason in the error; nothing throws. The tests and a property compare it with
+  the real `std::format`, so a difference is a bug of ours or one of theirs,
+  written in the test.
+  - **It is the game's, and the framework never includes it.** Nothing of ours
+    but `src/rmp/utils/` includes `rmp/utils.h`, no other header of
+    `include/rmp/` among them: what the framework has to say, it says with
+    `TraceLog()` itself, or `RMP_REPORT_ONCE`. One `println()` in the core and
+    every game would carry the formatter.
+  - **A game that does not print pays nothing**: the demo game's release with
+    the header included and unused is the same file, byte for byte. Its first
+    `println()` brings 18 KB (8 KB packed), whatever it prints, and every kind
+    of argument at once 29 KB (11 KB packed), measured on linux-x64-glibc.
 - **The framework is proved where it can be.** `rmp test prove`
   (`tools/prove.py`, a CI job in four parts) hands ESBMC the framework's own functions, on 64
   and on 32 bits: the claims of `tests/prove/*.cpp`, for every input there is, and
