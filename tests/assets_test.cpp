@@ -54,9 +54,11 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <system_error>
 #include <type_traits>
@@ -1191,6 +1193,62 @@ TEST_SUITE("resources: table") {
         CHECK(rmp::detail::adopt_owned(ResourceKind::IMAGE, nullptr) == nullptr);
         CHECK(rmp::detail::adopt_named_owned(ResourceKind::IMAGE, "n.png", 0, nullptr) ==
               nullptr);
+        CHECK(rmp::detail::live_count() == 0);
+    }
+
+    TEST_CASE("no two payloads have had one serial, in one slot or in two") {
+        // A sprite knows the sheet it plays by this number (issue #153): a slot is
+        // handed out again, so its address, and its name too, may be the next one's.
+        using rmp::detail::ResourceKind;
+        rmp::detail::release_all();
+        const ::Image zeroed{};
+        std::set<std::uint64_t> seen{ 0 }; // which is none
+        for (int i = 0; i < 4; ++i) {
+            CAPTURE(i);
+            rmp::detail::Slot &slot =
+                *rmp::detail::adopt_named(ResourceKind::IMAGE, "again.png", 0, zeroed);
+            const rmp::Image held{ &slot };
+            CHECK(seen.insert(rmp::detail::slot_serial(slot)).second);
+            CHECK(rmp::detail::replace_payload(slot, std::make_shared<::Image>(zeroed)));
+            CHECK(seen.insert(rmp::detail::slot_serial(slot)).second);
+        }
+        CHECK(rmp::detail::live_count() == 0);
+    }
+
+    TEST_CASE(
+        "a sheet's tags are found by name, and then those of the one in its place") {
+        using rmp::detail::ResourceKind;
+        rmp::detail::release_all();
+        const auto with_tags = [](std::initializer_list<std::string> names) {
+            rmp::SheetData data;
+            for (const std::string &name : names) data.tags.push_back({ .name = name });
+            return data;
+        };
+        {
+            rmp::detail::Slot &slot = *rmp::detail::adopt(
+                ResourceKind::SHEET, with_tags({ "idle", "run", "idle", "jump" }));
+            const rmp::SpriteSheet held{ &slot };
+            CHECK(rmp::detail::sheet_tag_index(slot, "idle") ==
+                  0); // the first of the two
+            CHECK(rmp::detail::sheet_tag_index(slot, "run") == 1);
+            CHECK(rmp::detail::sheet_tag_index(slot, "jump") == 3);
+            CHECK(rmp::detail::sheet_tag_index(slot, "swim") == -1);
+            CHECK(rmp::detail::sheet_tag_index(slot, "") == -1);
+            CHECK(rmp::detail::replace_payload(
+                slot,
+                std::make_shared<rmp::SheetData>(with_tags({ "swim", "", "run" }))));
+            CHECK(rmp::detail::sheet_tag_index(slot, "swim") == 0);
+            CHECK(rmp::detail::sheet_tag_index(slot, "run") == 2);
+            CHECK(rmp::detail::sheet_tag_index(slot, "jump") == -1); // the old sheet's
+            // No name asks for nothing, and a tag that has none is not found by it.
+            CHECK(rmp::detail::sheet_tag_index(slot, "") == -1);
+        }
+        {
+            // What is not a sheet has none, whatever is asked of it.
+            rmp::detail::Slot &slot = *rmp::detail::adopt(ResourceKind::IMAGE, ::Image{});
+            const rmp::Image held{ &slot };
+            CHECK(rmp::detail::sheet_tag_index(slot, "idle") == -1);
+        }
         CHECK(rmp::detail::live_count() == 0);
     }
 

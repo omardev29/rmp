@@ -1696,6 +1696,35 @@ TEST_SUITE("save: files") {
         CHECK(v == Value(3));
     }
 
+    TEST_CASE_FIXTURE(Fixture, "a save that could not be read back is not written") {
+        // Issue #152. write() put any size on the disk, and read() opens 64 MB: the
+        // save that was there was gone, and the one instead of it was nobody's to
+        // open. Exactly as much as read() opens is a save like any other.
+        const std::size_t most = std::size_t{ 64 } * 1024 * 1024;
+        const std::string header = "rmp-save 1 1 plain 67108827 00000000\n";
+        const std::size_t text = most - header.size() - 2; // and its two quotes
+        REQUIRE(rmp::save::write("slot", Value(std::string(text, 'a')),
+                                 { .encrypted = false }));
+        CHECK(fs::file_size(dir.path / "slot.save") == most);
+        heard.lines.clear();
+        SetTraceLogCallback(hear);
+        CHECK_FALSE(rmp::save::write("slot", Value(std::string(text + 1, 'b')),
+                                     { .encrypted = false }));
+        SetTraceLogCallback(nullptr);
+        CHECK(heard_lines_with("\"slot\" was not saved") == 1);
+        CHECK(rmp::detail::report_count() == 1); // the game's to mend
+        CHECK(fs::file_size(dir.path / "slot.save") == most);
+        // Nothing is left beside it, either.
+        CHECK(std::distance(fs::directory_iterator(dir.path), fs::directory_iterator{}) ==
+              1);
+        Value back;
+        const auto result = rmp::save::read("slot", back, { .sealed_only = false });
+        CHECK(result.status == Status::OK);
+        const std::string_view kept = back.as_string();
+        CHECK(kept.size() == text);
+        CHECK(kept.back() == 'a');
+    }
+
     TEST_CASE_FIXTURE(
         Fixture, "a folder that cannot be written: write says false, nothing crashes") {
         // Under a regular FILE, so creating the folder fails even for root --

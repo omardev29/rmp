@@ -47,6 +47,7 @@
 #include <raylib.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -75,6 +76,7 @@ struct SlotData {
     std::shared_ptr<void> payload;
     int watch = -1; // its file in watch.cpp, -1 for none (see changed())
     unsigned seen = 0; // the generation of that file the payload is
+    std::uint64_t serial = 0; // which payload it is (slot_serial())
 };
 
 // unique_ptr so a slot's address is stable while the vector grows: a handle
@@ -185,6 +187,11 @@ SlotData *find_named(ResourceKind kind, std::string_view name, int font_size) {
     return found;
 }
 
+// How many payloads there have been.
+struct {
+    std::uint64_t adopted = 0;
+} payloads;
+
 std::size_t free_slot() {
     for (std::size_t i = 0; i < table().slots.size(); ++i) {
         if (table().slots[i]->refs == 0 && !table().slots[i]->stale) return i;
@@ -223,6 +230,7 @@ Slot *adopt_owned(ResourceKind kind, std::shared_ptr<void> payload) {
     slot->kind = kind;
     slot->refs = 1;
     slot->payload = std::move(payload);
+    slot->serial = ++payloads.adopted;
     index_tags(*slot);
     return reinterpret_cast<Slot *>(slot);
 }
@@ -292,6 +300,10 @@ int sheet_tag_index(const Slot &slot, std::string_view name) {
     return found == data.tags->end() ? -1 : found->second;
 }
 
+std::uint64_t slot_serial(const Slot &slot) {
+    return table_destroyed ? 0 : reinterpret_cast<const SlotData &>(slot).serial;
+}
+
 bool replace_payload(Slot &slot, std::shared_ptr<void> payload) {
     if (table_destroyed) return false;
     auto &data = reinterpret_cast<SlotData &>(slot);
@@ -302,6 +314,7 @@ bool replace_payload(Slot &slot, std::shared_ptr<void> payload) {
     unload_payload(data);
     data.tags.reset();
     data.payload = std::move(payload);
+    data.serial = ++payloads.adopted;
     index_tags(data);
     if (data.watch >= 0) data.seen = rmp::assets::detail::watch_generation(data.watch);
     return true;
