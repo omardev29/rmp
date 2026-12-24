@@ -1849,6 +1849,41 @@ TEST_CASE_FIXTURE(Fixture,
     }
 }
 
+TEST_CASE_FIXTURE(
+    Fixture, "a fast one meets a slow one where it was, and not only where it ends") {
+    // Issue #173. A slow one was looked for in the place it ended alone, and what
+    // had just crossed the place it began in was told nothing.
+    for (const Axis &way : AXES) {
+        for (const bool slow_first : { true, false }) {
+            CAPTURE(way.vertical);
+            CAPTURE(way.sign);
+            CAPTURE(slow_first);
+            for (const bool met : { true, false }) {
+                CAPTURE(met);
+                World world;
+                // 10x10, and 4 to the side in the frame: from [-5, 5] to [-1, 9].
+                const auto stroll = [&]() -> Probe & {
+                    return world.spawn<Probe>({ .position = way.at(0),
+                                                .shape = rmp::rect({ 10, 10 }),
+                                                .velocity = way.at(0, 240) });
+                };
+                rmp::Ref<const Probe> slow;
+                if (slow_first) slow = rmp::Ref<const Probe>(stroll());
+                // Past it between 0.44 and 0.56 of the frame: on the side it leaves,
+                // and on the side it has not come to yet.
+                const Probe &shot =
+                    world.spawn<Probe>({ .position = way.at(-50, met ? -3.5F : 8.5F),
+                                         .shape = rmp::rect({ 2, 2 }),
+                                         .velocity = way.at(6000) });
+                if (!slow_first) slow = rmp::Ref<const Probe>(stroll());
+                frame(world, 1.0F / 60);
+                CHECK(shot.hits == (met ? 1 : 0));
+                CHECK(slow->hits == (met ? 1 : 0));
+            }
+        }
+    }
+}
+
 TEST_CASE_FIXTURE(Fixture,
                   "two fast solids stop each other where they are when they meet") {
     for (const bool swapped : { false, true }) {

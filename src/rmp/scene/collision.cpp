@@ -596,7 +596,7 @@ std::optional<Contact> meet(const Sum &sum, const Way &way, const double slack) 
 struct Entry {
     Object *object = nullptr;
     Placed shape;
-    Rectangle swept; // start box merged with end box
+    Rectangle swept; // where it ended, and where it began too in a step that sweeps
     Vector2 from{}; // where its centre was before this frame's integration
     // The share of the step it was there for: less than all of it for one that
     // left its bounds and is discarded for it (Edge::DESTROY).
@@ -1082,14 +1082,19 @@ const Index &index_for(const Scene &scene) {
         if (const std::optional<float> left = Storage::left_at(object)) e.until = *left;
         broad.index.sweeps = broad.index.sweeps || e.moved_fast || e.until < 1;
 
-        if (e.moved_fast) {
+        e.swept = now;
+        entries.push_back(e);
+    }
+    // WARNING (src/rmp/CLAUDE.md, "The collision pass"): of ALL of them, and not of
+    // the fast ones. A step with one of those is played on both ways of a pair, and
+    // a slow one looked for where it ended alone was not found by what had just
+    // crossed the place it began in.
+    if (broad.index.sweeps) {
+        for (Entry &e : entries) {
             Placed start = e.shape;
             start.centre = e.from;
-            e.swept = merge(now, aabb_of(start));
-        } else {
-            e.swept = now;
+            e.swept = merge(e.swept, aabb_of(start));
         }
-        entries.push_back(e);
     }
     return broad.index;
 }
