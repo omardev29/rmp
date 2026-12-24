@@ -33,12 +33,12 @@ orbit_collide_5000         36390427     20875952   2.145  # measured at f0d3f3d
 behaviors3_1000             5791077      4416111   1.307  # measured at f0d3f3d
 behaviors3_10000           55147620     41476438   1.332  # measured at f0d3f3d
 bunnymark_100               1066360       949506   1.112  # measured at f0d3f3d
-bunnymark_1000              7911152      6819955   1.140  # measured at f0d3f3d
-bunnymark_10000            76231192     65495669   1.132  # measured at f0d3f3d
+bunnymark_1000              8038740      6888076   1.140  # measured at c3e8865
+bunnymark_10000            77501839     66176623   1.132  # measured at c3e8865
 scenes_2                    3659651      3069564   1.184  # measured at f0d3f3d
 scenes_8                    3696506      3069564   1.221  # measured at f0d3f3d
 churn_1000                  1607847      1251180   1.358  # measured at f0d3f3d
 churn_10000                13337739      9827880   1.444  # measured at f0d3f3d
-ecs_bunnymark_10000        66276141     65665514   1.031  # measured at 9e117d4
-ecs_bunnymark_100000      660046364    654034158   1.041  # measured at 9e117d4
+ecs_bunnymark_10000        67457297     66176623   1.031  # measured at c3e8865
+ecs_bunnymark_100000      671858195    659145937   1.041  # measured at c3e8865
 ecs_grid_10000             55708797     27989047   2.855  # measured at 9e117d4
