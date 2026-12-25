@@ -199,8 +199,8 @@ def require_yaml(case):
             case.fail("PyYAML is missing inside the build image, so this test cannot "
                       "run. It is what checks the generated Xcode spec parses at all. "
                       "Add python3-yaml to the image.")
-        case.skipTest("PyYAML not installed (it ships in the build image, where "
-                      "this is a failure rather than a skip)")
+        raise unittest.SkipTest("PyYAML not installed (it ships in the build image, where "
+                                "this is a failure rather than a skip)") from None
     return yaml
 
 
@@ -4775,7 +4775,7 @@ class AFailedBootFailsTheRunTest(unittest.TestCase):
         leave = stop.find("if (!boot.failed) return;")
         exit_at = stop.find("std::exit(EXIT_FAILURE);")
         guard = stop.find(cls.GUARD)
-        if leave < 0 or exit_at < 0 or not 0 <= leave < guard < exit_at:
+        if not 0 <= leave < guard < exit_at:
             out.append("end_stop() does not end a failed boot with EXIT_FAILURE on the desktop "
                        "runner")
         elif "#else" not in stop[exit_at:] or stop.find("#endif", exit_at) < stop.find("#else",
@@ -13656,20 +13656,53 @@ class ScorecardWorkflowTest(unittest.TestCase):
 class CodeqlWorkflowTest(unittest.TestCase):
     """CodeQL reads our code, whole, on every pull request, and nothing that is vendored."""
 
-    def test_what_it_reads(self):
+    def setUp(self):
         yaml = require_yaml(self)
-        data = yaml.safe_load((REPO / ".github" / "workflows" / "codeql.yml").read_text())
-        on = data[True]  # YAML 1.1 reads `on` as a boolean
+        self.workflow = yaml.safe_load(
+            (REPO / ".github" / "workflows" / "codeql.yml").read_text())
+        self.config = yaml.safe_load((REPO / ".github" / "codeql" / "config.yml").read_text())
+
+    @staticmethod
+    def said(job: dict) -> list[str]:
+        """What each step is, in its order: the action, less its commit, or the command."""
+        return [step.get("run") or step["uses"].split("@")[0].removeprefix("github/")
+                for step in job["steps"]]
+
+    def test_every_change_is_read(self):
+        on = self.workflow[True]  # YAML 1.1 reads `on` as a boolean
         self.assertEqual(on["push"], {"branches": ["main"]})
         self.assertIn("pull_request", on)
         self.assertIsNone(on["pull_request"], "a path or a branch left out is code nobody reads")
-        job = data["jobs"]["analyze"]
-        self.assertEqual(job["strategy"]["matrix"]["language"], ["c-cpp", "python", "actions"])
-        first = next(s for s in job["steps"] if "codeql-action/init" in s.get("uses", ""))
-        self.assertEqual(first["with"]["queries"], "security-and-quality")
-        config = yaml.safe_load(first["with"]["config"])
-        self.assertEqual(config, {"paths-ignore": ["thirdparty", "raymob", "ios"]})
-        for folder in config["paths-ignore"]:
+
+    def test_the_cpp_is_what_is_built_while_it_listens(self):
+        job = self.workflow["jobs"]["cpp"]
+        self.assertEqual(self.said(job), [
+            "actions/checkout", "./rmp ci codeql vendored", "codeql-action/init",
+            "./rmp ci codeql ours", "codeql-action/analyze", "./rmp ci codeql report",
+            "codeql-action/upload-sarif"])
+        self.assertEqual(job["steps"][2]["with"]["build-mode"], "manual")
+
+    def test_the_rest_is_read_as_it_is(self):
+        job = self.workflow["jobs"]["scripts"]
+        self.assertEqual(job["strategy"]["matrix"]["language"], ["python", "actions"])
+        self.assertEqual(self.said(job), [
+            "actions/checkout", "codeql-action/init", "codeql-action/analyze",
+            "./rmp ci codeql report", "codeql-action/upload-sarif"])
+
+    def test_what_is_uploaded_is_what_the_report_left(self):
+        for name, job in self.workflow["jobs"].items():
+            with self.subTest(job=name):
+                init, analyze, upload = (
+                    next(s for s in job["steps"] if f"codeql-action/{what}@" in s.get("uses", ""))
+                    for what in ("init", "analyze", "upload-sarif"))
+                self.assertEqual(init["with"]["config-file"], "./.github/codeql/config.yml")
+                self.assertEqual(analyze["with"], {"output": "build/codeql", "upload": "never"})
+                self.assertEqual(upload["with"]["sarif_file"], "build/codeql")
+
+    def test_what_it_leaves_out_is_vendored(self):
+        self.assertEqual(self.config["queries"], [{"uses": "security-and-quality"}])
+        self.assertEqual(self.config["paths-ignore"], ["thirdparty", "raymob", "ios"])
+        for folder in self.config["paths-ignore"]:
             self.assertTrue((REPO / folder).is_dir(), folder)
 
 
@@ -17708,7 +17741,6 @@ class RaudioStubCoverageTest(unittest.TestCase):
                               'log("PlaySound(x)"); /* PlaySound( */')
         self.assertRegex(text, r"(?<![\w.>])SetMusicPitch\b")
         self.assertNotIn("PlaySound", text)
-        del names
 
     def stubbed(self) -> set[str]:
         # A definition starts a line: return type, name, parameters, then the

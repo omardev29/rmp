@@ -45,7 +45,7 @@ HEADER = """\
 #
 #   mcdc       of 100 conditions of src/rmp, how many the tests have shown to decide, rounded down
 #   functions  the functions with code in src/rmp and include/rmp, as the proofs count them: each
-#              name once a file, a template once, a lambda never
+#              name once a file, a template once, a lambda with the function it is in
 """
 
 
@@ -115,6 +115,7 @@ def main(argv: list[str]) -> int:
         print("usage: badges.py check | write", file=sys.stderr)
         return 1
     problems: list[str] = []
+    measured: dict[str, int] = {}
     if MEASURED.is_file():
         measured, problems = read_measured(MEASURED.read_text())
     else:

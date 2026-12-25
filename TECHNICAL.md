@@ -191,6 +191,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── strip.py              # rmp strip: code and the .toml without their comments, shown, saved in a game, and back
 │   ├── prove.py              # the proofs of tests/prove/, with ESBMC: the framework's (rmp test prove), a game's (rmp analyze esbmc)
 │   ├── prove_ikos.py         # what IKOS proves of the framework (rmp test ikos): the list of tests/prove/ikos.txt
+│   ├── codeql_report.py      # what CodeQL found, less what is not ours (rmp ci codeql report)
 │   ├── badges.py             # the README's badges: MC/DC (badges.txt), and what ESBMC and IKOS prove of the functions
 │   ├── prove_lib/            # what a proof is written with (prove.h, raylib_rules.h) and the C++ library it runs on (std/, and ikos/ for IKOS)
 │   ├── examples_build.sh     # builds and boots every example headless, with a screenshot each, and plays tests/e2e/
@@ -1622,9 +1623,12 @@ OpenSSF's own: `.github/workflows/scorecard.yml` scores `main` and publishes it.
 repository is kept -- permissions, pins, reviews, signatures -- and not about the code.
 
 **Read by CodeQL** -- `.github/workflows/codeql.yml`: GitHub's static analyzer over our C++, our
-Python and the workflows, on every pull request and every week, with its widest suite
-(`security-and-quality`). What it finds is in the repository's Security tab, and in the run's
-`codeql-<language>` artifacts for who cannot open that.
+Python and the workflows, on every pull request and every week, with its widest suite less what is
+only style (`.github/codeql/config.yml`). It reads the C++ while `rmp ci codeql ours` builds it in the
+build image; what `rmp ci codeql vendored` built before, it never sees. What it finds is in the log
+of the run, in the repository's Security tab and on the lines of the pull request;
+`tools/codeql_report.py` leaves out what is in a vendored header, and the canaries, which are wrong
+on purpose.
 
 **Searched, as well as run** -- the deep test campaign (phase 16). A unit test checks the cases its
 author thought of; these look for the ones nobody did, under ASan and UBSan, every report fatal.

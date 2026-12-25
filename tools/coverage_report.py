@@ -665,6 +665,7 @@ def plain_name(demangled: str) -> str:
     s = re.sub(r" \[clone [^\]]*\]$", "", s)
     # Not a parameter list: `(anonymous namespace)::Marker& rmp::global<...>()`.
     s = re.sub(r"\(anonymous [a-z]+\)", "anonymous", s)
+    s = re.sub(r"^decltype\(auto\) ", "", s)
     saved: list[str] = []
 
     def keep(m):
@@ -693,7 +694,8 @@ def symbol(name: str) -> str:
 def functions_of(lcov: str, root: Path, cxxfilt: str) -> set[tuple[str, str]]:
     """(file, name) of each function with code in src/rmp and include/rmp, counted as the
     proofs count them: a name once a file, whatever it is overloaded for, and a template
-    once. A lambda is part of the function it is in."""
+    once. A lambda is part of the function it is in, whose name comes out of its own;
+    the names a demangler gives back as they were are lambdas too, generic ones."""
     here, symbols = None, set()
     for raw in lcov.splitlines():
         tag, _, value = raw.partition(":")
@@ -703,7 +705,7 @@ def functions_of(lcov: str, root: Path, cxxfilt: str) -> set[tuple[str, str]]:
             symbols.add((here, symbol(value.split(",", 1)[1])))
     names = demangle(cxxfilt, sorted({name for _, name in symbols}))
     return {(rel, plain_name(names[name])) for rel, name in symbols
-            if "$_" not in names[name] and "'lambda" not in names[name]}
+            if not names[name].startswith("_Z")}
 
 
 def judge_badges(path: Path, conditions: Share, functions: int, out: Verdicts):

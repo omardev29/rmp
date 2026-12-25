@@ -51,6 +51,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -1430,6 +1431,21 @@ class FindingTest(unittest.TestCase):
         self.assertEqual(what, "signed-integer-overflow in e2e::(anonymous namespace)::number < "
                                "e2e::readable_type")
 
+    def test_a_name_without_its_parameters(self):
+        for name, said in (("ns::f(int, std::vector<int>) const", "ns::f"),
+                           ("ns::f(int) const &", "ns::f"), ("ns::f(int)  &&", "ns::f"),
+                           ("ns::f() volatile noexcept", "ns::f"), ("ns::f", "ns::f"),
+                           ("(anonymous namespace)::walk", "(anonymous namespace)::walk")):
+            self.assertEqual(self.finding.without_parameters(name), said)
+
+    def test_no_name_takes_long(self):
+        """A log says what it likes: `&` read as one or as half of `&&` was tried every way
+        there is, and forty of them took twelve seconds."""
+        name = "f)" + "&" * 36 + "x"
+        before = time.process_time()
+        self.assertEqual(self.finding.without_parameters(name), name)
+        self.assertLess(time.process_time() - before, 0.5)
+
     def test_a_memcheck_report_is_what_it_found_and_our_top_frames(self):
         """[dev] sanitize = ["valgrind"], each night: a leak
         or a bad read is one issue whatever the addresses, the loss record's
@@ -1625,7 +1641,7 @@ class HypothesisProfilesTest(unittest.TestCase):
         except ImportError:
             if os.environ.get("RMP_REQUIRE_HYPOTHESIS") == "1":
                 raise
-            self.skipTest("hypothesis is not installed")
+            raise unittest.SkipTest("hypothesis is not installed") from None
         sys.path.insert(0, str(REPO / "tests"))
         import hypothesis_profiles  # noqa: F401
         ci = hypothesis.settings.get_profile("ci")
@@ -1741,7 +1757,7 @@ class DeepWorkflowTest(unittest.TestCase):
         except ImportError:
             if Path("/etc/rmp-image-build.json").is_file():
                 self.fail("PyYAML is missing inside the build image")
-            self.skipTest("PyYAML not installed (it ships in the build image)")
+            raise unittest.SkipTest("PyYAML not installed (it ships in the build image)") from None
         text = (REPO / ".github" / "workflows" / "deep.yml").read_text()
         return yaml, text
 

@@ -694,6 +694,14 @@ class BadgesTest(ReportTestCase):
         self.says(64)
         self.fails("tools/badges.txt says 64 % of the conditions, and it is 66.67%")
 
+    def test_two_points_to_the_dot_are_two(self):
+        self.tree.decide("src/rmp/a.cpp", [True, True, False, False])
+        self.tree.floor.write_text("src/rmp/a.cpp 66 50\n")
+        self.says(49)
+        self.assertEqual(self.tree.run()[0], 0)
+        self.says(48)
+        self.fails("tools/badges.txt says 48 % of the conditions, and it is 50.00%")
+
     def test_two_functions_in_a_hundred(self):
         for i in range(100 - self.functions):
             self.tree.calls[f"_ZN3rmp{len(f'more{i:02}')}more{i:02}Ev"] = 1
@@ -728,13 +736,17 @@ class BadgesTest(ReportTestCase):
             "FN:3,_ZN3rmp5twiceIiEET_S1_", "FN:3,_ZN3rmp5twiceIfEET_S1_",  # a template, twice
             "FN:4,a.cpp:_ZN3rmpL5localEv",                       # a static one, as llvm-cov has it
             "FN:5,_ZZN3rmp3oneEiENK3$_0clEv",                    # a lambda of rmp::one(int)
+            "FN:6,_ZZN3rmp3oneEiENK3$_1clISt5arrayIiLm8EEEEDaRKT_",  # one that takes `auto`
+            "FN:7,_ZN3rmp4withIZNS_3oneEiE3$_0EEvT_",            # a template, called with one
+            "FN:8,_ZN3rmp5applyIiEEDcT_",                        # decltype(auto) rmp::apply<int>
             "end_of_record",
             f"SF:{self.tree.root}/include/rmp/api.h", "FN:1,_ZN3rmp3oneEi", "end_of_record",
             f"SF:{self.tree.root}/tests/a_test.cpp", "FN:1,_ZN3rmp4testEv", "end_of_record",
             "SF:/usr/include/c++/v1/vector", "FN:1,_ZNSt3one3twoEv", "end_of_record"])
         self.assertEqual(report.functions_of(lcov, self.tree.root, "llvm-cxxfilt"),
                          {("src/rmp/a.cpp", "rmp::one"), ("src/rmp/a.cpp", "rmp::twice"),
-                          ("src/rmp/a.cpp", "rmp::local"), ("include/rmp/api.h", "rmp::one")})
+                          ("src/rmp/a.cpp", "rmp::local"), ("src/rmp/a.cpp", "rmp::with"),
+                          ("src/rmp/a.cpp", "rmp::apply"), ("include/rmp/api.h", "rmp::one")})
 
 
 class NamesTest(unittest.TestCase):

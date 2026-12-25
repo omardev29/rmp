@@ -1,0 +1,27 @@
+# What CodeQL looks for, and what it does not say (.github/workflows/codeql.yml).
+
+# Its widest suite: what is a hole, and what is only wrong.
+queries:
+  - uses: security-and-quality
+
+# Python is read as it is, so this is what is not ours. C++ is read as it is built: there it is
+# what was built before CodeQL was listening, and tools/codeql_report.py.
+paths-ignore:
+  - thirdparty
+  - raymob
+  - ios
+
+query-filters:
+  # Style. .clang-tidy and the style guide say ours, and a wall of it hides what is wrong.
+  - exclude:
+      problem.severity: recommendation
+  - exclude:
+      id:
+        # A long message is written so, one line under the other, inside a list too.
+        - py/implicit-string-concatenation-in-list
+        # It is about a URL somebody sends. Ours are image names in our own workflows.
+        - py/incomplete-url-substring-sanitization
+        # fopen() makes a file for whom the umask says, as every program does.
+        - cpp/world-writable-file-creation
+        # -Wshadow, which every target of ours is built with, and which knows Clay's macros.
+        - cpp/nested-loops-with-same-variable

@@ -1611,7 +1611,10 @@ one back.
   the coverage job a `badges.txt` that says more than there is. Unlike a floor, it may go down.
 - **CodeQL and the OpenSSF Scorecard read this repository, each in a workflow of its own.**
   `codeql.yml` is GitHub's static analyzer over our C++, our Python and the workflows, beside
-  clang-tidy and cppcheck and in place of neither. `scorecard.yml` publishes how the repository
+  clang-tidy and cppcheck and in place of neither. It reads the C++ as the build image compiles
+  it, and what is vendored is built before it listens. A finding is mended in the code, or its
+  query is left out in `.github/codeql/config.yml` with the reason; one that is wrong about one
+  line is the owner's to dismiss. `scorecard.yml` publishes how the repository
   is kept, which is not how good its code is. OpenSSF refuses a score from a file that does
   anything else, so nothing is added to it (`ScorecardWorkflowTest`). A vulnerability is
   reported in private, as `SECURITY.md` says.

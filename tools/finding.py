@@ -71,7 +71,7 @@ def without_parameters(name: str) -> str:
     """`ns::f(int, std::vector<int>) const` -> `ns::f`: the last parenthesised
     group at the end and what follows it, and nothing inside the name --
     `(anonymous namespace)::walk` keeps its parentheses."""
-    name = re.sub(r"\)\s*(?:const|volatile|&|&&|noexcept|\s)*$", ")", name)
+    name = re.sub(r"\)(?:const|volatile|&|noexcept|\s)*$", ")", name)
     if not name.endswith(")"):
         return name
     depth = 0

@@ -95,6 +95,7 @@ BUILD_DIRS = {
     "lint": "the lint preset: the compile database clang-tidy reads",
     "sanitize": "tools/sanitize_check.sh: the unit tests under gcc's ASan and UBSan",
     "coverage": "tools/coverage_check.sh: the tests under clang's coverage, and its report",
+    "codeql": "tools/ci/codeql.sh: what CodeQL found, for tools/codeql_report.py",
     "bits32": "tools/bits32_check.sh: the tests as a 32-bit program, under ASan and UBSan",
     "variants": "tools/variants_check.sh: the tests as a release, and with every check of the library",
     "examples": "rmp example",
@@ -1440,6 +1441,9 @@ STAGES = [
     Stage("analyze-tool", "a game's rmp analyze: each mistake seen, and none of ours",
           [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "analyze_test.py"])]),
+    Stage("codeql-tool", "what is said of CodeQL's report, and what is left out of it",
+          [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
+                    "codeql_report_test.py"])]),
     Stage("strip", "rmp strip: what goes, what stays, and what comes back",
           [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "strip_test.py"])]),
@@ -2972,6 +2976,8 @@ FRAMEWORK_ONLY = {
     "tools/ci/prove.sh": "CI's prove job: the framework's tests/prove/, with ESBMC; a game's "
                          "is a stage of tools/ci/lint.sh",
     "tools/ci/ikos.sh": "CI's ikos job: what IKOS proves of the framework",
+    "tools/ci/codeql.sh": "what the framework's CodeQL workflow builds and says",
+    "tools/codeql_report.py": "what CodeQL found in the framework, less what is not its own",
     "tools/badges.py": "the framework README's badges: its MC/DC, and what of it is proved",
     "tools/badges.txt": "what those badges say that only a run in the build image can measure",
     "tools/prove_ikos.py": "what IKOS proves of the framework (tests/prove/ikos.txt), over its sources",
@@ -2989,6 +2995,7 @@ FRAMEWORK_ONLY = {
     ".github/known-breakage.md": "the framework's canary",
     ".github/img/": "the framework README's screenshots; a game gets its own README",
     ".github/scripts/": "the framework's canary scripts",
+    ".github/codeql/": "what CodeQL looks for in the framework",
     ".github/workflows/": "the framework's canary, deep, web-backends, CodeQL and Scorecard workflows",
     "SECURITY.md": "how to report a vulnerability of the framework; a game writes its own",
     "examples/": "the framework's examples",
@@ -5280,5 +5287,6 @@ if __name__ == "__main__":
         sys.exit(INTERRUPTED)
     except BrokenPipeError:
         # `rmp new --list | head`: the reader left; there is nobody to tell.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        with open(os.devnull, "w") as nobody:
+            os.dup2(nobody.fileno(), sys.stdout.fileno())
         sys.exit(OK)

@@ -138,6 +138,13 @@ class RefusesTest(BadgesTestCase):
         self.measured.unlink()
         self.refuses("there is no tools/badges.txt")
 
+    def test_a_proof_or_a_list_that_cannot_be_read(self):
+        (self.proofs / "a.cpp").write_text(PROOF.replace("// BREAKS ", "// "))
+        self.refuses("prove_a_thing_holds has no BREAKS line")
+        (self.proofs / "a.cpp").write_text(PROOF)
+        self.list.write_text("not a line of it\n")
+        self.refuses("ikos.txt")
+
     def test_a_readme_without_its_place(self):
         whole = self.readme.read_text()
         for text in (whole.replace(badges.BEGIN, ""), whole.replace(badges.END, ""),

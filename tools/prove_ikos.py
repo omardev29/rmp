@@ -701,7 +701,7 @@ def read_results(results: Path, proof: Path, end: tuple[str, int] | None) -> Fou
         join functions f on f.id = s.function_id
         left join files sf on sf.id = s.file_id left join files ff on ff.id = f.file_id""")
     claims, failed, reached = set(), set(), set()
-    places: dict[tuple[str, str], dict] = collections.defaultdict(dict)
+    places: dict[tuple[str, str], dict] = {}
     asked: collections.Counter = collections.Counter()
     ends = []
     for number, line in enumerate(proof.read_text().splitlines(), 1):
@@ -717,13 +717,13 @@ def read_results(results: Path, proof: Path, end: tuple[str, int] | None) -> Fou
         mine = ours(in_file)
         if mine:
             what = (mine, short_name(function or mangled))
+            lines = places.setdefault(what, {})
             if status != NEVER and checker != DEAD_CODE:
                 asked[what] += 1
                 if kind in OF and not (kind == NULL and how == A_CALL):
                     found.of.add(OF[kind])
             if checker == DEAD_CODE:  # a place is out of reach when nothing ever gets there
-                places[what][at] = min(places[what].get(at, NEVER), status)
-            places[what]
+                lines[at] = min(lines.get(at, NEVER), status)
         claim = path and Path(path) == proof and line in claims
         if claim and status != NEVER:
             reached.add(line)

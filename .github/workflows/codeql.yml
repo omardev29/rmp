@@ -1,10 +1,10 @@
 # CodeQL, GitHub's static analyzer: it follows a value from where it comes in to where it is used,
-# through functions and files. security-and-quality is its widest suite, with what is wrong and not
-# a hole too. What it finds is in the repository's Security tab, and on the lines of a pull request.
+# through functions and files. What it finds is in the repository's Security tab, on the lines of a
+# pull request, and in the log of the run (tools/codeql_report.py).
 #
 # Beside clang-tidy, the static analyzer and cppcheck, and in place of none. It reads our code, and
-# not what is vendored. The C++ is read without building it (build-mode: none), so it needs
-# nothing of the build image: the job is the runner's own, where CodeQL is already installed.
+# not what is vendored. The C++ it reads while it is built, in the build image: without building it,
+# it did not know what a std::span is, and called conditions always true that are not.
 
 name: CodeQL
 
@@ -24,18 +24,64 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  analyze:
+  cpp:
+    name: c-cpp
+    if: github.repository == 'omardev29/rmp'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+      security-events: write  # what it finds, in the Security tab
+    container:
+      image: ghcr.io/omardev29/rmp-image-build@sha256:b1c5c8f3baff1243dd800520381b933a54388ea80a2f0bfe55061e2c3aa9e04c
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Before CodeQL listens: what is built here it does not read.
+      - name: rmp ci codeql vendored
+        run: ./rmp ci codeql vendored
+
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          languages: c-cpp
+          build-mode: manual
+          config-file: ./.github/codeql/config.yml
+
+      - name: rmp ci codeql ours
+        run: ./rmp ci codeql ours
+
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          output: build/codeql
+          upload: never
+
+      - name: rmp ci codeql report
+        run: ./rmp ci codeql report
+
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          sarif_file: build/codeql
+          category: /language:c-cpp
+
+  scripts:
     name: ${{ matrix.language }}
     if: github.repository == 'omardev29/rmp'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     permissions:
       contents: read
-      security-events: write  # what it finds, in the Security tab
+      security-events: write
     strategy:
       fail-fast: false
       matrix:
-        language: [c-cpp, python, actions]
+        language: [python, actions]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -45,22 +91,17 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-          queries: security-and-quality
-          config: |
-            paths-ignore:
-              - thirdparty
-              - raymob
-              - ios
+          config-file: ./.github/codeql/config.yml
 
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
         with:
-          category: /language:${{ matrix.language }}
-          output: codeql
+          output: build/codeql
+          upload: never
 
-      # The same, for who cannot open the Security tab: an agent, or a reader of the run.
-      - name: Keep the report
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+      - name: rmp ci codeql report
+        run: ./rmp ci codeql report
+
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
         with:
-          name: codeql-${{ matrix.language }}
-          path: codeql
-          retention-days: 14
+          sarif_file: build/codeql
+          category: /language:${{ matrix.language }}
