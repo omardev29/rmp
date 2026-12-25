@@ -30,7 +30,7 @@ namespace {
 
 using Bytes = std::vector<std::uint8_t>;
 
-Bytes fixture(const std::string &name) {
+Bytes fixture(std::string_view name) {
     std::ifstream file(std::filesystem::path(RMP_TEST_FIXTURES "decoders") / name,
                        std::ios::binary);
     REQUIRE(file.good());
@@ -95,15 +95,15 @@ Bytes dxt1(std::uint32_t width, std::uint32_t height, std::uint32_t levels, int 
     return out;
 }
 
-::Image opened(const char *kind, const Bytes &file) {
-    return LoadImageFromMemory(kind, file.data(), static_cast<int>(file.size()));
+::Image opened(const std::string &kind, const Bytes &file) {
+    return LoadImageFromMemory(kind.c_str(), file.data(), static_cast<int>(file.size()));
 }
 
 } // namespace
 
 TEST_SUITE("decoders") {
     TEST_CASE("a font gives the letters it has of the ones asked for") {
-        for (const char *name : { "letters.ttf", "letters.otf" }) {
+        for (const std::string_view name : { "letters.ttf", "letters.otf" }) {
             CAPTURE(name);
             const Bytes file = fixture(name);
             const std::array<int, 5> asked = { 'A', 'B', 'g', 0xE9, 0x4E00 };
@@ -125,7 +125,7 @@ TEST_SUITE("decoders") {
 
     TEST_CASE("a font cut anywhere is read no further than it goes") {
         const Quiet quiet;
-        for (const char *name : { "letters.ttf", "letters.otf" }) {
+        for (const std::string_view name : { "letters.ttf", "letters.otf" }) {
             const Bytes whole = fixture(name);
             for (std::size_t size = 0; size < whole.size(); ++size) {
                 const Bytes cut(whole.begin(),
@@ -142,7 +142,7 @@ TEST_SUITE("decoders") {
         REQUIRE(image.data != nullptr);
         CHECK(image.mipmaps == 4);
         const std::span<const std::uint8_t> all(
-            static_cast<const std::uint8_t *>(image.data), 7 * 8);
+            static_cast<const std::uint8_t *>(image.data), std::size_t{ 7 } * 8);
         CHECK(std::ranges::count(all, 0x55) == 7 * 8);
         UnloadImage(image);
     }

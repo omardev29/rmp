@@ -26,6 +26,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -109,14 +111,14 @@ extern "C" int LLVMFuzzerInitialize(int * /*argc*/, char *** /*argv*/) {
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size) {
     const std::span<const std::uint8_t> input = rmp::test::fuzz::input({ data, size });
     if (input.empty()) return 0;
-    constexpr std::array<const char *, 5> FORMATS = { ".png", ".gif", ".bmp", ".qoi",
-                                                      ".dds" };
+    constexpr std::array<std::string_view, 5> FORMATS = { ".png", ".gif", ".bmp", ".qoi",
+                                                          ".dds" };
     // A buffer of its own, aligned as the loaders' are, with nothing after its end.
     const std::vector<std::uint8_t> file(input.begin() + 1, input.end());
     if (says_too_many(file)) return 0;
     const auto length = static_cast<int>(file.size());
-    const char *format = FORMATS.at(input[0] % FORMATS.size());
-    check(LoadImageFromMemory(format, file.data(), length));
+    const std::string format(FORMATS.at(input[0] % FORMATS.size()));
+    check(LoadImageFromMemory(format.c_str(), file.data(), length));
     // A GIF whole: the frames one under the other, in one buffer.
     int frames = 0;
     ::Image strip = LoadImageAnimFromMemory(".gif", file.data(), length, &frames);

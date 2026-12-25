@@ -29,6 +29,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -51,9 +53,9 @@ void read_all(const Wave &wave) {
     (void)sink;
 }
 
-void as_an_effect(const char *format, std::span<const std::uint8_t> file) {
+void as_an_effect(const std::string &format, std::span<const std::uint8_t> file) {
     const Wave wave =
-        LoadWaveFromMemory(format, file.data(), static_cast<int>(file.size()));
+        LoadWaveFromMemory(format.c_str(), file.data(), static_cast<int>(file.size()));
     if (wave.data != nullptr) {
         require(wave.sampleSize == 8 || wave.sampleSize == 16 || wave.sampleSize == 32,
                 "a sample has a size raylib knows");
@@ -67,9 +69,10 @@ void as_an_effect(const char *format, std::span<const std::uint8_t> file) {
     UnloadWave(wave);
 }
 
-void as_the_music(const char *format, std::span<const std::uint8_t> file, bool looping) {
-    Music music =
-        LoadMusicStreamFromMemory(format, file.data(), static_cast<int>(file.size()));
+void as_the_music(const std::string &format, std::span<const std::uint8_t> file,
+                  bool looping) {
+    Music music = LoadMusicStreamFromMemory(format.c_str(), file.data(),
+                                            static_cast<int>(file.size()));
     if (music.stream.buffer != nullptr) {
         music.looping = looping;
         PlayMusicStream(music);
@@ -102,8 +105,9 @@ extern "C" int LLVMFuzzerInitialize(int * /*argc*/, char *** /*argv*/) {
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size) {
     const std::span<const std::uint8_t> input = rmp::test::fuzz::input({ data, size });
     if (input.empty()) return 0;
-    constexpr std::array<const char *, 4> FORMATS = { ".wav", ".ogg", ".mp3", ".qoa" };
-    const char *format = FORMATS.at(input[0] % FORMATS.size());
+    constexpr std::array<std::string_view, 4> FORMATS = { ".wav", ".ogg", ".mp3",
+                                                          ".qoa" };
+    const std::string format(FORMATS.at(input[0] % FORMATS.size()));
     // A buffer of its own, aligned as the loaders' are, with nothing after its end.
     const std::vector<std::uint8_t> file(input.begin() + 1, input.end());
     if ((input[0] & 4U) == 0) {

@@ -21,6 +21,7 @@
 #include <raylib.h>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -68,7 +69,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     }
     const Vector2 measured =
         MeasureTextEx(font, "A?g\xC3\xA9", static_cast<float>(pixels), 1);
-    require(measured.x == measured.x && measured.y == measured.y, "a text has a size");
+    require(!std::isnan(measured.x) && !std::isnan(measured.y), "a text has a size");
     UnloadFont(font);
     return 0;
 }
