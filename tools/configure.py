@@ -677,8 +677,7 @@ BUNDLE_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+\Z")
 PROTECTED_MODULES = {
     "rtextures": "the asset layer (src/rmp/), the rres loader and the CI render gate "
                  "(tests/smoke_test.h calls LoadImageFromScreen) are all built on it",
-    "rtext":     "rres-raylib.h calls TextLength from a code path that is always live, so no "
-                 "amount of --gc-sections will drop it",
+    "rtext":     "rmp::ui measures and draws every text with it, and so do rmp::assets' fonts",
     "rcore":     "mandatory in raylib itself",
     "rlgl":      "mandatory in raylib itself",
     # rshapes became protected the day rmp::ui existed, and this list was not
@@ -2410,8 +2409,7 @@ def raylib_defs(cfg: dict) -> tuple[list[str], list[str]]:
     # Disabling raudio leaves the framework referencing symbols that no longer
     # exist: rmp::audio is linked into every game (the app feeds its music
     # stream each frame and closes its device on the way out), the asset layer
-    # decodes sounds, the resource table unloads them, and rres-raylib.h
-    # compiles audio loaders regardless of which raylib modules are on.
+    # decodes sounds, and the resource table unloads them.
     #
     # GNU ld hid the asset-layer half of this for a long time: it garbage-
     # collects unreachable sections before it complains. Apple's ld64 resolves
@@ -2423,7 +2421,7 @@ def raylib_defs(cfg: dict) -> tuple[list[str], list[str]]:
 
 
 # Every raudio function the framework calls, stubbed. The list is not kept by
-# memory: tests/configure_test.py scans src/rmp/ and rres-raylib.h for calls to
+# memory: tests/configure_test.py scans src/rmp/ for calls to
 # any function raylib.h declares under "(Module: audio)" and fails if one has
 # no stub here -- which is how UnloadSound, called by the resource table since
 # phase 3, was found missing from it.
@@ -2435,8 +2433,7 @@ STUB_SOURCE = """/* {header}
  *
  * [raylib] disabled_modules = ["raudio"] removes these from libraylib, but the
  * framework still refers to them: rmp::audio is linked into every game, the
- * asset layer decodes sounds, the resource table unloads them, and
- * rres-raylib.h compiles audio loaders whatever the module flags say.
+ * asset layer decodes sounds, and the resource table unloads them.
  *
  * With them, a game built without raudio behaves exactly like one running on a
  * machine with no sound device: IsAudioDeviceReady() is false, rmp::audio says

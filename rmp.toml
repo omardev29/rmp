@@ -406,7 +406,7 @@ adaptive_background = "#3DDC84"
 # and are not listed on purpose.
 #   rmodels | raudio
 # rtextures, rtext and rshapes cannot be disabled: the asset layer and the CI
-# render gate are built on rtextures, rres calls into rtext, and rmp::ui draws
+# render gate are built on rtextures, and rmp::ui draws every text with rtext and
 # every panel and button with rshapes. configure.py says so if you try.
 # NOTE: this does not affect iOS, which links a prebuilt xcframework.
 disabled_modules = []

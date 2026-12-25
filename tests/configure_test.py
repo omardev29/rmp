@@ -18072,8 +18072,7 @@ class RaudioStubCoverageTest(unittest.TestCase):
         # looked for `Name(`, passed while that link failed. And every source
         # the rmp library compiles, .c included.
         sources = sorted(p for p in (REPO / "src" / "rmp").rglob("*")
-                         if p.suffix in (".cpp", ".c", ".h")) + \
-            [REPO / "thirdparty" / "rres" / "rres-raylib.h"]
+                         if p.suffix in (".cpp", ".c", ".h"))
         found: dict[str, list[str]] = {}
         for path in sources:
             text = self.code_only(path.read_text(encoding="utf-8"))
@@ -18109,7 +18108,7 @@ class RaudioStubCoverageTest(unittest.TestCase):
         # scan broke, not the framework.
         self.assertIn("InitAudioDevice", found)
         self.assertIn("src/rmp/assets/resource.cpp", found.get("UnloadSound", []))
-        self.assertIn("thirdparty/rres/rres-raylib.h", found.get("LoadWaveFromMemory", []))
+        self.assertIn("src/rmp/assets/assets.cpp", found.get("LoadWaveFromMemory", []))
 
     def test_every_called_audio_function_has_a_stub(self):
         found = self.called(self.audio_functions())

@@ -81,7 +81,7 @@ bool says_too_many(std::span<const std::uint8_t> file) {
         return many(at(file, 92, 2, true), at(file, 94, 2, true));
     }
     if (starts("#?")) {
-        std::string text(file.begin(), file.end());
+        const std::string text(file.begin(), file.end());
         return many(number_after(text, "-Y "), number_after(text, "+X "));
     }
     if (starts("P5") || starts("P6")) {

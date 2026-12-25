@@ -30,7 +30,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -39,7 +38,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -98,7 +96,7 @@ void wait_for(const double seconds) {
     }
     // Not raylib's WaitTime(), which counts the time away when [window] wait says
     // so: this is a window nobody sees, and it costs nothing.
-    std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
+    sleep_seconds(seconds);
 }
 
 // How long the frame took: what raylib timed, or the step a test fixed.

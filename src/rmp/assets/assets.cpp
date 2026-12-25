@@ -168,12 +168,12 @@ bool fallback_path(const char *name, std::string &out) {
 // every frame would otherwise say it every frame. `formats` is the list of the
 // .toml it had to be in, by its name and with what it says: a .gif is a whole
 // file that nothing in a game made without "gif" can read.
-void decode_failed(const char *name, const char *formats) {
+void decode_failed(const char *name, const std::string &formats) {
     ++detail::loads.failed;
     RMP_REPORT_ONCE_KEYED(name,
                           "ASSETS: '%s' is in %s but could not be decoded "
                           "([raylib.formats] %s)",
-                          name, detail::resources_root(), formats);
+                          name, detail::resources_root(), formats.c_str());
 }
 
 // A name with a NUL character in it names no file. Everything that opens one

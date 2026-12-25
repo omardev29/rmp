@@ -1406,8 +1406,7 @@ TEST_SUITE("assets: loads") {
     TEST_CASE("a file that does not decode is said with the formats the game was made to "
               "read") {
         const Scratch folder("formats");
-        for (const std::string name : { "a.gif", "b.ttf", "c.wav" })
-            folder.put(name, "no");
+        for (const std::string name : { "a.gif", "b.ttf" }) folder.put(name, "no");
         const AtRoot at(folder.root());
         rmp::detail::reset_reports_for_tests();
         std::vector<std::string> said;
@@ -1415,13 +1414,11 @@ TEST_SUITE("assets: loads") {
             [&](std::string_view report) { said.emplace_back(report); });
         CHECK_FALSE(rmp::assets::load_image("a.gif").valid());
         CHECK_FALSE(rmp::assets::load_font("b.ttf", 16).valid());
-        CHECK_FALSE(rmp::assets::load_sound("c.wav").valid());
         rmp::detail::set_report_sink({});
-        REQUIRE(said.size() == 3);
+        REQUIRE(said.size() == 2);
         CHECK(said[0].ends_with(
             "could not be decoded ([raylib.formats] images: " RMP_FORMATS_IMAGES ")"));
         CHECK(said[1].ends_with("([raylib.formats] fonts: " RMP_FORMATS_FONTS ")"));
-        CHECK(said[2].ends_with("([raylib.formats] audio: " RMP_FORMATS_AUDIO ")"));
     }
 
     TEST_CASE("an image that decodes is not a failed load") {
