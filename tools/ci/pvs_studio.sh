@@ -18,7 +18,7 @@ cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ci_trap
 
 HERE=build/pvs-studio
-SERVER=https://files.pvs-studio.com/deb/pool/pvs-studio/p/pvs-studio
+SERVER=https://files.pvs-studio.com/deb
 VERSION=$(pin pvs_studio)
 SHA256=$(pin pvs_studio_sha256)
 DATABASE=build/sast/compile_commands.json
@@ -28,8 +28,9 @@ sast_secret PVS-Studio
 ci_stage "PVS-Studio $VERSION"
 rm -rf "$HERE"
 mkdir -p "$HERE/report"
-curl -fsSL --retry 3 --proto '=https' -o "$HERE/pvs.deb" "$SERVER/pvs-studio-$VERSION-amd64.deb" \
-  || ci_fail "PVS-Studio $VERSION did not download. When its server has only a newer one, pvs_studio and pvs_studio_sha256 in thirdparty/FROZEN_VERSIONS.md take that one's: $SERVER/../../../../dists/viva64-release/pvs-studio/binary-amd64/Packages says both"
+curl -fsSL --retry 3 --proto '=https' -o "$HERE/pvs.deb" \
+  "$SERVER/pool/pvs-studio/p/pvs-studio/pvs-studio-$VERSION-amd64.deb" \
+  || ci_fail "PVS-Studio $VERSION did not download. When its server has only a newer one, pvs_studio and pvs_studio_sha256 in thirdparty/FROZEN_VERSIONS.md take that one's: $SERVER/dists/viva64-release/pvs-studio/binary-amd64/Packages says both"
 echo "$SHA256  $HERE/pvs.deb" | sha256sum -c - \
   || ci_fail "what downloaded is not the PVS-Studio that thirdparty/FROZEN_VERSIONS.md pins"
 dpkg -x "$HERE/pvs.deb" "$HERE/tool"

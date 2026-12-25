@@ -15,6 +15,18 @@
 
 #include <raylib.h> // must precede rres-raylib.h; also provides ComputeMD5()
 
+#include <external/qoi.h>
+
+// pack.cpp is our reader, and it takes no QOI: nothing calls the half of rres that unpacks
+// a chunk. But that half names raylib's qoi_decode(), which a game whose [raylib.formats]
+// has no "qoi" does not have, and not every linker drops what nobody calls before it looks
+// for what it names.
+static void *no_qoi(const void * /*data*/, int /*size*/, qoi_desc * /*desc*/,
+                    int /*channels*/) {
+    return nullptr;
+}
+#define qoi_decode no_qoi
+
 #define RRES_IMPLEMENTATION
 #define RRES_RAYLIB_IMPLEMENTATION
 // Encryption support. AES uses Argon2i from monocypher, which rres-raylib.h
