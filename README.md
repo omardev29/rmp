@@ -7,9 +7,15 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/omardev29/rmp/badge)](https://scorecard.dev/viewer/?uri=github.com/omardev29/rmp)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 <!-- tools/badges.py writes these: `python3 tools/badges.py write` -->
-[![1816 framework tests](https://img.shields.io/badge/framework%20tests-1%2C816-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
+[![1819 framework tests](https://img.shields.io/badge/framework%20tests-1%2C819-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
 [![Lines the tests run: 94 %](https://img.shields.io/badge/line%20coverage-94%25-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#coverage)
 [![MC/DC: 67 % of the conditions](https://img.shields.io/badge/MC%2FDC-67%25-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#mcdc)
+
+[![clang-tidy, with clang's Static Analyzer, on every push](https://img.shields.io/badge/clang--tidy-every%20push-blue)](https://omardev29.github.io/rmp-docs/framework/security.html#analysis)
+[![cppcheck, on every push](https://img.shields.io/badge/cppcheck-every%20push-blue)](https://omardev29.github.io/rmp-docs/framework/security.html#analysis)
+[![PVS-Studio waits for its licence](https://img.shields.io/badge/PVS--Studio-waits%20for%20its%20licence-lightgrey)](https://github.com/omardev29/rmp/actions/workflows/pvs-studio.yml?query=branch%3Amain)
+[![SonarQube waits for its token](https://img.shields.io/badge/SonarQube-waits%20for%20its%20token-lightgrey)](https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml?query=branch%3Amain)
+[![Dynamic analysis: AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer, Valgrind](https://img.shields.io/badge/dynamic%20analysis-ASan%2C%20UBSan%2C%20TSan%2C%20Valgrind-blue)](https://omardev29.github.io/rmp-docs/framework/security.html#sanitizers)
 [![Proved by ESBMC: 168 functions](https://img.shields.io/badge/proved%20by%20ESBMC-8%25%20of%20the%20functions%20%28168%29-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
 [![Proved by IKOS: 93 functions](https://img.shields.io/badge/proved%20by%20IKOS-4%25%20of%20the%20functions%20%2893%29-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#any-size)
 
@@ -280,6 +286,70 @@ Rather write plain C? [`examples/plain_c/src/main.c`](examples/plain_c/src/main.
 game with your own `main()` and no `rmp::` anything; in a game made with `rmp new`,
 `rm src/main.cpp && rm -r src/rmp/ src/scenes/ tests/game/` and copy it into `src/`. See
 [Plain C](https://omardev29.github.io/rmp-docs/manual/raylib/plain-c.html).
+
+---
+
+## How the code is checked
+
+This framework takes its checking very seriously. Every change goes through a pipeline of analyzers
+that read the code, a pipeline of others that run it, and the tests between them, because the C++ we
+write has to have all the memory safety there can be, with no need of the "rust thing".
+
+A script holds the two lists below to what CI really runs, so a tool that leaves CI leaves this page
+too, and one that comes in does not come in unsaid. How each is used is in
+[Security](https://omardev29.github.io/rmp-docs/framework/security.html) and
+[Testing](https://omardev29.github.io/rmp-docs/framework/testing.html).
+
+## SAST Tools
+
+[PVS-Studio](https://pvs-studio.com/en/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source) - static code analyzer for Enterprise (C, C++, C#, Go, and Java) and Web (JS and TS) development.
+
+It reads the framework's C++ on every pull request, and what it finds goes to the repository's Security
+tab and to the lines of the change. It needs a licence and SonarQube a token: their badges at the top say
+when either still waits for it. Beside it, each for what the others do not see:
+
+- [SonarQube](https://www.sonarsource.com/products/sonarqube/) - bugs, security holes and code that is
+  hard to follow, in our C++, our Python and our scripts, and how they change with time.
+- [CodeQL](https://codeql.github.com/) - GitHub's analyzer. It follows a value from where it comes in to
+  where it is used, through functions and files, in the C++, the Python and the workflows.
+- [clang-tidy](https://clang.llvm.org/extra/clang-tidy/) - hundreds of checks on every file, for bugs
+  and for our own style guide. Clang's Static Analyzer is one of them: it walks each function by every
+  path and looks for a null pointer that is followed, memory that is lost or used once it is freed.
+- [cppcheck](https://cppcheck.sourceforge.io/) - a second opinion that works out by itself which values a
+  variable can have. It finds nothing in `src/rmp`, and CI fails on the day it does.
+- [ESBMC](https://esbmc.org/) - a model checker, and a mathematical proof. It turns a function into a
+  formula, and a solver looks for an input that breaks it. When there is none, then **for every input
+  there is, up to the size the proof says**, no index goes past an end, no freed memory is used, no
+  signed number overflows, nothing is divided by zero, no conversion loses the number, and the answer is
+  the one the proof claims. Of anything bigger than that size it says nothing.
+- [IKOS](https://github.com/NASA-SW-VnV/ikos) - NASA's analyzer, by abstract interpretation, and the
+  other mathematical proof. For each line it computes a set with every state the program can be in
+  there, so **a file of any size and a loop that goes round any number of times** are covered: in none of
+  them is memory read or written where it should not be, or does a whole number overflow. It does not
+  look at decimals, nor say that a loop ends, and most of what a function means to answer is left to
+  ESBMC.
+
+**What those two prove is a small part of the framework: not all of it, nor most of it.** The badges at
+the top say how many functions. They are the ones that compute: what reads an Aseprite file or a save, the
+cells of a map, the numbers of the camera and of the interface. A whole scene is too much for a solver, and
+a call to the graphics card is no formula. The rest is up to every other tool of this page.
+
+## Dynamic Analysis
+
+These run the framework: its tests, its examples and its games, which a script plays from the title to
+the end. They see what happens and never what might, so what is run matters as much. That is why the tests
+are also given random inputs, broken files made by a fuzzer, and mistakes planted in the code.
+
+- [AddressSanitizer](https://clang.llvm.org/docs/AddressSanitizer.html) - stops the program at the first
+  read or write outside of what it owns, or in what it gave back, and says at the end what was never given
+  back. On every push, with clang and with GCC.
+- [UndefinedBehaviorSanitizer](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html) - stops it at
+  what C++ gives no meaning to: a signed number that overflows, a pointer that is not aligned, a
+  conversion that does not fit. On every push, with the one above.
+- [ThreadSanitizer](https://clang.llvm.org/docs/ThreadSanitizer.html) - two threads at the same memory with
+  nothing between them. Every night.
+- [Valgrind](https://valgrind.org/) - the whole program on a processor made of software, which sees a
+  value used before anybody wrote it, in the libraries too. Every night.
 
 ---
 

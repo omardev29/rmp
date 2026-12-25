@@ -57,6 +57,8 @@ esbmc                     8.9
 ikos                      3.5
 apron                     0.9.15
 ikos_llvm                 14.0.6
+# What sends the code to SonarQube Cloud, with the Java it brings.
+sonar_scanner             8.5.0.16571
 hypothesis                6.168.5
 mutmut                    3.8.0
 pytest                    9.1.1
@@ -71,6 +73,10 @@ mingw_gcc                 13-posix
 lld                       18.1.3
 xwin                      0.10.0
 wine                      9.0
+# PVS-Studio is proprietary, so it is in no image: tools/ci/pvs_studio.sh downloads
+# this one, by the sha256 its own repository gives for it.
+pvs_studio                8.02.113575.908
+pvs_studio_sha256         98042a2b0aea9859fe6ceeb5c5107c4ccd23d98de9fcc8e5ce992b60b5177746
 # Runner images and host toolchains. These live here rather than in the
 # workflow YAML for two reasons: the weekly canary overrides them with floating
 # values to find out what is about to break, and a bump is one line here that
@@ -179,6 +185,8 @@ sha256_cjson              5dbda89922a5a3970a9a701341190ac805fc2a0c9ffe16a735cd6b
 | clang-format / clang-tidy | 23.1.8 | Installed from PyPI at the exact version in the block above, which the `lint` job reads out of this file. `tools/versions_check.sh` then compares the pin against the binary that is actually on PATH, so a local formatter that disagrees with CI is reported before it produces a diff. |
 | ESBMC | 8.9 | In the build image alone, its release zip by sha256 (Apache-2.0, with the solvers it links; no part of it is in anything we ship): `rmp test prove` runs the proofs of `tests/prove/` with it, and `rmp analyze esbmc` a game's. |
 | IKOS | 3.5, with Apron 0.9.15 and clang 14.0.6 | In the build image alone, built there from the commit of each release (NASA Open Source Agreement 1.3; Apron, LGPL-2.1, without its PPL half, which is GPL; no part of either is in anything we ship): `rmp test ikos` proves the list of `tests/prove/ikos.txt` with it. IKOS 3.5 reads the output of clang 14 and of no other. |
+| SonarScanner CLI | 8.5.0.16571 | In the build image alone, its release zip by sha256 (LGPL-3.0; no part of it is in anything we ship): `rmp ci sonarqube` sends the code to SonarQube Cloud with it. SonarSource's analyzer of C++ is proprietary, and whichever version the server has is what the scanner downloads. |
+| PVS-Studio | 8.02.113575.908 | In no image, because it is proprietary: `rmp ci pvs_studio` downloads its `.deb`, by sha256, and unpacks it under `build/`. Used with its free licence for open source, which asks for the line at the top of the README's SAST Tools. |
 | butler (itch.io) | 15.24.0 | Downloaded from `broth.itch.zone` at that exact version. |
 | Playwright | see `package-lock.json` | `npm ci`; the Chromium build is keyed to the Playwright version. |
 | GitHub Actions | full commit SHAs | Every `uses:` in `.github/workflows/`, with the tag in a trailing comment. |

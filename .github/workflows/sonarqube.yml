@@ -1,0 +1,51 @@
+# SonarQube Cloud, a static analyzer of C++, Python and shell, free for open source. What it finds is on
+# its own page of this project, and it says so on a pull request. The scanner that sends the code is in
+# the build image. Its analyzer of C++ is proprietary: the scanner downloads it here, from SonarQube's
+# server, so this job is one of the two in Linux that download a tool.
+#
+# The token is the secret SONAR_TOKEN. sonar-project.properties says which project it is.
+
+name: SonarQube
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # By hand, the day its secret is added.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonarqube-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analysis:
+    if: github.repository == 'omardev29/rmp'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ghcr.io/omardev29/rmp-image-build@sha256:b1c5c8f3baff1243dd800520381b933a54388ea80a2f0bfe55061e2c3aa9e04c
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          # It dates each line by its commit.
+          fetch-depth: 0
+
+      - name: rmp ci sonarqube
+        id: analysis
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          # GitHub gives such a pull request no secret, and that is no failure of ours.
+          RMP_FROM_OUTSIDE: ${{ github.event.pull_request.head.repo.fork == true || github.actor == 'dependabot[bot]' }}
+        run: ./rmp ci sonarqube

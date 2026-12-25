@@ -1055,6 +1055,11 @@ one back.
   projects publish, so they install it at job time and pull the
   distributions' images (their `ALLOWED` entries); nothing depends on them,
   and triage does not wait for them (`FutureCanaryTest`).
+  **Two jobs more download a tool, because it is proprietary and the image is
+  public**: `pvs-studio.yml` downloads PVS-Studio, the one version
+  `FROZEN_VERSIONS.md` pins, by its sha256; `sonarqube.yml` runs the scanner of
+  the image, which is free software, and the scanner downloads SonarSource's
+  analyzer of C++. Neither is ever put in the image, and nothing depends on them.
 - **Test exhaustively, to the point of paranoia. Assume nothing.** Anything
   that can be tested is tested, and the test asserts what actually happened and
   not that a command exited 0 — this repository has shipped a job that went
@@ -1634,6 +1639,20 @@ one back.
   is kept, which is not how good its code is. OpenSSF refuses a score from a file that does
   anything else, so nothing is added to it (`ScorecardWorkflowTest`). A vulnerability is
   reported in private, as `SECURITY.md` says.
+- **PVS-Studio and SonarQube read it too, and the README names every analyzer CI runs.**
+  `rmp ci pvs_studio` hands its report to GitHub's code scanning, and `rmp ci sonarqube`
+  the code to SonarQube Cloud; both read our own `compile_commands.json`, with no build
+  wrapper. PVS-Studio's licence is the free one for open source, and it asks for two
+  things: the line at the top of the README's `## SAST Tools`, word for word, and **its
+  name in every commit and pull request that mends what it found or changes how it is
+  run** ("Fixed issues found by PVS-Studio").
+  - `tools/analyzers.py` is the one list. The README's two sections and its badges are held
+    to it, and it to CI, both ways: each analyzer is followed from the workflow to the
+    script to the command that runs it, and one that some script of CI runs and the README
+    does not name fails too (`rmp test badges`).
+  - Each of the two needs a secret that only the owner has. Until it is there it is in
+    `NOT_YET`, where its job passes saying what it waits for, and so does its badge. Once
+    the secret is there its name comes out of that list, and a run without it fails.
 - **raylib's own rules are asked of every call in a Debug build.**
   `[dev] check_raylib` (`cmake/raylib_check.cmake`): a window before
   what needs one, `BeginDrawing()` before what is drawn, an open device for a

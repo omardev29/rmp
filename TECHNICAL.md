@@ -191,7 +191,8 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── strip.py              # rmp strip: code and the .toml without their comments, shown, saved in a game, and back
 │   ├── prove.py              # the proofs of tests/prove/, with ESBMC: the framework's (rmp test prove), a game's (rmp analyze esbmc)
 │   ├── prove_ikos.py         # what IKOS proves of the framework (rmp test ikos): the list of tests/prove/ikos.txt
-│   ├── codeql_report.py      # what CodeQL found, less what is not ours (rmp ci codeql report)
+│   ├── codeql_report.py      # what CodeQL or PVS-Studio found, less what is not ours
+│   ├── analyzers.py          # the analyzers the README names, held to what CI runs
 │   ├── badges.py             # the README's badges: how much there is, is tested and is proved (badges.txt, the proofs, the budget)
 │   ├── prove_lib/            # what a proof is written with (prove.h, raylib_rules.h) and the C++ library it runs on (std/, and ikos/ for IKOS)
 │   ├── examples_build.sh     # builds and boots every example headless, with a screenshot each, and plays tests/e2e/
@@ -221,6 +222,8 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── workflows/ci.yml      # orchestrator: triggers, pins, job graph
 │   ├── workflows/canary.yml  # weekly build against floating versions
 │   ├── workflows/codeql.yml  # CodeQL over our C++, our Python and the workflows
+│   ├── workflows/pvs-studio.yml # PVS-Studio over our C++, its report in the Security tab
+│   ├── workflows/sonarqube.yml # the code, sent to SonarQube Cloud
 │   ├── workflows/scorecard.yml # the OpenSSF Scorecard of this repository, published: the README's badge
 │   ├── workflows/deep.yml    # nightly fuzzing and random-seed properties, weekly mutation
 │   ├── workflows/_*.yml      # one reusable workflow per platform group
@@ -1632,6 +1635,22 @@ build image; what `rmp ci codeql vendored` built before, it never sees. What it 
 of the run, in the repository's Security tab and on the lines of the pull request;
 `tools/codeql_report.py` leaves out what is in a vendored header, and the canaries, which are wrong
 on purpose.
+
+**Read by PVS-Studio** -- `.github/workflows/pvs-studio.yml`, `rmp ci pvs_studio`: it is proprietary,
+so it is in no image. The job downloads the version `thirdparty/FROZEN_VERSIONS.md` pins, by its sha256,
+unpacks it under `build/`, and gives it `build/sast/compile_commands.json`: how each file of ours is
+compiled, once each. `plog-converter` makes its report JSON, with paths that begin at the repository,
+and then SARIF, which goes to the Security tab beside CodeQL's. The secret `PVS_STUDIO_CREDENTIALS` is
+the licence: the name, a space and the key.
+
+**Read by SonarQube Cloud** -- `.github/workflows/sonarqube.yml`, `rmp ci sonarqube`: the scanner of the
+image sends it our C++, with the same database, our Python and our scripts, and
+`sonar-project.properties` says which. The secret is `SONAR_TOKEN`. The project's automatic analysis
+has to be off (Administration, Analysis Method), or SonarQube refuses this one.
+
+**Held to the README** -- `tools/analyzers.py`, a part of `rmp test badges`: every analyzer the README
+names is followed from the workflow that runs it to its command, and one CI runs that it does not name
+fails too.
 
 **Searched, as well as run** -- the deep test campaign (phase 16). A unit test checks the cases its
 author thought of; these look for the ones nobody did, under ASan and UBSan, every report fatal.

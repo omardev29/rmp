@@ -14005,6 +14005,53 @@ class CodeqlWorkflowTest(unittest.TestCase):
             self.assertTrue((REPO / folder).is_dir(), folder)
 
 
+class SecretAnalyzersWorkflowTest(unittest.TestCase):
+    """PVS-Studio and SonarQube read every change, and their secrets go to the one step that uses them."""
+
+    def setUp(self):
+        yaml = require_yaml(self)
+        self.text = {name: (REPO / ".github" / "workflows" / f"{name}.yml").read_text()
+                     for name in ("pvs-studio", "sonarqube", "codeql")}
+        self.workflow = {name: yaml.safe_load(text) for name, text in self.text.items()}
+
+    def test_every_change_is_read_and_a_person_can_ask(self):
+        for name in ("pvs-studio", "sonarqube"):
+            with self.subTest(workflow=name):
+                on = self.workflow[name][True]  # YAML 1.1 reads `on` as a boolean
+                self.assertEqual(on, {"push": {"branches": ["main"]}, "pull_request": None,
+                                      "workflow_dispatch": None})
+
+    def test_what_each_does_and_may_do(self):
+        for name, script, secret, extra, more in (
+                ("pvs-studio", "pvs_studio", "PVS_STUDIO_CREDENTIALS", {"security-events": "write"}, 1),
+                ("sonarqube", "sonarqube", "SONAR_TOKEN", {}, 0)):
+            with self.subTest(workflow=name):
+                workflow = self.workflow[name]
+                self.assertEqual(workflow["permissions"], {"contents": "read"})
+                self.assertEqual(list(workflow["jobs"]), ["analysis"])
+                job = workflow["jobs"]["analysis"]
+                self.assertEqual(job["permissions"], {"contents": "read", "packages": "read", **extra})
+                self.assertEqual(job["if"], "github.repository == 'omardev29/rmp'")
+                self.assertEqual(len(job["steps"]), 2 + more)
+                step = job["steps"][1]
+                self.assertEqual(step["run"], f"./rmp ci {script}")
+                self.assertEqual(set(step["env"]), {secret, "RMP_FROM_OUTSIDE"})
+                self.assertEqual(self.text[name].count("secrets."), 1)
+                self.assertNotIn("env", workflow)
+                self.assertNotIn("env", job)
+
+    def test_the_report_is_uploaded_when_there_is_one(self):
+        upload = self.workflow["pvs-studio"]["jobs"]["analysis"]["steps"][2]
+        self.assertEqual(upload["if"], "steps.analysis.outputs.report == 'true'")
+        self.assertEqual(upload["with"], {"sarif_file": "build/pvs-studio/sarif", "category": "PVS-Studio"})
+        # The one codeql.yml uses, commit and all.
+        self.assertIn(upload["uses"], [s.get("uses") for s in self.workflow["codeql"]["jobs"]["cpp"]["steps"]])
+
+    def test_sonarqube_has_every_commit(self):
+        checkout = self.workflow["sonarqube"]["jobs"]["analysis"]["steps"][0]
+        self.assertEqual(checkout["with"], {"persist-credentials": False, "fetch-depth": 0})
+
+
 class E2eVerdictReadsTheWholeOutputTest(unittest.TestCase):
     """tools/examples_build.sh decides each e2e script's verdict from its
     output, held in a variable. It asked `printf '%s\\n' "$out" | grep -q`, and
