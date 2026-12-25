@@ -843,9 +843,9 @@ Wave LoadWaveFromMemory(const char *fileType, const unsigned char *fileData, int
             wave.channels = wav.channels;
 
             // PATCHED (rmp): no more frames than the file can hold: half a byte a sample is the
-            // least there is. An RF64 or a W64 has as many as it says, and one of 150 bytes had
-            // 4 GB asked for; on 32 bits, what was left of that number, for all the samples
-            // there were
+            // least there is. An RF64 or a W64 has as many as it says, and one of 336 bytes had
+            // 8 GB asked for; on 32 bits it got a buffer of what was left of that number, and
+            // all it had was written there
             unsigned long long maxFrameCount = 2ULL*(unsigned int)dataSize/wav.channels;
             if (wave.frameCount > maxFrameCount) wave.frameCount = (unsigned int)maxFrameCount;
 

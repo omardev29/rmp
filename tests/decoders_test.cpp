@@ -199,25 +199,26 @@ TEST_SUITE("decoders") {
     }
 
     TEST_CASE("a sound has no more samples than its file can hold") {
-        // An RF64 of 64 bytes that says 2^31 + 16 frames, which on 32 bits are 32 bytes.
+        // An RF64 of 64 frames of two channels that says it has 2^31 + 16: 8 GB, or on 32
+        // bits a buffer of 64 bytes for the 256 there are.
         Bytes wav;
         put_text(wav, "RF64");
         put32(wav, 0xFFFFFFFFU);
         put_text(wav, "WAVEds64");
-        for (const std::uint32_t field : { 28U, 136U, 0U, 64U, 0U, 0x80000010U, 0U, 0U })
+        for (const std::uint32_t field : { 28U, 328U, 0U, 256U, 0U, 0x80000010U, 0U, 0U })
             put32(wav, field);
         put_text(wav, "fmt ");
-        for (const std::uint32_t field : { 16U, 0x10001U, 8000U, 16000U, 0x100002U })
+        for (const std::uint32_t field : { 16U, 0x20001U, 8000U, 32000U, 0x100004U })
             put32(wav, field);
         put_text(wav, "data");
         put32(wav, 0xFFFFFFFFU);
-        wav.resize(wav.size() + 64);
+        wav.resize(wav.size() + 256);
         const Wave small =
             LoadWaveFromMemory(".wav", wav.data(), static_cast<int>(wav.size()));
         CHECK(small.data != nullptr);
         CHECK(small.frameCount <= 2 * wav.size());
         UnloadWave(small);
-        // Its last page says 2^31 + 16 frames of two channels: 32 samples, in 32 bits.
+        // Its last page says 2^31 + 16 frames of two channels, which times two were 32.
         const Bytes ogg = fixture("says_too_much.ogg");
         const Wave wave =
             LoadWaveFromMemory(".ogg", ogg.data(), static_cast<int>(ogg.size()));
