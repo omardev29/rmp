@@ -5,10 +5,14 @@
 #include "string"
 #include "system_error"
 
+#ifdef __IKOS__
+#include "prove.h" // they are functions there
+#else
 extern "C" int nondet_int();
 extern "C" float nondet_float();
 extern "C" double nondet_double();
 extern "C" char nondet_char();
+#endif
 
 namespace RMP_STD {
 

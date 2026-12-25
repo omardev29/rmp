@@ -25,6 +25,8 @@
 // They are drawn by the same renderer, in the same theme, at the same scale.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: alpha_of
+
 #include "floating.h"
 #include "internal.h"
 #include "../internal.h"

@@ -11,6 +11,8 @@ bool finite(float v) { return std::isfinite(v); }
 // PROVES src/rmp/app/stretch.cpp: world_viewport
 // BREAKS src/rmp/app/stretch.cpp: `if (!(s > 0)) return` -> `if (s < 0) return`
 // BREAKS src/rmp/app/stretch.cpp: `const float w = std::fmin(DESIGN_W * s, screen.x);` -> `const float w = DESIGN_W * s;`
+// IKOS intervals
+// IKOS BREAKS src/rmp/app/stretch.cpp: `const float sy = screen.y / DESIGN_H;` -> `float sy;`
 void prove_the_world_is_on_the_screen() {
     const Vector2 screen{ any<float>(), any<float>() };
     const rmp::app::detail::WorldViewport at =
@@ -28,6 +30,7 @@ void prove_the_world_is_on_the_screen() {
 // A number past the last mode is none, and leaves the one in use.
 // PROVES src/rmp/app/stretch.cpp: set_stretch, stretch
 // BREAKS src/rmp/app/stretch.cpp: `    RMP_REPORT_ONCE("APP: set_stretch(%d) is no mode` -> `    world.mode = mode; RMP_REPORT_ONCE("APP: set_stretch(%d) is no mode`
+// IKOS intervals
 void prove_a_mode_that_is_none_changes_nothing() {
     rmp::app::set_stretch(static_cast<rmp::app::Stretch>(any_of(0, 2)));
     rmp::app::set_stretch(any<rmp::app::Stretch>());

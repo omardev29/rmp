@@ -13,6 +13,8 @@
 // that has to be able to fix the step and read it back.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: clamp_delta
+
 #include "../audio/audio_internal.h"
 #include "../internal.h"
 #include "../scene/object_internal.h"

@@ -11,6 +11,8 @@
 // third-party file to keep in sync is not worth 120 lines.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: corners_of, roundness, same_corners
+
 #include "../internal.h" // counted
 #include "internal.h"
 

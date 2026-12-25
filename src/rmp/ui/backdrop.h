@@ -10,6 +10,8 @@
 // tests/ui_render_test.cpp's.
 // ---------------------------------------------------------------------------
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: BlurPlan::BlurPlan
+
 #include <optional>
 #include <string>
 

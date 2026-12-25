@@ -20,6 +20,9 @@
 // The rest -- Parallax's tiling, the warn-once -- is this file's own.
 // ---------------------------------------------------------------------------
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: Health::damage, Health::heal, approach,
+//     eased, seconds_of, spawner_cap
+
 #include <rmp/behavior.h>
 
 #include <rmp/assets.h>

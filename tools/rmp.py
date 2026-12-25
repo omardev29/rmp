@@ -1524,11 +1524,15 @@ STAGES = [
     # What the proofs say they are about, held to the code; and, by name, the proofs.
     Stage("proofs", "every proof is about code that is there; what runs them",
           [("run", ["{python}", "tools/prove.py", "check"]),
+           ("run", ["{python}", "tools/prove_ikos.py", "check"]),
            ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
-                    "prove_test.py"])]),
+                    "prove*_test.py"])]),
     Stage("prove", "ESBMC proves tests/prove/, or one file of it (build image)",
           [("run", ["{python}", "tools/configure.py"]),
            ("run", ["{python}", "tools/prove.py", "{args}"])], in_all=False, takes_args=True),
+    Stage("ikos", "IKOS proves its list, tests/prove/ikos.txt (build image)",
+          [("run", ["{python}", "tools/configure.py"]),
+           ("run", ["{python}", "tools/prove_ikos.py", "{args}"])], in_all=False, takes_args=True),
     # A second instrumented tree (build/fuzz) and minutes of Mull: by name.
     Stage("fuzz", "every fuzz target built, and every committed input replayed",
           [("run", ["bash", "tools/fuzz.sh", "build"]),
@@ -2962,6 +2966,8 @@ FRAMEWORK_ONLY = {
     "tools/ci/variants.sh": "CI's variants job: the framework's tests as a release, and as strict as they get",
     "tools/ci/prove.sh": "CI's prove job: the framework's tests/prove/, with ESBMC; a game's "
                          "is a stage of tools/ci/lint.sh",
+    "tools/ci/ikos.sh": "CI's ikos job: what IKOS proves of the framework",
+    "tools/prove_ikos.py": "what IKOS proves of the framework (tests/prove/ikos.txt), over its sources",
     "tools/ci/deep.sh": "CI's deep job: the framework's test campaign",
     "tools/ci/docs.sh": "CI's docs job: rmp-docs against the framework's commit",
     "README.md": "a game gets its own, written by rmp new",

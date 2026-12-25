@@ -382,6 +382,34 @@ look at every pixel went past it (#147).
 
 ---
 
+## What IKOS proves (`assets/aseprite.cpp`'s `Cursor`, and every file that says `// PROVED BY IKOS`)
+
+Not fast, but as easy to break without noticing. `rmp test ikos` proves the functions a
+file names in its `// PROVED BY IKOS` line, and `tests/prove/ikos.txt`, the list of all of them, never
+gets shorter: a change that is right and that IKOS cannot follow is written another way. In the
+image, `tools/dev_shell.sh ./rmp test ikos aseprite` is one file's, in about a minute.
+
+**`Cursor`, the reader of an Aseprite file, is proved for a file of any size and any number of reads**
+(`tests/prove/ikos/aseprite.cpp`), because all of it comes to one fact that IKOS keeps from one read
+to the next: `at <= size`. `take()` keeps it, and is the only one that moves `_at` but `rest()`.
+
+- **Breaks the proof, and is a mistake:** `_at + count > size` (it wraps); reading before `take()` said
+  yes, or where it does not say (`_at` for `_at - 4`); `_at` moved by hand past what was asked.
+- **Breaks the proof, and is not a mistake:** asking with `==` or `!=` (`if (_at == size)`), which says
+  nothing of which side of it `_at` is on: with `>=` it is proved.
+- **Does not break it**, each tried: the test of `take()` the other way round (`if (count <= size - _at)`),
+  a byte read with a check of its own, two bytes as two reads of one.
+- **Holds it:** the proof, the six changes above it that IKOS has to see, and the claim after it that shows
+  that IKOS got to its end. ESBMC proves the same of twelve bytes, and what the numbers come to
+  (`tests/prove/aseprite.cpp`); `fuzz_aseprite` plays whole files.
+
+**The others are small**: a function that computes, most of them proved by ESBMC too, where IKOS adds
+that the texts and lists they are given may be long. What stops it is an index that only another number
+bounds, in a proof of `// IKOS intervals` (`polyhedra` keeps what two numbers are to each other), or
+a function with no code in the proof.
+
+---
+
 ## Before you push a change under src/rmp/
 
 1. Read the section above for every file you touched.
@@ -392,6 +420,7 @@ look at every pixel went past it (#147).
    `draw()`, the assets -- and the new lines of `tools/perf_budget.txt` in
    the same pull request when they move; `rmp test perf` says what it does
    on this machine's GPU.
-4. A new optimisation gets a section here, a `CRITICAL`/`WARNING` comment that
+4. `rmp test ikos NAME` in the image for a file that says `// PROVED BY IKOS`.
+5. A new optimisation gets a section here, a `CRITICAL`/`WARNING` comment that
    names it, and a test that compares it with the plain way -- seen red on a
    copy that breaks it.

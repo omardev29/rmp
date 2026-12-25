@@ -11,7 +11,7 @@
 # runner time. Paying that on every commit means either a slow loop or (much
 # worse) people learning to ignore CI. The subset below covers the four targets
 # that catch most regressions, beside the framework's own jobs (lint, tidy,
-# examples, e2e, coverage, deep, bits32, variants, prove, docs, rmp_new), every one side by
+# examples, e2e, coverage, deep, bits32, variants, prove, ikos, docs, rmp_new), every one side by
 # side. None takes over about seven minutes on the runner -- at c93818c
 # (runs 38140549914 and 38140551313) lint and tidy about six, deep three to
 # five -- and each job's timeout-minutes is a ceiling well above that, from 5
@@ -125,7 +125,7 @@ jobs:
           # the rmp-image repo. Pinned by DIGEST, never by tag: a tag
           # can be moved, so `:latest` would let an unrelated rebuild silently
           # change what every Linux job compiles with.
-          PINNED_IMAGE: 'ghcr.io/omardev29/rmp-image-build@sha256:5d6660c5e0d20903771074570dc1bf854cf838b181a222638698ef453bd03406'
+          PINNED_IMAGE: 'ghcr.io/omardev29/rmp-image-build@sha256:b1c5c8f3baff1243dd800520381b933a54388ea80a2f0bfe55061e2c3aa9e04c'
           RMP_CI_IMAGE: ${{ inputs.image_digest }}
           # The riscv64 build image (rmp-image's riscv64/), which only
           # the native riscv64 job runs. Bumped like the one above, from the run summary
@@ -530,6 +530,30 @@ jobs:
       - name: rmp ci prove ${{ matrix.part }}
         run: ./rmp ci prove ${{ matrix.part }}
 
+  # And what IKOS proves of it, by abstract interpretation: the readers of files for a
+  # file of any size, and the list of it, tests/prove/ikos.txt, which never gets
+  # shorter. `rmp ci ikos` is the job anywhere (in the image), and `rmp test ikos
+  # NAME` one proof.
+  ikos:
+    needs: config
+    if: needs.config.outputs.framework == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.config.outputs.build_image }}
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: rmp ci ikos
+        run: ./rmp ci ikos
+
   # The deep test campaign, the short runs, on every push -- what is
   # deterministic: the same seed, the same examples, the same inputs on every
   # run, so a red is the commit's and never the dice's.
@@ -800,13 +824,13 @@ jobs:
   # [targets] reports `skipped`, and demanding success would mean disabling any
   # platform silently disables releases too.
   #
-  # tidy, examples, e2e, rmp_new, coverage, deep, docs, perf, bits32, variants and prove are the
+  # tidy, examples, e2e, rmp_new, coverage, deep, docs, perf, bits32, variants, prove and ikos are the
   # framework's own; a game skips them. Skipped passes ONLY in a game: in the framework a skipped job is one that did
   # not run, and a release it did not check.
   # ---------------------------------------------------------------------------
   release:
     needs: [config, lint, tidy, examples, e2e, rmp_new, coverage, deep, docs, perf, bits32, variants,
-            prove, linux, web, windows, android, apple, bsd]
+            prove, ikos, linux, web, windows, android, apple, bsd]
     if: >
       always() &&
       github.ref_type == 'tag' &&
@@ -833,6 +857,8 @@ jobs:
        (needs.config.outputs.framework == 'false' && needs.variants.result == 'skipped')) &&
       (needs.prove.result == 'success' ||
        (needs.config.outputs.framework == 'false' && needs.prove.result == 'skipped')) &&
+      (needs.ikos.result == 'success' ||
+       (needs.config.outputs.framework == 'false' && needs.ikos.result == 'skipped')) &&
       needs.linux.result != 'failure'   && needs.linux.result != 'cancelled' &&
       needs.web.result != 'failure'     && needs.web.result != 'cancelled' &&
       needs.windows.result != 'failure' && needs.windows.result != 'cancelled' &&

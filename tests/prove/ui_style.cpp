@@ -25,6 +25,8 @@ void prove_a_colour_between_two_ends_at_each() {
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/ui/style.cpp: `    if (v < 0.0f) v = 0.0f;` -> ``
 // BREAKS src/rmp/ui/style.cpp: `    if (v > 255.0f) v = 255.0f;` -> ``
+// IKOS intervals
+// IKOS BREAKS src/rmp/ui/style.cpp: `float v = static_cast<float>(a) + (static_cast<float>(b) - static_cast<float>(a)) * t;` -> `float v;`
 void prove_a_shade_past_an_end_is_that_end() {
     const float t = any<float>();
     RMP_GIVEN(t >= -1000 && t <= 1000);

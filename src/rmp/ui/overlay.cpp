@@ -29,6 +29,8 @@
 // the frame closes where it was meant to.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: checked_blur, checked_dim
+
 #include "internal.h"
 #include "../internal.h"
 

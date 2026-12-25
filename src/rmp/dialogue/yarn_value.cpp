@@ -3,6 +3,8 @@
 // the machine share.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: whole, word_is
+
 #include "yarn.h"
 
 #include "../save/number_internal.h"

@@ -1,0 +1,89 @@
+// std::array for IKOS. ESBMC has a model of its own, which ../std/array goes on to; IKOS reads what
+// clang compiles, and has no other than the machine's, whose operator[] asks for its index of a
+// function that is not here.
+#pragma once
+#include "../std/base.h"
+
+namespace RMP_STD {
+
+#ifndef RMP_STD_IS_STD // <utility> has them in std
+template <class T> struct tuple_size;
+template <std::size_t I, class T> struct tuple_element;
+#endif
+
+template <class T, std::size_t N> struct array {
+    using value_type = T;
+    using size_type = std::size_t;
+    using reference = T &;
+    using const_reference = const T &;
+    using iterator = T *;
+    using const_iterator = const T *;
+
+    T items[N ? N : 1];
+
+    constexpr std::size_t size() const noexcept { return N; }
+    constexpr bool empty() const noexcept { return N == 0; }
+    constexpr T &operator[](std::size_t at) {
+        RMP_STD_NEEDS(at < N, "array index out of bounds");
+        return items[at];
+    }
+    constexpr const T &operator[](std::size_t at) const {
+        RMP_STD_NEEDS(at < N, "array index out of bounds");
+        return items[at];
+    }
+    constexpr T &at(std::size_t i) { return (*this)[i]; }
+    constexpr const T &at(std::size_t i) const { return (*this)[i]; }
+    constexpr T &front() { return (*this)[0]; }
+    constexpr const T &front() const { return (*this)[0]; }
+    constexpr T &back() { return (*this)[N - 1]; }
+    constexpr const T &back() const { return (*this)[N - 1]; }
+    constexpr T *data() noexcept { return items; }
+    constexpr const T *data() const noexcept { return items; }
+    constexpr T *begin() noexcept { return items; }
+    constexpr const T *begin() const noexcept { return items; }
+    constexpr const T *cbegin() const noexcept { return items; }
+    constexpr T *end() noexcept { return items + N; }
+    constexpr const T *end() const noexcept { return items + N; }
+    constexpr const T *cend() const noexcept { return items + N; }
+    constexpr void fill(const T &value) {
+        for (T &item : items) item = value;
+    }
+    friend constexpr bool operator==(const array &a, const array &b) {
+        for (std::size_t i = 0; i < N; ++i) {
+            if (!(a.items[i] == b.items[i])) return false;
+        }
+        return true;
+    }
+};
+
+template <class T, class... More> array(T, More...) -> array<T, 1 + sizeof...(More)>;
+
+template <std::size_t I, class T, std::size_t N> constexpr T &get(array<T, N> &a) {
+    static_assert(I < N);
+    return a.items[I];
+}
+template <std::size_t I, class T, std::size_t N> constexpr const T &get(const array<T, N> &a) {
+    static_assert(I < N);
+    return a.items[I];
+}
+template <class T, std::size_t N>
+struct tuple_size<array<T, N>> : std::integral_constant<std::size_t, N> {};
+template <std::size_t I, class T, std::size_t N> struct tuple_element<I, array<T, N>> {
+    using type = T;
+};
+
+namespace rmp_model {
+template <class T, std::size_t N, std::size_t... I>
+constexpr array<std::remove_cv_t<T>, N> array_of(T (&from)[N], std::index_sequence<I...>) {
+    return { { from[I]... } };
+}
+} // namespace rmp_model
+template <class T, std::size_t N> constexpr array<std::remove_cv_t<T>, N> to_array(T (&from)[N]) {
+    return rmp_model::array_of(from, std::make_index_sequence<N>{});
+}
+template <class T, std::size_t N>
+constexpr array<std::remove_cv_t<T>, N> to_array(T (&&from)[N]) {
+    return rmp_model::array_of(from, std::make_index_sequence<N>{});
+}
+
+} // namespace RMP_STD

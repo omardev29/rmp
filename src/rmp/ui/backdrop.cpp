@@ -49,6 +49,8 @@
 // blur_shader_source(), plan_blur() -- is theirs.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: plan_blur
+
 #include "backdrop.h"
 #include "internal.h"
 #include "../internal.h"

@@ -11,6 +11,8 @@
 // writing controller code.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: copy_name
+
 #include "internal.h"
 
 #include "../scene/scene_internal.h" // running(): which of the two says who is playing

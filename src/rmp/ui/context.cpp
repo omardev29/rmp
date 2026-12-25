@@ -7,6 +7,9 @@
 // had to configure is decided in this file.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: cut_to, font_px, inside_box, into_view,
+//     px, ui_scale, whole_pixels, whole_pixels_up_to
+
 #include "internal.h"
 #include "../input/input_internal.h"
 #include "../internal.h"

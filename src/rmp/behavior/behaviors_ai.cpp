@@ -9,6 +9,9 @@
 // goes around exactly the cells a solid object collides with.
 // ---------------------------------------------------------------------------
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: Grid::Grid, Grid::at, Grid::cell_of,
+//     Grid::inside
+
 #include <rmp/behavior.h>
 
 #include <rmp/tilemap.h>

@@ -48,6 +48,8 @@ void prove_backspace_always_ends() {
 // PROVES src/rmp/ui/controls.cpp: utf8_truncate
 // WITH TEXT 8 ITEMS 2
 // BREAKS src/rmp/ui/controls.cpp: `if (seen == max_length) {` -> `if (seen > max_length) {`
+// IKOS polyhedra
+// IKOS BREAKS src/rmp/ui/controls.cpp: `i < text.size(); ++i) {\n        if (continues(text[i])) continue;\n        if (seen` -> `i <= text.size() + 1; ++i) {\n        if (continues(text[i])) continue;\n        if (seen`
 void prove_a_cut_text_is_as_long_as_it_may_be() {
     std::string text = any_bytes();
     const int longest = any_of(1, 5);

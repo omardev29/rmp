@@ -5,8 +5,12 @@
 #include "string"
 #include "system_error"
 
+#ifdef __IKOS__
+#include "prove.h" // they are functions there
+#else
 extern "C" int nondet_int();
 extern "C" unsigned long nondet_ulong();
+#endif
 
 namespace RMP_STD::filesystem {
 

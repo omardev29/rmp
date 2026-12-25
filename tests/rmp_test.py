@@ -4987,7 +4987,8 @@ class FutureCanaryTest(unittest.TestCase):
         # suite, whatever its steps start with; each with why.
         builds = {"perf": "perf_check.py builds a release and measures it under "
                           "valgrind: the framework's speed, not Python's",
-                  "prove": "prove.py runs ESBMC over the framework, minutes of it"}
+                  "prove": "prove.py runs ESBMC over the framework, minutes of it",
+                  "ikos": "prove_ikos.py runs IKOS over it, minutes too"}
         pythonic = {s.name for s in rmp.STAGES
                     if s.steps and s.name not in builds
                     and all(step[0] == "run" and step[1][0] == "{python}"
@@ -5219,6 +5220,7 @@ class StagesAgreeWithLintTest(unittest.TestCase):
         "bits32": "bits32",
         "variants": "variants",  # two more trees, one of them with link-time optimisation
         "prove": "prove",
+        "ikos": "ikos",  # and IKOS's, which are its own
         # Hours of Mull and mutmut: every Sunday, one job a module.
         "mutation": "deep.yml/mutation",
     }
@@ -5602,8 +5604,8 @@ class CiModeTest(unittest.TestCase):
         # Every job of the framework's own, read off the file: a new one that
         # the release does not wait for is a check a tag can skip.
         own = sorted(name for name, job in jobs.items() if gated(job.get("if")))
-        self.assertEqual(own, ["bits32", "coverage", "deep", "docs", "e2e", "examples", "perf",
-                               "prove", "rmp_new", "tidy", "variants"])
+        self.assertEqual(own, ["bits32", "coverage", "deep", "docs", "e2e", "examples", "ikos",
+                               "perf", "prove", "rmp_new", "tidy", "variants"])
         for name in own:
             with self.subTest(job=name):
                 self.assertTrue(gated(jobs[name].get("if")))

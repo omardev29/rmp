@@ -580,7 +580,8 @@ lint_raylib_check() {
 lint_proofs() {
   ci_stage "The proofs are about code that is there"
   python3 tools/prove.py check
-  unit 'prove_test.py'
+  python3 tools/prove_ikos.py check
+  unit 'prove*_test.py'
 }
 
 # ---------------------------------------------------------------------------

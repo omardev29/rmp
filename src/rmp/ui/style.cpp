@@ -13,6 +13,8 @@
 // so an animation can never make you miss what you clicked on.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: mix8
+
 #include "internal.h"
 
 #include <array>

@@ -15,6 +15,7 @@ using namespace rmp::behavior::detail;
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/behavior/behaviors.cpp: `const std::int64_t left = static_cast<std::int64_t>(hp) - amount;` -> `const std::int64_t left = hp - amount;`
 // BREAKS src/rmp/behavior/behaviors.cpp: `const std::int64_t healed = static_cast<std::int64_t>(hp) + amount;` -> `const std::int64_t healed = hp + amount;`
+// IKOS intervals
 void prove_life_is_never_less_than_none_once_hit() {
     Health health;
     health.hp = any<int>();
@@ -40,6 +41,8 @@ void prove_life_is_never_less_than_none_once_hit() {
 // PROVES src/rmp/behavior/behaviors.cpp: seconds_of, spawner_cap
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/behavior/behaviors.cpp: `if (std::isfinite(delta) && delta >= 0) return delta;` -> `if (!(delta < 0)) return delta;`
+// IKOS intervals
+// IKOS BREAKS src/rmp/behavior/behaviors.cpp: `if (max_alive <= MAX_SPAWNED) return max_alive;` -> `if (max_alive <= MAX_SPAWNED + 1) return max_alive;`
 void prove_a_frame_is_a_number_of_seconds() {
     const float seconds = seconds_of(any<float>());
     RMP_HOLDS(std::isfinite(seconds) && seconds >= 0, "a time that passes");
@@ -49,6 +52,8 @@ void prove_a_frame_is_a_number_of_seconds() {
 // PROVES src/rmp/behavior/behaviors.cpp: approach
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/behavior/behaviors.cpp: `if (current < target) return current + step > target ? target : current + step;` -> `if (current < target) return current + step;`
+// IKOS intervals
+// IKOS BREAKS src/rmp/behavior/behaviors.cpp: `    const float step = rate * delta;\n    if (current < target) return` -> `    float step;\n    if (current < target) return`
 void prove_a_speed_never_passes_the_one_it_goes_to() {
     const float current = any<float>();
     const float target = any<float>();
@@ -65,6 +70,8 @@ void prove_a_speed_never_passes_the_one_it_goes_to() {
 // PROVES src/rmp/behavior/behaviors.cpp: eased
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/behavior/behaviors.cpp: `return 1 - (1 - t) * (1 - t);` -> `return 1 - (1 - t) * t;`
+// IKOS intervals
+// IKOS BREAKS src/rmp/behavior/behaviors.cpp: `return 1 - (1 - t) * (1 - t);` -> `{ float left; return 1 - left * left; }`
 void prove_an_ease_begins_and_ends_where_it_should() {
     const auto kind = any<Ease>();
     RMP_HOLDS(eased(kind, 0) == 0 && eased(kind, 1) == 1, "0 at 0 and 1 at 1");

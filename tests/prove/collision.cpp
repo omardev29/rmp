@@ -18,6 +18,8 @@ void prove_a_cell_is_an_int_or_none() {
 // PROVES src/rmp/scene/collision.cpp: boxes_overlap
 // WITH TEXT 4 ITEMS 4 UNWIND 6
 // BREAKS src/rmp/scene/collision.cpp: `return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height &&` -> `return a.x <= b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height &&`
+// IKOS intervals
+// IKOS BREAKS src/rmp/scene/collision.cpp: `a.y < b.y + b.height &&\n        b.y < a.y + a.height;` -> `a.y < b.y + b.height &&\n        b.y < a.y + (&a + 1)->height;`
 void prove_overlap_has_no_order() {
     const Rectangle a{ any<float>(), any<float>(), any<float>(), any<float>() };
     const Rectangle b{ any<float>(), any<float>(), any<float>(), any<float>() };

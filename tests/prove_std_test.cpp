@@ -25,6 +25,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -41,6 +42,8 @@ int refused = 0;
 #define RMP_STD_TEXT 64
 #define RMP_STD_ITEMS 32
 // NOLINTEND(cppcoreguidelines-macro-usage)
+#include "../tools/prove_lib/ikos/array"
+#include "../tools/prove_lib/ikos/tuple"
 #include "../tools/prove_lib/std/algorithm"
 #include "../tools/prove_lib/std/deque"
 #include "../tools/prove_lib/std/list"
@@ -59,6 +62,8 @@ namespace {
 struct Real {
     using String = std::string;
     using StringView = std::string_view;
+    template <class T, std::size_t N> using Array = std::array<T, N>;
+    template <class... T> using Tuple = std::tuple<T...>;
     template <class T> using Vector = std::vector<T>;
     template <class T> using Deque = std::deque<T>;
     template <class T> using List = std::list<T>;
@@ -113,6 +118,8 @@ struct Real {
 struct Model {
     using String = model::string;
     using StringView = model::string_view;
+    template <class T, std::size_t N> using Array = model::array<T, N>;
+    template <class... T> using Tuple = model::tuple<T...>;
     template <class T> using Vector = model::vector<T>;
     template <class T> using Deque = model::deque<T>;
     template <class T> using List = model::list<T>;
@@ -451,6 +458,39 @@ template <class L> void keyed_program(Dice dice, Said &said) {
     }
 }
 
+// What a size known when it compiles is kept in: IKOS's own two (tools/prove_lib/ikos/).
+template <class L> void fixed_program(Dice dice, Said &said) {
+    typename L::template Array<int, 6> all{};
+    const typename L::template Array<int, 0> none{};
+    said(none.size() + (none.empty() ? 1 : 0) + (none.begin() == none.end() ? 1 : 0));
+    for (int step = 0; step < 40; ++step) {
+        const auto at = static_cast<std::size_t>(dice(5));
+        switch (dice(3)) {
+            case 0:
+                all[at] = dice(9);
+                break;
+            case 1:
+                all.at(at) += 1;
+                break;
+            case 2:
+                all.data()[at] = all.front() + all.back();
+                break;
+            default:
+                if (dice(9) == 0) all.fill(dice(9));
+                break;
+        }
+        const auto was = all;
+        for (int &x : all) x = (x + 1) % 100;
+        said(was == all);
+        for (const int x : was) said(x);
+        said(was.size() + static_cast<std::size_t>(was.cend() - was.cbegin()));
+        typename L::template Tuple<int, char, std::int64_t> three(
+            all[at], 'x', std::int64_t{ 1 } << 40);
+        get<0>(three) += dice(9);
+        said(get<0>(three)), said(get<1>(three)), said(get<2>(three));
+    }
+}
+
 template <class L, class T> void queues_program(Dice dice, Said &said) {
     typename L::template Deque<T> both;
     typename L::template List<T> list;
@@ -553,6 +593,15 @@ TEST_SUITE("prove: the library the proofs run on") {
     TEST_CASE("a map, a hash table and a set") {
         on_both([]<class L>(L, Dice dice, Said &said) { keyed_program<L>(dice, said); });
     }
+    TEST_CASE("an array and a tuple") {
+        on_both([]<class L>(L, Dice dice, Said &said) { fixed_program<L>(dice, said); });
+        static_assert(model::tuple_size<model::array<int, 6>>::value == 6);
+        static_assert(model::tuple_size<model::tuple<int, char>>::value == 2);
+        static_assert(
+            std::is_same_v<model::tuple_element<1, model::tuple<int, char>>::type, char>);
+        CHECK(model::array{ 1, 2, 3 } == model::to_array({ 1, 2, 3 }));
+        CHECK(get<1>(model::make_tuple(1, 'b')) == 'b');
+    }
     TEST_CASE("a deque, a list and an optional") {
         on_both([]<class L>(L, Dice dice, Said &said) {
             queues_program<L, int>(dice, said);
@@ -575,7 +624,12 @@ TEST_SUITE("prove: the library the proofs run on") {
         model::vector<int> v{ 1, 2, 3 };
         const model::string s("abc");
         const model::optional<int> none;
+        const model::array<int, 3> three{ 1, 2, 3 };
+        const model::array<int, 0> nothing{};
         int sum = 0;
+        CHECK_FALSE(refuses([&] { sum += three[2]; }));
+        CHECK(
+            refuses([&] { sum += nothing[0]; })); // its one place is there, and nobody's
         CHECK_FALSE(refuses([&] { sum += v[2]; }));
         CHECK(refuses([&] { sum += v[3]; }));
         CHECK(refuses([&] { v.erase(v.begin() + 3); }));

@@ -1,5 +1,6 @@
 #pragma once
 #include_next <utility>
+#ifndef __IKOS__ // whose <utility> is the machine's, with all of it
 #include "base.h"
 
 namespace RMP_STD {
@@ -26,3 +27,4 @@ template <class A, class B> constexpr bool cmp_less_equal(A a, B b) { return !cm
 template <class A, class B> constexpr bool cmp_greater_equal(A a, B b) { return !cmp_less(a, b); }
 
 } // namespace RMP_STD
+#endif

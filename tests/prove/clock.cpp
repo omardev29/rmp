@@ -5,6 +5,8 @@
 // PROVES src/rmp/app/clock.cpp: clamp_delta
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/app/clock.cpp: `if (!(raw >= 0) || !std::isfinite(raw)) return 0.0f;` -> `if (raw < 0) return 0.0f;`
+// IKOS intervals
+// IKOS BREAKS src/rmp/app/clock.cpp: `const bool ceiling = max > 0 && std::isfinite(max);` -> `bool ceiling;`
 void prove_a_step_is_a_time_that_passes() {
     const float most = any<float>();
     const float step = rmp::app::detail::clamp_delta(any<float>(), most);

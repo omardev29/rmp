@@ -47,6 +47,8 @@ rmp test prove [NAME] # ESBMC proves tests/prove/ for every input, on 64 and 32 
                       # seen failing on the code it is about, broken. The image; NAME is a file of
                       # tests/prove/ or one proof. A new function that computes gets one (the next
                       # section says how), or its file a line in not_proved.txt with why
+rmp test ikos [NAME]  # in the image: IKOS proves tests/prove/ikos.txt, for a file of any size. After any
+                      # change to a source that says `// PROVED BY IKOS`: that list never gets shorter
 rmp test fuzz         # every fuzz target built in build/fuzz (libFuzzer where clang has compiler-rt)
                       # and every committed input replayed; fails unless every file ran. After
                       # touching a parser: save, Value, LDtk, Tiled, Aseprite, rres, the loader.
@@ -133,6 +135,15 @@ each one mean. What makes the difference between two seconds and no answer:
   small set (`any_of(0, 64) / 64.0f`) is.
 - **The smallest `ITEMS`, `TEXT` and `UNWIND` that hold it**: one too small says so by its name.
 - **Every `// BREAKS` is a mistake somebody could make**: the `<=` for a `<`, the check left out.
+
+**And one for IKOS**, of what goes through bytes: `// IKOS intervals`, or `// IKOS polyhedra` when a number
+is held by another (`count <= size - at`), above a proof of `tests/prove/`, or of `tests/prove/ikos/` when it
+has no bound for ESBMC to stop at (`while (any<bool>())`, a file of `any<std::size_t>()` bytes).
+`python3 tools/prove_ikos.py try NAME`, in the image, says whether it would be proved and with which;
+`// IKOS BREAKS` is a mistake that IKOS looks for -- an index, a sum, a variable nobody wrote -- when none of the
+proof's `BREAKS` is one; and `--update` writes the list and the sources' `// PROVED BY IKOS` lines. A warning that
+nobody can make happen is answered in the code, by asking with `<` what was asked with `!=`, never by
+taking the proof out.
 
 ## When the change is visual, look at it
 
