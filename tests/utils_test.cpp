@@ -352,6 +352,11 @@ TEST_SUITE("utils") {
         for (const std::string_view f : { "{}", "{:d}", "{:>7}", "{:#x}" }) same(f, true);
         for (const std::string_view f : { "{}", "{:d}", "{:3}|", "{:x}" }) same(f, 'k');
     }
+    TEST_CASE("the point that # asks for is at the end of a number of any length") {
+        // Not asked of std::format: gcc 13's puts it before the last digit of a long one.
+        for (const double n : { 1e300, -1e300, DBL_MAX, 3.3e126, 2.5, 0.0 })
+            CHECK(u::format("{:#.0f}", n) == u::format("{:.0f}", n) + ".");
+    }
     TEST_CASE("std::format gives the same for every power of two") {
         for (int e = -1074; e < 1024; ++e) same("{}", std::ldexp(1.0, e));
         for (int e = -149; e < 128; ++e) same("{}", -std::ldexp(1.0F, e));
