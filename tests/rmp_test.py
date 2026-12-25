@@ -8719,12 +8719,12 @@ class UpdateTest(unittest.TestCase):
                 git_in(self.fw, self.env, "reset", "-q", "--hard", before)
 
     def test_a_place_that_reads_like_another_is_not_taken_for_it(self):
-        def places(yours, base, theirs):
+        def places(yours, base, theirs, *style):
             with tempfile.TemporaryDirectory() as tmp:
                 for name, lines in (("yours", yours), ("base", base), ("theirs", theirs)):
                     (Path(tmp) / name).write_text("".join(f"{line}\n" for line in lines))
                 marked = subprocess.run(
-                    ["git", "merge-file", "-p", "-L", "HEAD", "-L", "old", "-L",
+                    ["git", "merge-file", "-p", *style, "-L", "HEAD", "-L", "old", "-L",
                      "abc1234 (Update rmp to x)", "yours", "base", "theirs"], cwd=tmp,
                     capture_output=True).stdout
             yours, theirs = ([line.encode() for line in side] for side in (yours, theirs))
@@ -8741,6 +8741,12 @@ class UpdateTest(unittest.TestCase):
         # A line of = of your own beside the one git writes between the two.
         self.assertEqual(places([*base, "======="], base, ["=======", "}", *base, "}"]),
                          [((31, 1), (33, 1))])
+        # Two places of the framework's that read the same, an empty line each,
+        # around a line of = (issue #172): the second is after the first.
+        self.assertEqual(
+            places(["a", "mine", "=======", "b", "mine too", "c"], ["a", "=======", "b", "c"],
+                   ["a", "", "=======", "", "c"], "--diff3"),
+            [((2, 1), (2, 1)), ((4, 2), (4, 1))])
 
     def test_what_the_game_removed_stays_removed(self):
         game = self.game()

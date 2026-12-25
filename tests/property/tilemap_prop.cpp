@@ -553,8 +553,10 @@ TEST_SUITE("property: tilemap") {
                     y = dy;
                 }
                 if (best < 0) {
-                    // Just past the reach it may still have looked.
-                    RC_ASSERT(!way || way->distance > REACH);
+                    // Just past the reach it may still have looked. In brackets of
+                    // its own: RC_ASSERT overloads ||, and one of those asks both
+                    // sides whatever the first said.
+                    RC_ASSERT((!way || way->distance > REACH));
                     return;
                 }
                 RC_ASSERT(way.has_value());

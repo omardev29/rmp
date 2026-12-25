@@ -81,7 +81,8 @@ is not a stop is asked about afterwards, against those ways.
 
 - **Breaks it:** a contact worked out from the way an object MEANT to go, past
   what stopped it (#132); one of the two held still while the other moves
-  (#133); touching counted as inside, so that what is pushed against a wall goes
+  (#133); a slow one's box without the place it began in, which the pair is
+  then never made for (#173); touching counted as inside, so that what is pushed against a wall goes
   through it, or the corners of a round shape's box counted as the shape (#143);
   work of `play()`'s done, or its scratch read, in a step where nothing sweeps; a
   stop applied to a pair that is not `solid` on both sides; the scratch of

@@ -3993,12 +3993,13 @@ def old_line(changes: list[tuple[int, int, int, int]], line: int) -> int:
     return line + shift
 
 
-def nearest(text: list[bytes], part: list[bytes], line: int) -> int | None:
-    """The first line of `part` in `text`: of the places it is at, the one
-    closest to `line`."""
+def nearest(text: list[bytes], part: list[bytes], line: int, first: int) -> int | None:
+    """The first line of `part` in `text`: of the places it is at from line
+    `first` on, the one closest to `line`."""
     if not part:
-        return line
-    places = [i + 1 for i in range(len(text) - len(part) + 1) if text[i:i + len(part)] == part]
+        return max(line, first)
+    places = [i + 1 for i in range(first - 1, len(text) - len(part) + 1)
+              if text[i:i + len(part)] == part]
     return min(places, key=lambda at: abs(at - line), default=None)
 
 
@@ -4008,6 +4009,9 @@ def marked_places(yours: list[bytes], theirs: list[bytes], marked: list[bytes]):
     out = []
     from_yours, from_theirs = hunks(yours, marked), hunks(theirs, marked)
     first = None
+    # In each file, past the place before: two that read the same are two places,
+    # in the order git marked them.
+    mine_from = its_from = 1
     for i, line in enumerate(marked):
         if first is None and line.startswith(b"<<<<<<< HEAD"):
             first = i
@@ -4023,14 +4027,15 @@ def marked_places(yours: list[bytes], theirs: list[bytes], marked: list[bytes]):
                 base = next((k for k, inside in enumerate(mine)
                              if inside.startswith(b"||||||| ")), len(mine))
                 mine, other = mine[:base], block[middle + 1:]
-                at = nearest(yours, mine, mine_at)
-                its = nearest(theirs, other, its_at)
+                at = nearest(yours, mine, mine_at, mine_from)
+                its = nearest(theirs, other, its_at, its_from)
                 if at is not None and its is not None:
                     off = abs(at - mine_at) + abs(its - its_at)
                     if best is None or off < best[0]:
                         best = (off, (at, len(mine)), (its, len(other)))
             if best is not None:
                 out.append((first + 1, i + 1, *best[1:]))
+                mine_from, its_from = sum(best[1]), sum(best[2])
             first = None
     return out
 
