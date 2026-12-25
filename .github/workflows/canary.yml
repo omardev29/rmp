@@ -364,7 +364,7 @@ jobs:
       matrix:
         python: ["3.11", "3.13", "3.14", "3.15", "next"]
     container:
-      image: ghcr.io/omardev29/rmp-image-build@sha256:b1c5c8f3baff1243dd800520381b933a54388ea80a2f0bfe55061e2c3aa9e04c
+      image: ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7
     defaults:
       run:
         shell: bash

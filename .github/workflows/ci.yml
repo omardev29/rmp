@@ -125,7 +125,7 @@ jobs:
           # the rmp-image repo. Pinned by DIGEST, never by tag: a tag
           # can be moved, so `:latest` would let an unrelated rebuild silently
           # change what every Linux job compiles with.
-          PINNED_IMAGE: 'ghcr.io/omardev29/rmp-image-build@sha256:b1c5c8f3baff1243dd800520381b933a54388ea80a2f0bfe55061e2c3aa9e04c'
+          PINNED_IMAGE: 'ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7'
           RMP_CI_IMAGE: ${{ inputs.image_digest }}
           # The riscv64 build image (rmp-image's riscv64/), which only
           # the native riscv64 job runs. Bumped like the one above, from the run summary
