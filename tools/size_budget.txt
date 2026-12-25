@@ -33,7 +33,7 @@
 # binary               kind    unpacked    packed
 linux-x64-glibc        elf      1501880    494148  # measured at 87458da
 linux-arm64-glibc      elf      1378624    450912  # measured at 87458da
-linux-riscv64-glibc    elf      1032080         -  # measured at 9bc4418; not packed since 2026-11-15
+linux-riscv64-glibc    elf      1127848         -  # measured at 05121b5; not packed since 2026-11-15
 linux-x64-musl         elf      1496512    492148  # measured at 87458da
 linux-x64-glibc-drm    elf      1063144    428980  # measured at 05121b5
 linux-arm64-glibc-drm  elf       928088         -  # measured at 05121b5
@@ -41,7 +41,7 @@ windows-x64            pe       2436096         -  # measured at 87458da
 windows-arm64          pe       1413120         -  # measured at d752668
 macos                  macho    2243336         -  # measured at 87458da
 freebsd-x64            elf      1114016         -  # measured at 87458da
-freebsd-arm64          elf       888688         -  # measured at 9bc4418
+freebsd-arm64          elf       980816         -  # measured at 05121b5
 openbsd-x64            elf      1197448         -  # measured at 87458da
 openbsd-arm64          elf      1052136         -  # measured at 9bc4418
 netbsd-x64             elf      1291824         -  # measured at d752668
