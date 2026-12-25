@@ -45,6 +45,14 @@ vsync = true
 # mode: 144 asks for a 144 Hz mode. 1/fps may not be longer than [app]
 # max_delta, or the game would run in slow motion.
 fps = 0
+# How the time left between two frames is spent when fps caps them. Measured at
+# 60 on Linux:
+#   mixed  asleep, but for the last 5 %: on time, and 4 % of one core. raylib's.
+#   sleep  asleep to the end: a tenth of a millisecond late, and next to no
+#          processor, which on a laptop is battery.
+#   busy   counting all the while: on time, and one core whole.
+# Nothing waits like this on the web, on iOS, or where vsync paces the game.
+wait = "mixed"
 # Pause the game while its window is out of focus: the scenes stop, the clock
 # stands still (no giant step on the way back), music and sounds pause, and the
 # last picture stays on screen. Off is what most games do: they keep running.
@@ -398,10 +406,39 @@ adaptive_background = "#3DDC84"
 # and are not listed on purpose.
 #   rmodels | raudio
 # rtextures, rtext and rshapes cannot be disabled: the asset layer and the CI
-# render gate are built on rtextures, rres calls into rtext, and rmp::ui draws
+# render gate are built on rtextures, and rmp::ui draws every text with rtext and
 # every panel and button with rshapes. configure.py says so if you try.
 # NOTE: this does not affect iOS, which links a prebuilt xcframework.
 disabled_modules = []
+# F12 saves a picture of the game, screenshot000.png, in the folder it runs in.
+# It is raylib's, and it works in the game a player has too. false leaves F12 to
+# the game; TakeScreenshot() works either way.
+screenshot_key = true
+# raylib's own gestures: tap, hold, drag, swipe and pinch, by finger or mouse
+# (GetGestureDetected()). false leaves them out, and a game that calls one does
+# not link. rmp::input and rmp::ui do not use them: a touch reaches both.
+gestures = true
+
+[raylib.formats]
+# The files the game can read. Each one is a decoder in the binary, so a game has
+# the ones it uses. A file in resources/ whose format is not here is named when
+# the project is configured, and by the loader that is asked for it. In KB of a
+# Linux binary: mp3 36, ogg 32, wav 18, bmp 14, gif 7, qoa 3, dds 2; and jpg 46,
+# flac 43.
+#
+# images  png jpg bmp gif qoi tga psd hdr pic pnm dds. png stays: a screenshot is
+#         one. On Windows GetClipboardImage() reads a bmp.
+# audio   wav ogg mp3 qoa flac xm mod. xm and mod are only for music, and the last
+#         three are asked for by their whole name: music("theme.flac").
+# fonts   ttf fnt bdf. ttf is .otf too, and what rmp::ui draws a font of yours with.
+# models  obj mtl iqm gltf vox m3d. They weigh nothing until the game loads one,
+#         and then all that are here do.
+# NOTE: this does not affect iOS, which links a prebuilt xcframework with raylib's
+# own: all but jpg, tga, psd, hdr, pic, pnm, flac and bdf.
+images = ["png"]
+audio  = ["wav", "ogg"]
+fonts  = ["ttf"]
+models = ["obj", "mtl", "iqm", "gltf", "vox", "m3d"]
 
 [raylib.batch]
 # raylib's render batch: what it gathers before it hands the GPU one draw call.
@@ -418,6 +455,17 @@ disabled_modules = []
 quads      = 0
 buffers    = 1
 draw_calls = 256
+
+[raylib.shaders]
+# How much a shader of the game's may hold. Only for shaders that need more.
+# textures   The ones it reads beside the one being drawn (SetShaderValueTexture()
+#            between BeginShaderMode() and EndShaderMode()), 1 to 15. OpenGL ES
+#            promises 7. raylib leaves out one too many, and does not say so.
+# locations  The places raylib keeps for a shader's variables (shader.locs), 32 to
+#            1024, an int each in every shader.
+# NOTE: this does not affect iOS, which links a prebuilt xcframework.
+textures  = 4
+locations = 32
 
 [dev]
 # Debug builds only, the ones that never ship: `rmp run`, `rmp test` and every
@@ -646,6 +694,11 @@ deadzone = 0.2
 master = 1.0
 music  = 0.8
 sfx    = 1.0
+# How much sound the device is handed at a time, in milliseconds, 1 to 200. Less,
+# and a sound is heard sooner after its cause; more, and a slow machine has time
+# to prepare it, where it would crackle. 0 is the platform's own: 10, and 33 on
+# the web. A device may answer with another. No effect on iOS.
+latency_ms = 0
 
 [save]
 # rmp::save -- saving the game. Nothing here is a secret, and nothing may be.

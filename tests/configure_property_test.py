@@ -723,6 +723,9 @@ class BuildFilesTest(unittest.TestCase):
             elif render is configure._c_list:
                 # [lang] languages: the codes, a comma between them.
                 self.assertEqual(c_string(literal), ",".join(value).encode("utf-8"), name)
+            elif render is configure._c_names:
+                # [raylib.formats]: read by a person, in a message.
+                self.assertEqual(c_string(literal), (", ".join(value) or "none").encode(), name)
             elif render is configure._c_fonts:
                 # [lang] fonts: code=file, a semicolon between them.
                 self.assertEqual(c_string(literal),
@@ -948,6 +951,8 @@ class ToolsReadBackTest(unittest.TestCase):
             value = configure.setting(cfg, key)
             if render is configure._c_list:
                 render, value = configure._c_string, ",".join(value)
+            elif render is configure._c_names:
+                render, value = configure._c_string, ", ".join(value) or "none"
             elif render is configure._c_fonts:
                 render, value = configure._c_string, ";".join(f"{k}={v}" for k, v in value.items())
             if render is configure._c_string:
@@ -1281,7 +1286,12 @@ class RepoFilesTest(Scratch):
     @given(st.lists(st.sampled_from(sorted(configure.OPTIONAL_MODULES)), unique=True), st.booleans())
     def test_the_raylib_flags_file_has_every_flag_and_the_stubs_it_needs(self, disabled, stale):
         repo = self.fresh()
-        flags = {name: 1 for name in configure.MODULE_FLAG.values()} | {"SUPPORT_OTHER": 3}
+        # Every switch the .toml sets, here at a value it never sets, and one it does not know.
+        flags = {name: 7 for name in (
+            *configure.MODULE_FLAG.values(), "SUPPORT_SCREEN_CAPTURE", "SUPPORT_GESTURES_SYSTEM",
+            "SUPPORT_MOUSE_GESTURES", "SUPPORT_PARTIALBUSY_WAIT_LOOP", "SUPPORT_BUSY_WAIT_LOOP",
+            *(f"SUPPORT_FILEFORMAT_{n.upper()}" for known in configure.RAYLIB_FORMATS.values()
+              for n in known))} | {"SUPPORT_OTHER": 3}
         self.config_h(repo, "#if !defined(EXTERNAL_CONFIG_FLAGS)\n"
                       + "".join(f"#define {k} {v}\n" for k, v in flags.items())
                       + "#endif // !EXTERNAL_CONFIG_FLAGS\n")
@@ -1295,6 +1305,10 @@ class RepoFilesTest(Scratch):
             configure.gen_raylib_flags(cfg)
         cmake = (repo / "cmake" / "generated" / "raylib_flags.cmake").read_text()
         values = dict(flags, **{configure.MODULE_FLAG[m]: 0 for m in disabled})
+        values.update({f"SUPPORT_FILEFORMAT_{n.upper()}": int(n in cfg["raylib"]["formats"][kind])
+                       for kind, known in configure.RAYLIB_FORMATS.items() for n in known})
+        values.update(SUPPORT_SCREEN_CAPTURE=1, SUPPORT_GESTURES_SYSTEM=1, SUPPORT_MOUSE_GESTURES=1,
+                      SUPPORT_PARTIALBUSY_WAIT_LOOP=1, SUPPORT_BUSY_WAIT_LOOP=0)
         listed = re.findall(r"^    (\S+)$", cmake, re.M)
         self.assertEqual(listed, ["EXTERNAL_CONFIG_FLAGS"] + [f"{k}={v}" for k, v in sorted(values.items())])
         self.assertIn("set(RAYLIB_CONFIG_DEFS\n", cmake)

@@ -34,16 +34,16 @@ namespace {
 
 // The order a logical name is tried in. WAV first because it is what
 // generators and editors write by default and needs no decoder; then the
-// compressed ones by how common they are in games; QOA last, raylib's own.
-// No FLAC: raylib's config.h ships SUPPORT_FILEFORMAT_FLAC as 0, so a .flac
-// would be found and then fail to decode, which is worse than not found.
+// compressed ones by how common they are in games; QOA last, raylib's own. All
+// four, whichever the game was made to read: a coin.mp3 it cannot is then said to
+// be there, with the list it is missing from, and not to be nowhere. FLAC, XM and
+// MOD are asked for by their whole name.
 constexpr std::array<const char *, 4> EXTENSIONS = { ".wav", ".ogg", ".mp3", ".qoa" };
 
 // What counts as "this name already says its format". Only audio: "ui.click"
-// is a name with a dot in it, not a file in a format called ".click". FLAC is
-// here so that "theme.flac" is taken as asked and then says it cannot be
-// decoded, instead of turning into a search for theme.flac.wav; XM and MOD
-// because music() streams them.
+// is a name with a dot in it, not a file in a format called ".click". Every one
+// raylib can read, so that "theme.flac" is taken as asked, and does not turn into
+// a search for theme.flac.wav.
 constexpr std::array<const char *, 7> KNOWN_EXTENSIONS = { ".wav", ".ogg",  ".mp3",
                                                            ".qoa", ".flac", ".xm",
                                                            ".mod" };
@@ -408,8 +408,8 @@ void play(std::string_view name, const PlayOptions &options) {
             RMP_REPORT_ONCE_KEYED(
                 std::string_view(e->name),
                 "AUDIO: \"%s\" is in resources/ but could not be decoded "
-                "(raylib here reads .wav, .ogg, .mp3 and .qoa)",
-                file.c_str());
+                "([raylib.formats] audio: %s)",
+                file.c_str(), RMP_FORMATS_AUDIO);
         }
     }
     if (!e->base.valid()) return;
@@ -477,8 +477,8 @@ void music(std::string_view name, bool loop) {
         s.missing_music.emplace_back(name);
         RMP_REPORT_ONCE_KEYED(std::string_view(file),
                               "AUDIO: \"%s\" is in resources/ but could not be streamed "
-                              "(raylib here reads .wav, .ogg, .mp3 and .qoa)",
-                              file.c_str());
+                              "([raylib.formats] audio: %s)",
+                              file.c_str(), RMP_FORMATS_AUDIO);
         return;
     }
     // Only now, with the new track ready, does the old one go.

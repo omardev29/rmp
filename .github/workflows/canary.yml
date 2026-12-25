@@ -220,11 +220,13 @@ jobs:
           - name: arch / RGFW
             distro: arch
             image: archlinux:latest
-            toml: linux.backend="rgfw"
+            # And every file raylib reads.
+            toml: linux.backend="rgfw" raylib.formats.images=["png","jpg","bmp","gif","qoi","tga","psd","hdr","pic","pnm","dds"] raylib.formats.audio=["wav","ogg","mp3","qoa","flac","xm","mod"] raylib.formats.fonts=["ttf","fnt","bdf"] window.wait="busy"
           - name: arch / gcc, mold
             distro: arch
             image: archlinux:latest
-            toml: dev.compiler="gcc" dev.linker="mold"
+            # And none but the one that cannot go.
+            toml: dev.compiler="gcc" dev.linker="mold" raylib.formats.audio=[] raylib.formats.fonts=[] raylib.formats.models=[] raylib.screenshot_key=false window.wait="sleep"
           - name: arch / clang, lld, tcc
             distro: arch
             image: archlinux:latest
