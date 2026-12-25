@@ -42,6 +42,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -584,6 +585,21 @@ TEST_SUITE("audio: device") {
             CHECK(other > sixteen * 0.8);
             CHECK(other < sixteen * 1.25);
         }
+    }
+
+    // As an MP3 of 48 kHz in stereo is, once decoded: a converter with nothing to do.
+    TEST_CASE("a sound that is as the device wants it already is taken") {
+        const Device device;
+        if (!device.ok) return;
+        std::vector<float> samples(960, 0.25f);
+        const ::Sound sound = LoadSoundFromWave({ .frameCount = 480,
+                                                  .sampleRate = 48000,
+                                                  .sampleSize = 32,
+                                                  .channels = 2,
+                                                  .data = samples.data() });
+        CHECK(sound.stream.buffer != nullptr);
+        CHECK(sound.frameCount == 480);
+        UnloadSound(sound);
     }
 
     TEST_CASE("a song in a QOA goes back to its start, and never past its end") {

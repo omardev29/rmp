@@ -10783,7 +10783,7 @@ class LicenceGuardTest(unittest.TestCase):
         self.assertEqual(marked, {"raylib", "clay", "cute_tiled", "raylib-cpp", "raymob", "rlsw",
                                   "RGFW", "tinyobj_loader_c", "yarnspinner", "flecs",
                                   "stb_image", "rltexgpu", "stb_truetype", "stb_vorbis", "dr_wav",
-                                  "qoa", "qoaplay"})
+                                  "qoa", "qoaplay", "miniaudio"})
         for r in rows:
             if r["modified"] in ("yes", "subset"):
                 with self.subTest(component=r["name"]):

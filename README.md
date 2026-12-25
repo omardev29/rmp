@@ -7,7 +7,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/omardev29/rmp/badge)](https://scorecard.dev/viewer/?uri=github.com/omardev29/rmp)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 <!-- tools/badges.py writes these: `python3 tools/badges.py write` -->
-[![1815 framework tests](https://img.shields.io/badge/framework%20tests-1%2C815-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
+[![1816 framework tests](https://img.shields.io/badge/framework%20tests-1%2C816-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
 [![Lines the tests run: 94 %](https://img.shields.io/badge/line%20coverage-94%25-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#coverage)
 [![MC/DC: 67 % of the conditions](https://img.shields.io/badge/MC%2FDC-67%25-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#mcdc)
 [![Proved by ESBMC: 168 functions](https://img.shields.io/badge/proved%20by%20ESBMC-8%25%20of%20the%20functions%20%28168%29-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)

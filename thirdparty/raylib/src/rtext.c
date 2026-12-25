@@ -656,7 +656,7 @@ GlyphInfo *LoadFontData(const unsigned char *fileData, int dataSize, int fontSiz
         // height is none: its scale was infinite
         int fontAscent = 0;
         int fontDescent = 0;
-        stbtt__file_is(fileData, (dataSize > 0)? (size_t)dataSize : 0);
+        fontInfo.size = (dataSize > 0)? (size_t)dataSize : 0;
         bool fontIsValid = (dataSize > 0) && stbtt_InitFont(&fontInfo, (unsigned char *)fileData, 0); // Initialize font for data reading
         if (fontIsValid) stbtt_GetFontVMetrics(&fontInfo, &fontAscent, &fontDescent, NULL);
 

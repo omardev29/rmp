@@ -52,14 +52,14 @@ yarnspinner                 src/rmp/dialogue/LICENSE-YarnSpinner.md             
 raylib-ios                  thirdparty/raylib-ios                                   zlib                     -              no        ios       file
 angle                       ios/ANGLE-LICENSE.txt                                   BSD-3                    -              no        ios       file
 # What raylib bundles under src/external/. Statically linked into every binary
-# that uses the module they back. Ten are modified, each named in raylib's
+# that uses the module they back. Eleven are modified, each named in raylib's
 # PATCHES.md, and their rows say yes: rlsw (a texel clamp of our own), RGFW
 # (minigamepad.h's ABS_PROFILE and its mapping table's bounds, and a missing X
 # display said instead of dereferenced), tinyobj_loader_c (upstream's face
-# fix from after 6.2), and the decoders of a game's pictures, fonts and sounds
-# that read or wrote outside of a wrong file's memory: stb_image, rltexgpu,
-# stb_truetype, stb_vorbis, dr_wav, qoa and qoaplay. The rest are recorded as
-# raylib ships them. pep.h is linked
+# fix from after 6.2), miniaudio (a sum on a null pointer), and the decoders of a
+# game's pictures, fonts and sounds that read or wrote outside of a wrong file's
+# memory: stb_image, rltexgpu, stb_truetype, stb_vorbis, dr_wav, qoa and qoaplay.
+# The rest are recorded as raylib ships them. pep.h is linked
 # nowhere: SUPPORT_FILEFORMAT_PEP is 0 in raylib's config.h.
 glfw                        thirdparty/raylib/src/external/glfw                     zlib                     -              no        desktop   file
 RGFW                        thirdparty/raylib/src/external/RGFW                     zlib                     -              yes       desktop   header
@@ -75,7 +75,7 @@ fix_win32_compatibility     thirdparty/raylib/src/external/fix_win32_compatibili
 jar_mod                     thirdparty/raylib/src/external/jar_mod.h                WTFPL|public-domain      public-domain  no        all       header
 jar_xm                      thirdparty/raylib/src/external/jar_xm.h                 WTFPL                    -              no        all       header
 m3d                         thirdparty/raylib/src/external/m3d.h                    MIT                      -              no        all       header
-miniaudio                   thirdparty/raylib/src/external/miniaudio.h              Unlicense|MIT-0          Unlicense      no        all       header
+miniaudio                   thirdparty/raylib/src/external/miniaudio.h              Unlicense|MIT-0          Unlicense      yes       all       header
 par_shapes                  thirdparty/raylib/src/external/par_shapes.h             MIT                      -              no        all       header
 qoa                         thirdparty/raylib/src/external/qoa.h                    MIT                      -              yes       all       header
 qoaplay                     thirdparty/raylib/src/external/qoaplay.c                MIT                      -              yes       all       header

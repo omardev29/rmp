@@ -12,5 +12,5 @@
 lines            94
 mcdc             67
 functions        2057
-tests            1815
+tests            1816
 code             30308
