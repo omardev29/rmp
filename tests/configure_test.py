@@ -1488,6 +1488,30 @@ class TomlCheckTest(unittest.TestCase):
         self.assertEqual(len(wrong), 2, wrong)
         self.assertEqual(self.tool.module_findings(self.cfg(), self.binary(b"MODEL: x")), [])
 
+    def test_a_format_left_out_leaves_no_decoder_behind(self):
+        def said(cfg, *held):
+            return self.tool.raylib_findings(cfg, self.binary(*held))
+        self.assertEqual(self.failed(said(self.cfg())), [])
+        self.assertEqual(len(said(self.cfg())), len(self.tool.FORMAT_MARKS))
+        wrong = self.failed(said(self.cfg(), b"bad Image Descriptor", b"IMAGE: DDS file data"))
+        self.assertEqual(wrong, [
+            '[raylib.formats] images has no "gif", and the binary has its decoder '
+            "(bad Image Descriptor)",
+            '[raylib.formats] images has no "dds", and the binary has its decoder '
+            "(IMAGE: DDS file )"])
+        cfg = self.cfg()
+        cfg["raylib"]["formats"]["images"] = ["png", "jpg", "gif", "hdr", "dds"]
+        self.assertEqual(said(cfg, *self.tool.FORMAT_MARKS.values()), [])
+
+    def test_f12_is_the_games_when_the_toml_says_so(self):
+        self.assertEqual(self.failed(self.tool.raylib_findings(
+            self.cfg(), self.binary(b"screenshot%03i.png"))), [])
+        cfg = self.cfg(raylib__screenshot_key=False)
+        self.assertEqual(self.failed(self.tool.raylib_findings(cfg, self.binary())), [])
+        self.assertEqual(self.failed(self.tool.raylib_findings(
+            cfg, self.binary(b"screenshot%03i.png"))),
+            ["[raylib] screenshot_key is false, and the binary still saves screenshot%03i.png"])
+
     def test_upx_packs_exactly_what_the_toml_says(self):
         with tempfile.TemporaryDirectory() as tmp:
             packed, plain = Path(tmp) / "packed", Path(tmp) / "plain"
@@ -1718,6 +1742,15 @@ class TomlCheckTest(unittest.TestCase):
                     self.assertEqual(elsewhere, [])
         configure = load_configure()
         self.assertEqual(set(self.tool.MODULE_MARKS), configure.OPTIONAL_MODULES)
+        for (kind, name), mark in self.tool.FORMAT_MARKS.items():
+            with self.subTest(format=name):
+                self.assertIn(name, configure.RAYLIB_FORMATS[kind])
+                # raylib puts "IMAGE: " before what its reader of a DDS says.
+                home = {"jpg": "rtextures.c", "dds": "external/rltexgpu.h"}.get(
+                    name, "external/stb_image.h")
+                self.assertIn(mark.removeprefix(b"IMAGE: "), (raylib_src / home).read_bytes())
+                self.assertEqual([p.name for p in ours if mark in p.read_bytes()], [])
+        self.assertIn(self.tool.SCREENSHOT_MARK, (raylib_src / "rcore.c").read_bytes())
         self.assertEqual(set(self.tool.ORIENTATION_CODES), configure.ORIENTATIONS)
         self.assertEqual(set(self.tool.IOS_ORIENTATIONS), configure.ORIENTATIONS)
         self.assertEqual(set(self.tool.GL_VERSION_CODES), configure.GL_VERSIONS)
@@ -3672,6 +3705,240 @@ class RaylibBatchTest(unittest.TestCase):
         with self.assertRaises(cfgmod.ConfigError) as caught:
             cfgmod.deep_merge(cfg, {"raylib": {"batch": {"quad": 4}}})
         self.assertIn("[raylib.batch.quad]", str(caught.exception))
+
+
+class RaylibOptionsTest(unittest.TestCase):
+    """[raylib.formats], [raylib.shaders], [raylib]'s two switches, [window] wait and
+    [audio] latency_ms: each is a switch of raylib's config.h, and is refused where
+    raylib cannot follow it."""
+
+    CONFIG_H = (REPO / "thirdparty" / "raylib" / "src" / "config.h").read_text()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.resources = Path(self.tmp.name)
+
+    @staticmethod
+    def config(targets=("linux-x64-glibc",), **keys):
+        cfg = base_config(targets={"enabled": list(targets), "disabled": []})
+        for path, value in keys.items():
+            node = cfg
+            *above, last = path.split("__")
+            for part in above:
+                node = node[part]
+            node[last] = value
+        return cfg
+
+    def reject(self, said, **keys):
+        with self.assertRaises(cfgmod.ConfigError) as caught, quiet():
+            cfgmod.validate(self.config(**keys), False)
+        self.assertIn(said, str(caught.exception))
+        self.assertIsNotNone(cfgmod.locate_from(caught.exception),
+                             f"cannot be pointed at: {caught.exception}")
+
+    def warnings(self, cfg) -> list[str]:
+        cfgmod._warnings.clear()
+        with quiet():
+            cfgmod.validate(cfg, False)
+        return list(cfgmod._warnings)
+
+    def defines(self, **keys) -> dict[str, str]:
+        defs, _ = cfgmod.raylib_defs(self.config(**keys))
+        return dict(d.split("=") for d in defs if "=" in d)
+
+    def differ(self, **keys) -> dict[str, str]:
+        plain = self.defines()
+        return {k: v for k, v in self.defines(**keys).items() if plain.get(k) != v}
+
+    def test_every_format_of_raylibs_is_a_key_or_has_its_reason(self):
+        theirs = set(re.findall(r"#define SUPPORT_FILEFORMAT_(\w+)", self.CONFIG_H))
+        ours = {name.upper() for known in cfgmod.RAYLIB_FORMATS.values() for name in known}
+        self.assertEqual(theirs, ours | set(cfgmod.RAYLIB_FORMATS_LEFT_OUT))
+        self.assertEqual(ours & set(cfgmod.RAYLIB_FORMATS_LEFT_OUT), set())
+        for name in cfgmod.RAYLIB_FORMATS_LEFT_OUT:
+            self.assertRegex(self.CONFIG_H, rf"#define SUPPORT_FILEFORMAT_{name}\s+0\b")
+
+    def test_every_ending_is_one_raylib_asks_for(self):
+        source = "".join((REPO / "thirdparty" / "raylib" / "src" / file).read_text(errors="replace")
+                         for file in ("rtextures.c", "rtext.c", "raudio.c", "rmodels.c"))
+        for known in cfgmod.RAYLIB_FORMATS.values():
+            for ends in known.values():
+                for end in ends:
+                    self.assertRegex(source, rf'"[^"]*{re.escape(end)}[";]', end)
+
+    def test_a_game_has_the_formats_it_lists_and_no_other(self):
+        on = {k for k, v in self.defines().items() if k.startswith("SUPPORT_FILEFORMAT_") and v == "1"}
+        self.assertEqual(on, {f"SUPPORT_FILEFORMAT_{n}" for n in (
+            "PNG", "WAV", "OGG", "TTF", "OBJ", "MTL", "IQM", "GLTF", "VOX", "M3D")})
+        self.assertEqual(self.differ(raylib__formats__images=["png", "jpg"]),
+                         {"SUPPORT_FILEFORMAT_JPG": "1"})
+        self.assertEqual(self.differ(raylib__formats__audio=["mp3"]),
+                         {"SUPPORT_FILEFORMAT_MP3": "1", "SUPPORT_FILEFORMAT_WAV": "0",
+                          "SUPPORT_FILEFORMAT_OGG": "0"})
+        self.assertEqual(self.differ(raylib__formats__fonts=[]), {"SUPPORT_FILEFORMAT_TTF": "0"})
+
+    def test_the_switches_are_raylibs(self):
+        self.assertEqual(self.defines()["SUPPORT_SCREEN_CAPTURE"], "1")
+        self.assertEqual(self.differ(raylib__screenshot_key=False), {"SUPPORT_SCREEN_CAPTURE": "0"})
+        self.assertEqual(self.differ(raylib__gestures=False),
+                         {"SUPPORT_GESTURES_SYSTEM": "0", "SUPPORT_MOUSE_GESTURES": "0"})
+        self.assertEqual(self.differ(window__wait="sleep"), {"SUPPORT_PARTIALBUSY_WAIT_LOOP": "0"})
+        self.assertEqual(self.differ(window__wait="busy"),
+                         {"SUPPORT_PARTIALBUSY_WAIT_LOOP": "0", "SUPPORT_BUSY_WAIT_LOOP": "1"})
+        self.assertEqual(self.differ(audio__latency_ms=20),
+                         {"AUDIO_DEVICE_PERIOD_SIZE_IN_FRAMES": "960"})
+        self.assertEqual(self.differ(raylib__shaders__textures=8),
+                         {"RL_DEFAULT_BATCH_MAX_TEXTURE_UNITS": "8"})
+        self.assertEqual(self.differ(raylib__shaders__locations=64),
+                         {"RL_MAX_SHADER_LOCATIONS": "64"})
+
+    def test_the_defaults_but_the_formats_are_raylibs_own(self):
+        theirs = cfgmod.parse_raylib_config()
+        ours = self.defines()
+        self.assertEqual({k for k, v in theirs.items() if ours[k] != str(v)},
+                         {f"SUPPORT_FILEFORMAT_{n}" for n in (
+                             "BMP", "GIF", "QOI", "DDS", "FNT", "MP3", "QOA", "XM", "MOD")})
+        rlgl = (REPO / "thirdparty" / "raylib" / "src" / "rlgl.h").read_text()
+        shaders = cfgmod.DEFAULTS["raylib"]["shaders"]
+        self.assertRegex(rlgl, r"#define RL_DEFAULT_BATCH_MAX_TEXTURE_UNITS\s+"
+                               rf"{shaders['textures']}\b")
+        self.assertRegex(rlgl, rf"#define RL_MAX_SHADER_LOCATIONS\s+{shaders['locations']}\b")
+        self.assertRegex((REPO / "thirdparty" / "raylib" / "src" / "raudio.c").read_text(),
+                         r"#define AUDIO_DEVICE_PERIOD_SIZE_IN_FRAMES\s+0\b")
+
+    def test_raylibs_own_names_fit_in_the_least_locations(self):
+        header = (REPO / "thirdparty" / "raylib" / "src" / "raylib.h").read_text()
+        names = re.search(r"typedef enum \{([^}]*)\} ShaderLocationIndex;", header)[1]
+        self.assertLessEqual(len(re.findall(r"^\s*SHADER_LOC_\w+", names, re.M)),
+                             cfgmod.SHADER_RANGES["locations"][0])
+
+    def test_the_framework_toml_writes_the_defaults(self):
+        toml = cfgmod.tomllib.loads((REPO / "rmp.toml").read_text())
+        for key in ("formats", "shaders", "screenshot_key", "gestures"):
+            self.assertEqual(toml["raylib"][key], cfgmod.DEFAULTS["raylib"][key], key)
+        self.assertEqual(toml["window"]["wait"], cfgmod.DEFAULTS["window"]["wait"])
+        self.assertEqual(toml["audio"]["latency_ms"], cfgmod.DEFAULTS["audio"]["latency_ms"])
+
+    def test_a_format_that_is_none_says_which_was_meant(self):
+        for kind, names, said in (
+                ("images", ["png", "jpeg"], 'Write it "jpg".'), ("images", ["png", ".GIF"], '"gif"'),
+                ("images", ["png", "ogg"], "It goes in `audio`."), ("fonts", ["otf"], '"ttf"'),
+                ("audio", ["aac"], "The ones it reads: wav, ogg, mp3, qoa, flac, xm, mod."),
+                ("images", ["png", "ktx"], "'ktx' is not a format"), ("models", ["glb"], '"gltf"'),
+                ("images", [], "cannot be left out"), ("images", ["gif"], 'has no "png"'),
+                ("audio", "ogg", "[raylib.formats] audio"), ("fonts", [1], "[raylib.formats] fonts")):
+            with self.subTest(kind=kind, names=names):
+                self.reject(said, **{f"raylib__formats__{kind}": names})
+
+    def test_what_is_no_value_of_its_key_is_refused(self):
+        for key, bad, said in (
+                ("raylib__screenshot_key", ("true", 1, []), "[raylib] screenshot_key = "),
+                ("raylib__gestures", ("no", 0, None), "[raylib] gestures = "),
+                ("window__wait", ("slow", "", True, 1, ["mixed"]), "[window] wait"),
+                ("audio__latency_ms", (-1, 201, 1.5, "10", True), "[audio] latency_ms = "),
+                ("raylib__shaders__textures", (0, 16, 4.0, "4", True), "[raylib.shaders] textures = "),
+                ("raylib__shaders__locations", (31, 1025, 64.0, "64", True),
+                 "[raylib.shaders] locations = ")):
+            for value in bad:
+                with self.subTest(key=key, value=value):
+                    self.reject(said, **{key: value})
+
+    def test_the_first_and_the_last_of_each_range_are_taken(self):
+        for key, good in (("audio__latency_ms", (0, 1, 200)), ("raylib__shaders__textures", (1, 15)),
+                          ("raylib__shaders__locations", (32, 1024)),
+                          ("window__wait", ("mixed", "sleep", "busy"))):
+            for value in good:
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(self.warnings(self.config(**{key: value})), [])
+
+    def files(self, *names):
+        for name in names:
+            (self.resources / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.resources / name).write_bytes(b"x")
+
+    def said_of_the_files(self, cfg) -> list[str]:
+        cfgmod._warnings.clear()
+        with quiet():
+            cfgmod.validate_raylib_formats(cfg, self.resources)
+        return list(cfgmod._warnings)
+
+    def test_a_file_the_game_cannot_read_is_named_with_its_list(self):
+        self.files("music/theme.mp3", "music/boss.MP3", "photo.jpeg", "hero.png", "coin.ogg",
+                   "notes.txt", "a.ktx")
+        (self.resources / "folder.gif").mkdir()
+        rest = ("will not load: [raylib.formats] {} has no \"{}\". Add it to the list, or take the "
+                "file out if the game loads it some other way.")
+        self.assertEqual(self.said_of_the_files(self.config()), [
+            "resources/music/boss.MP3 and 1 more like it " + rest.format("audio", "mp3"),
+            "resources/photo.jpeg " + rest.format("images", "jpg")])
+        self.assertEqual(self.said_of_the_files(self.config(
+            raylib__formats__audio=["mp3"], raylib__formats__images=["png", "jpg"])), [
+                "resources/coin.ogg " + rest.format("audio", "ogg")])
+
+    def test_a_file_of_a_module_left_out_is_not_its_formats_affair(self):
+        self.files("theme.mp3", "ship.obj")
+        cfg = self.config(raylib__formats__models=[], raylib__disabled_modules=["raudio", "rmodels"])
+        self.assertEqual(self.said_of_the_files(cfg), [])
+        cfg["raylib"]["disabled_modules"] = ["raudio"]
+        self.assertEqual(len(self.said_of_the_files(cfg)), 1)
+
+    def test_no_resources_is_nothing_to_say(self):
+        self.assertEqual(cfgmod.files_left_out(self.config(), self.resources / "none"), [])
+
+    def test_no_example_and_no_template_has_a_file_it_cannot_read(self):
+        for folder in (REPO, *sorted((REPO / "examples").glob("*/*"))):
+            with self.subTest(folder=folder.name):
+                self.assertEqual(cfgmod.files_left_out(self.config(), folder / "resources"), [])
+
+    def test_ios_is_told_what_does_not_reach_it(self):
+        for keys, said in (
+                ({}, []),
+                ({"raylib__gestures": False, "audio__latency_ms": 5},
+                 ["[raylib] gestures, [audio] latency_ms: no effect on iOS, which links the prebuilt "
+                  "raylib.xcframework from the pinned fork."]),
+                ({"raylib__screenshot_key": False, "window__wait": "sleep",
+                  "raylib__shaders__locations": 64},
+                 ["[raylib] screenshot_key, [raylib.shaders], [window] wait: no effect on iOS, which "
+                  "links the prebuilt raylib.xcframework from the pinned fork."]),
+                ({"raylib__formats__images": ["png", "gif"]}, []),
+                ({"raylib__formats__images": ["png", "jpg"], "raylib__formats__audio": ["flac", "mp3"]},
+                 ["[raylib.formats] jpg, flac: not on iOS, whose raylib.xcframework is the prebuilt "
+                  "one of the pinned fork, with raylib's own formats and no other. A file in one of "
+                  "them does not load there."])):
+            with self.subTest(keys=keys):
+                self.assertEqual([w for w in self.warnings(self.config(targets=("ios",), **keys))
+                                  if "iOS" in w], said)
+                self.assertEqual(self.warnings(self.config(**keys)), [])
+
+    def test_opengl_es_promises_fewer_textures(self):
+        web = {"targets": ("web",), "raylib__shaders__textures": 7}
+        self.assertEqual(self.warnings(self.config(**web)), [])
+        web["raylib__shaders__textures"] = 8
+        self.assertEqual(self.warnings(self.config(**web)), [
+            "[raylib.shaders] textures = 8, and web draws with OpenGL ES, which promises a shader 7 "
+            "beside the drawn one: on a player's device with no more than that, the rest are not "
+            "read."])
+        web["targets"] = ("web", "android")
+        self.assertIn(", and web, android draw with ", self.warnings(self.config(**web))[0])
+
+    def test_a_raylib_without_one_of_the_switches_stops_here(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            header = Path(tmp) / "thirdparty" / "raylib" / "src" / "config.h"
+            header.parent.mkdir(parents=True)
+            header.write_text(self.CONFIG_H.replace("SUPPORT_SCREEN_CAPTURE", "SUPPORT_CAPTURE"))
+            with unittest.mock.patch.object(cfgmod, "REPO", Path(tmp)), \
+                 self.assertRaises(cfgmod.ConfigError) as caught:
+                cfgmod.raylib_defs(self.config())
+        self.assertEqual(str(caught.exception), "SUPPORT_SCREEN_CAPTURE not found in raylib's config.h "
+                                                "\u2014 raylib's layout changed; tools/configure.py needs "
+                                                "updating.")
+
+    def test_the_loaders_are_told_the_lists(self):
+        said = {d["name"]: d["value"] for d in cfgmod.app_defines(self.config(
+            raylib__formats__audio=["wav", "mp3"], raylib__formats__fonts=[]))}
+        self.assertEqual((said["RMP_FORMATS_IMAGES"], said["RMP_FORMATS_AUDIO"],
+                          said["RMP_FORMATS_FONTS"]), ('"png"', '"wav, mp3"', '"none"'))
 
 
 class ConfigureGeneratorsTest(unittest.TestCase):
@@ -5728,6 +5995,9 @@ class EveryOptionRefusesTheWrongTypeTest(unittest.TestCase):
         ("upx", "enabled"): "no compression",
         ("upx", "disabled"): "nothing subtracted",
         ("raylib", "disabled_modules"): "every module",
+        ("raylib", "formats", "audio"): "no sound from a file",
+        ("raylib", "formats", "fonts"): "raylib's own font alone",
+        ("raylib", "formats", "models"): "no model from a file",
         ("dev", "sanitize"): "a Debug build with no sanitizer",
     }
     # A free-form passthrough: its keys are Xcode's, not ours.
@@ -12077,6 +12347,12 @@ class ConfigureEveryRejectionFiresTest(unittest.TestCase):
         "[raylib.batch] quads":       ("raylib", ("batch", "quads"), 20000),
         "[raylib.batch] buffers":     ("raylib", ("batch", "buffers"), 9),
         "has to be a whole number from": ("raylib", ("batch", "draw_calls"), 1),
+        "is not a format raylib reads there": ("raylib", ("formats", "audio"), ["m4a"]),
+        "which cannot be left out":   ("raylib", ("formats", "images"), ["jpg"]),
+        "[raylib.shaders] textures":  ("raylib", ("shaders", "textures"), 99),
+        "[raylib] screenshot_key":    ("raylib", ("screenshot_key",), "F12"),
+        "[window] wait":              ("window", ("wait",), "spin"),
+        "[audio] latency_ms":         ("audio", ("latency_ms",), 5000),
         "[dev] linker":               ("dev", ("linker",), "gold"),
         "[dev] c_compiler":           ("dev", ("c_compiler",), "gcc"),
         "[icon] adaptive_background": ("icon", ("adaptive_background",), "blue"),
@@ -12309,8 +12585,7 @@ class ConfigTablesTest(unittest.TestCase):
                 continue
             name, key, _render = entry
             with self.subTest(define=name):
-                section, field = key.split(".", 1)
-                self.assertIn(field, cfgmod.DEFAULTS[section])
+                cfgmod.setting(cfgmod.DEFAULTS, key)
 
     def test_a_table_the_game_fills_is_a_key_with_its_comment(self):
         """[ios.settings] and [lang] fonts are empty tables the game fills:
@@ -12370,9 +12645,10 @@ class ConfigTablesTest(unittest.TestCase):
                 # ssh alone needs [deploy.ssh] host: DeploySshConfigTest takes it
                 # with a server and sees it refused without one.
                 items = [i for i in items if i != "ssh"]
+            always = ["png"] if key == "raylib.formats.images" else []  # refused without it
             for value in items:
                 with self.subTest(key=key, value=value):
-                    self.assertTrue(self.validates(key, [value]), f"{key} = [{value!r}] is refused")
+                    self.assertTrue(self.validates(key, [*always, value]), f"{key} = [{value!r}] is refused")
             with self.subTest(key=key, value="not-a-choice"):
                 self.assertFalse(self.validates(key, ["not-a-choice"]))
 
@@ -13727,6 +14003,53 @@ class CodeqlWorkflowTest(unittest.TestCase):
         self.assertEqual(self.config["paths-ignore"], ["thirdparty", "raymob", "ios"])
         for folder in self.config["paths-ignore"]:
             self.assertTrue((REPO / folder).is_dir(), folder)
+
+
+class SecretAnalyzersWorkflowTest(unittest.TestCase):
+    """PVS-Studio and SonarQube read every change, and their secrets go to the one step that uses them."""
+
+    def setUp(self):
+        yaml = require_yaml(self)
+        self.text = {name: (REPO / ".github" / "workflows" / f"{name}.yml").read_text()
+                     for name in ("pvs-studio", "sonarqube", "codeql")}
+        self.workflow = {name: yaml.safe_load(text) for name, text in self.text.items()}
+
+    def test_every_change_is_read_and_a_person_can_ask(self):
+        for name in ("pvs-studio", "sonarqube"):
+            with self.subTest(workflow=name):
+                on = self.workflow[name][True]  # YAML 1.1 reads `on` as a boolean
+                self.assertEqual(on, {"push": {"branches": ["main"]}, "pull_request": None,
+                                      "workflow_dispatch": None})
+
+    def test_what_each_does_and_may_do(self):
+        for name, script, secret, extra, more in (
+                ("pvs-studio", "pvs_studio", "PVS_STUDIO_CREDENTIALS", {"security-events": "write"}, 1),
+                ("sonarqube", "sonarqube", "SONAR_TOKEN", {}, 0)):
+            with self.subTest(workflow=name):
+                workflow = self.workflow[name]
+                self.assertEqual(workflow["permissions"], {"contents": "read"})
+                self.assertEqual(list(workflow["jobs"]), ["analysis"])
+                job = workflow["jobs"]["analysis"]
+                self.assertEqual(job["permissions"], {"contents": "read", "packages": "read", **extra})
+                self.assertEqual(job["if"], "github.repository == 'omardev29/rmp'")
+                self.assertEqual(len(job["steps"]), 2 + more)
+                step = job["steps"][1]
+                self.assertEqual(step["run"], f"./rmp ci {script}")
+                self.assertEqual(set(step["env"]), {secret, "RMP_FROM_OUTSIDE"})
+                self.assertEqual(self.text[name].count("secrets."), 1)
+                self.assertNotIn("env", workflow)
+                self.assertNotIn("env", job)
+
+    def test_the_report_is_uploaded_when_there_is_one(self):
+        upload = self.workflow["pvs-studio"]["jobs"]["analysis"]["steps"][2]
+        self.assertEqual(upload["if"], "steps.analysis.outputs.report == 'true'")
+        self.assertEqual(upload["with"], {"sarif_file": "build/pvs-studio/sarif", "category": "PVS-Studio"})
+        # The one codeql.yml uses, commit and all.
+        self.assertIn(upload["uses"], [s.get("uses") for s in self.workflow["codeql"]["jobs"]["cpp"]["steps"]])
+
+    def test_sonarqube_has_every_commit(self):
+        checkout = self.workflow["sonarqube"]["jobs"]["analysis"]["steps"][0]
+        self.assertEqual(checkout["with"], {"persist-credentials": False, "fetch-depth": 0})
 
 
 class E2eVerdictReadsTheWholeOutputTest(unittest.TestCase):
@@ -17652,7 +17975,8 @@ class ConfigureAudioTest(unittest.TestCase):
         return base_config(audio=dict(copy.deepcopy(cfgmod.DEFAULTS["audio"]), **overrides))
 
     def test_the_defaults_leave_headroom_for_the_music(self):
-        self.assertEqual(cfgmod.DEFAULTS["audio"], {"master": 1.0, "music": 0.8, "sfx": 1.0})
+        self.assertEqual(cfgmod.DEFAULTS["audio"], {"master": 1.0, "music": 0.8, "sfx": 1.0,
+                                                    "latency_ms": 0})
 
     def test_every_value_a_slider_can_produce_is_accepted(self):
         for key in ("master", "music", "sfx"):
@@ -17748,8 +18072,7 @@ class RaudioStubCoverageTest(unittest.TestCase):
         # looked for `Name(`, passed while that link failed. And every source
         # the rmp library compiles, .c included.
         sources = sorted(p for p in (REPO / "src" / "rmp").rglob("*")
-                         if p.suffix in (".cpp", ".c", ".h")) + \
-            [REPO / "thirdparty" / "rres" / "rres-raylib.h"]
+                         if p.suffix in (".cpp", ".c", ".h"))
         found: dict[str, list[str]] = {}
         for path in sources:
             text = self.code_only(path.read_text(encoding="utf-8"))
@@ -17785,7 +18108,7 @@ class RaudioStubCoverageTest(unittest.TestCase):
         # scan broke, not the framework.
         self.assertIn("InitAudioDevice", found)
         self.assertIn("src/rmp/assets/resource.cpp", found.get("UnloadSound", []))
-        self.assertIn("thirdparty/rres/rres-raylib.h", found.get("LoadWaveFromMemory", []))
+        self.assertIn("src/rmp/assets/assets.cpp", found.get("LoadWaveFromMemory", []))
 
     def test_every_called_audio_function_has_a_stub(self):
         found = self.called(self.audio_functions())

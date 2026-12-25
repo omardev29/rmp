@@ -25,6 +25,14 @@ if(NOT BUILD_TESTS OR NOT TARGET rmp)
   return()
 endif()
 
+# --- every format raylib reads -------------------------------------------------
+# tests/decoders_test.cpp and the fuzz targets open a file of each, and the .toml's
+# [raylib.formats] lists the few a new game reads. In this tree alone: what ships
+# is built without the tests.
+get_target_property(_rmp_raylib_defs raylib COMPILE_DEFINITIONS)
+list(TRANSFORM _rmp_raylib_defs REPLACE "^(SUPPORT_FILEFORMAT_.+)=0$" "\\1=1")
+set_property(TARGET raylib PROPERTY COMPILE_DEFINITIONS "${_rmp_raylib_defs}")
+
 # --- how a fuzz target runs --------------------------------------------------
 #   replay     tests/fuzz/replay_main.cpp is its main(): every file named on the
 #              command line, once, under whatever sanitizers this build has.

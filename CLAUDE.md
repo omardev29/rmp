@@ -612,6 +612,19 @@ one back.
   An error clangd shows "in included file" from a
   framework header is the toolchain -- a clangd older than the compiler and
   its STL, or a gcc it may not ask -- and TECHNICAL.md says which clangd.
+- **A game is made with the files it uses, and raylib's `config.h` is the `.toml`'s.**
+  `[raylib.formats]` lists the pictures, sounds, fonts and models a game can read, and each
+  one it does not list is a decoder that is not in its binary: png, wav, ogg and ttf when it
+  says nothing. `configure.py` names a file of `resources/` that the lists leave out, and so
+  does the loader that is asked for one. png cannot go: a screenshot is one.
+  - A format raylib reads badly is no key, with its reason (`RAYLIB_FORMATS_LEFT_OUT`), and
+    `RaylibOptionsTest` fails on a switch of `config.h` that is neither. One that is a key is
+    fuzzed (`tests/fuzz/`) but for xm and mod, whose decoders nothing here has searched.
+  - The framework's own tests are built with every format; what ships is held to the `.toml`
+    by `tools/toml_check.py`.
+  - `[raylib] screenshot_key` and `gestures`, `[raylib.shaders]`, `[window] wait` and
+    `[audio] latency_ms` are the rest of what `config.h` decides that costs size, time or
+    battery. A window out of sight sleeps whatever `wait` says.
 - **A map draws what the camera shows, and nothing is baked.**
   `Scene` hands `Tilemap::draw(area)` its camera's view: LDtk's
   tiles through 16x16-cell chunks, a Tiled layer through its range of cells;
@@ -1042,6 +1055,11 @@ one back.
   projects publish, so they install it at job time and pull the
   distributions' images (their `ALLOWED` entries); nothing depends on them,
   and triage does not wait for them (`FutureCanaryTest`).
+  **Two jobs more download a tool, because it is proprietary and the image is
+  public**: `pvs-studio.yml` downloads PVS-Studio, the one version
+  `FROZEN_VERSIONS.md` pins, by its sha256; `sonarqube.yml` runs the scanner of
+  the image, which is free software, and the scanner downloads SonarSource's
+  analyzer of C++. Neither is ever put in the image, and nothing depends on them.
 - **Test exhaustively, to the point of paranoia. Assume nothing.** Anything
   that can be tested is tested, and the test asserts what actually happened and
   not that a command exited 0 — this repository has shipped a job that went
@@ -1621,6 +1639,20 @@ one back.
   is kept, which is not how good its code is. OpenSSF refuses a score from a file that does
   anything else, so nothing is added to it (`ScorecardWorkflowTest`). A vulnerability is
   reported in private, as `SECURITY.md` says.
+- **PVS-Studio and SonarQube read it too, and the README names every analyzer CI runs.**
+  `rmp ci pvs_studio` hands its report to GitHub's code scanning, and `rmp ci sonarqube`
+  the code to SonarQube Cloud; both read our own `compile_commands.json`, with no build
+  wrapper. PVS-Studio's licence is the free one for open source, and it asks for two
+  things: the line at the top of the README's `## SAST Tools`, word for word, and **its
+  name in every commit and pull request that mends what it found or changes how it is
+  run** ("Fixed issues found by PVS-Studio").
+  - `tools/analyzers.py` is the one list. The README's two sections and its badges are held
+    to it, and it to CI, both ways: each analyzer is followed from the workflow to the
+    script to the command that runs it, and one that some script of CI runs and the README
+    does not name fails too (`rmp test badges`).
+  - Each of the two needs a secret that only the owner has. Until it is there it is in
+    `NOT_YET`, where its job passes saying what it waits for, and so does its badge. Once
+    the secret is there its name comes out of that list, and a run without it fails.
 - **raylib's own rules are asked of every call in a Debug build.**
   `[dev] check_raylib` (`cmake/raylib_check.cmake`): a window before
   what needs one, `BeginDrawing()` before what is drawn, an open device for a

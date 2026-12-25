@@ -31,22 +31,22 @@
 # run's log replaces it.
 #
 # binary               kind    unpacked    packed
-linux-x64-glibc        elf      1501880    494148  # measured at 87458da
-linux-arm64-glibc      elf      1378624    450912  # measured at 87458da
-linux-riscv64-glibc    elf      1127848         -  # measured at 05121b5; not packed since 2026-11-15
-linux-x64-musl         elf      1496512    492148  # measured at 87458da
-linux-x64-glibc-drm    elf      1063144    428980  # measured at 05121b5
-linux-arm64-glibc-drm  elf       928088         -  # measured at 05121b5
-windows-x64            pe       2436096         -  # measured at 87458da
-windows-arm64          pe       1413120         -  # measured at d752668
-macos                  macho    2243336         -  # measured at 87458da
-freebsd-x64            elf      1114016         -  # measured at 87458da
-freebsd-arm64          elf       980816         -  # measured at 05121b5
-openbsd-x64            elf      1197448         -  # measured at 87458da
-openbsd-arm64          elf      1052136         -  # measured at 9bc4418
-netbsd-x64             elf      1291824         -  # measured at d752668
-web                    wasm      627331         -  # measured at 87458da
-android/arm64-v8a      so       1219096         -  # measured at 87458da
-android/armeabi-v7a    so        892384         -  # measured at 87458da
-android/x86            so       1324608         -  # measured at 87458da
-android/x86_64         so       1331240         -  # measured at 87458da
+linux-x64-glibc        elf      1421408    456300  # measured at 8bc6a76
+linux-arm64-glibc      elf      1319952    421388  # measured at 8bc6a76
+linux-riscv64-glibc    elf      1045688         -  # measured at 8bc6a76; not packed since 2026-11-15
+linux-x64-musl         elf      1416920    455068  # measured at 8bc6a76
+linux-x64-glibc-drm    elf       960496    378676  # measured at 8bc6a76
+linux-arm64-glibc-drm  elf       862304         -  # measured at 8bc6a76
+windows-x64            pe       2345984         -  # measured at 8bc6a76
+windows-arm64          pe       1354240         -  # measured at 8bc6a76
+macos                  macho    2111928         -  # measured at 8bc6a76
+freebsd-x64            elf      1028616         -  # measured at 8bc6a76
+freebsd-arm64          elf       902864         -  # measured at 8bc6a76
+openbsd-x64            elf      1112368         -  # measured at 8bc6a76
+openbsd-arm64          elf      1073584         -  # measured at 8bc6a76
+netbsd-x64             elf      1201456         -  # measured at 8bc6a76
+web                    wasm      581132         -  # measured at 8bc6a76
+android/arm64-v8a      so       1176368         -  # measured at 8bc6a76
+android/armeabi-v7a    so        852940         -  # measured at 8bc6a76
+android/x86            so       1257116         -  # measured at 8bc6a76
+android/x86_64         so       1271632         -  # measured at 8bc6a76

@@ -30,6 +30,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -197,3 +198,9 @@ void forget_watched() {
 }
 
 } // namespace rmp::assets::detail
+
+// clock.cpp's, and here: that file is proved, and the library its proofs run on has no
+// thread to put to sleep.
+void rmp::app::detail::sleep_seconds(const double seconds) {
+    std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
+}

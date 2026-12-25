@@ -1,9 +1,10 @@
 // ---------------------------------------------------------------------------
 // The fonts a game opens, fuzzed: LoadFontFromMemory(), which is what
-// rmp::assets::load_font() calls, over stb_truetype, with raylib's own atlas after it.
+// rmp::assets::load_font() calls, over stb_truetype and raylib's own reader of a .bdf,
+// with raylib's atlas after them.
 //
 // An input is a byte -- the size to bake, and which letters are asked for -- and then
-// the file.
+// the file: a .bdf when it starts like one.
 //
 // The oracle: whatever the bytes, raylib hands back a font that can be measured and
 // drawn with: its default one, or one whose every letter is inside its atlas.
@@ -20,12 +21,14 @@
 
 #include <raylib.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -56,8 +59,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     const int pixels = 4 + input[0] % 29;
     // Or none, which is raylib's 95 of ASCII.
     const bool asked = (input[0] & 0x80U) != 0;
+    constexpr std::string_view BDF = "STARTFONT";
+    const bool bdf =
+        file.size() > BDF.size() && std::equal(BDF.begin(), BDF.end(), file.begin());
     const ::Font font = LoadFontFromMemory(
-        ".ttf", file.data(), static_cast<int>(file.size()), pixels,
+        bdf ? ".bdf" : ".ttf", file.data(), static_cast<int>(file.size()), pixels,
         asked ? LETTERS.data() : nullptr, asked ? static_cast<int>(LETTERS.size()) : 0);
     require(font.glyphCount > 0 && font.glyphs != nullptr && font.recs != nullptr,
             "a font has letters: its own, or the default's");

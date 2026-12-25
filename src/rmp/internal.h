@@ -211,6 +211,9 @@ Pace pace();
 void frame_skipped(double seconds);
 void frame_drawn();
 
+// Asleep to the end, whatever [window] wait says of the frames that are seen.
+void sleep_seconds(double seconds);
+
 // Back to a focused, drawing, unheld clock, for tests.
 void reset_pace_for_tests();
 

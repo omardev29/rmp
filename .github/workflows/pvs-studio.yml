@@ -1,0 +1,56 @@
+# PVS-Studio, a static analyzer of C++ with a free licence for open source. What it finds is in the
+# repository's Security tab and on the lines of a pull request, beside CodeQL's. tools/ci/pvs_studio.sh
+# downloads it: it is proprietary, so it is in no image of ours, and this job is one of the two in Linux
+# that download a tool.
+#
+# The licence is the secret PVS_STUDIO_CREDENTIALS: the name, a space and the key.
+
+name: PVS-Studio
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # By hand, the day its secret is added.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pvs-studio-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analysis:
+    if: github.repository == 'omardev29/rmp'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+      security-events: write  # what it finds, in the Security tab
+    container:
+      image: ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: rmp ci pvs_studio
+        id: analysis
+        env:
+          PVS_STUDIO_CREDENTIALS: ${{ secrets.PVS_STUDIO_CREDENTIALS }}
+          # GitHub gives such a pull request no secret, and that is no failure of ours.
+          RMP_FROM_OUTSIDE: ${{ github.event.pull_request.head.repo.fork == true || github.actor == 'dependabot[bot]' }}
+        run: ./rmp ci pvs_studio
+
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        if: steps.analysis.outputs.report == 'true'
+        with:
+          sarif_file: build/pvs-studio/sarif
+          category: PVS-Studio

@@ -45,7 +45,7 @@ jobs:
       # fails if any two workflows disagree, or if this one drifts from
       # thirdparty/FROZEN_VERSIONS.md — so it cannot quietly become a different
       # emsdk from the one ci.yml builds with.
-      image: 'ghcr.io/omardev29/rmp-image-build@sha256:b1c5c8f3baff1243dd800520381b933a54388ea80a2f0bfe55061e2c3aa9e04c'
+      image: 'ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7'
     defaults:
       run:
         shell: bash
@@ -111,7 +111,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: 'ghcr.io/omardev29/rmp-image-build@sha256:b1c5c8f3baff1243dd800520381b933a54388ea80a2f0bfe55061e2c3aa9e04c'
+      image: 'ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7'
     defaults:
       run:
         shell: bash

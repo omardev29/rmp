@@ -72,6 +72,16 @@ MODULE_MARKS = {
     "raudio": (b"AUDIO: Device ", b"WAVE: ", b"SOUND: ", b"STREAM: "),
     "rmodels": (b"MODEL: ", b"MESH: ", b"MATERIAL: "),
 }
+# What a decoder has in it and nothing else does, for the formats whose decoder
+# has something long enough to tell: none of it may be in a binary made without
+# the format. Each beside its list of [raylib.formats].
+FORMAT_MARKS = {
+    ("images", "jpg"): b".JPEG",
+    ("images", "gif"): b"bad Image Descriptor",
+    ("images", "hdr"): b"#?RADIANCE",
+    ("images", "dds"): b"IMAGE: DDS file ",
+}
+SCREENSHOT_MARK = b"screenshot%03i.png"  # what F12 names its picture
 # The web: Emscripten's GLFW shim, in the .js, and raylib's GLFW error
 # callback (rcore_web.c), in the .wasm.
 WEB_GLFW_JS = b"glfwCreateWindow"
@@ -177,6 +187,22 @@ def module_findings(cfg: dict, data: bytes) -> list[Finding]:
         out.append((not left, f"nothing of {module}, as [raylib] disabled_modules says"
                     if not left else f"[raylib] disabled_modules names {module}, and the binary "
                     f"still logs what it does ({', '.join(left)})"))
+    return out
+
+
+def raylib_findings(cfg: dict, data: bytes) -> list[Finding]:
+    """[raylib.formats] and [raylib] screenshot_key: what was left out is not there."""
+    out = []
+    for (kind, name), mark in FORMAT_MARKS.items():
+        if name not in cfg["raylib"]["formats"][kind]:
+            out.append((mark not in data, f"nothing that reads a .{name}, as [raylib.formats] says"
+                        if mark not in data else f"[raylib.formats] {kind} has no \"{name}\", and the "
+                        f"binary has its decoder ({mark.decode()})"))
+    if not cfg["raylib"]["screenshot_key"]:
+        left = SCREENSHOT_MARK in data
+        out.append((not left, "F12 is the game's, as [raylib] screenshot_key says" if not left else
+                    "[raylib] screenshot_key is false, and the binary still saves "
+                    f"{SCREENSHOT_MARK.decode()}"))
     return out
 
 
@@ -519,11 +545,11 @@ def findings_for(target: str, binary: Path, shipped: Path | None) -> list[Findin
         if not js.is_file():
             raise NotReadable(f"no {js.name} beside it, where Emscripten writes it")
         return (web_findings(cfg, data, js.read_bytes()) + title_findings(cfg, data)
-                + module_findings(cfg, data))
+                + module_findings(cfg, data) + raylib_findings(cfg, data))
     out = backend_findings(target, family, cfg, data)
     if family == "linux" and expected_backend(target, family, cfg) == "glfw":
         out += protocol_findings(cfg, data)
-    out += title_findings(cfg, data) + module_findings(cfg, data)
+    out += title_findings(cfg, data) + module_findings(cfg, data) + raylib_findings(cfg, data)
     if shipped is not None:
         out += upx_findings(target, packed, shipped)
     return out

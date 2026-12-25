@@ -220,11 +220,13 @@ jobs:
           - name: arch / RGFW
             distro: arch
             image: archlinux:latest
-            toml: linux.backend="rgfw"
+            # And every file raylib reads.
+            toml: linux.backend="rgfw" raylib.formats.images=["png","jpg","bmp","gif","qoi","tga","psd","hdr","pic","pnm","dds"] raylib.formats.audio=["wav","ogg","mp3","qoa","flac","xm","mod"] raylib.formats.fonts=["ttf","fnt","bdf"] window.wait="busy"
           - name: arch / gcc, mold
             distro: arch
             image: archlinux:latest
-            toml: dev.compiler="gcc" dev.linker="mold"
+            # And none but the one that cannot go.
+            toml: dev.compiler="gcc" dev.linker="mold" raylib.formats.audio=[] raylib.formats.fonts=[] raylib.formats.models=[] raylib.screenshot_key=false window.wait="sleep"
           - name: arch / clang, lld, tcc
             distro: arch
             image: archlinux:latest
@@ -362,7 +364,7 @@ jobs:
       matrix:
         python: ["3.11", "3.13", "3.14", "3.15", "next"]
     container:
-      image: ghcr.io/omardev29/rmp-image-build@sha256:b1c5c8f3baff1243dd800520381b933a54388ea80a2f0bfe55061e2c3aa9e04c
+      image: ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7
     defaults:
       run:
         shell: bash

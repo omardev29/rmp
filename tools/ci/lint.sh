@@ -598,9 +598,11 @@ lint_proofs() {
 # the size budget. A README that says other ones, one edited by hand, one without its place for them,
 # and a number that is not one or says more than there is, each seen red.
 lint_badges() {
-  ci_stage "The README's badges say what was measured"
+  ci_stage "The README's badges say what was measured, and its analyzers are run"
   python3 tools/badges.py check
+  python3 tools/analyzers.py check
   unit 'badges_test.py'
+  unit 'analyzers_test.py'
 }
 
 # ---------------------------------------------------------------------------

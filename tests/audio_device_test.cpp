@@ -25,6 +25,7 @@
 
 #include <rmp/assets.h>
 #include <rmp/audio.h>
+#include <rmp/object.h> // rmp::Callback, the report sink
 
 #include <raylib.h>
 
@@ -559,6 +560,23 @@ TEST_SUITE("audio: device") {
         CHECK(rmp::assets::failed_loads() == failed + 1);
         rmp::audio::music("broken.ogg"); // remembered as missing: no second count
         CHECK(rmp::assets::failed_loads() == failed + 1);
+    }
+
+    TEST_CASE("what does not decode is said with the formats the game was made to read") {
+        const Device device;
+        if (!device.ok) return;
+        rmp::assets::detail::set_resources_root(RMP_TEST_FIXTURES "corrupt/");
+        rmp::detail::reset_reports_for_tests();
+        std::vector<std::string> said;
+        rmp::detail::set_report_sink(
+            [&](std::string_view report) { said.emplace_back(report); });
+        rmp::audio::play("broken.wav");
+        rmp::audio::music("broken.ogg");
+        rmp::detail::set_report_sink({});
+        REQUIRE(said.size() == 3); // the sound's by the loader, and by who asked for it
+        for (const std::string &report : said) {
+            CHECK(report.ends_with("([raylib.formats] audio: " RMP_FORMATS_AUDIO ")"));
+        }
     }
 
     TEST_CASE("a song in a WAV of any sample is heard, as loud as the same of 16 bits") {
