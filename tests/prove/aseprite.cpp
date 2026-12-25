@@ -56,6 +56,7 @@ void prove_a_cursor_stays_in_its_bytes() {
         }
         RMP_HOLDS(c.at() <= file.size && c.at() >= before,
                   "inside the file, and never back");
+        if (c.whole()) RMP_HOLDS(c.at() == file.size, "whole is all of it");
     }
 }
 

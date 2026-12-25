@@ -64,6 +64,10 @@ template <class T> T any() {
 #define RMP_GIVEN(condition) __ESBMC_assume(condition)
 #define RMP_HOLDS(condition, what) __ESBMC_assert(condition, what)
 
+// Bytes that say anything, which is what ESBMC takes memory that nobody wrote for.
+inline void any_bytes(void *, std::size_t) {}
+template <class T, std::size_t N> void any_bytes(T (&bytes)[N]) { any_bytes(bytes, sizeof bytes); }
+
 // A whole number of the range, its ends included.
 template <class T> T any_of(T lowest, T highest) {
     const T value = any<T>();

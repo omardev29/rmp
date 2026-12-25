@@ -10,6 +10,8 @@ using namespace rmp::yarn;
 void prove_a_word_is_itself_in_any_case() {
     char one[4];
     char other[4];
+    any_bytes(one);
+    any_bytes(other);
     const std::string_view a(one, any_of<std::size_t>(0, 4));
     const std::string_view b(other, any_of<std::size_t>(0, 4));
     const bool same = word_is(a, b);
