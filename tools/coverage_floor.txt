@@ -19,7 +19,7 @@ src/rmp/assets/loader_hook.cpp       100 100
 src/rmp/assets/pack.cpp              100 63
 src/rmp/assets/pack_internal.h       100
 src/rmp/assets/resource.cpp          99 58
-src/rmp/audio/audio.cpp              97 70
+src/rmp/audio/audio.cpp              98 72
 src/rmp/behavior/behavior.cpp        100 59
 src/rmp/behavior/behaviors.cpp       93 74
 src/rmp/behavior/behaviors_ai.cpp    97 70
