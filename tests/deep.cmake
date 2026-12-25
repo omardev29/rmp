@@ -116,6 +116,8 @@ if(_rmp_fuzz_targets)
     # The code under test is the framework's: without its coverage, libFuzzer
     # sees only the harness and mutates blind.
     target_compile_options(rmp PRIVATE -fsanitize=fuzzer-no-link)
+    # And raylib's, whose decoders open every picture, sound and font of a game.
+    target_compile_options(raylib PRIVATE -fsanitize=fuzzer-no-link)
   endif()
   message(STATUS "=== FUZZ: ${RMP_FUZZ_ENGINE}, ${_rmp_fuzz_targets} ===")
 endif()

@@ -87,6 +87,9 @@
 
     #define STBTT_malloc(x,u) ((void)(u),RL_MALLOC(x))
     #define STBTT_free(x,u) ((void)(u),RL_FREE(x))
+    // PATCHED (rmp): a font that is wrong is not a program that is: it was stopped by these
+    // in debug, and read on in release. What they asked is checked where it is used now
+    #define STBTT_assert(x) ((void)0)
 
     #define STBTT_STATIC
     #define STB_TRUETYPE_IMPLEMENTATION
@@ -571,6 +574,15 @@ Font LoadFontFromMemory(const char *fileType, const unsigned char *fileData, int
         font.glyphPadding = FONT_TTF_DEFAULT_CHARS_PADDING;
 
         Image atlas = GenImageFontAtlas(font.glyphs, &font.recs, font.glyphCount, font.baseSize, font.glyphPadding, 0);
+
+        // PATCHED (rmp): with no atlas there is no font
+        if (atlas.data == NULL)
+        {
+            TRACELOG(LOG_WARNING, "FONT: Font has no atlas, reverted to default font");
+            UnloadFontData(font.glyphs, font.glyphCount);
+            return GetFontDefault();
+        }
+
         font.texture = LoadTextureFromImage(atlas);
 
         // Update glyphs[i].image to use alpha, required to be used on ImageDrawText()
@@ -640,7 +652,15 @@ GlyphInfo *LoadFontData(const unsigned char *fileData, int dataSize, int fontSiz
         stbtt_fontinfo fontInfo = { 0 };
         int *requiredCodepoints = (int *)codepoints;
 
-        if (stbtt_InitFont(&fontInfo, (unsigned char *)fileData, 0)) // Initialize font for data reading
+        // PATCHED (rmp): stb_truetype reads nothing outside of the file, and a font with no
+        // height is none: its scale was infinite
+        int fontAscent = 0;
+        int fontDescent = 0;
+        stbtt__file_is(fileData, (dataSize > 0)? (size_t)dataSize : 0);
+        bool fontIsValid = (dataSize > 0) && stbtt_InitFont(&fontInfo, (unsigned char *)fileData, 0); // Initialize font for data reading
+        if (fontIsValid) stbtt_GetFontVMetrics(&fontInfo, &fontAscent, &fontDescent, NULL);
+
+        if (fontIsValid && ((fontAscent - fontDescent) > 0))
         {
             // Calculate font scale factor
             float scaleFactor = stbtt_ScaleForPixelHeight(&fontInfo, (float)fontSize);
@@ -672,7 +692,10 @@ GlyphInfo *LoadFontData(const unsigned char *fileData, int dataSize, int fontSiz
             }
 
             // WARNING: Allocating space for maximum number of codepoints
-            glyphs = (GlyphInfo *)RL_CALLOC(glyphCounter, sizeof(GlyphInfo));
+            // PATCHED (rmp): none of them is no font, as LoadFontFromMemory() says it. With an
+            // array of no glyphs, GenImageFontAtlas() took it for its default of 95 and read them
+            if (glyphCounter > 0) glyphs = (GlyphInfo *)RL_CALLOC(glyphCounter, sizeof(GlyphInfo));
+            if (glyphs == NULL) codepointCount = 0;
             glyphCounter = 0; // Reset to reuse
 
             int k = 0;
@@ -695,7 +718,13 @@ GlyphInfo *LoadFontData(const unsigned char *fileData, int dataSize, int fontSiz
                     // NOTE: Only storing glyphs for codepoints found in the font
                     glyphs[k].value = cp;
 
-                    switch (type)
+                    // PATCHED (rmp): a letter 32 times the size asked for is a wrong one, and is
+                    // left empty: a file of a kilobyte had gigabytes of them made
+                    int boxX0 = 0, boxY0 = 0, boxX1 = 0, boxY1 = 0;
+                    stbtt_GetCodepointBitmapBox(&fontInfo, cp, scaleFactor, scaleFactor, &boxX0, &boxY0, &boxX1, &boxY1);
+                    bool isTooBig = ((boxX1 - boxX0) > 32*fontSize) || ((boxY1 - boxY0) > 32*fontSize);
+
+                    if (!isTooBig) switch (type)
                     {
                         case FONT_DEFAULT:
                         case FONT_BITMAP:
@@ -764,6 +793,12 @@ GlyphInfo *LoadFontData(const unsigned char *fileData, int dataSize, int fontSiz
                             .format = PIXELFORMAT_UNCOMPRESSED_GRAYSCALE
                         };
 
+                        // PATCHED (rmp): a space that wide is a wrong one too, and so is one of
+                        // less than nothing; and one that has a letter's picture gives it back
+                        // first: it leaked
+                        if ((glyphs[k].advanceX < 0) || (glyphs[k].advanceX > 32*fontSize)) { glyphs[k].advanceX = 0; imSpace.width = 0; }
+                        RL_FREE(glyphs[k].image.data);
+
                         // Only allocate space image if required
                         if (glyphs[k].advanceX > 0) imSpace.data = RL_CALLOC(glyphs[k].advanceX*fontSize, 1);
                         else glyphs[k].advanceX = 0;
@@ -775,7 +810,8 @@ GlyphInfo *LoadFontData(const unsigned char *fileData, int dataSize, int fontSiz
                     {
                         // Aliased bitmap (black & white) font generation, avoiding anti-aliasing
                         // NOTE: For optimum results, bitmap font should be generated at base pixel size
-                        for (int p = 0; p < cpWidth*cpHeight; p++)
+                        // PATCHED (rmp): of the picture it has, which is not always the letter's
+                        for (int p = 0; (glyphs[k].image.data != NULL) && (p < glyphs[k].image.width*glyphs[k].image.height); p++)
                         {
                             if (((unsigned char *)glyphs[k].image.data)[p] < FONT_BITMAP_ALPHA_THRESHOLD)
                                 ((unsigned char *)glyphs[k].image.data)[p] = 0;
@@ -826,7 +862,7 @@ Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyp
     Rectangle *recs = (Rectangle *)RL_MALLOC(glyphCount*sizeof(Rectangle));
 
     // Calculate image size based on total glyph width and glyph row count
-    int totalWidth = 0;
+    long long totalWidth = 0;    // PATCHED (rmp): an int did not hold the sum of a wrong font's
     //int maxGlyphWidth = 0; // Not currently used
 
     for (int i = 0; i < glyphCount; i++)
@@ -840,9 +876,18 @@ Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyp
     // Estimate image atlas size from available data
     // NOTE: Multiplying total expected area by 1.2f scale factor but in case
     // some glyphs do not fit, the atlas height is scaled x2 to fit them
-    float totalArea = totalWidth*paddedFontSize*1.2f;
+    float totalArea = (float)(totalWidth*paddedFontSize)*1.2f;
     float imageMinSize = sqrtf(totalArea);
     int imageSize = (int)powf(2, ceilf(logf(imageMinSize)/logf(2)));
+
+    // PATCHED (rmp): no atlas that a texture cannot be. Its size did not fit in an int, the
+    // buffer was made with what was left of it, and the letters were written past its end
+    if (!(totalArea > 0.0f) || (imageSize > 32768))
+    {
+        TRACELOG(LOG_WARNING, "FONT: Glyphs do not fit in any atlas");
+        RL_FREE(recs);
+        return atlas;
+    }
 
     if (totalArea < ((imageSize*imageSize)/2))
     {
@@ -887,8 +932,16 @@ Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyp
 
                     // Update atlas size to fit all characters
                     int updatedAtlasHeight = atlas.height*2;
-                    int updatedAtlasDataSize = atlas.width*updatedAtlasHeight;
-                    unsigned char *updatedAtlasData = (unsigned char *)RL_CALLOC(updatedAtlasDataSize, 1);
+                    int updatedAtlasDataSize = (updatedAtlasHeight <= 32768)? atlas.width*updatedAtlasHeight : 0;
+                    unsigned char *updatedAtlasData = (updatedAtlasDataSize > 0)? (unsigned char *)RL_CALLOC(updatedAtlasDataSize, 1) : NULL;
+
+                    if (updatedAtlasData == NULL)    // PATCHED (rmp): as above
+                    {
+                        TRACELOG(LOG_WARNING, "FONT: Glyphs do not fit in any atlas");
+                        RL_FREE(atlas.data);
+                        RL_FREE(recs);
+                        return (Image){ 0 };
+                    }
 
                     memcpy(updatedAtlasData, atlas.data, atlasDataSize);
                     RL_FREE(atlas.data);

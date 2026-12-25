@@ -52,11 +52,14 @@ yarnspinner                 src/rmp/dialogue/LICENSE-YarnSpinner.md             
 raylib-ios                  thirdparty/raylib-ios                                   zlib                     -              no        ios       file
 angle                       ios/ANGLE-LICENSE.txt                                   BSD-3                    -              no        ios       file
 # What raylib bundles under src/external/. Statically linked into every binary
-# that uses the module they back. Three are modified, each named in raylib's
+# that uses the module they back. Ten are modified, each named in raylib's
 # PATCHES.md, and their rows say yes: rlsw (a texel clamp of our own), RGFW
 # (minigamepad.h's ABS_PROFILE and its mapping table's bounds, and a missing X
-# display said instead of dereferenced) and tinyobj_loader_c (upstream's face
-# fix from after 6.2); the rest are recorded as raylib ships them. pep.h is linked
+# display said instead of dereferenced), tinyobj_loader_c (upstream's face
+# fix from after 6.2), and the decoders of a game's pictures, fonts and sounds
+# that read or wrote outside of a wrong file's memory: stb_image, rltexgpu,
+# stb_truetype, stb_vorbis, dr_wav, qoa and qoaplay. The rest are recorded as
+# raylib ships them. pep.h is linked
 # nowhere: SUPPORT_FILEFORMAT_PEP is 0 in raylib's config.h.
 glfw                        thirdparty/raylib/src/external/glfw                     zlib                     -              no        desktop   file
 RGFW                        thirdparty/raylib/src/external/RGFW                     zlib                     -              yes       desktop   header
@@ -67,29 +70,29 @@ cgltf-write                 thirdparty/raylib/src/external/cgltf_write.h        
 dirent                      thirdparty/raylib/src/external/dirent.h                 permissive               -              no        desktop   header
 dr_flac                     thirdparty/raylib/src/external/dr_flac.h                Unlicense|MIT-0          Unlicense      no        all       header
 dr_mp3                      thirdparty/raylib/src/external/dr_mp3.h                 Unlicense|MIT-0          Unlicense      no        all       header
-dr_wav                      thirdparty/raylib/src/external/dr_wav.h                 Unlicense|MIT-0          Unlicense      no        all       header
+dr_wav                      thirdparty/raylib/src/external/dr_wav.h                 Unlicense|MIT-0          Unlicense      yes       all       header
 fix_win32_compatibility     thirdparty/raylib/src/external/fix_win32_compatibility.h MIT                     -              no        desktop   header
 jar_mod                     thirdparty/raylib/src/external/jar_mod.h                WTFPL|public-domain      public-domain  no        all       header
 jar_xm                      thirdparty/raylib/src/external/jar_xm.h                 WTFPL                    -              no        all       header
 m3d                         thirdparty/raylib/src/external/m3d.h                    MIT                      -              no        all       header
 miniaudio                   thirdparty/raylib/src/external/miniaudio.h              Unlicense|MIT-0          Unlicense      no        all       header
 par_shapes                  thirdparty/raylib/src/external/par_shapes.h             MIT                      -              no        all       header
-qoa                         thirdparty/raylib/src/external/qoa.h                    MIT                      -              no        all       header
-qoaplay                     thirdparty/raylib/src/external/qoaplay.c                MIT                      -              no        all       header
+qoa                         thirdparty/raylib/src/external/qoa.h                    MIT                      -              yes       all       header
+qoaplay                     thirdparty/raylib/src/external/qoaplay.c                MIT                      -              yes       all       header
 qoi-raylib                  thirdparty/raylib/src/external/qoi.h                    MIT                      -              no        all       header
 pep                         thirdparty/raylib/src/external/pep.h                    CC0                      -              no        none      upstream:https://github.com/ENDESGA/pep
 rlsw                        thirdparty/raylib/src/external/rlsw.h                   MIT                      -              yes       all       header
-rltexgpu                    thirdparty/raylib/src/external/rltexgpu.h               zlib                     -              no        all       header
+rltexgpu                    thirdparty/raylib/src/external/rltexgpu.h               zlib                     -              yes       all       header
 rprand                      thirdparty/raylib/src/external/rprand.h                 zlib                     -              no        all       header
 sdefl                       thirdparty/raylib/src/external/sdefl.h                  MIT|Unlicense            Unlicense      no        all       header
 sinfl                       thirdparty/raylib/src/external/sinfl.h                  MIT|Unlicense            Unlicense      no        all       header
-stb_image                   thirdparty/raylib/src/external/stb_image.h              MIT|Unlicense            Unlicense      no        all       header
+stb_image                   thirdparty/raylib/src/external/stb_image.h              MIT|Unlicense            Unlicense      yes       all       header
 stb_image_resize2           thirdparty/raylib/src/external/stb_image_resize2.h      MIT|Unlicense            Unlicense      no        all       header
 stb_image_write             thirdparty/raylib/src/external/stb_image_write.h        MIT|Unlicense            Unlicense      no        all       header
 stb_perlin                  thirdparty/raylib/src/external/stb_perlin.h             MIT|Unlicense            Unlicense      no        all       header
 stb_rect_pack               thirdparty/raylib/src/external/stb_rect_pack.h          MIT|Unlicense            Unlicense      no        all       header
-stb_truetype                thirdparty/raylib/src/external/stb_truetype.h           MIT|Unlicense            Unlicense      no        all       header
-stb_vorbis                  thirdparty/raylib/src/external/stb_vorbis.c             MIT|Unlicense            Unlicense      no        all       header
+stb_truetype                thirdparty/raylib/src/external/stb_truetype.h           MIT|Unlicense            Unlicense      yes       all       header
+stb_vorbis                  thirdparty/raylib/src/external/stb_vorbis.c             MIT|Unlicense            Unlicense      yes       all       header
 tinyobj_loader_c            thirdparty/raylib/src/external/tinyobj_loader_c.h       MIT                      -              yes       all       header
 vox_loader                  thirdparty/raylib/src/external/vox_loader.h             MIT                      -              no        all       header
 win32_clipboard             thirdparty/raylib/src/external/win32_clipboard.h        zlib                     -              no        desktop   part-of:raylib
@@ -125,7 +128,7 @@ every change is commented at its site:
 
 | Component | Mark |
 |---|---|
-| raylib 6.2 | [`thirdparty/raylib/PATCHES.md`](thirdparty/raylib/PATCHES.md) -- the web backend without GLFW selectable from CMake, Xrandr for RGFW, Android's EGL asking for the ES version raylib was compiled for, the DRM backend's card probe, Escape on its terminal and no flow control, a texel clamp in the software renderer, `CloseWindow()` after a failed `InitWindow()`, RGFW with no X display and minigamepad's mapping bounds, and, from raylib_cmake_template, raylib's own fixes from after 6.2 and the gaps its security audit left; no signature changed |
+| raylib 6.2 | [`thirdparty/raylib/PATCHES.md`](thirdparty/raylib/PATCHES.md) -- the web backend without GLFW selectable from CMake, Xrandr for RGFW, Android's EGL asking for the ES version raylib was compiled for, the DRM backend's card probe, Escape on its terminal and no flow control, a texel clamp in the software renderer, `CloseWindow()` after a failed `InitWindow()`, RGFW with no X display and minigamepad's mapping bounds, its decoders of pictures, fonts and sounds on a wrong file, and, from raylib_cmake_template, raylib's own fixes from after 6.2 and the gaps its security audit left; no signature changed |
 | Clay 0.14 | [`thirdparty/clay/PATCHES.md`](thirdparty/clay/PATCHES.md) -- the C++ version guard, and the sizing loops stop when a pass moves nothing |
 | cute_tiled | [`thirdparty/cute_tiled/PATCHES.md`](thirdparty/cute_tiled/PATCHES.md) -- unknown JSON keys are skipped instead of failing the load, and any bytes are read without a crash, a leak or undefined behaviour |
 | raylib-cpp 6.0.3 | [`thirdparty/raylib-cpp/PATCHES.md`](thirdparty/raylib-cpp/PATCHES.md) -- a partial copy, the math headers only |

@@ -122,6 +122,40 @@ void write_tone(const fs::path &path, double seconds, double hz) {
     }
 }
 
+// The same sine in a WAV of any other sample: whole numbers of 8 or 24 bits, floats of 32
+// or 64. With no seconds it is a file that is right and has nothing in it.
+void write_tone_of(const fs::path &path, std::uint16_t bits, bool floats,
+                   double seconds) {
+    const std::uint32_t rate = 44100;
+    const auto frames = static_cast<std::uint32_t>(seconds * rate);
+    const std::uint32_t bytes = bits / 8U;
+    std::ofstream f(path, std::ios::binary);
+    REQUIRE(f.good());
+    const auto put = [&f](const auto value, std::size_t size = 0) {
+        f.write(reinterpret_cast<const char *>(&value),
+                static_cast<std::streamsize>(size > 0 ? size : sizeof(value)));
+    };
+    f.write("RIFF", 4);
+    put(36 + frames * bytes);
+    f.write("WAVEfmt ", 8);
+    put(std::uint32_t{ 16 });
+    put(static_cast<std::uint16_t>(floats ? 3 : 1));
+    put(std::uint16_t{ 1 });
+    put(rate);
+    put(rate * bytes);
+    put(static_cast<std::uint16_t>(bytes));
+    put(bits);
+    f.write("data", 4);
+    put(frames * bytes);
+    for (std::uint32_t i = 0; i < frames; ++i) {
+        const double s = 0.5 * std::sin(2 * std::numbers::pi * 440 * i / rate);
+        if (bits == 8) put(static_cast<std::uint8_t>(128 + s * 127));
+        if (bits == 24) put(static_cast<std::int32_t>(s * 8388607), 3);
+        if (bits == 32) put(static_cast<float>(s));
+        if (bits == 64) put(s);
+    }
+}
+
 // Where there is no device at all these tests skip -- but the CI lint job
 // sets RMP_REQUIRE_AUDIO_DEVICE=1, and there a skip is a failure: miniaudio's
 // null backend is in the image, and a suite that quietly stops running is a
@@ -518,6 +552,75 @@ TEST_SUITE("audio: device") {
         CHECK_FALSE(rmp::audio::music_playing());
         CHECK(rmp::assets::failed_loads() == failed + 1);
         rmp::audio::music("broken.ogg"); // remembered as missing: no second count
+        CHECK(rmp::assets::failed_loads() == failed + 1);
+    }
+
+    TEST_CASE("a song in a WAV of any sample is heard, as loud as the same of 16 bits") {
+        const Device device;
+        if (!device.ok) return;
+        const auto heard = [](std::string_view name) {
+            rmp::audio::music(name);
+            wait(0.25);
+            (void)take();
+            wait(0.25);
+            const double energy = take().total();
+            rmp::audio::stop_music();
+            return energy;
+        };
+        const double sixteen = heard("long");
+        REQUIRE(sixteen > 0);
+        // One of 64 was written past the end of its buffer, and one of 8 never read.
+        for (const auto &[bits, floats] :
+             { std::pair{ 8, false }, { 24, false }, { 32, true }, { 64, true } }) {
+            CAPTURE(bits);
+            write_tone_of(device.dir / (std::to_string(bits) + ".wav"),
+                          static_cast<std::uint16_t>(bits), floats, 1.0);
+            const double other = heard(std::to_string(bits));
+            CHECK(other > sixteen * 0.5);
+            CHECK(other < sixteen * 2);
+        }
+    }
+
+    TEST_CASE("a song in a QOA goes back to its start, and never past its end") {
+        const Device device;
+        if (!device.ok) return;
+        fs::copy_file(RMP_TEST_FIXTURES "decoders/short.qoa", device.dir / "again.qoa");
+        rmp::audio::music("again"); // 5100 samples of 8000 a second: again and again
+        const auto part = [] {
+            wait(0.65);
+            return take().total();
+        };
+        (void)part();
+        const double first = part();
+        const double second = part();
+        CHECK(first > 0);
+        CHECK(second > first * 0.5);
+        CHECK(second < first * 2);
+        rmp::audio::stop_music();
+    }
+
+    TEST_CASE("a song with nothing in it is silence, and the game goes on") {
+        const Device device;
+        if (!device.ok) return;
+        write_tone_of(device.dir / "empty.wav", 32, true, 0);
+        rmp::audio::music("empty");
+        wait(0.05); // raylib asked it for a sample until it had one: for ever
+        (void)take();
+        wait(0.05);
+        CHECK(take().total() == 0);
+        rmp::audio::stop_music();
+    }
+
+    // LeakSanitizer says what is left when the program ends: the stream's samples, and the
+    // song's decoder.
+    TEST_CASE("a song asked for after the game closed the device leaves nothing behind") {
+        const Device device;
+        if (!device.ok) return;
+        DetachAudioMixedProcessor(capture);
+        CloseAudioDevice();
+        const int failed = rmp::assets::failed_loads();
+        rmp::audio::music("long");
+        CHECK_FALSE(rmp::audio::music_playing());
         CHECK(rmp::assets::failed_loads() == failed + 1);
     }
 
