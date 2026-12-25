@@ -182,8 +182,14 @@ unsigned int qoaplay_decode_frame(qoaplay_desc *qoa_ctx)
     }
     else
     {
-        buffer = qoa_ctx->file_data + qoa_ctx->file_data_offset;
+        // PATCHED (rmp): what is left of the file, and not a whole frame of it: the last one
+        // is shorter, and after it there is none. It was read past its end by every music
+        // that came to it, which is every one that loops
+        unsigned int left = (qoa_ctx->file_data_offset < qoa_ctx->file_data_size)? qoa_ctx->file_data_size - qoa_ctx->file_data_offset : 0;
+
+        buffer = qoa_ctx->file_data + ((left > 0)? qoa_ctx->file_data_offset : 0);
         buffer_len = qoa_max_frame_size(&qoa_ctx->info);
+        if (buffer_len > left) buffer_len = left;
         qoa_ctx->file_data_offset += buffer_len;
     }
 
@@ -222,6 +228,14 @@ unsigned int qoaplay_decode(qoaplay_desc *qoa_ctx, float *sample_data, int num_s
                 // Loop to the beginning
                 qoaplay_rewind(qoa_ctx);
                 qoaplay_decode_frame(qoa_ctx);
+            }
+
+            // PATCHED (rmp): a file with no frame in it is silence: with none, the samples
+            // were taken from whatever followed the buffer of one
+            if (qoa_ctx->sample_data_len == 0)
+            {
+                memset(sample_data + dst_index, 0, (size_t)(num_samples - i)*qoa_ctx->info.channels*sizeof(float));
+                break;
             }
 
             src_index = 0;

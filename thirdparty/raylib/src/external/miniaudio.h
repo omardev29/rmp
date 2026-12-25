@@ -12365,7 +12365,8 @@ static MA_INLINE void ma_zero_memory_default(void* p, size_t sz)
 #define ma_min(x, y)                    (((x) < (y)) ? (x) : (y))
 #define ma_abs(x)                       (((x) > 0) ? (x) : -(x))
 #define ma_clamp(x, lo, hi)             (ma_max(lo, ma_min(x, hi)))
-#define ma_offset_ptr(p, offset)        (((ma_uint8*)(p)) + (offset))
+/* PATCHED (rmp): nothing, moved on by nothing, is nothing. The converter of a sound that is the device's already has no heap, and every part of it was NULL plus 0: undefined, and where UBSan looks, the end of the program. */
+#define ma_offset_ptr(p, offset)        (((p) == NULL) ? NULL : (((ma_uint8*)(p)) + (offset)))
 #define ma_align(x, a)                  (((x) + ((a)-1)) & ~((a)-1))
 #define ma_align_64(x)                  ma_align(x, 8)
 

@@ -1,0 +1,4 @@
+# libFuzzer flags for fuzz_image, one a line: tools/fuzz.sh run and merge pass them.
+# The seeds are under 1.2 KB: pictures of a few pixels, one of each kind there is. Two are
+# enough for a GIF of several frames or a PNG with every chunk.
+-max_len=2048

@@ -5191,7 +5191,8 @@ static int stbi__parse_png_file(stbi__png *z, int scan, int req_comp)
                p = (stbi_uc *) STBI_REALLOC_SIZED(z->idata, idata_limit_old, idata_limit); if (p == NULL) return stbi__err("outofmem", "Out of memory");
                z->idata = p;
             }
-            if (!stbi__getn(s, z->idata+ioff,c.length)) return stbi__err("outofdata","Corrupt PNG");
+            // PATCHED (rmp): an empty first one has no buffer to go in, and nothing to read
+            if (c.length > 0 && !stbi__getn(s, z->idata+ioff,c.length)) return stbi__err("outofdata","Corrupt PNG");
             ioff += c.length;
             break;
          }
@@ -5544,6 +5545,9 @@ static void *stbi__bmp_load(stbi__context *s, int *x, int *y, int *comp, int req
 
    flip_vertically = ((int) s->img_y) > 0;
    s->img_y = abs((int) s->img_y);
+
+   // PATCHED (rmp): as a PNG of no pixels, which is refused: it came back with a buffer
+   if (s->img_x == 0 || s->img_y == 0) return stbi__errpuc("0-pixel image","Corrupt BMP");
 
    if (s->img_y > STBI_MAX_DIMENSIONS) return stbi__errpuc("too large","Very large image (corrupt?)");
    if (s->img_x > STBI_MAX_DIMENSIONS) return stbi__errpuc("too large","Very large image (corrupt?)");
@@ -6623,6 +6627,7 @@ static int stbi__gif_header(stbi__context *s, stbi__gif *g, int *comp, int is_in
    g->ratio = stbi__get8(s);
    g->transparent = -1;
 
+   if (g->w == 0 || g->h == 0) return stbi__err("0-pixel image","Corrupt GIF");    // PATCHED (rmp): as a PNG
    if (g->w > STBI_MAX_DIMENSIONS) return stbi__err("too large","Very large image (corrupt?)");
    if (g->h > STBI_MAX_DIMENSIONS) return stbi__err("too large","Very large image (corrupt?)");
 
@@ -6989,6 +6994,8 @@ static void *stbi__load_gif_main(stbi__context *s, int **delays, int *x, int *y,
             *y = g.h;
             ++layers;
             stride = g.w * g.h * 4;
+            // PATCHED (rmp): every frame together in what an int says, or none
+            if (!stbi__mul2sizes_valid(layers, stride)) return stbi__load_gif_main_outofmem(&g, out, delays);
 
             if (out) {
                void *tmp = (stbi_uc*) STBI_REALLOC_SIZED( out, out_size, layers * stride );
@@ -7020,7 +7027,9 @@ static void *stbi__load_gif_main(stbi__context *s, int **delays, int *x, int *y,
             }
             memcpy( out + ((layers - 1) * stride), u, stride );
             if (layers >= 2) {
-               two_back = out - 2 * stride;
+               // PATCHED (rmp): the frame two before the next one, which is number `layers`.
+               // It was two before the first: a read of whatever is before the buffer
+               two_back = out + (layers - 2) * stride;
             }
 
             if (delays) {

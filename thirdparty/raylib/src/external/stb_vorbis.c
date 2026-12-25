@@ -947,8 +947,13 @@ static void *make_block_array(void *mem, int count, int size)
    return p;
 }
 
-static void *setup_malloc(vorb *f, int sz)
+// PATCHED (rmp): both take a size_t and refuse what an int does not say. They took an int,
+// and `sizeof(x) * count` of a count out of the file came here cut to its low half: a
+// buffer of a few bytes, and then every one of that count written in it
+static void *setup_malloc(vorb *f, size_t wanted)
 {
+   int sz = (int) wanted;
+   if (wanted > INT_MAX - 7) return NULL;
    sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
    f->setup_memory_required += sz;
    if (f->alloc.alloc_buffer) {
@@ -966,8 +971,10 @@ static void setup_free(vorb *f, void *p)
    free(p);
 }
 
-static void *setup_temp_malloc(vorb *f, int sz)
+static void *setup_temp_malloc(vorb *f, size_t wanted)
 {
+   int sz = (int) wanted;
+   if (wanted > INT_MAX - 7) return NULL;
    sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
    if (f->alloc.alloc_buffer) {
       if (f->temp_offset - sz < f->setup_offset) return NULL;
@@ -1240,12 +1247,15 @@ static int vorbis_validate(uint8 *data)
 // (formula implied by specification)
 static int lookup1_values(int entries, int dim)
 {
+   // PATCHED (rmp): there is no root of nothing; and a power is compared as it is, because a
+   // big one is no int
+   if (entries <= 0 || dim <= 0) return -1;
    int r = (int) floor(exp((float) log((float) entries) / dim));
-   if ((int) floor(pow((float) r+1, dim)) <= entries)   // (int) cast for MinGW warning;
+   if (floor(pow((float) r+1, dim)) <= entries)         // (int) cast for MinGW warning;
       ++r;                                              // floor() to avoid _ftol() when non-CRT
    if (pow((float) r+1, dim) <= entries)
       return -1;
-   if ((int) floor(pow((float) r, dim)) > entries)
+   if (floor(pow((float) r, dim)) > entries)
       return -1;
    return r;
 }
@@ -1583,8 +1593,8 @@ static int get32_packet(vorb *f)
 {
    uint32 x;
    x = get8_packet(f);
-   x += get8_packet(f) << 8;
-   x += get8_packet(f) << 16;
+   x += (uint32) get8_packet(f) << 8;    // PATCHED (rmp): EOP is -1, and an int is not shifted
+   x += (uint32) get8_packet(f) << 16;
    x += (uint32) get8_packet(f) << 24;
    return x;
 }
@@ -3577,6 +3587,14 @@ static int is_whole_packet_present(stb_vorbis *f)
 }
 #endif // !STB_VORBIS_NO_PUSHDATA_API
 
+// PATCHED (rmp): a sparse codebook's lengths are nobody's but start_decoder()'s, which left
+// them behind on its way out of a file that is wrong
+static int error_with_lengths(vorb *f, Codebook *c, uint8 *lengths, enum STBVorbisError e)
+{
+   if (c->sparse) setup_temp_free(f, lengths, c->entries);
+   return error(f, e);
+}
+
 static int start_decoder(vorb *f)
 {
    uint8 header[6], x,y;
@@ -3649,7 +3667,10 @@ static int start_decoder(vorb *f)
    for (i=0; i < 6; ++i) header[i] = get8_packet(f);
    if (!vorbis_validate(header))                    return error(f, VORBIS_invalid_setup);
    //file vendor
+   // PATCHED (rmp): no text is longer than the file. A length of 2 GB in a file of a few
+   // bytes was asked for, and then filled one byte at a time
    len = get32_packet(f);
+   if (len < 0 || (f->stream_len != 0 && (uint32) len > f->stream_len)) return error(f, VORBIS_invalid_setup);
    f->vendor = (char*)setup_malloc(f, sizeof(char) * (len+1));
    if (f->vendor == NULL)                           return error(f, VORBIS_outofmem);
    for(i=0; i < len; ++i) {
@@ -3659,14 +3680,28 @@ static int start_decoder(vorb *f)
    //user comments
    f->comment_list_length = get32_packet(f);
    f->comment_list = NULL;
+   // PATCHED (rmp): nor are there more comments than its bytes; and the list begins empty,
+   // and is none when it could not be had. vorbis_deinit() frees each of them, and a file
+   // cut in the middle of them had it free what was in that memory before
+   if (f->comment_list_length < 0 || (f->stream_len != 0 && (uint32) f->comment_list_length > f->stream_len))
+   {
+      f->comment_list_length = 0;
+      return error(f, VORBIS_invalid_setup);
+   }
    if (f->comment_list_length > 0)
    {
       f->comment_list = (char**) setup_malloc(f, sizeof(char*) * (f->comment_list_length));
-      if (f->comment_list == NULL)                  return error(f, VORBIS_outofmem);
+      if (f->comment_list == NULL)
+      {
+         f->comment_list_length = 0;
+         return error(f, VORBIS_outofmem);
+      }
+      memset(f->comment_list, 0, sizeof(char*) * (f->comment_list_length));
    }
 
    for(i=0; i < f->comment_list_length; ++i) {
       len = get32_packet(f);
+      if (len < 0 || (f->stream_len != 0 && (uint32) len > f->stream_len)) return error(f, VORBIS_invalid_setup);
       f->comment_list[i] = (char*)setup_malloc(f, sizeof(char) * (len+1));
       if (f->comment_list[i] == NULL)               return error(f, VORBIS_outofmem);
 
@@ -3762,7 +3797,7 @@ static int start_decoder(vorb *f)
                lengths[j] = get_bits(f, 5) + 1;
                ++total;
                if (lengths[j] == 32)
-                  return error(f, VORBIS_invalid_setup);
+                  return error_with_lengths(f, c, lengths, VORBIS_invalid_setup);
             } else {
                lengths[j] = NO_CODE;
             }
@@ -3775,7 +3810,7 @@ static int start_decoder(vorb *f)
             f->setup_temp_memory_required = c->entries;
 
          c->codeword_lengths = (uint8 *) setup_malloc(f, c->entries);
-         if (c->codeword_lengths == NULL) return error(f, VORBIS_outofmem);
+         if (c->codeword_lengths == NULL) return error_with_lengths(f, c, lengths, VORBIS_outofmem);
          memcpy(c->codeword_lengths, lengths, c->entries);
          setup_temp_free(f, lengths, c->entries); // note this is only safe if there have been no intervening temp mallocs!
          lengths = c->codeword_lengths;
@@ -3805,11 +3840,11 @@ static int start_decoder(vorb *f)
          unsigned int size;
          if (c->sorted_entries) {
             c->codeword_lengths = (uint8 *) setup_malloc(f, c->sorted_entries);
-            if (!c->codeword_lengths)           return error(f, VORBIS_outofmem);
+            if (!c->codeword_lengths)           return error_with_lengths(f, c, lengths, VORBIS_outofmem);
             c->codewords = (uint32 *) setup_temp_malloc(f, sizeof(*c->codewords) * c->sorted_entries);
-            if (!c->codewords)                  return error(f, VORBIS_outofmem);
+            if (!c->codewords)                  return error_with_lengths(f, c, lengths, VORBIS_outofmem);
             values = (uint32 *) setup_temp_malloc(f, sizeof(*values) * c->sorted_entries);
-            if (!values)                        return error(f, VORBIS_outofmem);
+            if (!values)                        return error_with_lengths(f, c, lengths, VORBIS_outofmem);
          }
          size = c->entries + (sizeof(*c->codewords) + sizeof(*values)) * c->sorted_entries;
          if (size > f->setup_temp_memory_required)
@@ -3818,7 +3853,7 @@ static int start_decoder(vorb *f)
 
       if (!compute_codewords(c, lengths, c->entries, values)) {
          if (c->sparse) setup_temp_free(f, values, 0);
-         return error(f, VORBIS_invalid_setup);
+         return error_with_lengths(f, c, lengths, VORBIS_invalid_setup);
       }
 
       if (c->sorted_entries) {
@@ -5154,7 +5189,7 @@ static int8 channel_position[7][6] =
    // add (1<<23) to convert to int, then divide by 2^SHIFT, then add 0.5/2^SHIFT to round
    #define MAGIC(SHIFT) (1.5f * (1 << (23-SHIFT)) + 0.5f/(1 << SHIFT))
    #define ADDEND(SHIFT) (((150-SHIFT) << 23) + (1 << 22))
-   #define FAST_SCALED_FLOAT_TO_INT(temp,x,s) (temp.f = (x) + MAGIC(s), temp.i - ADDEND(s))
+   #define FAST_SCALED_FLOAT_TO_INT(temp,x,s) (temp.f = (x) + MAGIC(s), (int) ((unsigned int) temp.i - (unsigned int) ADDEND(s)))    // PATCHED (rmp): a loud one wraps, and is cut below
    #define check_endianness()
 #else
    #define FAST_SCALED_FLOAT_TO_INT(temp,x,s) ((int) ((x) * (1 << (s))))

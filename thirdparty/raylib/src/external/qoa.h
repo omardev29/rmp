@@ -265,11 +265,13 @@ This is all done with fixed point integers. Hence the right-shifts when updating
 the weights and calculating the prediction. */
 
 static int qoa_lms_predict(qoa_lms_t *lms) {
-	int prediction = 0;
+	// PATCHED (rmp): added up as unsigned, which gives the number this gave and is defined
+	// when it does not fit: the weights of a wrong file grow until it does not
+	unsigned int prediction = 0;
 	for (int i = 0; i < QOA_LMS_LEN; i++) {
-		prediction += lms->weights[i] * lms->history[i];
+		prediction += (unsigned int)lms->weights[i] * (unsigned int)lms->history[i];
 	}
-	return prediction >> 13;
+	return (int)prediction >> 13;
 }
 
 static void qoa_lms_update(qoa_lms_t *lms, int sample, int residual) {

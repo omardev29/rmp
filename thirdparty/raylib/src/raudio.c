@@ -611,6 +611,7 @@ AudioBuffer *LoadAudioBuffer(ma_format format, ma_uint32 channels, ma_uint32 sam
     if (result != MA_SUCCESS)
     {
         TRACELOG(LOG_WARNING, "AUDIO: Failed to create data conversion pipeline");
+        RL_FREE(audioBuffer->data);    // PATCHED (rmp): it leaked
         RL_FREE(audioBuffer);
         return NULL;
     }
@@ -840,6 +841,14 @@ Wave LoadWaveFromMemory(const char *fileType, const unsigned char *fileData, int
             wave.sampleRate = wav.sampleRate;
             wave.sampleSize = 16;
             wave.channels = wav.channels;
+
+            // PATCHED (rmp): no more frames than the file can hold: half a byte a sample is the
+            // least there is. An RF64 or a W64 has as many as it says, and one of 336 bytes had
+            // 8 GB asked for; on 32 bits it got a buffer of what was left of that number, and
+            // all it had was written there
+            unsigned long long maxFrameCount = 2ULL*(unsigned int)dataSize/wav.channels;
+            if (wave.frameCount > maxFrameCount) wave.frameCount = (unsigned int)maxFrameCount;
+
             wave.data = (short *)RL_CALLOC((size_t)wave.frameCount*wave.channels, sizeof(short));
 
             // NOTE: Forcing conversion to 16bit sample size on reading
@@ -863,7 +872,16 @@ Wave LoadWaveFromMemory(const char *fileType, const unsigned char *fileData, int
             wave.sampleSize = 16;       // By default, ogg data is 16 bit per sample (short)
             wave.channels = info.channels;
             wave.frameCount = stb_vorbis_stream_length_in_samples(oggData);  // NOTE: It returns frames!
-            wave.data = (short *)RL_CALLOC(wave.frameCount*wave.channels, sizeof(short));
+
+            // PATCHED (rmp): as a WAV, and here a packet, of a byte at least, is 4096 frames at
+            // most; nor more than the int that asks for the samples. The count is what the last
+            // page says, and times its channels it did not fit in 32 bits: the buffer was made
+            // for what was left, and the sound said it had them all
+            unsigned long long maxFrameCount = 4096ULL*(unsigned int)dataSize;
+            if (maxFrameCount*wave.channels > 0x7fffffff) maxFrameCount = 0x7fffffff/wave.channels;
+            if (wave.frameCount > maxFrameCount) wave.frameCount = (unsigned int)maxFrameCount;
+
+            wave.data = (short *)RL_CALLOC((size_t)wave.frameCount*wave.channels, sizeof(short));
 
             // NOTE: Get the number of samples to process (be careful! asking for number of shorts, not bytes!)
             stb_vorbis_get_samples_short_interleaved(oggData, info.channels, (short *)wave.data, wave.frameCount*wave.channels);
@@ -1381,8 +1399,11 @@ Music LoadMusicStream(const char *fileName)
         {
             music.ctxType = MUSIC_AUDIO_WAV;
             music.ctxData = ctxWav;
-            int sampleSize = ctxWav->bitsPerSample;
-            if (ctxWav->bitsPerSample == 24) sampleSize = 16;   // Forcing conversion to s16 on UpdateMusicStream()
+            // PATCHED (rmp): 32 for a WAV of 32 bits or more, and 16 for any other.
+            // UpdateMusicStream() reads those two and dr_wav converts to them: 64
+            // was written, eight bytes a sample, in a buffer made for four, and 8
+            // -- and the 4 of an ADPCM -- were never read, so they played silence
+            int sampleSize = (ctxWav->bitsPerSample >= 32)? 32 : 16;
 
             music.stream = LoadAudioStream(ctxWav->sampleRate, sampleSize, ctxWav->channels);
             music.frameCount = (unsigned int)ctxWav->totalPCMFrameCount;
@@ -1574,8 +1595,11 @@ Music LoadMusicStreamFromMemory(const char *fileType, const unsigned char *data,
         {
             music.ctxType = MUSIC_AUDIO_WAV;
             music.ctxData = ctxWav;
-            int sampleSize = ctxWav->bitsPerSample;
-            if (ctxWav->bitsPerSample == 24) sampleSize = 16;   // Forcing conversion to s16 on UpdateMusicStream()
+            // PATCHED (rmp): 32 for a WAV of 32 bits or more, and 16 for any other.
+            // UpdateMusicStream() reads those two and dr_wav converts to them: 64
+            // was written, eight bytes a sample, in a buffer made for four, and 8
+            // -- and the 4 of an ADPCM -- were never read, so they played silence
+            int sampleSize = (ctxWav->bitsPerSample >= 32)? 32 : 16;
 
             music.stream = LoadAudioStream(ctxWav->sampleRate, sampleSize, ctxWav->channels);
             music.frameCount = (unsigned int)ctxWav->totalPCMFrameCount;
@@ -1905,6 +1929,16 @@ void SeekMusicStream(Music music, float position)
     ma_mutex_unlock(&AUDIO.System.lock);
 }
 
+// PATCHED (rmp): whether a music has no more to give, asked after each read and before
+// going back to its start: twice nothing, with the start in between. A file that opens
+// and has no sample in it -- cut after its header -- was read from its start for ever,
+// with the audio locked, and the game stopped there
+static bool IsMusicStreamOver(int *emptyPasses, int frameCountRead)
+{
+    *emptyPasses = (frameCountRead > 0)? 0 : *emptyPasses + 1;
+    return (*emptyPasses > 1);
+}
+
 // Update (re-fill) music buffers if data already processed
 void UpdateMusicStream(Music music)
 {
@@ -1953,6 +1987,7 @@ void UpdateMusicStream(Music music)
 
         int frameCountStillNeeded = framesToStream;
         int frameCountReadTotal = 0;
+        int emptyPasses = 0;
 
         switch (music.ctxType)
         {
@@ -1967,7 +2002,8 @@ void UpdateMusicStream(Music music)
                         frameCountReadTotal += frameCountRead;
                         frameCountStillNeeded -= frameCountRead;
                         if (frameCountStillNeeded == 0) break;
-                        else drwav_seek_to_first_pcm_frame((drwav *)music.ctxData);
+                        if (IsMusicStreamOver(&emptyPasses, frameCountRead)) break;    // PATCHED (rmp)
+                        drwav_seek_to_first_pcm_frame((drwav *)music.ctxData);
                     }
                 }
                 else if (music.stream.sampleSize == 32)
@@ -1978,7 +2014,8 @@ void UpdateMusicStream(Music music)
                         frameCountReadTotal += frameCountRead;
                         frameCountStillNeeded -= frameCountRead;
                         if (frameCountStillNeeded == 0) break;
-                        else drwav_seek_to_first_pcm_frame((drwav *)music.ctxData);
+                        if (IsMusicStreamOver(&emptyPasses, frameCountRead)) break;    // PATCHED (rmp)
+                        drwav_seek_to_first_pcm_frame((drwav *)music.ctxData);
                     }
                 }
             } break;
@@ -1992,7 +2029,8 @@ void UpdateMusicStream(Music music)
                     frameCountReadTotal += frameCountRead;
                     frameCountStillNeeded -= frameCountRead;
                     if (frameCountStillNeeded == 0) break;
-                    else stb_vorbis_seek_start((stb_vorbis *)music.ctxData);
+                    if (IsMusicStreamOver(&emptyPasses, frameCountRead)) break;    // PATCHED (rmp)
+                    stb_vorbis_seek_start((stb_vorbis *)music.ctxData);
                 }
             } break;
         #endif
@@ -2005,7 +2043,8 @@ void UpdateMusicStream(Music music)
                     frameCountReadTotal += frameCountRead;
                     frameCountStillNeeded -= frameCountRead;
                     if (frameCountStillNeeded == 0) break;
-                    else drmp3_seek_to_start_of_stream((drmp3 *)music.ctxData);
+                    if (IsMusicStreamOver(&emptyPasses, frameCountRead)) break;    // PATCHED (rmp)
+                    drmp3_seek_to_start_of_stream((drmp3 *)music.ctxData);
                 }
             } break;
         #endif
@@ -2035,7 +2074,8 @@ void UpdateMusicStream(Music music)
                     frameCountReadTotal += frameCountRead;
                     frameCountStillNeeded -= frameCountRead;
                     if (frameCountStillNeeded == 0) break;
-                    else drflac__seek_to_first_frame((drflac *)music.ctxData);
+                    if (IsMusicStreamOver(&emptyPasses, frameCountRead)) break;    // PATCHED (rmp)
+                    drflac__seek_to_first_frame((drflac *)music.ctxData);
                 }
             } break;
         #endif
@@ -2061,6 +2101,9 @@ void UpdateMusicStream(Music music)
         #endif
             default: break;
         }
+
+        // PATCHED (rmp): what no sample came for is silence, and not the last update's
+        if (emptyPasses > 1) memset((char *)AUDIO.System.pcmBuffer + frameCountReadTotal*frameSize, 0, (size_t)frameCountStillNeeded*frameSize);
 
         UpdateAudioStreamInLockedState(music.stream, AUDIO.System.pcmBuffer, framesToStream);
     }

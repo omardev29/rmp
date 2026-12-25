@@ -1,18 +1,16 @@
 # What the README's badges say that is measured or counted, and not only read (tools/badges.py).
 # tools/coverage_check.sh writes the first three with --update, and CI's coverage job holds them;
-# `python3 tools/badges.py write` writes the other three, and `rmp test badges` holds those. No floor:
+# `python3 tools/badges.py write` writes the other two, and `rmp test badges` holds those. No floor:
 # each goes down as well as up. None says more than there is, nor is 2 % behind.
 #
 #   lines            of 100 lines of src/rmp, how many the tests run, rounded down
 #   mcdc             of 100 conditions of src/rmp, how many they have shown to decide, rounded down
 #   functions        the functions with code in src/rmp and include/rmp, as the proofs count them:
 #                    each name once a file, a template once, a lambda with the function it is in
-#   framework_tests  the tests of what goes into a game
-#   tool_tests       the tests of the tools
+#   tests            the tests of what goes into a game, and not the ones of the tools
 #   code             the lines of code of src/rmp and include/rmp, no comment and no empty line
 lines            94
 mcdc             67
 functions        2057
-framework_tests  1798
-tool_tests       2508
-code             30307
+tests            1816
+code             30308

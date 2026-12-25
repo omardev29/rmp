@@ -32,14 +32,6 @@ TEST_CASE_FIXTURE(Fixture, "two") {}
 // TEST_CASE("not this one") {}
 const char *text = "TEST_CASE(";
 """
-PY_TESTS = """\
-def test_outside(): pass
-class A:
-    def setUp(self): pass
-    def test_one(self):
-        def test_inside(): pass
-    def test_two(self): pass
-"""
 CODE = """\
 // a comment
 #pragma once
@@ -51,8 +43,8 @@ const char *b = "// not a comment";
 
 
 class BadgesTestCase(unittest.TestCase):
-    """A repository in small: five tests of the framework, two of the tools, six lines of code, an
-    example and a budget."""
+    """A repository in small: five tests of the framework, six lines of code, two examples
+    and a budget."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -65,7 +57,7 @@ class BadgesTestCase(unittest.TestCase):
                 ("tests/prove/a.cpp", PROOF), ("tests/prove/ikos.txt", LISTED),
                 ("tests/a_test.cpp", CPP_TESTS), ("tests/fixtures/deep/b.cpp", CPP_TESTS),
                 ("tests/e2e/games/pong.e2e", ""), ("tests/fuzz/value.cpp", ""),
-                ("tests/fuzz/replay_main.cpp", ""), ("tests/a_test.py", PY_TESTS),
+                ("tests/fuzz/replay_main.cpp", ""), ("tests/a_test.py", "def test_a(): pass\n"),
                 ("src/rmp/a.cpp", CODE), ("include/rmp/a.h", CODE),
                 ("include/rmp/generated/config.h", CODE), ("src/main.cpp", CODE),
                 ("examples/games/01_pong/src/main.cpp", CODE),
@@ -86,7 +78,7 @@ class BadgesTestCase(unittest.TestCase):
     def has(self, **numbers: int):
         """What tools/badges.txt says: today's, but for these."""
         self.measured.write_text(badges.written(
-            MEASURED | {"framework_tests": 5, "tool_tests": 2, "code": 6} | numbers))
+            MEASURED | {"tests": 5, "code": 6} | numbers))
 
     def run_it(self, *argv: str) -> tuple[int, str]:
         out = io.StringIO()
@@ -111,14 +103,11 @@ class BadgesTestCase(unittest.TestCase):
 class CountTest(BadgesTestCase):
     def test_what_is_a_test_of_the_framework(self):
         # Two TEST_CASEs, a proof, a game played from a script and a fuzz target.
-        self.assertEqual(badges.framework_tests(), 5)
+        self.assertEqual(badges.tests(), 5)
         (self.root / "tests/property").mkdir()
         (self.root / "tests/property/a_prop.cpp").write_text('TEST_CASE("three") {}\n')
         (self.root / "tests/a.h").write_text('TEST_CASE("four") {}\n')
-        self.assertEqual(badges.framework_tests(), 7)
-
-    def test_what_is_a_test_of_the_tools(self):
-        self.assertEqual(badges.tool_tests(), 2)
+        self.assertEqual(badges.tests(), 7)
 
     def test_what_is_a_line_of_code(self):
         self.assertEqual(badges.code_lines(CODE), 3)
@@ -139,7 +128,6 @@ class WriteTest(BadgesTestCase):
         docs = site + "framework/testing.html"
         self.assertEqual(self.written(), [
             f"[![5 framework tests]({base}framework%20tests-5-blue)]({docs}#at-a-glance)",
-            f"[![2 tool tests]({base}tool%20tests-2-blue)]({docs}#at-a-glance)",
             f"[![Lines the tests run: 94 %]({base}line%20coverage-94%25-blue)]({docs}#coverage)",
             f"[![MC/DC: 67 % of the conditions]({base}MC%2FDC-67%25-blue)]({docs}#mcdc)",
             # three functions of 40 are 7.5 %, and it is rounded down
@@ -158,17 +146,17 @@ class WriteTest(BadgesTestCase):
         self.assertTrue(text.endswith(f"{badges.END}\n\nWords.\n"))
 
     def test_big_numbers(self):
-        numbers = MEASURED | {"framework_tests": 1798, "tool_tests": 999, "code": 30399}
+        numbers = MEASURED | {"tests": 1798, "code": 30399}
         said = "\n".join(badges.lines(numbers, 3, 3, 500_000, 7))
-        for one in ("framework%20tests-1%2C798-", "tool%20tests-999-", "code-30.3k-", "-500%20KB-"):
+        for one in ("framework%20tests-1%2C798-", "code-30.3k-", "-500%20KB-", "examples-7-"):
             self.assertIn(one, said)
 
     def test_it_counts_what_can_be_counted_here(self):
         """The measured ones stay: only the coverage job has those."""
-        self.has(framework_tests=77, tool_tests=88, code=99)
+        self.has(tests=77, code=99)
         self.assertEqual(self.run_it("write")[0], 0)
         now = badges.read_numbers(self.measured.read_text())
-        self.assertEqual(now, (MEASURED | {"framework_tests": 5, "tool_tests": 2, "code": 6}, []))
+        self.assertEqual(now, (MEASURED | {"tests": 5, "code": 6}, []))
         self.measured.write_text(badges.written(MEASURED))  # as a first --update leaves it
         self.assertEqual(self.run_it("write")[0], 0)
         self.assertEqual(badges.read_numbers(self.measured.read_text()), now)
@@ -223,10 +211,9 @@ class CheckTest(BadgesTestCase):
 
     def test_a_count_may_be_a_little_behind_and_never_ahead(self):
         """Or a test in one pull request would touch the README's line of every other."""
-        now = {"framework_tests": 100, "tool_tests": 100, "code": 100}
+        now = {"tests": 100, "code": 100}
         with mock.patch.object(badges, "COUNT", {key: lambda n=n: n for key, n in now.items()}):
-            for key, says in (("framework_tests", "tests of the framework"),
-                              ("tool_tests", "tests of the tools"), ("code", "lines of code")):
+            for key, says in (("tests", "tests of the framework"), ("code", "lines of code")):
                 with self.subTest(key=key):
                     self.has(**now | {key: 99})
                     self.assertNotIn("tools/badges.txt", self.run_it("check")[1])
@@ -242,8 +229,8 @@ class CheckTest(BadgesTestCase):
                                    "would say more than there is")
 
     def test_a_count_that_is_not_there(self):
-        self.measured.write_text(badges.written(MEASURED | {"tool_tests": 2, "code": 6}))
-        self.stale("tools/badges.txt has no `framework_tests`")
+        self.measured.write_text(badges.written(MEASURED | {"code": 6}))
+        self.stale("tools/badges.txt has no `tests`")
 
 
 class RefusesTest(BadgesTestCase):

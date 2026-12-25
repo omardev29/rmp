@@ -716,6 +716,10 @@ struct stbtt_fontinfo
    unsigned char  * data;              // pointer to .ttf file
    int              fontstart;         // offset of start of font
 
+   // PATCHED (rmp): the bytes there are in data, put here before stbtt_InitFont(). Nothing is
+   // read past them; 0 is a size nobody knows, and nothing is checked, as before
+   size_t           size;
+
    int numGlyphs;                     // number of glyphs, needed for range checking
 
    int loca,head,glyf,hhea,hmtx,kern,gpos,svg; // table locations as offset from start of .ttf
@@ -1152,7 +1156,8 @@ static void stbtt__buf_seek(stbtt__buf *b, int o)
 
 static void stbtt__buf_skip(stbtt__buf *b, int o)
 {
-   stbtt__buf_seek(b, b->cursor + o);
+   // PATCHED (rmp): past the end is the end, with no sum that an int does not hold
+   stbtt__buf_seek(b, (o > b->size - b->cursor) ? b->size : b->cursor + o);
 }
 
 static stbtt_uint32 stbtt__buf_get(stbtt__buf *b, int n)
@@ -1182,6 +1187,7 @@ static stbtt__buf stbtt__buf_range(const stbtt__buf *b, int o, int s)
 {
    stbtt__buf r = stbtt__new_buf(NULL, 0);
    if (o < 0 || s < 0 || o > b->size || s > b->size - o) return r;
+   if (b->data == NULL) return r;    // PATCHED (rmp): a piece of nothing is nothing
    r.data = b->data + o;
    r.size = s;
    return r;
@@ -1268,6 +1274,8 @@ static stbtt__buf stbtt__cff_index_get(stbtt__buf b, int i)
    stbtt__buf_skip(&b, i*offsize);
    start = stbtt__buf_get(&b, offsize);
    end = stbtt__buf_get(&b, offsize);
+   // PATCHED (rmp): an entry the index has not, or one outside of it, is an empty one
+   if (i < 0 || i >= count || start < 0 || end < start || end > b.size) return stbtt__buf_range(&b, 0, 0);
    return stbtt__buf_range(&b, 2+(count+1)*offsize+start, end - start);
 }
 
@@ -1279,20 +1287,41 @@ static stbtt__buf stbtt__cff_index_get(stbtt__buf b, int i)
 // on platforms that don't allow misaligned reads, if we want to allow
 // truetype fonts that aren't padded to alignment, define ALLOW_UNALIGNED_TRUETYPE
 
-#define ttBYTE(p)     (* (stbtt_uint8 *) (p))
-#define ttCHAR(p)     (* (stbtt_int8 *) (p))
+// PATCHED (rmp): this library "does no range checking of the offsets found in the file", as
+// it says at its top, and every table, letter and point of a font is found by one. So every
+// byte of the file is read by stbtt__byte(), which is 0 outside of it. These read the font of
+// the function they are in, its `info`; the few that have none, which raylib does not call,
+// say they know no size
+static stbtt_uint8 stbtt__byte(const stbtt_fontinfo *info, const stbtt_uint8 *p)
+{
+   if (info != NULL && info->size != 0 && (size_t) p - (size_t) info->data >= info->size) return 0;
+   return *p;
+}
+
+// How far a table that begins at `offset` can go
+static stbtt_uint32 stbtt__file_after(const stbtt_fontinfo *info, stbtt_uint32 offset)
+{
+   if (info == NULL || info->size == 0) return 512*1024*1024;
+   return (offset < info->size) ? (stbtt_uint32) (info->size - offset) : 0;
+}
+
+static stbtt_uint16 stbtt__ushort(const stbtt_fontinfo *info, const stbtt_uint8 *p) { return (stbtt_uint16) (stbtt__byte(info, p)*256 + stbtt__byte(info, p + 1)); }
+static stbtt_uint32 stbtt__ulong(const stbtt_fontinfo *info, const stbtt_uint8 *p)  { return ((stbtt_uint32) stbtt__ushort(info, p) << 16) + stbtt__ushort(info, p + 2); }
+
+#define ttBYTE(p)     stbtt__byte(info, (const stbtt_uint8 *) (p))
+#define ttCHAR(p)     ((stbtt_int8) ttBYTE(p))
+#define ttUSHORT(p)   stbtt__ushort(info, (const stbtt_uint8 *) (p))
+#define ttSHORT(p)    ((stbtt_int16) ttUSHORT(p))
+#define ttULONG(p)    stbtt__ulong(info, (const stbtt_uint8 *) (p))
+#define ttLONG(p)     ((stbtt_int32) ttULONG(p))
 #define ttFixed(p)    ttLONG(p)
 
-static stbtt_uint16 ttUSHORT(stbtt_uint8 *p) { return p[0]*256 + p[1]; }
-static stbtt_int16 ttSHORT(stbtt_uint8 *p)   { return p[0]*256 + p[1]; }
-static stbtt_uint32 ttULONG(stbtt_uint8 *p)  { return (p[0]<<24) + (p[1]<<16) + (p[2]<<8) + p[3]; }
-static stbtt_int32 ttLONG(stbtt_uint8 *p)    { return (p[0]<<24) + (p[1]<<16) + (p[2]<<8) + p[3]; }
-
-#define stbtt_tag4(p,c0,c1,c2,c3) ((p)[0] == (c0) && (p)[1] == (c1) && (p)[2] == (c2) && (p)[3] == (c3))
+#define stbtt_tag4(p,c0,c1,c2,c3) (ttBYTE(p) == (c0) && ttBYTE((p)+1) == (c1) && ttBYTE((p)+2) == (c2) && ttBYTE((p)+3) == (c3))
 #define stbtt_tag(p,str)           stbtt_tag4(p,str[0],str[1],str[2],str[3])
 
 static int stbtt__isfont(stbtt_uint8 *font)
 {
+   const stbtt_fontinfo *info = NULL;    // PATCHED (rmp): a file nobody said the size of
    // check the version number
    if (stbtt_tag4(font, '1',0,0,0))  return 1; // TrueType 1
    if (stbtt_tag(font, "typ1"))   return 1; // TrueType with type 1 font -- we don't support this!
@@ -1303,21 +1332,25 @@ static int stbtt__isfont(stbtt_uint8 *font)
 }
 
 // @OPTIMIZE: binary search
-static stbtt_uint32 stbtt__find_table(stbtt_uint8 *data, stbtt_uint32 fontstart, const char *tag)
+static stbtt_uint32 stbtt__find_table(const stbtt_fontinfo *info, stbtt_uint8 *data, stbtt_uint32 fontstart, const char *tag)
 {
    stbtt_int32 num_tables = ttUSHORT(data+fontstart+4);
    stbtt_uint32 tabledir = fontstart + 12;
    stbtt_int32 i;
    for (i=0; i < num_tables; ++i) {
       stbtt_uint32 loc = tabledir + 16*i;
-      if (stbtt_tag(data+loc+0, tag))
-         return ttULONG(data+loc+8);
+      if (stbtt_tag(data+loc+0, tag)) {
+         // PATCHED (rmp): a table that begins outside the file is a table that is not there
+         stbtt_uint32 offset = ttULONG(data+loc+8);
+         return (stbtt__file_after(info, offset) > 0) ? offset : 0;
+      }
    }
    return 0;
 }
 
 static int stbtt_GetFontOffsetForIndex_internal(unsigned char *font_collection, int index)
 {
+   const stbtt_fontinfo *info = NULL;    // PATCHED (rmp): a file nobody said the size of
    // if it's just a font, there's only one valid index
    if (stbtt__isfont(font_collection))
       return index == 0 ? 0 : -1;
@@ -1337,6 +1370,7 @@ static int stbtt_GetFontOffsetForIndex_internal(unsigned char *font_collection, 
 
 static int stbtt_GetNumberOfFonts_internal(unsigned char *font_collection)
 {
+   const stbtt_fontinfo *info = NULL;    // PATCHED (rmp): a file nobody said the size of
    // if it's just a font, there's only one valid font
    if (stbtt__isfont(font_collection))
       return 1;
@@ -1369,7 +1403,7 @@ static int stbtt__get_svg(stbtt_fontinfo *info)
 {
    stbtt_uint32 t;
    if (info->svg < 0) {
-      t = stbtt__find_table(info->data, info->fontstart, "SVG ");
+      t = stbtt__find_table(info, info->data, info->fontstart, "SVG ");
       if (t) {
          stbtt_uint32 offset = ttULONG(info->data + t + 2);
          info->svg = t + offset;
@@ -1389,14 +1423,14 @@ static int stbtt_InitFont_internal(stbtt_fontinfo *info, unsigned char *data, in
    info->fontstart = fontstart;
    info->cff = stbtt__new_buf(NULL, 0);
 
-   cmap = stbtt__find_table(data, fontstart, "cmap");       // required
-   info->loca = stbtt__find_table(data, fontstart, "loca"); // required
-   info->head = stbtt__find_table(data, fontstart, "head"); // required
-   info->glyf = stbtt__find_table(data, fontstart, "glyf"); // required
-   info->hhea = stbtt__find_table(data, fontstart, "hhea"); // required
-   info->hmtx = stbtt__find_table(data, fontstart, "hmtx"); // required
-   info->kern = stbtt__find_table(data, fontstart, "kern"); // not required
-   info->gpos = stbtt__find_table(data, fontstart, "GPOS"); // not required
+   cmap = stbtt__find_table(info, data, fontstart, "cmap");       // required
+   info->loca = stbtt__find_table(info, data, fontstart, "loca"); // required
+   info->head = stbtt__find_table(info, data, fontstart, "head"); // required
+   info->glyf = stbtt__find_table(info, data, fontstart, "glyf"); // required
+   info->hhea = stbtt__find_table(info, data, fontstart, "hhea"); // required
+   info->hmtx = stbtt__find_table(info, data, fontstart, "hmtx"); // required
+   info->kern = stbtt__find_table(info, data, fontstart, "kern"); // not required
+   info->gpos = stbtt__find_table(info, data, fontstart, "GPOS"); // not required
 
    if (!cmap || !info->head || !info->hhea || !info->hmtx)
       return 0;
@@ -1409,14 +1443,14 @@ static int stbtt_InitFont_internal(stbtt_fontinfo *info, unsigned char *data, in
       stbtt_uint32 cstype = 2, charstrings = 0, fdarrayoff = 0, fdselectoff = 0;
       stbtt_uint32 cff;
 
-      cff = stbtt__find_table(data, fontstart, "CFF ");
+      cff = stbtt__find_table(info, data, fontstart, "CFF ");
       if (!cff) return 0;
 
       info->fontdicts = stbtt__new_buf(NULL, 0);
       info->fdselect = stbtt__new_buf(NULL, 0);
 
-      // @TODO this should use size from table (not 512MB)
-      info->cff = stbtt__new_buf(data+cff, 512*1024*1024);
+      // PATCHED (rmp): as far as the file goes, and not 512 MB
+      info->cff = stbtt__new_buf(data+cff, stbtt__file_after(info, cff));
       b = info->cff;
 
       // read the header
@@ -1453,7 +1487,7 @@ static int stbtt_InitFont_internal(stbtt_fontinfo *info, unsigned char *data, in
       info->charstrings = stbtt__cff_get_index(&b);
    }
 
-   t = stbtt__find_table(data, fontstart, "maxp");
+   t = stbtt__find_table(info, data, fontstart, "maxp");
    if (t)
       info->numGlyphs = ttUSHORT(data+t+4);
    else
@@ -1488,6 +1522,7 @@ static int stbtt_InitFont_internal(stbtt_fontinfo *info, unsigned char *data, in
    }
    if (info->index_map == 0)
       return 0;
+   if (stbtt__file_after(info, info->index_map) == 0) return 0;    // PATCHED (rmp): outside the file
 
    info->indexToLocFormat = ttUSHORT(data+info->head + 50);
    return 1;
@@ -1501,7 +1536,7 @@ STBTT_DEF int stbtt_FindGlyphIndex(const stbtt_fontinfo *info, int unicode_codep
    stbtt_uint16 format = ttUSHORT(data + index_map + 0);
    if (format == 0) { // apple byte encoding
       stbtt_int32 bytes = ttUSHORT(data + index_map + 2);
-      if (unicode_codepoint < bytes-6)
+      if (unicode_codepoint >= 0 && unicode_codepoint < bytes-6)    // PATCHED (rmp): never before the table
          return ttBYTE(data + index_map + 6 + unicode_codepoint);
       return 0;
    } else if (format == 6) {
@@ -1533,6 +1568,7 @@ STBTT_DEF int stbtt_FindGlyphIndex(const stbtt_fontinfo *info, int unicode_codep
 
       // now decrement to bias correctly to find smallest
       search -= 2;
+      if (entrySelector > 15) entrySelector = 15;    // PATCHED (rmp): 65536 segments at most
       while (entrySelector) {
          stbtt_uint16 end;
          searchRange >>= 1;
@@ -1561,6 +1597,8 @@ STBTT_DEF int stbtt_FindGlyphIndex(const stbtt_fontinfo *info, int unicode_codep
    } else if (format == 12 || format == 13) {
       stbtt_uint32 ngroups = ttULONG(data+index_map+12);
       stbtt_int32 low,high;
+      // PATCHED (rmp): no more groups than fit in the file, twelve bytes each
+      if (ngroups > stbtt__file_after(info, index_map)/12) ngroups = stbtt__file_after(info, index_map)/12;
       low = 0; high = (stbtt_int32)ngroups;
       // Binary search the right group.
       while (low < high) {
@@ -1602,11 +1640,11 @@ static void stbtt_setvertex(stbtt_vertex *v, stbtt_uint8 type, stbtt_int32 x, st
 
 static int stbtt__GetGlyfOffset(const stbtt_fontinfo *info, int glyph_index)
 {
-   int g1,g2;
+   stbtt_uint32 g1,g2;    // PATCHED (rmp): as the file has them, and none that is outside of it
 
    STBTT_assert(!info->cff.size);
 
-   if (glyph_index >= info->numGlyphs) return -1; // glyph index out of range
+   if (glyph_index < 0 || glyph_index >= info->numGlyphs) return -1; // glyph index out of range
    if (info->indexToLocFormat >= 2)    return -1; // unknown index->glyph map format
 
    if (info->indexToLocFormat == 0) {
@@ -1617,7 +1655,9 @@ static int stbtt__GetGlyfOffset(const stbtt_fontinfo *info, int glyph_index)
       g2 = info->glyf + ttULONG (info->data + info->loca + glyph_index * 4 + 4);
    }
 
-   return g1==g2 ? -1 : g1; // if length is 0, return -1
+   if (g1 > 0x7fffffff || stbtt__file_after(info, g1) == 0) return -1;
+
+   return g1==g2 ? -1 : (int) g1; // if length is 0, return -1
 }
 
 static int stbtt__GetGlyphInfoT2(const stbtt_fontinfo *info, int glyph_index, int *x0, int *y0, int *x1, int *y1);
@@ -1671,7 +1711,15 @@ static int stbtt__close_shape(stbtt_vertex *vertices, int num_vertices, int was_
    return num_vertices;
 }
 
-static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, stbtt_vertex **pvertices)
+// PATCHED (rmp): a coordinate of a letter turned and scaled, or the furthest one there is
+static stbtt_vertex_type stbtt__coordinate(float f)
+{
+   return (stbtt_vertex_type) ((f > 32767.0f) ? 32767.0f : (f < -32768.0f) ? -32768.0f : f);
+}
+
+// PATCHED (rmp): a letter made of others that are made of others: eight deep, and 512 in all,
+// where one that is made of itself had no end
+static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, stbtt_vertex **pvertices, int depth, int *pieces)
 {
    stbtt_int16 numberOfContours;
    stbtt_uint8 *endPtsOfContours;
@@ -1715,9 +1763,10 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
 
       for (i=0; i < n; ++i) {
          if (flagcount == 0) {
-            flags = *points++;
-            if (flags & 8)
-               flagcount = *points++;
+            flags = ttBYTE(points); ++points;
+            if (flags & 8) {
+               flagcount = ttBYTE(points); ++points;
+            }
          } else
             --flagcount;
          vertices[off+i].type = flags;
@@ -1728,14 +1777,15 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
       for (i=0; i < n; ++i) {
          flags = vertices[off+i].type;
          if (flags & 2) {
-            stbtt_int16 dx = *points++;
+            stbtt_int16 dx = ttBYTE(points); ++points;
             x += (flags & 16) ? dx : -dx; // ???
          } else {
             if (!(flags & 16)) {
-               x = x + (stbtt_int16) (points[0]*256 + points[1]);
+               x = x + ttSHORT(points);
                points += 2;
             }
          }
+         x = (stbtt_int16) x;    // PATCHED (rmp): what is kept of it, so that the sum of 65536 fits
          vertices[off+i].x = (stbtt_int16) x;
       }
 
@@ -1744,14 +1794,15 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
       for (i=0; i < n; ++i) {
          flags = vertices[off+i].type;
          if (flags & 4) {
-            stbtt_int16 dy = *points++;
+            stbtt_int16 dy = ttBYTE(points); ++points;
             y += (flags & 32) ? dy : -dy; // ???
          } else {
             if (!(flags & 32)) {
-               y = y + (stbtt_int16) (points[0]*256 + points[1]);
+               y = y + ttSHORT(points);
                points += 2;
             }
          }
+         y = (stbtt_int16) y;    // PATCHED (rmp)
          vertices[off+i].y = (stbtt_int16) y;
       }
 
@@ -1763,7 +1814,8 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
          x     = (stbtt_int16) vertices[off+i].x;
          y     = (stbtt_int16) vertices[off+i].y;
 
-         if (next_move == i) {
+         // PATCHED (rmp): no more contours than there are, or their vertices do not fit
+         if (next_move == i && j < numberOfContours) {
             if (i != 0)
                num_vertices = stbtt__close_shape(vertices, num_vertices, was_off, start_off, sx,sy,scx,scy,cx,cy);
 
@@ -1774,7 +1826,11 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
                // where we can start, and we need to save some state for when we wraparound.
                scx = x;
                scy = y;
-               if (!(vertices[off+i+1].type & 1)) {
+               if (i + 1 >= n) {
+                  // PATCHED (rmp): a contour of that point alone: there is no next one to read
+                  sx = x;
+                  sy = y;
+               } else if (!(vertices[off+i+1].type & 1)) {
                   // next point is also a curve point, so interpolate an on-point curve
                   sx = (x + (stbtt_int32) vertices[off+i+1].x) >> 1;
                   sy = (y + (stbtt_int32) vertices[off+i+1].y) >> 1;
@@ -1812,10 +1868,11 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
    } else if (numberOfContours < 0) {
       // Compound shapes.
       int more = 1;
+      if (depth >= 8) return 0;    // PATCHED (rmp)
       stbtt_uint8 *comp = data + g + 10;
       num_vertices = 0;
       vertices = 0;
-      while (more) {
+      while (more && ++*pieces <= 512) {
          stbtt_uint16 flags, gidx;
          int comp_num_verts = 0, i;
          stbtt_vertex *comp_verts = 0, *tmp = 0;
@@ -1856,18 +1913,18 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
          n = (float) STBTT_sqrt(mtx[2]*mtx[2] + mtx[3]*mtx[3]);
 
          // Get indexed glyph.
-         comp_num_verts = stbtt_GetGlyphShape(info, gidx, &comp_verts);
+         comp_num_verts = stbtt__GetGlyphShapeTT(info, gidx, &comp_verts, depth + 1, pieces);
          if (comp_num_verts > 0) {
             // Transform vertices.
             for (i = 0; i < comp_num_verts; ++i) {
                stbtt_vertex* v = &comp_verts[i];
                stbtt_vertex_type x,y;
                x=v->x; y=v->y;
-               v->x = (stbtt_vertex_type)(mtx[0]*x + mtx[2]*y + mtx[4]*m);
-               v->y = (stbtt_vertex_type)(mtx[1]*x + mtx[3]*y + mtx[5]*n);
+               v->x = stbtt__coordinate(mtx[0]*x + mtx[2]*y + mtx[4]*m);
+               v->y = stbtt__coordinate(mtx[1]*x + mtx[3]*y + mtx[5]*n);
                x=v->cx; y=v->cy;
-               v->cx = (stbtt_vertex_type)(mtx[0]*x + mtx[2]*y + mtx[4]*m);
-               v->cy = (stbtt_vertex_type)(mtx[1]*x + mtx[3]*y + mtx[5]*n);
+               v->cx = stbtt__coordinate(mtx[0]*x + mtx[2]*y + mtx[4]*m);
+               v->cy = stbtt__coordinate(mtx[1]*x + mtx[3]*y + mtx[5]*n);
             }
             // Append vertices.
             tmp = (stbtt_vertex*)STBTT_malloc((num_vertices+comp_num_verts)*sizeof(stbtt_vertex), info->userdata);
@@ -1917,6 +1974,15 @@ static void stbtt__track_vertex(stbtt__csctx *c, stbtt_int32 x, stbtt_int32 y)
    c->started = 1;
 }
 
+// PATCHED (rmp): a point of a letter as a whole number: the nearest there is, when the file
+// adds up to one that is out of all measure. Where it is not, the cast it was.
+static int stbtt__whole(float f)
+{
+   if (f >= 1e9f) return 1000000000;
+   if (f <= -1e9f) return -1000000000;
+   return (f == f) ? (int) f : 0;
+}
+
 static void stbtt__csctx_v(stbtt__csctx *c, stbtt_uint8 type, stbtt_int32 x, stbtt_int32 y, stbtt_int32 cx, stbtt_int32 cy, stbtt_int32 cx1, stbtt_int32 cy1)
 {
    if (c->bounds) {
@@ -1936,7 +2002,7 @@ static void stbtt__csctx_v(stbtt__csctx *c, stbtt_uint8 type, stbtt_int32 x, stb
 static void stbtt__csctx_close_shape(stbtt__csctx *ctx)
 {
    if (ctx->first_x != ctx->x || ctx->first_y != ctx->y)
-      stbtt__csctx_v(ctx, STBTT_vline, (int)ctx->first_x, (int)ctx->first_y, 0, 0, 0, 0);
+      stbtt__csctx_v(ctx, STBTT_vline, stbtt__whole(ctx->first_x), stbtt__whole(ctx->first_y), 0, 0, 0, 0);
 }
 
 static void stbtt__csctx_rmove_to(stbtt__csctx *ctx, float dx, float dy)
@@ -1944,14 +2010,14 @@ static void stbtt__csctx_rmove_to(stbtt__csctx *ctx, float dx, float dy)
    stbtt__csctx_close_shape(ctx);
    ctx->first_x = ctx->x = ctx->x + dx;
    ctx->first_y = ctx->y = ctx->y + dy;
-   stbtt__csctx_v(ctx, STBTT_vmove, (int)ctx->x, (int)ctx->y, 0, 0, 0, 0);
+   stbtt__csctx_v(ctx, STBTT_vmove, stbtt__whole(ctx->x), stbtt__whole(ctx->y), 0, 0, 0, 0);
 }
 
 static void stbtt__csctx_rline_to(stbtt__csctx *ctx, float dx, float dy)
 {
    ctx->x += dx;
    ctx->y += dy;
-   stbtt__csctx_v(ctx, STBTT_vline, (int)ctx->x, (int)ctx->y, 0, 0, 0, 0);
+   stbtt__csctx_v(ctx, STBTT_vline, stbtt__whole(ctx->x), stbtt__whole(ctx->y), 0, 0, 0, 0);
 }
 
 static void stbtt__csctx_rccurve_to(stbtt__csctx *ctx, float dx1, float dy1, float dx2, float dy2, float dx3, float dy3)
@@ -1962,7 +2028,7 @@ static void stbtt__csctx_rccurve_to(stbtt__csctx *ctx, float dx1, float dy1, flo
    float cy2 = cy1 + dy2;
    ctx->x = cx2 + dx3;
    ctx->y = cy2 + dy3;
-   stbtt__csctx_v(ctx, STBTT_vcubic, (int)ctx->x, (int)ctx->y, (int)cx1, (int)cy1, (int)cx2, (int)cy2);
+   stbtt__csctx_v(ctx, STBTT_vcubic, stbtt__whole(ctx->x), stbtt__whole(ctx->y), stbtt__whole(cx1), stbtt__whole(cy1), stbtt__whole(cx2), stbtt__whole(cy2));
 }
 
 static stbtt__buf stbtt__get_subr(stbtt__buf idx, int n)
@@ -2014,12 +2080,16 @@ static int stbtt__run_charstring(const stbtt_fontinfo *info, int glyph_index, st
    float s[48];
    stbtt__buf subr_stack[10], subrs = info->subrs, b;
    float f;
+   int steps = 0;
 
 #define STBTT__CSERR(s) (0)
 
    // this currently ignores the initial width value, which isn't needed if we have hmtx
    b = stbtt__cff_index_get(info->charstrings, glyph_index);
    while (b.cursor < b.size) {
+      // PATCHED (rmp): a subroutine that calls ten that call ten, ten deep, ends too. The
+      // most a letter of a real font takes is a few thousand
+      if (++steps > 500000) return STBTT__CSERR("too long");
       i = 0;
       clear_stack = 1;
       b0 = stbtt__buf_get8(&b);
@@ -2274,10 +2344,11 @@ static int stbtt__GetGlyphShapeT2(const stbtt_fontinfo *info, int glyph_index, s
    if (stbtt__run_charstring(info, glyph_index, &count_ctx)) {
       *pvertices = (stbtt_vertex*)STBTT_malloc(count_ctx.num_vertices*sizeof(stbtt_vertex), info->userdata);
       output_ctx.pvertices = *pvertices;
-      if (stbtt__run_charstring(info, glyph_index, &output_ctx)) {
+      if (*pvertices != NULL && stbtt__run_charstring(info, glyph_index, &output_ctx)) {    // PATCHED (rmp): it may be none
          STBTT_assert(output_ctx.num_vertices == count_ctx.num_vertices);
          return output_ctx.num_vertices;
       }
+      STBTT_free(*pvertices, info->userdata);    // PATCHED (rmp): it leaked
    }
    *pvertices = NULL;
    return 0;
@@ -2296,8 +2367,9 @@ static int stbtt__GetGlyphInfoT2(const stbtt_fontinfo *info, int glyph_index, in
 
 STBTT_DEF int stbtt_GetGlyphShape(const stbtt_fontinfo *info, int glyph_index, stbtt_vertex **pvertices)
 {
+   int pieces = 0;    // PATCHED (rmp)
    if (!info->cff.size)
-      return stbtt__GetGlyphShapeTT(info, glyph_index, pvertices);
+      return stbtt__GetGlyphShapeTT(info, glyph_index, pvertices, 0, &pieces);
    else
       return stbtt__GetGlyphShapeT2(info, glyph_index, pvertices);
 }
@@ -2386,7 +2458,7 @@ static int stbtt__GetGlyphKernInfoAdvance(const stbtt_fontinfo *info, int glyph1
    return 0;
 }
 
-static stbtt_int32 stbtt__GetCoverageIndex(stbtt_uint8 *coverageTable, int glyph)
+static stbtt_int32 stbtt__GetCoverageIndex(const stbtt_fontinfo *info, stbtt_uint8 *coverageTable, int glyph)
 {
    stbtt_uint16 coverageFormat = ttUSHORT(coverageTable);
    switch (coverageFormat) {
@@ -2444,7 +2516,7 @@ static stbtt_int32 stbtt__GetCoverageIndex(stbtt_uint8 *coverageTable, int glyph
    return -1;
 }
 
-static stbtt_int32  stbtt__GetGlyphClass(stbtt_uint8 *classDefTable, int glyph)
+static stbtt_int32  stbtt__GetGlyphClass(const stbtt_fontinfo *info, stbtt_uint8 *classDefTable, int glyph)
 {
    stbtt_uint16 classDefFormat = ttUSHORT(classDefTable);
    switch (classDefFormat)
@@ -2527,7 +2599,7 @@ static stbtt_int32 stbtt__GetGlyphGPOSInfoAdvance(const stbtt_fontinfo *info, in
          stbtt_uint8 *table = lookupTable + subtableOffset;
          stbtt_uint16 posFormat = ttUSHORT(table);
          stbtt_uint16 coverageOffset = ttUSHORT(table + 2);
-         stbtt_int32 coverageIndex = stbtt__GetCoverageIndex(table + coverageOffset, glyph1);
+         stbtt_int32 coverageIndex = stbtt__GetCoverageIndex(info, table + coverageOffset, glyph1);
          if (coverageIndex == -1) continue;
 
          switch (posFormat) {
@@ -2578,8 +2650,8 @@ static stbtt_int32 stbtt__GetGlyphGPOSInfoAdvance(const stbtt_fontinfo *info, in
                if (valueFormat1 == 4 && valueFormat2 == 0) { // Support more formats?
                   stbtt_uint16 classDef1Offset = ttUSHORT(table + 8);
                   stbtt_uint16 classDef2Offset = ttUSHORT(table + 10);
-                  int glyph1class = stbtt__GetGlyphClass(table + classDef1Offset, glyph1);
-                  int glyph2class = stbtt__GetGlyphClass(table + classDef2Offset, glyph2);
+                  int glyph1class = stbtt__GetGlyphClass(info, table + classDef1Offset, glyph1);
+                  int glyph2class = stbtt__GetGlyphClass(info, table + classDef2Offset, glyph2);
 
                   stbtt_uint16 class1Count = ttUSHORT(table + 12);
                   stbtt_uint16 class2Count = ttUSHORT(table + 14);
@@ -2640,7 +2712,7 @@ STBTT_DEF void stbtt_GetFontVMetrics(const stbtt_fontinfo *info, int *ascent, in
 
 STBTT_DEF int  stbtt_GetFontVMetricsOS2(const stbtt_fontinfo *info, int *typoAscent, int *typoDescent, int *typoLineGap)
 {
-   int tab = stbtt__find_table(info->data, info->fontstart, "OS/2");
+   int tab = stbtt__find_table(info, info->data, info->fontstart, "OS/2");
    if (!tab)
       return 0;
    if (typoAscent ) *typoAscent  = ttSHORT(info->data+tab + 68);
@@ -3738,7 +3810,9 @@ STBTT_DEF unsigned char *stbtt_GetGlyphBitmapSubpixel(const stbtt_fontinfo *info
    if (xoff  ) *xoff   = ix0;
    if (yoff  ) *yoff   = iy0;
 
-   if (gbm.w && gbm.h) {
+   // PATCHED (rmp): a letter wider or taller than any texture is none: its size did not fit in
+   // an int, and the buffer was made with what was left of it
+   if (gbm.w > 0 && gbm.h > 0 && gbm.w <= 16384 && gbm.h <= 16384) {
       gbm.pixels = (unsigned char *) STBTT_malloc(gbm.w * gbm.h, info->userdata);
       if (gbm.pixels) {
          gbm.stride = gbm.w;
@@ -4823,10 +4897,11 @@ static int stbtt_CompareUTF8toUTF16_bigendian_internal(char *s1, int len1, char 
 // will be BIG-ENDIAN... use stbtt_CompareUTF8toUTF16_bigendian() to compare
 STBTT_DEF const char *stbtt_GetFontNameString(const stbtt_fontinfo *font, int *length, int platformID, int encodingID, int languageID, int nameID)
 {
+   const stbtt_fontinfo *info = font;    // PATCHED (rmp)
    stbtt_int32 i,count,stringOffset;
    stbtt_uint8 *fc = font->data;
    stbtt_uint32 offset = font->fontstart;
-   stbtt_uint32 nm = stbtt__find_table(fc, offset, "name");
+   stbtt_uint32 nm = stbtt__find_table(info, fc, offset, "name");
    if (!nm) return NULL;
 
    count = ttUSHORT(fc+nm+2);
@@ -4844,6 +4919,7 @@ STBTT_DEF const char *stbtt_GetFontNameString(const stbtt_fontinfo *font, int *l
 
 static int stbtt__matchpair(stbtt_uint8 *fc, stbtt_uint32 nm, stbtt_uint8 *name, stbtt_int32 nlen, stbtt_int32 target_id, stbtt_int32 next_id)
 {
+   const stbtt_fontinfo *info = NULL;    // PATCHED (rmp): a file nobody said the size of
    stbtt_int32 i;
    stbtt_int32 count = ttUSHORT(fc+nm+2);
    stbtt_int32 stringOffset = nm + ttUSHORT(fc+nm+4);
@@ -4891,17 +4967,18 @@ static int stbtt__matchpair(stbtt_uint8 *fc, stbtt_uint32 nm, stbtt_uint8 *name,
 
 static int stbtt__matches(stbtt_uint8 *fc, stbtt_uint32 offset, stbtt_uint8 *name, stbtt_int32 flags)
 {
+   const stbtt_fontinfo *info = NULL;    // PATCHED (rmp): a file nobody said the size of
    stbtt_int32 nlen = (stbtt_int32) STBTT_strlen((char *) name);
    stbtt_uint32 nm,hd;
    if (!stbtt__isfont(fc+offset)) return 0;
 
    // check italics/bold/underline flags in macStyle...
    if (flags) {
-      hd = stbtt__find_table(fc, offset, "head");
+      hd = stbtt__find_table(info, fc, offset, "head");
       if ((ttUSHORT(fc+hd+44) & 7) != (flags & 7)) return 0;
    }
 
-   nm = stbtt__find_table(fc, offset, "name");
+   nm = stbtt__find_table(info, fc, offset, "name");
    if (!nm) return 0;
 
    if (flags) {

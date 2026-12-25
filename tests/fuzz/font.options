@@ -1,0 +1,3 @@
+# libFuzzer flags for fuzz_font, one a line: tools/fuzz.sh run and merge pass them.
+# The seeds are fonts of five letters, under 1 KB.
+-max_len=2048

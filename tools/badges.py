@@ -11,10 +11,10 @@ repository already holds:
     lines, MC/DC   of src/rmp, how many lines the tests run and conditions they have shown to decide
     functions      how many there are, which only a compiler can say: the proofs are a part of them
   counted here, in tools/badges.txt too:
-    framework      the tests of what goes into a game: every TEST_CASE of tests/, the properties
-      tests        among them, every proof, every game played from a script, every fuzz target.
-                   The layout and the render tests are programs of their own, and are not in it
-    tool tests     the tests of the Python that builds, checks and ships it
+    tests          the tests of what goes into a game: every TEST_CASE of tests/, the properties
+                   among them, every proof, every game played from a script, every fuzz target.
+                   The layout and the render tests are programs of their own, and are not in it,
+                   and neither are the ones of the Python that builds and checks it
     lines of code  of src/rmp and include/rmp, with something on them that is no comment
   read as they are:
     ESBMC          the functions named by the PROVES lines of tests/prove/, proved by `rmp test prove`
@@ -31,7 +31,6 @@ Exit: 0 the README says them, 1 it does not or something is missing.
 
 from __future__ import annotations
 
-import ast
 import re
 import sys
 from pathlib import Path
@@ -49,22 +48,21 @@ END = "<!-- the end of what it writes -->"
 SITE = "https://omardev29.github.io/rmp-docs/"
 TESTING = SITE + "framework/testing.html"
 IN_COVERAGE = ("lines", "mcdc", "functions")  # what only a run in the build image can measure
-IN_THE_TREE = ("framework_tests", "tool_tests", "code")
+IN_THE_TREE = ("tests", "code")
 FAR = 2  # per cent: how far behind a number of tools/badges.txt may be
 DEMO = "linux-x64-glibc"
 
 HEADER = """\
 # What the README's badges say that is measured or counted, and not only read (tools/badges.py).
 # tools/coverage_check.sh writes the first three with --update, and CI's coverage job holds them;
-# `python3 tools/badges.py write` writes the other three, and `rmp test badges` holds those. No floor:
+# `python3 tools/badges.py write` writes the other two, and `rmp test badges` holds those. No floor:
 # each goes down as well as up. None says more than there is, nor is 2 % behind.
 #
 #   lines            of 100 lines of src/rmp, how many the tests run, rounded down
 #   mcdc             of 100 conditions of src/rmp, how many they have shown to decide, rounded down
 #   functions        the functions with code in src/rmp and include/rmp, as the proofs count them:
 #                    each name once a file, a template once, a lambda with the function it is in
-#   framework_tests  the tests of what goes into a game
-#   tool_tests       the tests of the tools
+#   tests            the tests of what goes into a game, and not the ones of the tools
 #   code             the lines of code of src/rmp and include/rmp, no comment and no empty line
 """
 
@@ -112,20 +110,13 @@ def files(folder: str, *names: str) -> list[Path]:
     return sorted(p for name in names for p in (REPO / folder).rglob(name))
 
 
-def framework_tests() -> int:
+def tests() -> int:
     cases = sum(len(re.findall(r"^\s*TEST_CASE(?:_FIXTURE)?\(", p.read_text(encoding="utf-8"), re.M))
                 for p in files("tests", "*.cpp", "*.h")
                 if "fixtures" not in p.relative_to(REPO).parts)
     proofs = sum(len(prove.read_proofs(p)[0]) for p in sorted(prove.PROOFS.glob("*.cpp")))
     fuzzed = [p for p in (REPO / "tests" / "fuzz").glob("*.cpp") if p.name != "replay_main.cpp"]
     return cases + proofs + len(files("tests/e2e", "*.e2e")) + len(fuzzed)
-
-
-def tool_tests() -> int:
-    trees = [ast.parse(p.read_bytes()) for p in sorted((REPO / "tests").glob("*.py"))]
-    return sum(isinstance(item, ast.FunctionDef) and item.name.startswith("test")
-               for tree in trees for node in ast.walk(tree) if isinstance(node, ast.ClassDef)
-               for item in node.body)
 
 
 def code_lines(text: str) -> int:
@@ -143,9 +134,8 @@ def code() -> int:
                if "generated" not in p.relative_to(REPO).parts)
 
 
-COUNT = {"framework_tests": framework_tests, "tool_tests": tool_tests, "code": code}
-SAYS = {"framework_tests": "{} tests of the framework", "tool_tests": "{} tests of the tools",
-        "code": "{} lines of code"}
+COUNT = {"tests": tests, "code": code}
+SAYS = {"tests": "{} tests of the framework", "code": "{} lines of code"}
 
 
 def examples() -> int:
@@ -194,8 +184,7 @@ def lines(n: dict[str, int], esbmc: int, ikos: int, size: int, shown: int) -> li
         return badge(f"{count} {label}", label, f"{count:,}", url)
     thousands = f"{n['code'] // 100 / 10}k"
     return [
-        many("framework tests", n["framework_tests"], f"{TESTING}#at-a-glance"),
-        many("tool tests", n["tool_tests"], f"{TESTING}#at-a-glance"),
+        many("framework tests", n["tests"], f"{TESTING}#at-a-glance"),
         badge(f"Lines the tests run: {n['lines']} %", "line coverage", f"{n['lines']}%",
               f"{TESTING}#coverage"),
         badge(f"MC/DC: {n['mcdc']} % of the conditions", "MC/DC", f"{n['mcdc']}%",

@@ -472,6 +472,8 @@ void music(std::string_view name, bool loop) {
         // missing file is one, so the CI boot gate sees a corrupt song.
         // load_data() has already counted an empty read itself.
         if (!next.bytes.empty()) ++rmp::assets::detail::loads.failed;
+        // One that opened and got no buffer has its decoder still.
+        UnloadMusicStream(next.music);
         s.missing_music.emplace_back(name);
         RMP_REPORT_ONCE_KEYED(std::string_view(file),
                               "AUDIO: \"%s\" is in resources/ but could not be streamed "

@@ -167,6 +167,14 @@ class WhatGoesTest(unittest.TestCase):
         code = "// C:\\\nint a;\nint b; // why\n"
         self.assertEqual(left(code), "// C:\\\nint a;\nint b;\n")
 
+    def test_the_name_of_a_header_is_code(self):
+        for name in ("<foo//bar.h>", "<foo/*bar.h>", "<it's.h>"):
+            code = f"#include {name}\nint a;\nint b;\n"
+            with self.subTest(name=name):
+                for save in (False, True):
+                    self.assertEqual(left(code.replace("a;", "a; // why").replace("b;", "b; /* so */"), save=save), code)
+                self.assertEqual(left(f"#include {name} // why\n"), f"#include {name}\n")
+
     def test_what_is_loud_stays_whole(self):
         for word in ("CRITICAL", "WARNING"):
             code = f"// {word}: the order is the contract.\n// Two lines of it.\nint a; // why\n"
@@ -724,6 +732,38 @@ class SaveAndBackTest(Project):
             self.assertEqual(self.strip("src/main.cpp", "back"), 1)
         self.assertIn("  left     src/main.cpp: putting its comments back would change its code\n", self.said)
         self.assertEqual(self.tree(), saved)
+
+    def test_a_file_that_reads_its_own_lines_is_left(self):
+        """Without its comments __LINE__ is another number: a static_assert that held does not."""
+        for code, at in (("static_assert(__LINE__ == 2);", 2), ("int a;\nint b = __builtin_LINE();", 3),
+                         ("auto here = std::source_location::current();", 2),
+                         ("log(source_location::current());", 2), ("#if __LINE__ > 1\n#endif", 2),
+                         ("#define HERE __LINE__\nint a = HERE;", 3),
+                         ("#define B HERE\n#define HERE \\\n  __LINE__\nint a = \\\n  B;", 5)):
+            with self.subTest(code=code):
+                self.write("src/main.cpp", f"// why\n{code}\n")
+                before = self.tree()
+                self.assertEqual(self.strip("src/main.cpp", "save"), 1)
+                self.assertIn(f"  left     src/main.cpp: its line {at} reads its own number", self.said)
+                self.assertEqual(self.tree(), before)
+                self.assertEqual(self.strip("src/main.cpp"), 0)  # to look at it changes nothing
+                self.assertNotIn("why", self.said)
+
+    def test_and_one_that_does_not_goes(self):
+        for code in ("int a; // not __LINE__", 'log("__LINE__");', "int MY__LINE__;", "#include <source_location>",
+                     "void log(std::source_location where);",
+                     # The line of whoever calls it, or uses it.
+                     "void log(std::source_location where = std::source_location::current());",
+                     "void log(source_location a = source_location::current ( ) , int b = 1);",
+                     "#define HERE __LINE__", "#define LOG(x) log(x, \\\n    __LINE__)\nint HERE_TOO;"):
+            with self.subTest(code=code):
+                self.write("src/main.cpp", f"// why\n{code}\n")
+                self.assertEqual(self.strip("src/main.cpp", "save"), 0, self.said)
+                self.assertNotIn("why", self.read("src/main.cpp"))
+                self.assertEqual(self.strip("src/main.cpp", "back"), 0)
+        # And with no comment to take there is nothing to refuse.
+        self.write("src/main.cpp", "static_assert(__LINE__ == 1);\n")
+        self.assertEqual(self.strip("src/main.cpp", "save"), 0)
 
     def test_stopped_half_way_nothing_is_lost(self):
         """The copy is written first: a file that kept its comments, with one, is saved again."""

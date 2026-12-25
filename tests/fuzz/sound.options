@@ -1,0 +1,3 @@
+# libFuzzer flags for fuzz_sound, one a line: tools/fuzz.sh run and merge pass them.
+# The largest seed is 3.2 KB, and most of an OGG's 2.9 KB are its codebooks.
+-max_len=4096
