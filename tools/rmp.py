@@ -1531,8 +1531,8 @@ STAGES = [
            ("run", ["{python}", "tools/prove_ikos.py", "check"]),
            ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "prove*_test.py"])]),
-    # What the README says of all that, held to it (tools/badges.txt, the proofs and their list).
-    Stage("badges", "the README's badges say what was measured and proved",
+    # What the README says of all that, held to it (tools/badges.txt, the proofs, the size budget).
+    Stage("badges", "the README's badges say what was measured and is proved",
           [("run", ["{python}", "tools/badges.py", "check"]),
            ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "badges_test.py"])]),
@@ -2978,8 +2978,8 @@ FRAMEWORK_ONLY = {
     "tools/ci/ikos.sh": "CI's ikos job: what IKOS proves of the framework",
     "tools/ci/codeql.sh": "what the framework's CodeQL workflow builds and says",
     "tools/codeql_report.py": "what CodeQL found in the framework, less what is not its own",
-    "tools/badges.py": "the framework README's badges: its MC/DC, and what of it is proved",
-    "tools/badges.txt": "what those badges say that only a run in the build image can measure",
+    "tools/badges.py": "the framework README's badges: how much there is, is tested and is proved",
+    "tools/badges.txt": "what those badges say that is measured or counted",
     "tools/prove_ikos.py": "what IKOS proves of the framework (tests/prove/ikos.txt), over its sources",
     "tools/ci/deep.sh": "CI's deep job: the framework's test campaign",
     "tools/ci/docs.sh": "CI's docs job: rmp-docs against the framework's commit",

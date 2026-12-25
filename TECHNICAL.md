@@ -192,7 +192,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── prove.py              # the proofs of tests/prove/, with ESBMC: the framework's (rmp test prove), a game's (rmp analyze esbmc)
 │   ├── prove_ikos.py         # what IKOS proves of the framework (rmp test ikos): the list of tests/prove/ikos.txt
 │   ├── codeql_report.py      # what CodeQL found, less what is not ours (rmp ci codeql report)
-│   ├── badges.py             # the README's badges: MC/DC (badges.txt), and what ESBMC and IKOS prove of the functions
+│   ├── badges.py             # the README's badges: how much there is, is tested and is proved (badges.txt, the proofs, the budget)
 │   ├── prove_lib/            # what a proof is written with (prove.h, raylib_rules.h) and the C++ library it runs on (std/, and ikos/ for IKOS)
 │   ├── examples_build.sh     # builds and boots every example headless, with a screenshot each, and plays tests/e2e/
 │   ├── fuzz.sh               # the fuzz targets: build, replay (every input, or fail), run, merge
@@ -1613,12 +1613,15 @@ listed one a test now calls). Lines no test can run go between `// RMP_COVERAGE_
 report. `build/coverage/mcdc.txt` has each condition no test has shown to decide, with its text.
 `bash tools/coverage_check.sh --update` in the image
 raises the floors and removes what is called now; it never lowers one or adds a function. It writes
-`tools/badges.txt` too: the MC/DC of all of `src/rmp`, and how many functions there are.
+its part of `tools/badges.txt` too: the lines and the MC/DC of all of `src/rmp`, and how many
+functions there are.
 
 **Said, as it is** -- the README's badges. Nobody writes a number of theirs: `tools/badges.py write`
-does, out of `tools/badges.txt` and of what the proofs are about (the PROVES lines for ESBMC,
-`tests/prove/ikos.txt` for IKOS). `rmp test badges` fails when the README says anything else, and
-the `coverage` job when `tools/badges.txt` says more than it measures. The OpenSSF Scorecard's is
+does, out of `tools/badges.txt` (what the coverage measures, and the tests and the lines of code it
+counts), of what the proofs are about (the PROVES lines for ESBMC, `tests/prove/ikos.txt` for IKOS),
+of `tools/size_budget.txt` and of the folders of `examples/`. `rmp test badges` fails when the README
+says anything else, or `tools/badges.txt` more tests than there are or 2 % fewer, and the `coverage`
+job when that file says more than it measures. The OpenSSF Scorecard's is
 OpenSSF's own: `.github/workflows/scorecard.yml` scores `main` and publishes it. It is about how the
 repository is kept -- permissions, pins, reviews, signatures -- and not about the code.
 

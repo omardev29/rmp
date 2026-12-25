@@ -1,12 +1,22 @@
 # RMP
 
 [![CI](https://github.com/omardev29/rmp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/ci.yml?query=branch%3Amain)
+[![Nightly tests](https://img.shields.io/github/actions/workflow/status/omardev29/rmp/deep.yml?branch=main&label=nightly%20tests)](https://github.com/omardev29/rmp/actions/workflows/deep.yml?query=branch%3Amain)
+[![CodeQL](https://github.com/omardev29/rmp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/codeql.yml?query=branch%3Amain)
 [![Docs](https://github.com/omardev29/rmp-docs/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp-docs/actions/workflows/pages.yml?query=branch%3Amain)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/omardev29/rmp/badge)](https://scorecard.dev/viewer/?uri=github.com/omardev29/rmp)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 <!-- tools/badges.py writes these: `python3 tools/badges.py write` -->
+[![1798 framework tests](https://img.shields.io/badge/framework%20tests-1%2C798-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
+[![2508 tool tests](https://img.shields.io/badge/tool%20tests-2%2C508-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
+[![Lines the tests run: 94 %](https://img.shields.io/badge/line%20coverage-94%25-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#coverage)
 [![MC/DC: 67 % of the conditions](https://img.shields.io/badge/MC%2FDC-67%25-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#mcdc)
 [![Proved by ESBMC: 168 functions](https://img.shields.io/badge/proved%20by%20ESBMC-8%25%20of%20the%20functions%20%28168%29-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
 [![Proved by IKOS: 93 functions](https://img.shields.io/badge/proved%20by%20IKOS-4%25%20of%20the%20functions%20%2893%29-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#any-size)
+
+[![30.3k lines of code, with no comment and no empty line](https://img.shields.io/badge/lines%20of%20code-30.3k-blue)](src/rmp)
+[![The demo game packed for Linux x64: 494 KB](https://img.shields.io/badge/demo%20game%2C%20Linux%20x64-494%20KB-blue)](https://omardev29.github.io/rmp-docs/framework/security.html#sizes)
+[![32 examples](https://img.shields.io/badge/examples-32-blue)](https://omardev29.github.io/rmp-docs/examples/index.html)
 <!-- the end of what it writes -->
 
 **📖 Documentation: <https://omardev29.github.io/rmp-docs/>** — a tutorial that builds a game

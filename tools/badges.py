@@ -1,26 +1,37 @@
 #!/usr/bin/env python3
-"""The README's badges that say how much of the framework is tested and proved.
+"""The numbers of the README's badges: how much of the framework there is, is tested and is proved.
 
     python3 tools/badges.py check    what `rmp test badges` runs: the README says today's numbers
-    python3 tools/badges.py write    writes them
+    python3 tools/badges.py write    writes them, there and in tools/badges.txt
 
 Nobody writes a number of theirs by hand, and no service is asked for one. Each comes from what this
 repository already holds:
 
-  MC/DC   tools/badges.txt: how many of the conditions of src/rmp the tests have shown to decide.
-          Only a run in the build image can measure it, so CI's coverage job does
-          (tools/coverage_report.py), and fails when that file says more than there is.
-  ESBMC   the functions named by the PROVES lines of tests/prove/, which `rmp test prove` proves.
-  IKOS    the functions of tests/prove/ikos.txt, which `rmp test ikos` proves.
+  measured, by the coverage job in the build image (tools/coverage_report.py), in tools/badges.txt:
+    lines, MC/DC   of src/rmp, how many lines the tests run and conditions they have shown to decide
+    functions      how many there are, which only a compiler can say: the proofs are a part of them
+  counted here, in tools/badges.txt too:
+    framework      the tests of what goes into a game: every TEST_CASE of tests/, the properties
+      tests        among them, every proof, every game played from a script, every fuzz target.
+                   The layout and the render tests are programs of their own, and are not in it
+    tool tests     the tests of the Python that builds, checks and ships it
+    lines of code  of src/rmp and include/rmp, with something on them that is no comment
+  read as they are:
+    ESBMC          the functions named by the PROVES lines of tests/prove/, proved by `rmp test prove`
+    IKOS           the functions of tests/prove/ikos.txt, proved by `rmp test ikos`
+    demo game      the packed size of the Linux x64 release, from tools/size_budget.txt
+    examples       the folders of examples/
 
-Those two are of all the functions there are, a number that tools/badges.txt has too, because only a
-compiler can count them. Every percentage is rounded down.
+What is in tools/badges.txt may be up to 2 % behind, or a test in one pull request would touch the
+same line of the README as a test in every other. It is never more than there is: the README does not
+say what is no longer there. Every percentage and size is rounded down.
 
 Exit: 0 the README says them, 1 it does not or something is missing.
 """
 
 from __future__ import annotations
 
+import ast
 import re
 import sys
 from pathlib import Path
@@ -29,48 +40,129 @@ from urllib.parse import quote
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from tools import prove, prove_ikos  # noqa: E402
+from tools import cpp_text, prove, prove_ikos, size_check  # noqa: E402
 
 README = REPO / "README.md"
 MEASURED = REPO / "tools" / "badges.txt"
 BEGIN = "<!-- tools/badges.py writes these: `python3 tools/badges.py write` -->"
 END = "<!-- the end of what it writes -->"
-TESTING = "https://omardev29.github.io/rmp-docs/framework/testing.html"
-KEYS = {"mcdc": "conditions", "functions": "functions"}
+SITE = "https://omardev29.github.io/rmp-docs/"
+TESTING = SITE + "framework/testing.html"
+IN_COVERAGE = ("lines", "mcdc", "functions")  # what only a run in the build image can measure
+IN_THE_TREE = ("framework_tests", "tool_tests", "code")
+FAR = 2  # per cent: how far behind a number of tools/badges.txt may be
+DEMO = "linux-x64-glibc"
 
 HEADER = """\
-# What the README's badges say and only a run in the build image can measure (tools/badges.py).
-# tools/coverage_check.sh writes it with --update, and CI's coverage job fails when the first is
-# more than there is, or either is far from it. No floor: it goes down as well as up.
+# What the README's badges say that is measured or counted, and not only read (tools/badges.py).
+# tools/coverage_check.sh writes the first three with --update, and CI's coverage job holds them;
+# `python3 tools/badges.py write` writes the other three, and `rmp test badges` holds those. No floor:
+# each goes down as well as up. None says more than there is, nor is 2 % behind.
 #
-#   mcdc       of 100 conditions of src/rmp, how many the tests have shown to decide, rounded down
-#   functions  the functions with code in src/rmp and include/rmp, as the proofs count them: each
-#              name once a file, a template once, a lambda with the function it is in
+#   lines            of 100 lines of src/rmp, how many the tests run, rounded down
+#   mcdc             of 100 conditions of src/rmp, how many they have shown to decide, rounded down
+#   functions        the functions with code in src/rmp and include/rmp, as the proofs count them:
+#                    each name once a file, a template once, a lambda with the function it is in
+#   framework_tests  the tests of what goes into a game
+#   tool_tests       the tests of the tools
+#   code             the lines of code of src/rmp and include/rmp, no comment and no empty line
 """
 
 
-def read_measured(text: str) -> tuple[dict[str, int], list[str]]:
-    """({"mcdc": n, "functions": n}, problems) of tools/badges.txt."""
+def read_numbers(text: str) -> tuple[dict[str, int], list[str]]:
+    """What tools/badges.txt has, and the lines of it that are not one."""
     got: dict[str, int] = {}
     problems: list[str] = []
     for number, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.startswith("#"):
             continue
         m = re.fullmatch(r"(\w+) +(\d+)", line.rstrip())
-        if not m or m[1] not in KEYS or m[1] in got:
+        if not m or m[1] not in IN_COVERAGE + IN_THE_TREE or m[1] in got:
             problems.append(f"tools/badges.txt:{number}: not a line of it: `{line.strip()}`")
             continue
         got[m[1]] = int(m[2])
-    for key in KEYS:
-        if key not in got and not problems:
-            problems.append(f"tools/badges.txt has no `{key}`")
-    if not problems and (got["mcdc"] > 100 or not got["functions"]):
-        problems.append("tools/badges.txt: `mcdc` is of 100, and `functions` is not none")
+    for key in ("lines", "mcdc"):
+        if got.get(key, 0) > 100:
+            problems.append(f"tools/badges.txt: `{key}` is of 100")
+    if got.get("functions") == 0:
+        problems.append("tools/badges.txt: `functions` is not none")
     return got, problems
 
 
-def written(mcdc: int, functions: int) -> str:
-    return HEADER + f"mcdc       {mcdc}\nfunctions  {functions}\n"
+def missing(got: dict[str, int], keys: tuple[str, ...]) -> list[str]:
+    return [f"tools/badges.txt has no `{key}`" for key in keys if key not in got]
+
+
+def written(numbers: dict[str, int]) -> str:
+    return HEADER + "".join(f"{key:<16} {numbers[key]}\n" for key in IN_COVERAGE + IN_THE_TREE
+                            if key in numbers)
+
+
+def off(key: str, said: int, now: int, there_are: str) -> list[str]:
+    """What is wrong with a number of tools/badges.txt, now that there are so many."""
+    if key != "code" and said > now:
+        return [f"tools/badges.txt says {there_are.format(said)}, and there are {now}: the README "
+                "would say more than there is"]
+    if abs(now - said) * 100 >= FAR * now:
+        return [f"tools/badges.txt says {there_are.format(said)}, and there are {now}"]
+    return []
+
+
+def files(folder: str, *names: str) -> list[Path]:
+    return sorted(p for name in names for p in (REPO / folder).rglob(name))
+
+
+def framework_tests() -> int:
+    cases = sum(len(re.findall(r"^\s*TEST_CASE(?:_FIXTURE)?\(", p.read_text(encoding="utf-8"), re.M))
+                for p in files("tests", "*.cpp", "*.h")
+                if "fixtures" not in p.relative_to(REPO).parts)
+    proofs = sum(len(prove.read_proofs(p)[0]) for p in sorted(prove.PROOFS.glob("*.cpp")))
+    fuzzed = [p for p in (REPO / "tests" / "fuzz").glob("*.cpp") if p.name != "replay_main.cpp"]
+    return cases + proofs + len(files("tests/e2e", "*.e2e")) + len(fuzzed)
+
+
+def tool_tests() -> int:
+    trees = [ast.parse(p.read_bytes()) for p in sorted((REPO / "tests").glob("*.py"))]
+    return sum(isinstance(item, ast.FunctionDef) and item.name.startswith("test")
+               for tree in trees for node in ast.walk(tree) if isinstance(node, ast.ClassDef)
+               for item in node.body)
+
+
+def code_lines(text: str) -> int:
+    """The lines with something on them that is not a comment."""
+    left = list(text)
+    for what, start, end in cpp_text.pieces(text):
+        if what == "comment":
+            left[start:end] = ["\n" if c == "\n" else " " for c in text[start:end]]
+    return sum(bool(line.strip()) for line in "".join(left).split("\n"))
+
+
+def code() -> int:
+    return sum(code_lines(p.read_text(encoding="utf-8")) for folder in ("src/rmp", "include/rmp")
+               for p in files(folder, "*.cpp", "*.c", "*.h")
+               if "generated" not in p.relative_to(REPO).parts)
+
+
+COUNT = {"framework_tests": framework_tests, "tool_tests": tool_tests, "code": code}
+SAYS = {"framework_tests": "{} tests of the framework", "tool_tests": "{} tests of the tools",
+        "code": "{} lines of code"}
+
+
+def examples() -> int:
+    return len({p.parent.parent for p in files("examples", "main.cpp", "main.c")
+                if p.parent.name == "src"})
+
+
+def demo_size() -> tuple[int, list[str]]:
+    """The packed bytes of the demo game's release, and what is wrong with the budget."""
+    budget = REPO / "tools" / "size_budget.txt"
+    try:
+        line = size_check.parse(budget.read_text(encoding="utf-8")).get(DEMO)
+    except (OSError, size_check.BudgetError) as error:
+        return 0, [f"tools/size_budget.txt cannot be read: {error}"]
+    if line is None or not isinstance(line.packed, int):
+        return 0, [f"tools/size_budget.txt has no packed size of {DEMO}"]
+    return line.packed, []
 
 
 def proved() -> tuple[int, int, list[str]]:
@@ -86,19 +178,38 @@ def proved() -> tuple[int, int, list[str]]:
     return len(named), len({f for entry in listed.values() for f in entry.functions}), problems
 
 
-def badge(alt: str, label: str, message: str, anchor: str) -> str:
+def badge(alt: str, label: str, message: str, url: str) -> str:
     # shields.io reads - as the end of a part and _ as a space: each is doubled to be itself.
     part = [quote(text.replace("-", "--").replace("_", "__"), safe="") for text in (label, message)]
-    return f"[![{alt}](https://img.shields.io/badge/{part[0]}-{part[1]}-blue)]({TESTING}#{anchor})"
+    return f"[![{alt}](https://img.shields.io/badge/{part[0]}-{part[1]}-blue)]({url})"
 
 
-def lines(mcdc: int, functions: int, esbmc: int, ikos: int) -> list[str]:
+def lines(n: dict[str, int], esbmc: int, ikos: int, size: int, shown: int) -> list[str]:
+    """What goes in the README: a line a badge, and an empty one between what is tested and proved
+    and what there is."""
     def of_all(count: int) -> str:
-        return f"{count * 100 // functions}% of the functions ({count})"
+        return f"{count * 100 // n['functions']}% of the functions ({count})"
+
+    def many(label: str, count: int, url: str) -> str:
+        return badge(f"{count} {label}", label, f"{count:,}", url)
+    thousands = f"{n['code'] // 100 / 10}k"
     return [
-        badge(f"MC/DC: {mcdc} % of the conditions", "MC/DC", f"{mcdc}%", "mcdc"),
-        badge(f"Proved by ESBMC: {esbmc} functions", "proved by ESBMC", of_all(esbmc), "proofs"),
-        badge(f"Proved by IKOS: {ikos} functions", "proved by IKOS", of_all(ikos), "any-size"),
+        many("framework tests", n["framework_tests"], f"{TESTING}#at-a-glance"),
+        many("tool tests", n["tool_tests"], f"{TESTING}#at-a-glance"),
+        badge(f"Lines the tests run: {n['lines']} %", "line coverage", f"{n['lines']}%",
+              f"{TESTING}#coverage"),
+        badge(f"MC/DC: {n['mcdc']} % of the conditions", "MC/DC", f"{n['mcdc']}%",
+              f"{TESTING}#mcdc"),
+        badge(f"Proved by ESBMC: {esbmc} functions", "proved by ESBMC", of_all(esbmc),
+              f"{TESTING}#proofs"),
+        badge(f"Proved by IKOS: {ikos} functions", "proved by IKOS", of_all(ikos),
+              f"{TESTING}#any-size"),
+        "",
+        badge(f"{thousands} lines of code, with no comment and no empty line", "lines of code",
+              thousands, "src/rmp"),
+        badge(f"The demo game packed for Linux x64: {size // 1000} KB", "demo game, Linux x64",
+              f"{size // 1000} KB", f"{SITE}framework/security.html#sizes"),
+        many("examples", shown, f"{SITE}examples/index.html"),
     ]
 
 
@@ -114,39 +225,50 @@ def main(argv: list[str]) -> int:
     if argv not in (["check"], ["write"]):
         print("usage: badges.py check | write", file=sys.stderr)
         return 1
+    numbers: dict[str, int] = {}
     problems: list[str] = []
-    measured: dict[str, int] = {}
     if MEASURED.is_file():
-        measured, problems = read_measured(MEASURED.read_text())
+        numbers, problems = read_numbers(MEASURED.read_text())
+        problems += [] if problems else missing(numbers, IN_COVERAGE)
     else:
         problems.append("there is no tools/badges.txt: bash tools/coverage_check.sh --update, in "
                         "the build image, writes it")
+    now = {key: count() for key, count in COUNT.items()}
+    stale: list[str] = []
+    if argv == ["write"]:
+        numbers.update(now)
+    elif not problems:
+        stale = missing(numbers, IN_THE_TREE)
+        for key in [] if stale else IN_THE_TREE:
+            stale += off(key, numbers[key], now[key], SAYS[key])
     esbmc, ikos, wrong = proved()
-    problems += wrong
-    text = README.read_text()
+    size, unread = demo_size()
+    problems += wrong + unread
+    text = README.read_text(encoding="utf-8")
     place = between(text)
     if place is None:
         problems.append(f"README.md has not one `{BEGIN}` and, after it, one `{END}`")
-    if not problems and max(esbmc, ikos) > measured["functions"]:
+    if not problems and max(esbmc, ikos) > numbers["functions"]:
         problems.append(f"{max(esbmc, ikos)} functions are proved and tools/badges.txt says that "
-                        f"there are {measured['functions']}")
-    if problems:
-        for problem in problems:
+                        f"there are {numbers['functions']}")
+    if problems or stale:
+        for problem in problems + stale:
             print(f"  FAIL  {problem}")
+        if not problems:
+            print("        python3 tools/badges.py write")
         return 1
 
-    want = "".join(f"{line}\n" for line in lines(measured["mcdc"], measured["functions"], esbmc, ikos))
-    says = f"MC/DC {measured['mcdc']} %, and of {measured['functions']} functions {esbmc} proved by " \
-           f"ESBMC and {ikos} by IKOS"
-    if text[slice(*place)] == want:
-        print(f"  ok    the README's badges: {says}")
-        return 0
-    if argv == ["check"]:
-        print(f"  FAIL  the README's badges are not today's numbers: {says}\n"
+    want = "".join(f"{line}\n" for line in lines(numbers, esbmc, ikos, size, examples()))
+    same = text[slice(*place)] == want
+    if argv == ["check"] and not same:
+        print("  FAIL  the README's badges are not today's numbers\n"
               "        python3 tools/badges.py write")
         return 1
-    README.write_text(text[:place[0]] + want + text[place[1]:])
-    print(f"  wrote the README's badges: {says}")
+    if argv == ["write"]:
+        MEASURED.write_text(written(numbers))
+        if not same:
+            README.write_text(text[:place[0]] + want + text[place[1]:], encoding="utf-8")
+    print(f"  {'ok   ' if same else 'wrote'} the README's badges")
     return 0
 
 

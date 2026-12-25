@@ -50,10 +50,11 @@ symbols are one name; a template is called when any instantiation of it is. A
 public function no test calls and the list does not name fails: test it. A
 listed function a test calls now, or that is gone, fails: remove the line.
 
-THE README'S BADGES, against tools/badges.txt: the MC/DC of all of src/rmp, and how
-many functions there are, which is what the proofs are a part of (tools/badges.py). It
-is no floor. It fails when the file says more MC/DC than there is, or two points
-less, and when its functions are two in a hundred off; --update writes both.
+THE README'S BADGES, against tools/badges.txt: the lines and the MC/DC of all of
+src/rmp, and how many functions there are, which is what the proofs are a part of
+(tools/badges.py). It is no floor. It fails when the file says more of either than there
+is, or two points less, and when its functions are two in a hundred off; --update writes
+the three.
 
 WHERE IT GATES. Which lines a compiler maps, and which tests a machine can run
 (the audio device, the test locales), differ between machines, and the numbers
@@ -708,21 +709,22 @@ def functions_of(lcov: str, root: Path, cxxfilt: str) -> set[tuple[str, str]]:
             if not names[name].startswith("_Z")}
 
 
-def judge_badges(path: Path, conditions: Share, functions: int, out: Verdicts):
+def judge_badges(path: Path, lines: Share, conditions: Share, functions: int, out: Verdicts):
     """What the README says, against this run: never more than there is."""
     if not path.is_file():
         out.fatal.append(f"{path} does not exist: --update in the image writes it")
         return
-    said, problems = badges.read_measured(path.read_text())
+    said, problems = badges.read_numbers(path.read_text())
+    problems += [] if problems else badges.missing(said, badges.IN_COVERAGE)
     out.fatal += problems
     if problems:
         return
-    if said["mcdc"] * conditions.of > conditions.have * 100:
-        out.gated.append(f"tools/badges.txt says {said['mcdc']} % of the conditions, and it is "
-                         f"{conditions}: the README would say more than there is")
-    elif (said["mcdc"] + STALE) * conditions.of <= conditions.have * 100:
-        out.gated.append(f"tools/badges.txt says {said['mcdc']} % of the conditions, and it is "
-                         f"{conditions}")
+    for key, what, share in (("lines", "lines", lines), ("mcdc", "conditions", conditions)):
+        says = f"tools/badges.txt says {said[key]} % of the {what}, and it is {share}"
+        if said[key] * share.of > share.have * 100:
+            out.gated.append(f"{says}: the README would say more than there is")
+        elif (said[key] + STALE) * share.of <= share.have * 100:
+            out.gated.append(says)
     if abs(said["functions"] - functions) * 100 >= STALE * functions:
         out.gated.append(f"tools/badges.txt says {said['functions']} functions, and there are "
                          f"{functions}")
@@ -879,7 +881,7 @@ def main(argv=None) -> int:
             to.have += add.have
         total.excluded += m.excluded
     there_are = len(functions_of(lcov, root, args.cxxfilt))
-    judge_badges(args.badges, total.conditions, there_are, verdicts)
+    judge_badges(args.badges, total.lines, total.conditions, there_are, verdicts)
 
     def label(verdict: str) -> str:
         if verdict == "ok":
@@ -948,7 +950,9 @@ def main(argv=None) -> int:
         keep = listed.keys() & {a.key for a in missing} if args.untested.is_file() else \
             {a.key for a in missing}
         write_untested(args.untested, keep)
-        args.badges.write_text(badges.written(total.conditions.floor(), there_are))
+        counted_ones = badges.read_numbers(args.badges.read_text())[0] if args.badges.is_file() else {}
+        args.badges.write_text(badges.written(counted_ones | {
+            "lines": total.lines.floor(), "mcdc": total.conditions.floor(), "functions": there_are}))
         print(f"  wrote {args.floor.name}, {args.untested.name} and {args.badges.name}")
         return 0
 

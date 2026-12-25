@@ -13653,6 +13653,27 @@ class ScorecardWorkflowTest(unittest.TestCase):
                 self.assertIn(said, found[0])
 
 
+class ReadmeStatusBadgesTest(unittest.TestCase):
+    """The badges nobody writes a number in: each names a workflow that is there, and its own page."""
+
+    def test_each_is_of_a_workflow_that_is_there(self):
+        text = (REPO / "README.md").read_text(encoding="utf-8")
+        ours = re.findall(r"\]\((\S+/([\w.-]+\.yml)\S*)\)\]\((\S+)\)", text)
+        ours = [(image, file, page) for image, file, page in ours if "omardev29/rmp/" in image]
+        self.assertEqual([file for _, file, _ in ours], ["ci.yml", "deep.yml", "codeql.yml"])
+        for image, file, page in ours:
+            with self.subTest(file=file):
+                self.assertTrue((REPO / ".github" / "workflows" / file).is_file())
+                self.assertIn("branch=main", image)
+                self.assertEqual(page, "https://github.com/omardev29/rmp/actions/workflows/"
+                                       f"{file}?query=branch%3Amain")
+
+    def test_the_licence_is_the_one_there_is(self):
+        self.assertIn("[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)",
+                      (REPO / "README.md").read_text(encoding="utf-8"))
+        self.assertTrue((REPO / "LICENSE").read_text().startswith("MIT License"))
+
+
 class CodeqlWorkflowTest(unittest.TestCase):
     """CodeQL reads our code, whole, on every pull request, and nothing that is vendored."""
 

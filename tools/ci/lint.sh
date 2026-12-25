@@ -593,10 +593,10 @@ lint_proofs() {
   unit 'prove*_test.py'
 }
 
-# The README says how much of the framework the tests have shown to decide and how much is proved,
-# and nobody writes those numbers: tools/badges.py does, from tools/badges.txt (the coverage job
-# measures it) and from the proofs. A README that says other ones, one edited by hand, one without
-# its place for them, and a measure that is not one, each seen red.
+# The README says how much of the framework there is, is tested and is proved, and nobody writes those
+# numbers: tools/badges.py does, from what the coverage job measures, what it counts, the proofs and
+# the size budget. A README that says other ones, one edited by hand, one without its place for them,
+# and a number that is not one or says more than there is, each seen red.
 lint_badges() {
   ci_stage "The README's badges say what was measured"
   python3 tools/badges.py check

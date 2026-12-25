@@ -673,10 +673,13 @@ class BadgesTest(ReportTestCase):
         self.tree.hold_badges = True
         self.functions = len(report.functions_of(self.tree.lcov().read_text(), self.tree.root,
                                                  "llvm-cxxfilt"))
+        self.lines = 66  # 2 of 3 lines, too
         self.says(66)
 
-    def says(self, mcdc: int, functions: int | None = None):
-        self.tree.badges.write_text(report.badges.written(mcdc, functions or self.functions))
+    def says(self, mcdc: int, functions: int | None = None, lines: int | None = None):
+        self.tree.badges.write_text(report.badges.written(
+            {"lines": lines or self.lines, "mcdc": mcdc, "functions": functions or self.functions,
+             "code": 12}))
 
     def test_what_was_measured_passes_and_is_said(self):
         code, out = self.tree.run()
@@ -687,6 +690,15 @@ class BadgesTest(ReportTestCase):
         self.says(67)
         self.fails("tools/badges.txt says 67 % of the conditions, and it is 66.67%: the README "
                    "would say more than there is")
+
+    def test_the_lines_are_held_as_the_conditions_are(self):
+        self.says(66, lines=67)
+        self.fails("tools/badges.txt says 67 % of the lines, and it is 66.67%: the README would say "
+                   "more than there is")
+        self.says(66, lines=65)
+        self.assertEqual(self.tree.run()[0], 0)
+        self.says(66, lines=64)
+        self.fails("tools/badges.txt says 64 % of the lines, and it is 66.67%")
 
     def test_two_points_less_is_stale_and_one_is_not(self):
         self.says(65)
@@ -716,7 +728,7 @@ class BadgesTest(ReportTestCase):
         code, out = self.tree.run(image=False)
         self.assertEqual(code, 0, out)
         self.assertIn("note: tools/badges.txt says 99 %", out)
-        self.tree.badges.write_text("mcdc 66\n")
+        self.tree.badges.write_text("lines 66\nmcdc 66\n")
         self.fails("tools/badges.txt has no `functions`", image=False)
         self.tree.badges.unlink()
         self.fails("does not exist: --update in the image writes it", image=False)
@@ -725,8 +737,9 @@ class BadgesTest(ReportTestCase):
         self.says(99, 7000)
         code, out = self.tree.run("--update")
         self.assertEqual(code, 0, out)
-        self.assertEqual(report.badges.read_measured(self.tree.badges.read_text()),
-                         ({"mcdc": 66, "functions": self.functions}, []))
+        self.assertEqual(report.badges.read_numbers(self.tree.badges.read_text()),
+                         ({"lines": self.lines, "mcdc": 66, "functions": self.functions,
+                           "code": 12}, []))  # what this run knows nothing of stays
         self.assertEqual(self.tree.run()[0], 0)
 
     def test_a_function_is_a_name_once_a_file_and_a_lambda_is_none(self):
