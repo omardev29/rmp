@@ -1,8 +1,8 @@
 // ---------------------------------------------------------------------------
 // The pictures raylib opens for a game, fuzzed: LoadImageFromMemory(), which is what
 // rmp::assets hands a file of resources/ and an rres pack a chunk of its own, over
-// stb_image, qoi.h and raylib's DDS reader. The formats are the ones the .toml leaves
-// on by default ([raylib.formats] in rmp.toml).
+// stb_image, qoi.h and raylib's DDS reader. Every format a game
+// may ask for in [raylib.formats].
 //
 // An input is a byte that picks the format, as the file's name does, and then the file.
 //
@@ -49,6 +49,17 @@ std::uint32_t at(std::span<const std::uint8_t> file, std::size_t offset, int byt
 
 // How many pixels the header says, whatever the format was asked for: stb_image reads
 // what is there and not what the name says.
+std::uint64_t number_after(std::string_view text, std::string_view mark) {
+    const std::size_t found = text.find(mark);
+    std::uint64_t out = 0;
+    if (found == std::string_view::npos) return out;
+    for (const char c : text.substr(found + mark.size())) {
+        if (c < '0' || c > '9' || out > MAX_PIXELS) break;
+        out = out * 10 + static_cast<std::uint64_t>(c - '0');
+    }
+    return out;
+}
+
 bool says_too_many(std::span<const std::uint8_t> file) {
     const auto many = [](std::uint64_t width, std::uint64_t height) {
         return width * height > MAX_PIXELS;
@@ -65,7 +76,42 @@ bool says_too_many(std::span<const std::uint8_t> file) {
         const auto side = [](std::uint32_t n) { return n > 1U << 31U ? 0U - n : n; };
         return many(side(at(file, 18, 4, false)), side(at(file, 22, 4, false)));
     }
-    return many(at(file, 16, 4, true), at(file, 20, 4, true)); // PNG
+    if (starts("8BPS")) return many(at(file, 14, 4, true), at(file, 18, 4, true));
+    if (starts("\x53\x80\xF6\x34")) { // PIC
+        return many(at(file, 92, 2, true), at(file, 94, 2, true));
+    }
+    if (starts("#?")) {
+        std::string text(file.begin(), file.end());
+        return many(number_after(text, "-Y "), number_after(text, "+X "));
+    }
+    if (starts("P5") || starts("P6")) {
+        // Three numbers with anything a comment may hold between them: the two largest.
+        std::array<std::uint64_t, 2> most{};
+        std::uint64_t now = 0;
+        for (const std::uint8_t c :
+             file.subspan(2, std::min<std::size_t>(file.size() - 2, 4096))) {
+            now =
+                c >= '0' && c <= '9' ? std::min(now * 10 + (c - '0'), MAX_PIXELS + 1) : 0;
+            if (now > most[0]) {
+                most = { now, most[0] };
+            } else {
+                most[1] = std::max(most[1], now);
+            }
+        }
+        return many(most[0], most[1]);
+    }
+    if (starts("\xFF\xD8")) { // JPG: the size is in whichever SOF comes
+        for (std::size_t i = 2; i + 8 < file.size(); ++i) {
+            if (file[i] == 0xFF && file[i + 1] >= 0xC0 && file[i + 1] <= 0xC2 &&
+                many(at(file, i + 5, 2, true), at(file, i + 7, 2, true))) {
+                return true;
+            }
+        }
+        return false;
+    }
+    // PNG, and TGA, which has no name of its own in it.
+    return many(at(file, 16, 4, true), at(file, 20, 4, true)) ||
+        many(at(file, 12, 2, false), at(file, 14, 2, false));
 }
 
 // Every byte raylib would hand to the GPU, read: a picture shorter than it says is a
@@ -111,8 +157,11 @@ extern "C" int LLVMFuzzerInitialize(int * /*argc*/, char *** /*argv*/) {
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size) {
     const std::span<const std::uint8_t> input = rmp::test::fuzz::input({ data, size });
     if (input.empty()) return 0;
-    constexpr std::array<std::string_view, 5> FORMATS = { ".png", ".gif", ".bmp", ".qoi",
-                                                          ".dds" };
+    // The first five in the order the committed inputs were made for.
+    constexpr std::array<std::string_view, 11> FORMATS = {
+        ".png", ".gif", ".bmp", ".qoi", ".dds", ".jpg",
+        ".tga", ".psd", ".hdr", ".pic", ".ppm",
+    };
     // A buffer of its own, aligned as the loaders' are, with nothing after its end.
     const std::vector<std::uint8_t> file(input.begin() + 1, input.end());
     if (says_too_many(file)) return 0;

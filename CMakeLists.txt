@@ -362,6 +362,13 @@ add_subdirectory(thirdparty/raylib)
 # reading its value. Supplying the complete set with EXTERNAL_CONFIG_FLAGS is
 # the only way to get what the config actually asked for.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/generated/raylib_flags.cmake")
+# The framework's own tests open a file of every format a game may ask for
+# (tests/decoders_test.cpp, tests/fuzz/), whichever the .toml lists. In their
+# tree alone: no game has tests/deep.cmake, and a game's Debug build reads what
+# its release will.
+if(BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/deep.cmake")
+  list(TRANSFORM RAYLIB_CONFIG_DEFS REPLACE "^(SUPPORT_FILEFORMAT_.+)=0$" "\\1=1")
+endif()
 target_compile_definitions(raylib PRIVATE ${RAYLIB_CONFIG_DEFS})
 if (NOT PRODUCTION_BUILD)
   add_subdirectory(thirdparty/raymob)

@@ -1,7 +1,8 @@
 // ---------------------------------------------------------------------------
 // The sounds and the music a game opens, fuzzed: LoadWaveFromMemory() and
 // LoadSoundFromWave(), which are an effect of rmp::audio, and LoadMusicStreamFromMemory()
-// and what plays it, which are its music -- over dr_wav, stb_vorbis, dr_mp3 and qoa.h.
+// and what plays it, which are its music -- over dr_wav, stb_vorbis, dr_mp3, qoa.h and
+// dr_flac.
 //
 // An input is a byte -- the format, and whether it is an effect or the music -- and then
 // the file.
@@ -107,7 +108,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     if (input.empty()) return 0;
     constexpr std::array<std::string_view, 4> FORMATS = { ".wav", ".ogg", ".mp3",
                                                           ".qoa" };
-    const std::string format(FORMATS.at(input[0] % FORMATS.size()));
+    const std::string format(
+        (input[0] & 16U) != 0 ? ".flac" : FORMATS.at(input[0] % FORMATS.size()));
     // A buffer of its own, aligned as the loaders' are, with nothing after its end.
     const std::vector<std::uint8_t> file(input.begin() + 1, input.end());
     if ((input[0] & 4U) == 0) {
