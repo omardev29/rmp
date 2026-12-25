@@ -128,9 +128,13 @@ def toml_comments(text: str):
             i += 1
 
 
+def times_in(text: str) -> Counter[str]:
+    """The comments of a .toml, each as it is written there, and how many times it is."""
+    return Counter(text[a:b].rstrip() for a, b in toml_comments(text))
+
+
 def said_in(text: str) -> frozenset[str]:
-    """The comments of a .toml, each as it is written there."""
-    return frozenset(text[a:b].rstrip() for a, b in toml_comments(text))
+    return frozenset(times_in(text))
 
 
 def comments_of(text: str, kind: str) -> list[tuple[int, int]]:
@@ -222,10 +226,13 @@ def leaving(text: str, read: Read, kind: str, save: bool,
         stay = [save and bool(READ.search(one)) for one in said]
         if framework is not None:
             stay = [s or one.rstrip() not in framework for s, one in zip(stay, said)]
-            for k, one in enumerate(said):
-                if one.rstrip() == "#":
-                    # The empty line of a paragraph stays when what is around it does.
-                    stay[k] = 0 < k < len(said) - 1 and stay[k - 1] and stay[k + 1]
+            # The empty lines of a paragraph stay when what is around them does, whoever has
+            # a `#` alone in its own.
+            words = [k for k, one in enumerate(said) if one.rstrip() != "#"]
+            for k in set(range(len(said))) - set(words):
+                before = [stay[w] for w in words if w < k]
+                after = [stay[w] for w in words if w > k]
+                stay[k] = bool(before and after) and before[-1] and after[0]
         # Two on one line stay or go together: half a line is nobody's.
         held = {n for i, s in zip(group, stay) if s for n in (read.at[i][0], read.at[i][2])}
         goes |= {i for i, s in zip(group, stay)
@@ -398,9 +405,9 @@ def put_back(now: str, whole: str, kind: str) -> tuple[str, list[int]]:
     written for. Every comment comes back, the ones of code that is gone too: what to do
     with those is the reader's to say."""
     read = Read(whole, kind)
-    # In a .toml some stayed. The ones that are not there are the ones that went, whatever
-    # the framework says in its own by now.
-    went = said_in(whole) - said_in(now) if kind == "toml" else None
+    # In a .toml some stayed. The ones that are there fewer times are the ones that went,
+    # whatever the framework says in its own by now.
+    went = frozenset(times_in(whole) - times_in(now)) if kind == "toml" else None
     was = without(whole, kind, save=True, framework=went).lines
     lines = now.split("\n")
     ends = lines[-1] == ""

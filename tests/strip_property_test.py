@@ -42,7 +42,7 @@ SOURCE = st.tuples(CPP, st.sampled_from(["\n", ""])).map("".join)
 KEY = st.builds(lambda k, v: f"{k} = {v}", st.sampled_from("abcdefgh"),
                 st.sampled_from(["1", '"a # b"', "'c # d'", '["x", # one\n  "y"]', '"""\n# in\n"""',
                                  "'''\n# in too\n'''", '"\\"#"', "true"]))
-COMMENT = st.sampled_from(["# ours", "# mine", "#", "# also ours", "# ours, and more"])
+COMMENT = st.sampled_from(["# ours", "# mine", "#", "# also ours", "# ours, and more", "# CRITICAL: so"])
 
 
 @st.composite

@@ -437,6 +437,21 @@ class PutBackTest(unittest.TestCase):
         self.assertEqual(strip.put_back("a = 9 # mine\n", "a = 1 # ours\n", "toml"),
                          ("# ours\na = 9 # mine\n", [1]))
 
+    def test_nothing_is_said_of_a_toml_nobody_touched(self):
+        """What went is worked out from what is there: a comment that stayed in one place and
+        went from another, and the empty lines of a paragraph, were taken for a change."""
+        ours = frozenset(["#", "# Ours.", "# CRITICAL: this."])
+        for whole, saved in (
+                ("# Mine.\n#\n# Mine.\n#\n#\n", "# Mine.\n#\n# Mine.\n"),
+                ("# Mine.\n#\n#\n# Mine.\n\n#\nb = 2\n", "# Mine.\n#\n#\n# Mine.\n\nb = 2\n"),
+                ("# Mine.\n#\n#\n# Ours.\nb = 2\n", "# Mine.\nb = 2\n"),
+                ("# CRITICAL: this.\n# Ours.\na = 1\n\n# Ours.\nb = 2\n",
+                 "# CRITICAL: this.\n# Ours.\na = 1\n\nb = 2\n")):
+            for theirs in (ours, ours - {"#"}):
+                with self.subTest(whole=whole, theirs=theirs):
+                    self.assertEqual(left(whole, "toml", True, theirs), saved)
+                    self.assertEqual(strip.put_back(saved, whole, "toml"), (whole, []))
+
     def test_where_a_line_is_after_a_formatter(self):
         before, after = "a\nb\nc\nd\n", "a\nnew\nb\nnew\n  c\nd\n"
         self.assertEqual(strip.same_lines(before, [1, 2, 3, 4], after), [1, 3, 5, 6])

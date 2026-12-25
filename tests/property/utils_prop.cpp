@@ -16,11 +16,13 @@
 #include <rapidcheck.h>
 
 #include <array>
+#include <cmath>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -75,6 +77,13 @@ template <class T> void same_as_the_standard(std::string_view letters, const T &
     // for 0.842, where printf and libstdc++ write 0.842000.
     if (spec.find('#') != std::string::npos && spec.find_last_of("gG") == spec.size() - 1)
         return;
+#elif defined(__GLIBCXX__)
+    // And gcc 13's puts the point of {:#.0f} before the last digit of a number of more than
+    // 126, where printf, and ours, have it at the end (tests/utils_test.cpp).
+    if constexpr (std::is_same_v<T, double>)
+        if (std::fabs(value) > 1e120 && spec.find('#') != std::string::npos &&
+            (spec.ends_with(".0f") || spec.ends_with(".0F")))
+            return;
 #endif
     const std::string text = "a{:" + spec + "}b{}";
     if (!wrong<T, T>(text).empty()) return; // where we take less: the unit tests say what
