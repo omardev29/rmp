@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -38,6 +39,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -94,7 +96,9 @@ void wait_for(const double seconds) {
         clock_host.wait(seconds);
         return;
     }
-    WaitTime(seconds);
+    // Not raylib's WaitTime(), which counts the time away when [window] wait says
+    // so: this is a window nobody sees, and it costs nothing.
+    std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
 }
 
 // How long the frame took: what raylib timed, or the step a test fixed.
@@ -402,8 +406,7 @@ void frame_skipped(const double seconds) {
     record.last = 0;
     // Under a fixed step (the e2e driver, a test) nothing waits: the frames
     // are as long as the step says, however long the machine took.
-    // And only with a window: without one raylib's clock stands at 0, and
-    // WaitTime() would wait for ever.
+    // And only with a window: a program without one has no frames to pace.
     if (timing.fixed <= 0 && seconds > 0 && read_clock().window) wait_for(seconds);
 }
 

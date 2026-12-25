@@ -503,8 +503,8 @@ DEFAULTS: dict = {
     # had. The framework's own .toml -- and every game `rmp new` makes from
     # it -- says "letterbox".
     "window": {"title": "Raylib is Multiplatform!", "width": 800, "height": 450,
-               "orientation": "landscape", "vsync": True, "fps": 0, "stretch": "none",
-               "pause_unfocused": False},
+               "orientation": "landscape", "vsync": True, "fps": 0, "wait": "mixed",
+               "stretch": "none", "pause_unfocused": False},
     "app": {"max_delta": 0.05},
     "targets": {"enabled": ["all"], "disabled": []},
     "android": {
@@ -530,11 +530,16 @@ DEFAULTS: dict = {
     "icon": {"source": "branding/icon.png", "adaptive_background": "#3DDC84"},
     # batch: rlgl's default render batch. quads = 0 is raylib's own size
     # (8192 under desktop OpenGL, 2048 under OpenGL ES); see the .toml.
-    "raylib": {"disabled_modules": [],
-               "batch": {"quads": 0, "buffers": 1, "draw_calls": 256}},
+    # formats: what a game is made with most of the time. The models cost nothing
+    # until the game loads one, so all of raylib's are there.
+    "raylib": {"disabled_modules": [], "screenshot_key": True, "gestures": True,
+               "formats": {"images": ["png"], "audio": ["wav", "ogg"], "fonts": ["ttf"],
+                           "models": ["obj", "mtl", "iqm", "gltf", "vox", "m3d"]},
+               "batch": {"quads": 0, "buffers": 1, "draw_calls": 256},
+               "shaders": {"textures": 4, "locations": 32}},
 "web": {"memory": 64, "grow": False, "backend": "glfw", "threads": False},
     "input": {"deadzone": 0.2},
-    "audio": {"master": 1.0, "music": 0.8, "sfx": 1.0},
+    "audio": {"master": 1.0, "music": 0.8, "sfx": 1.0, "latency_ms": 0},
     "save": {"portable": False, "encrypt": False, "version": 1},
     "windows": {"backend": "glfw"},
     # Exactly the targets whose packed binary CI starts -- see the .toml.
@@ -689,6 +694,33 @@ PROTECTED_MODULES = {
                  "compiled in, so there is nothing left to link against",
 }
 OPTIONAL_MODULES = {"rmodels", "raudio"}
+
+# [window] wait: raylib's two switches for it, SUPPORT_PARTIALBUSY_WAIT_LOOP and
+# SUPPORT_BUSY_WAIT_LOOP.
+WAITS = {"mixed": (1, 0), "sleep": (0, 0), "busy": (0, 1)}
+
+# [raylib.formats]: every kind of file raylib can read, and the endings it knows
+# it by. The name is the key of raylib's own switch: SUPPORT_FILEFORMAT_<NAME>.
+RAYLIB_FORMATS: dict[str, dict[str, tuple[str, ...]]] = {
+    "images": {"png": (".png",), "jpg": (".jpg", ".jpeg"), "bmp": (".bmp",), "gif": (".gif",),
+               "qoi": (".qoi",), "tga": (".tga",), "psd": (".psd",), "hdr": (".hdr",),
+               "pic": (".pic",), "pnm": (".ppm", ".pgm"), "dds": (".dds",)},
+    "audio": {"wav": (".wav",), "ogg": (".ogg",), "mp3": (".mp3",), "qoa": (".qoa",),
+              "flac": (".flac",), "xm": (".xm",), "mod": (".mod",)},
+    "fonts": {"ttf": (".ttf", ".otf"), "fnt": (".fnt",), "bdf": (".bdf",)},
+    "models": {"obj": (".obj",), "mtl": (".mtl",), "iqm": (".iqm",), "gltf": (".gltf", ".glb"),
+               "vox": (".vox",), "m3d": (".m3d",)},
+}
+# A switch of raylib's that is no key of the .toml, and why. tests/configure_test.py
+# finds one that is in neither, which a new raylib may bring.
+_BELIEVES = ("raylib's reader copies as many bytes as the file says it has, and asks for none of "
+             "them: a file cut short is read past its end")
+RAYLIB_FORMATS_LEFT_OUT = {
+    "PEP": "a format for pixel art that next to nothing writes",
+    "KTX": _BELIEVES, "PKM": _BELIEVES, "PVR": _BELIEVES, "ASTC": _BELIEVES,
+}
+# The module that reads each kind: with it disabled there is nothing to read them.
+FORMATS_MODULE = {"audio": "raudio", "models": "rmodels"}
 
 
 def list_of_strings(value, where: str, extra: str = "") -> None:
@@ -906,6 +938,8 @@ def validate(cfg: dict, strict_release: bool) -> None:
     validate_ios_settings(cfg)
     validate_android_sdk(cfg)
     validate_raylib(cfg)
+    validate_raylib_formats(cfg)
+    validate_raylib_shaders(cfg)
     validate_dev_toolchain(cfg)
     validate_sanitize(cfg)
     validate_icon(cfg)
@@ -933,6 +967,9 @@ def validate_lists(cfg: dict) -> None:
         list_of_strings(cfg["upx"][key], f"[upx] {key}")
     list_of_strings(cfg["raylib"]["disabled_modules"], "[raylib] disabled_modules",
                     "Optional modules are: " + ", ".join(sorted(OPTIONAL_MODULES)) + ".")
+    for kind, known in RAYLIB_FORMATS.items():
+        list_of_strings(cfg["raylib"]["formats"][kind], f"[raylib.formats] {kind}",
+                        f"raylib reads: {', '.join(known)}.")
 
 
 def validate_upx(cfg: dict) -> None:
@@ -1146,6 +1183,9 @@ def validate_window(cfg: dict) -> None:
         raise ConfigError(
             f"[window] fps = {fps!r} has to be between 0 and 1000. Above 1000 a frame is\n"
             "  shorter than the millisecond the timer can wait; 0 is no cap.")
+    one_of(cfg["window"]["wait"], set(WAITS), "[window] wait",
+           "It is how the time between two frames is spent when fps caps them: asleep but for\n"
+           "the end (mixed), asleep (sleep) or counting (busy).")
 
 
 def validate_app(cfg: dict) -> None:
@@ -1373,8 +1413,12 @@ def validate_android_sdk(cfg: dict) -> None:
 
 
 def validate_raylib(cfg: dict) -> None:
-    """[raylib] disabled_modules: only the optional ones; [raylib.batch]: sizes
-    rlgl can hold."""
+    """[raylib] disabled_modules: only the optional ones; its two switches;
+    [raylib.batch]: sizes rlgl can hold."""
+    for key in ("screenshot_key", "gestures"):
+        if not isinstance(cfg["raylib"][key], bool):
+            raise ConfigError(
+                f"[raylib] {key} = {cfg['raylib'][key]!r} is a switch: true or false.")
     for mod in cfg["raylib"]["disabled_modules"]:
         if mod in PROTECTED_MODULES:
             raise ConfigError(
@@ -1401,6 +1445,68 @@ def validate_raylib(cfg: dict) -> None:
             f"{batch['quads'] or BATCH_QUADS_DEFAULT} is {total} quads, past the "
             f"{BATCH_QUADS_MOST} the batch may hold in all ({BATCH_BYTES_PER_QUAD} bytes "
             "a quad, in memory and on the GPU each). Fewer buffers, or a smaller batch.")
+
+
+def validate_raylib_formats(cfg: dict, resources: Path | None = None) -> None:
+    """[raylib.formats]: files raylib can read, png among them; and the game's own
+    files, against them."""
+    for kind, known in RAYLIB_FORMATS.items():
+        for name in cfg["raylib"]["formats"][kind]:
+            if name in known:
+                continue
+            other = next((k for k, names in RAYLIB_FORMATS.items() if name in names), None)
+            asked = next((n for n, ends in known.items() if f".{name.lstrip('.').lower()}" in ends),
+                         None)
+            raise ConfigError(
+                f"[raylib.formats] {kind}: {name!r} is not a format raylib reads there.\n" +
+                (f"Write it \"{asked}\"." if asked else
+                 f"It goes in `{other}`." if other else
+                 f"The ones it reads: {', '.join(known)}."))
+    if "png" not in cfg["raylib"]["formats"]["images"]:
+        raise ConfigError(
+            "[raylib.formats] images has no \"png\", which cannot be left out: a screenshot is "
+            "one, and so is the picture CI checks a boot with. Put it back.")
+    for kind, name, files in files_left_out(cfg, resources or REPO / "resources"):
+        many = f" and {len(files) - 1} more like it" if len(files) > 1 else ""
+        warn(f"resources/{files[0]}{many} will not load: [raylib.formats] {kind} has no "
+             f"\"{name}\". Add it to the list, or take the file out if the game loads it "
+             "some other way.")
+
+
+def files_left_out(cfg: dict, resources: Path) -> list[tuple[str, str, list[str]]]:
+    """The files of resources/ in a format this game was made without: the kind, the
+    format, and every one of them."""
+    out: dict[tuple[str, str], list[str]] = {}
+    of_ending = {end: (kind, name) for kind, names in RAYLIB_FORMATS.items()
+                 for name, ends in names.items() for end in ends}
+    for file in sorted(resources.rglob("*")) if resources.is_dir() else []:
+        kind, name = of_ending.get(file.suffix.lower(), ("", ""))
+        if (kind and name not in cfg["raylib"]["formats"][kind] and file.is_file()
+                and FORMATS_MODULE.get(kind) not in cfg["raylib"]["disabled_modules"]):
+            out.setdefault((kind, name), []).append(file.relative_to(resources).as_posix())
+    return [(kind, name, files) for (kind, name), files in out.items()]
+
+
+# [raylib.shaders]: what a shader may hold, each with its least and its most.
+# 15: OpenGL 3.3 promises a fragment shader 16 textures, and the batch has the
+# first. 32: raylib keeps its own 32 names there (SHADER_LOC_*), so less is a
+# write past the end of the array.
+SHADER_RANGES: dict[str, tuple[int, int, str]] = {
+    "textures": (1, 15, "how many textures a shader reads beside the one that is drawn"),
+    "locations": (32, 1024, "how many places raylib keeps for a shader's variables"),
+}
+# OpenGL ES 2.0, and WebGL 1 with it, promises 8, the drawn one among them.
+SHADER_TEXTURES_MOST_ES = 7
+
+
+def validate_raylib_shaders(cfg: dict) -> None:
+    """[raylib.shaders]: whole numbers, inside what raylib and OpenGL hold."""
+    for key, (low, high, what) in SHADER_RANGES.items():
+        value = cfg["raylib"]["shaders"][key]
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ConfigError(
+                f"[raylib.shaders] {key} = {value!r} has to be a whole number from {low} to "
+                f"{high}: {what}.")
 
 
 # [raylib.batch]: what rlgl's default render batch is made of, handed to raylib
@@ -1809,8 +1915,14 @@ def validate_input(cfg: dict) -> None:
             "fraction a stick can feel, like 0.1.")
 
 
+# [audio] latency_ms: raylib asks the device for a number of samples, and 48 a
+# millisecond is what nearly every device plays.
+LATENCY_MOST_MS = 200
+SAMPLES_PER_MS = 48
+
+
 def validate_audio(cfg: dict) -> None:
-    """[audio]: the three buses."""
+    """[audio]: the three buses, and how much sound the device is handed at a time."""
     # [audio] -- the three buses a settings screen offers. Each one is a
     # fraction, 0 to 1: MASTER scales everything, MUSIC and SFX scale their own
     # on top of it. A value above 1 is not "louder", it is clipping, and
@@ -1834,6 +1946,11 @@ def validate_audio(cfg: dict) -> None:
                 f"[audio] {key} = {value!r} is too close to 0 for a C float, which holds it as "
                 "0 -- silent -- and the compiler warns about it.\nUse 0 for silent.",
                 ("audio", key))
+    ms = cfg["audio"]["latency_ms"]
+    if isinstance(ms, bool) or not isinstance(ms, int) or not 0 <= ms <= LATENCY_MOST_MS:
+        raise ConfigError(
+            f"[audio] latency_ms = {ms!r} has to be a whole number of milliseconds from 0 to "
+            f"{LATENCY_MOST_MS}.\n0 is the platform's own: 10, and 33 on the web.")
 
 
 def validate_save(cfg: dict) -> None:
@@ -2023,6 +2140,28 @@ def game_cmake_says_something(root: Path | None = None) -> bool:
                for line in path.read_text(encoding="utf-8", errors="replace").splitlines())
 
 
+def warn_ios_raylib(cfg: dict) -> None:
+    """The keys about raylib that iOS cannot follow: its raylib is built already."""
+    raylib, plain = cfg["raylib"], DEFAULTS["raylib"]
+    said = [f"[raylib] {key}" for key in ("screenshot_key", "gestures") if raylib[key] != plain[key]]
+    said += ["[raylib.shaders]"] if raylib["shaders"] != plain["shaders"] else []
+    said += ["[window] wait"] if cfg["window"]["wait"] != DEFAULTS["window"]["wait"] else []
+    said += ["[audio] latency_ms"] if cfg["audio"]["latency_ms"] else []
+    if said:
+        warn(f"{', '.join(said)}: no effect on iOS, which links the prebuilt raylib.xcframework "
+             "from the pinned fork.")
+    if raylib["formats"] == plain["formats"]:
+        return
+    # As raylib ships them, which is how the fork builds them.
+    built = parse_raylib_config()
+    lacks = [name for kind, known in RAYLIB_FORMATS.items() for name in known
+             if name in raylib["formats"][kind] and not built[format_flag(name)]]
+    if lacks:
+        warn(f"[raylib.formats] {', '.join(lacks)}: not on iOS, whose raylib.xcframework is the "
+             "prebuilt one of the pinned fork, with raylib's own formats and no other. A file in "
+             "one of them does not load there.")
+
+
 def validate_targets(cfg: dict, strict_release: bool) -> None:
     """[targets]: what is built, and what a release of it must not carry."""
     appid = cfg["android"]["application_id"]
@@ -2041,6 +2180,14 @@ def validate_targets(cfg: dict, strict_release: bool) -> None:
             f"OpenGL ES's indices are 16 bits, so a batch holds {BATCH_QUADS_MOST_ES} quads "
             f"(65 536 vertices) at most.\nUse {BATCH_QUADS_MOST_ES} or fewer, or leave "
             "those targets out ([targets] disabled).")
+    textures = cfg["raylib"]["shaders"]["textures"]
+    if textures > SHADER_TEXTURES_MOST_ES and es:
+        warn(f"[raylib.shaders] textures = {textures}, and {', '.join(es)} "
+             f"{'draws' if len(es) == 1 else 'draw'} with OpenGL ES, which promises a shader "
+             f"{SHADER_TEXTURES_MOST_ES} beside the drawn one: on a player's device with no more "
+             "than that, the rest are not read.")
+    if "ios" in targets:
+        warn_ios_raylib(cfg)
     if batch != DEFAULTS["raylib"]["batch"] and "ios" in targets:
         warn("[raylib.batch] has no effect on iOS: it links the prebuilt raylib.xcframework "
              "from the pinned fork, whose batch is raylib's own.")
@@ -2215,11 +2362,31 @@ def parse_raylib_config() -> dict[str, int]:
     return flags
 
 
+def format_flag(name: str) -> str:
+    """raylib's own switch for a format of [raylib.formats]."""
+    return f"SUPPORT_FILEFORMAT_{name.upper()}"
+
+
 def raylib_defs(cfg: dict) -> tuple[list[str], list[str]]:
     """(compile definitions, extra source files needed to keep the link valid)."""
     flags = parse_raylib_config()
-    for mod in cfg["raylib"]["disabled_modules"]:
-        flags[MODULE_FLAG[mod]] = 0
+    mixed, busy = WAITS[cfg["window"]["wait"]]
+    asked = {
+        **{MODULE_FLAG[mod]: 0 for mod in cfg["raylib"]["disabled_modules"]},
+        **{format_flag(name): int(name in cfg["raylib"]["formats"][kind])
+           for kind, known in RAYLIB_FORMATS.items() for name in known},
+        "SUPPORT_SCREEN_CAPTURE": int(cfg["raylib"]["screenshot_key"]),
+        "SUPPORT_GESTURES_SYSTEM": int(cfg["raylib"]["gestures"]),
+        "SUPPORT_MOUSE_GESTURES": int(cfg["raylib"]["gestures"]),
+        "SUPPORT_PARTIALBUSY_WAIT_LOOP": mixed,
+        "SUPPORT_BUSY_WAIT_LOOP": busy,
+    }
+    # A switch raylib no longer has would be set, and change nothing.
+    gone = sorted(set(asked) - set(flags))
+    if gone:
+        raise ConfigError(f"{', '.join(gone)} not found in raylib's config.h — "
+                          "raylib's layout changed; tools/configure.py needs updating.")
+    flags.update(asked)
 
     defs = ["EXTERNAL_CONFIG_FLAGS"] + [f"{k}={v}" for k, v in sorted(flags.items())]
     # [raylib.batch]: only what differs from raylib's own, so rlgl.h picks its
@@ -2231,6 +2398,14 @@ def raylib_defs(cfg: dict) -> tuple[list[str], list[str]]:
         defs.append(f"RL_DEFAULT_BATCH_BUFFERS={batch['buffers']}")
     if batch["draw_calls"] != DEFAULTS["raylib"]["batch"]["draw_calls"]:
         defs.append(f"RL_DEFAULT_BATCH_DRAWCALLS={batch['draw_calls']}")
+    shaders = cfg["raylib"]["shaders"]
+    if shaders["textures"] != DEFAULTS["raylib"]["shaders"]["textures"]:
+        defs.append(f"RL_DEFAULT_BATCH_MAX_TEXTURE_UNITS={shaders['textures']}")
+    if shaders["locations"] != DEFAULTS["raylib"]["shaders"]["locations"]:
+        defs.append(f"RL_MAX_SHADER_LOCATIONS={shaders['locations']}")
+    if cfg["audio"]["latency_ms"]:
+        defs.append("AUDIO_DEVICE_PERIOD_SIZE_IN_FRAMES="
+                    f"{cfg['audio']['latency_ms'] * SAMPLES_PER_MS}")
 
     # Disabling raudio leaves the framework referencing symbols that no longer
     # exist: rmp::audio is linked into every game (the app feeds its music
@@ -2700,6 +2875,10 @@ def _c_int(value) -> str:
     return str(value)
 
 
+def _c_names(value: list[str]) -> str:
+    return _c_string(", ".join(value) or "none")
+
+
 def _c_stretch(value: str) -> str:
     return str(STRETCH_MODES.index(value))
 
@@ -2759,6 +2938,10 @@ APP_DEFINES = [
     ("RMP_AUDIO_MASTER", "audio.master", _c_float),
     ("RMP_AUDIO_MUSIC", "audio.music", _c_float),
     ("RMP_AUDIO_SFX", "audio.sfx", _c_float),
+    "[raylib.formats]: what a loader says it reads, when a file would not load.",
+    ("RMP_FORMATS_IMAGES", "raylib.formats.images", _c_names),
+    ("RMP_FORMATS_AUDIO", "raylib.formats.audio", _c_names),
+    ("RMP_FORMATS_FONTS", "raylib.formats.fonts", _c_names),
     "[save]. PORTABLE 1 keeps the saves in saves/ next to the executable\n"
     "   (Windows, Linux and FreeBSD; elsewhere there is no such place and it is\n"
     "   ignored -- on NetBSD and OpenBSD, which cannot say where the executable\n"
@@ -2781,8 +2964,10 @@ APP_DEFINES = [
 
 
 def setting(cfg: dict, key: str):
-    section, name = key.split(".", 1)
-    return cfg[section][name]
+    value = cfg
+    for part in key.split("."):
+        value = value[part]
+    return value
 
 
 def app_defines(cfg: dict) -> list[dict]:
@@ -3934,6 +4119,7 @@ def _print_matrix(cfg: dict, family: str, targets: list[str]) -> None:
 ALLOWED = {
     "window.orientation": ORIENTATIONS,
     "window.stretch": set(STRETCH_MODES),
+    "window.wait": set(WAITS),
     "android.gl_version": GL_VERSIONS,
     "android.category": APP_CATEGORIES,
     "windows.backend": WINDOWS_BACKENDS,
@@ -3950,6 +4136,10 @@ ALLOWED_ITEMS = {
     "upx.enabled": lambda: sorted(set(UPX_GROUPS) | set(UPX_TARGETS)),
     "upx.disabled": lambda: sorted(set(UPX_GROUPS) | set(UPX_TARGETS)),
     "raylib.disabled_modules": lambda: sorted(OPTIONAL_MODULES),
+    "raylib.formats.images": lambda: list(RAYLIB_FORMATS["images"]),
+    "raylib.formats.audio": lambda: list(RAYLIB_FORMATS["audio"]),
+    "raylib.formats.fonts": lambda: list(RAYLIB_FORMATS["fonts"]),
+    "raylib.formats.models": lambda: list(RAYLIB_FORMATS["models"]),
     "dev.sanitize": lambda: sorted(SANITIZERS),
     "linux.protocol": lambda: list(LINUX_PROTOCOLS),
     "deploy.destinations": lambda: list(DEPLOY_DESTINATIONS),

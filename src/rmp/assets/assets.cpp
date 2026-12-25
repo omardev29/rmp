@@ -165,11 +165,15 @@ bool fallback_path(const char *name, std::string &out) {
 
 // A file that was there and gave nothing usable: as failed as a missing one.
 // Said once per name: a failed load is not cached, so a game that asks for it
-// every frame would otherwise say it every frame.
-void decode_failed(const char *name) {
+// every frame would otherwise say it every frame. `formats` is the list of the
+// .toml it had to be in, by its name and with what it says: a .gif is a whole
+// file that nothing in a game made without "gif" can read.
+void decode_failed(const char *name, const char *formats) {
     ++detail::loads.failed;
-    RMP_REPORT_ONCE_KEYED(name, "ASSETS: '%s' is in %s but could not be decoded", name,
-                          detail::resources_root());
+    RMP_REPORT_ONCE_KEYED(name,
+                          "ASSETS: '%s' is in %s but could not be decoded "
+                          "([raylib.formats] %s)",
+                          name, detail::resources_root(), formats);
 }
 
 // A name with a NUL character in it names no file. Everything that opens one
@@ -249,7 +253,7 @@ namespace {
     std::string path;
     if (!fallback_path(name, path)) return ::Image{};
     ::Image img = ::LoadImage(path.c_str());
-    if (img.data == nullptr) decode_failed(name);
+    if (img.data == nullptr) decode_failed(name, "images: " RMP_FORMATS_IMAGES);
     return img;
 }
 
@@ -298,7 +302,7 @@ Texture2D load_texture_raw(const char *name) {
     if (sound.stream.buffer == nullptr || sound.frameCount == 0) {
         UnloadSound(
             sound); // a no-op on an empty one, and not empty when it has no frames
-        decode_failed(name);
+        decode_failed(name, "audio: " RMP_FORMATS_AUDIO);
         return ::Sound{};
     }
     return sound;
@@ -341,7 +345,7 @@ Texture2D load_texture_raw(const char *name) {
     ::Font font = ::LoadFontEx(path.c_str(), font_size, codepoints.data(), count);
     if (!font_decoded(font)) {
         UnloadFont(font);
-        decode_failed(name);
+        decode_failed(name, "fonts: " RMP_FORMATS_FONTS);
         return ::Font{};
     }
     return font;

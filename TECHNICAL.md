@@ -619,13 +619,13 @@ Everything directly in the folder is packed — the packer does not filter by ty
 
 | You put in `resources/` | Load it with | Notes |
 |---|---|---|
-| `.png .jpg .bmp .tga .gif .qoi .dds .ktx .hdr` | `rmp::assets::load_texture` / `LoadImage`, or plain `LoadTexture` | the extension in props tells raylib which decoder to use |
-| `.wav .ogg .mp3 .qoa` | `rmp::audio::play("name")`, or `rmp::assets::load_sound` | short sounds; fully decoded into RAM |
+| `.png`, and any other picture `[raylib.formats] images` names | `rmp::assets::load_texture` / `LoadImage`, or plain `LoadTexture` | the extension in props tells raylib which decoder to use |
+| `.wav .ogg`, and `.mp3 .qoa` once `[raylib.formats] audio` names them | `rmp::audio::play("name")`, or `rmp::assets::load_sound` | short sounds; fully decoded into RAM |
 | `.ttf .otf` | `rmp::assets::load_font(name, size)` | size is baked at load time, as always in raylib |
 | `.obj .mtl .gltf .glb .bin .iqm .vox .m3d` | plain `LoadModel(RMP_RESOURCES_PATH "…")` | works through the loader hook, siblings included — keep them all directly in `resources/` |
 | `.vs .fs .glsl` | plain `LoadShader(RMP_RESOURCES_PATH "…")` | also hooked; `LoadShaderFromMemory` if you prefer |
 | `.json .txt .csv` and anything else | `rmp::assets::load_data` | you get the bytes |
-| **music** (`.ogg .mp3 .wav .qoa`, and `.xm .mod` by full name) | `rmp::audio::music("name")` | streamed, from the pack too; plain `LoadMusicStream` is the exception, see below |
+| **music** (the same, and `.flac .xm .mod`, once named there too, by full name) | `rmp::audio::music("name")` | streamed, from the pack too; plain `LoadMusicStream` is the exception, see below |
 
 ### The two things that stay outside the pack
 

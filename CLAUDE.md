@@ -612,6 +612,19 @@ one back.
   An error clangd shows "in included file" from a
   framework header is the toolchain -- a clangd older than the compiler and
   its STL, or a gcc it may not ask -- and TECHNICAL.md says which clangd.
+- **A game is made with the files it uses, and raylib's `config.h` is the `.toml`'s.**
+  `[raylib.formats]` lists the pictures, sounds, fonts and models a game can read, and each
+  one it does not list is a decoder that is not in its binary: png, wav, ogg and ttf when it
+  says nothing. `configure.py` names a file of `resources/` that the lists leave out, and so
+  does the loader that is asked for one. png cannot go: a screenshot is one.
+  - A format raylib reads badly is no key, with its reason (`RAYLIB_FORMATS_LEFT_OUT`), and
+    `RaylibOptionsTest` fails on a switch of `config.h` that is neither. One that is a key is
+    fuzzed (`tests/fuzz/`) but for xm and mod, whose decoders nothing here has searched.
+  - The framework's own tests are built with every format; what ships is held to the `.toml`
+    by `tools/toml_check.py`.
+  - `[raylib] screenshot_key` and `gestures`, `[raylib.shaders]`, `[window] wait` and
+    `[audio] latency_ms` are the rest of what `config.h` decides that costs size, time or
+    battery. A window out of sight sleeps whatever `wait` says.
 - **A map draws what the camera shows, and nothing is baked.**
   `Scene` hands `Tilemap::draw(area)` its camera's view: LDtk's
   tiles through 16x16-cell chunks, a Tiled layer through its range of cells;
