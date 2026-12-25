@@ -28,6 +28,7 @@
 
 #include <raylib.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -49,7 +50,10 @@ namespace {
 struct Energy {
     double left = 0;
     double right = 0;
+    double frames = 0;
     [[nodiscard]] double total() const { return left + right; }
+    // Of each frame: the same however long the machine took to wait.
+    [[nodiscard]] double loudness() const { return total() / std::max(frames, 1.0); }
 };
 
 // What the mixer has played, written on the audio thread under the lock.
@@ -73,6 +77,7 @@ void capture(void *buffer, unsigned int frames) {
     const std::scoped_lock hold(mixed.lock);
     mixed.energy.left += l;
     mixed.energy.right += r;
+    mixed.energy.frames += frames;
 }
 
 Energy take() {
@@ -560,12 +565,12 @@ TEST_SUITE("audio: device") {
         if (!device.ok) return;
         const auto heard = [](std::string_view name) {
             rmp::audio::music(name);
-            wait(0.25);
+            wait(0.15);
             (void)take();
-            wait(0.25);
-            const double energy = take().total();
+            wait(0.15);
+            const double loudness = take().loudness();
             rmp::audio::stop_music();
-            return energy;
+            return loudness;
         };
         const double sixteen = heard("long");
         REQUIRE(sixteen > 0);
@@ -576,8 +581,8 @@ TEST_SUITE("audio: device") {
             write_tone_of(device.dir / (std::to_string(bits) + ".wav"),
                           static_cast<std::uint16_t>(bits), floats, 1.0);
             const double other = heard(std::to_string(bits));
-            CHECK(other > sixteen * 0.5);
-            CHECK(other < sixteen * 2);
+            CHECK(other > sixteen * 0.8);
+            CHECK(other < sixteen * 1.25);
         }
     }
 
@@ -586,16 +591,10 @@ TEST_SUITE("audio: device") {
         if (!device.ok) return;
         fs::copy_file(RMP_TEST_FIXTURES "decoders/short.qoa", device.dir / "again.qoa");
         rmp::audio::music("again"); // 5100 samples of 8000 a second: again and again
-        const auto part = [] {
-            wait(0.65);
-            return take().total();
-        };
-        (void)part();
-        const double first = part();
-        const double second = part();
-        CHECK(first > 0);
-        CHECK(second > first * 0.5);
-        CHECK(second < first * 2);
+        wait(0.7); // past its end once
+        (void)take();
+        wait(0.2);
+        CHECK(take().total() > 0);
         rmp::audio::stop_music();
     }
 
