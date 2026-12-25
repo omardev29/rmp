@@ -50,7 +50,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cpp_text import pieces  # noqa: E402  (the scanner the gates share)
+from cpp_text import blank, pieces  # noqa: E402  (the scanner the gates share)
 
 REPO = Path(__file__).resolve().parent.parent
 TOML = "rmp.toml"
@@ -668,6 +668,35 @@ def whole_of(root: Path, rel: str, text: str) -> tuple[str, list[int]]:
     return clean, near if clean == whole else same_lines(whole, near, clean)
 
 
+# What gives the number of the line it is on; and where it is the default of a parameter, which
+# gives the one of whoever calls.
+ITS_LINE = r"\b__LINE__\b|\b__builtin_LINE\b|\bsource_location\s*::\s*current\b"
+THE_CALLERS = re.compile(r"=\s*(?:std\s*::\s*)?source_location\s*::\s*current\s*\(\s*\)(?=\s*[,)])")
+DEFINE = re.compile(r"\s*#\s*define\s+(\w+)(.*)", re.DOTALL)
+
+
+def reads_its_line(text: str) -> int:
+    """The first line of some code that reads its own number, and 0 when none does. A macro
+    reads the one of the line it is used on, so its definition is not one: it is, in this
+    file, every use of it. The macros of another file -- assert, a log -- are not looked for:
+    they say the line the file has now, which is what they are for."""
+    names = ITS_LINE
+    lines = THE_CALLERS.sub(lambda m: "\n" * m[0].count("\n"), blank(text)).split("\n")
+    whole: list[tuple[int, str]] = []  # with the ones a backslash joins in one
+    for number, line in enumerate(lines, 1):
+        if whole and goes_on(whole[-1][1]):
+            whole[-1] = (whole[-1][0], whole[-1][1] + "\n" + line)
+        else:
+            whole.append((number, line))
+    macros = [m for _, line in whole if (m := DEFINE.fullmatch(line))]
+    found = [""]
+    while found:
+        found = [m[1] for m in macros if re.search(names, m[2]) and not re.search(names, m[1])]
+        names = "|".join([names, *(rf"\b{name}\b" for name in found)])
+    return next((number for number, line in whole
+                 if not DEFINE.fullmatch(line) and re.search(names, line)), 0)
+
+
 def without_them(root: Path, rel: str, whole: str,
                  framework: frozenset[str] | None) -> tuple[str, int]:
     """What `save` leaves of a file, and how many lines of comment it takes: the file as it
@@ -679,6 +708,9 @@ def without_them(root: Path, rel: str, whole: str,
     bare = left.text()
     if code_of(bare, kind) != code_of(whole, kind):
         raise Refused("without its comments it would be other code")
+    if kind == "code" and (line := reads_its_line(whole)):
+        raise Refused(f"its line {line} reads its own number (__LINE__ or the like), and without "
+                      "the comments it would be another")
     return shaped(root, rel, whole, marked(bare, kind)), left.gone
 
 

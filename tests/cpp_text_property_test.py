@@ -79,6 +79,11 @@ PIECE = st.one_of(CODE.map(lambda c: [("", c)]), NUMBER.map(lambda n: [("", n)])
                       lambda pw: [("", pw[0]), ("literal", pw[1])]),
                   st.tuples(st.sampled_from(["", "u8", "u", "U", "L"]), RAW).map(
                       lambda pw: [("", pw[0] + "R"), ("literal", pw[1])]),
+                  # The name of a header holds what looks like any of the others.
+                  st.tuples(st.sampled_from(["\n#include ", "\n # include_next\t", "\nimport ",
+                                             "\n#if __has_include("]),
+                            st.sampled_from(["<a//b.h>", "<a/*b.h>", "<it's.h>", '<a"b.h>', "<vector>"])).map(
+                      lambda ph: [("", ph[0]), ("header", ph[1]), ("", "\n")]),
                   st.sampled_from(["aR", "_R", "fooR"]).map(lambda w: [("", w), ("literal", '"("')]))
 
 
@@ -112,7 +117,7 @@ class BlankTest(unittest.TestCase):
         newlines kept."""
         parts = [part for piece in pieces for part in (*piece, ("", ","))]
         text = "".join(written for _, written in parts)
-        goes = {"": False, "comment": comments, "literal": strings}
+        goes = {"": False, "header": False, "comment": comments, "literal": strings}
         self.assertEqual(cpp_text.blank(text, comments, strings),
                          "".join(blanked(written) if goes[kind] else written for kind, written in parts))
         at, expected = 0, []
@@ -148,6 +153,30 @@ class PiecesTest(unittest.TestCase):
                 self.assertEqual([text[start:end] for _, start, end in got], expected)
                 self.assertEqual([kind for kind, *_ in got],
                                  ["comment" if one[0] == "/" else "literal" for one in expected])
+
+    def test_a_header_s_name_is_no_comment(self):
+        for before in ("#include ", "#include", "  #  include\t", "#include_next ", "#import ", "#embed ",
+                       "import ", "export import ", "\texport\timport", "#if __has_include(",
+                       "#elif defined(A) && __has_include_next( ", "#if __has_embed(", "a;\n#include ",
+                       "#include \\\n", "#include \\  \n ", "/* a\n b */ #include ", "#include /* a */ ",
+                       "/* a */ # /* b */ include /* c\n d */ ", "// a\n#include ", "int a; /* b */\n#include "):
+            for name in ("<a//b.h>", "<a/*b.h>", "<it's>", '<a"b>', "<>"):
+                with self.subTest(before=before, name=name):
+                    text = before + name + " // c"
+                    got = [(kind, text[start:end]) for kind, start, end in cpp_text.pieces(text)
+                           if start >= len(before)]
+                    self.assertEqual(got, [("header", name), ("comment", "// c")])
+                    self.assertIn(name, cpp_text.blank(text))
+
+    def test_and_a_comparison_is_no_header(self):
+        for before in ("a ", "if (a ", "std::vector", "#define A ", "#if A ", "x import ", "#includes ",
+                       "#include A ", ";#include ", "important ", "a /* b\n */ #include ", "a \\\n#include ",
+                       "__has_include(", "#include <a> "):
+            text = before + "<a//b>"
+            with self.subTest(before=before):
+                self.assertEqual([text[start:] for kind, start, _ in cpp_text.pieces(text)
+                                  if start >= len(before)], ["//b>"])
+        self.assertEqual(list(cpp_text.pieces("#include <a//b\n>")), [("comment", 11, 14)])
 
 
 class LinesTest(unittest.TestCase):
