@@ -1,0 +1,9 @@
+# What the README's badges say and only a run in the build image can measure (tools/badges.py).
+# tools/coverage_check.sh writes it with --update, and CI's coverage job fails when the first is
+# more than there is, or either is far from it. No floor: it goes down as well as up.
+#
+#   mcdc       of 100 conditions of src/rmp, how many the tests have shown to decide, rounded down
+#   functions  the functions with code in src/rmp and include/rmp, as the proofs count them: each
+#              name once a file, a template once, a lambda never
+mcdc       67
+functions  2029

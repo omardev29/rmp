@@ -191,6 +191,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── strip.py              # rmp strip: code and the .toml without their comments, shown, saved in a game, and back
 │   ├── prove.py              # the proofs of tests/prove/, with ESBMC: the framework's (rmp test prove), a game's (rmp analyze esbmc)
 │   ├── prove_ikos.py         # what IKOS proves of the framework (rmp test ikos): the list of tests/prove/ikos.txt
+│   ├── badges.py             # the README's badges: MC/DC (badges.txt), and what ESBMC and IKOS prove of the functions
 │   ├── prove_lib/            # what a proof is written with (prove.h, raylib_rules.h) and the C++ library it runs on (std/, and ikos/ for IKOS)
 │   ├── examples_build.sh     # builds and boots every example headless, with a screenshot each, and plays tests/e2e/
 │   ├── fuzz.sh               # the fuzz targets: build, replay (every input, or fail), run, merge
@@ -218,6 +219,8 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 ├── .github/
 │   ├── workflows/ci.yml      # orchestrator: triggers, pins, job graph
 │   ├── workflows/canary.yml  # weekly build against floating versions
+│   ├── workflows/codeql.yml  # CodeQL over our C++, our Python and the workflows
+│   ├── workflows/scorecard.yml # the OpenSSF Scorecard of this repository, published: the README's badge
 │   ├── workflows/deep.yml    # nightly fuzzing and random-seed properties, weekly mutation
 │   ├── workflows/_*.yml      # one reusable workflow per platform group
 │   ├── known-breakage.md     # canary failures we have seen and chosen not to chase
@@ -1608,7 +1611,20 @@ listed one a test now calls). Lines no test can run go between `// RMP_COVERAGE_
 `// RMP_COVERAGE_ON` and are counted apart, and a decision clang cannot measure is named in the
 report. `build/coverage/mcdc.txt` has each condition no test has shown to decide, with its text.
 `bash tools/coverage_check.sh --update` in the image
-raises the floors and removes what is called now; it never lowers one or adds a function.
+raises the floors and removes what is called now; it never lowers one or adds a function. It writes
+`tools/badges.txt` too: the MC/DC of all of `src/rmp`, and how many functions there are.
+
+**Said, as it is** -- the README's badges. Nobody writes a number of theirs: `tools/badges.py write`
+does, out of `tools/badges.txt` and of what the proofs are about (the PROVES lines for ESBMC,
+`tests/prove/ikos.txt` for IKOS). `rmp test badges` fails when the README says anything else, and
+the `coverage` job when `tools/badges.txt` says more than it measures. The OpenSSF Scorecard's is
+OpenSSF's own: `.github/workflows/scorecard.yml` scores `main` and publishes it. It is about how the
+repository is kept -- permissions, pins, reviews, signatures -- and not about the code.
+
+**Read by CodeQL** -- `.github/workflows/codeql.yml`: GitHub's static analyzer over our C++, our
+Python and the workflows, on every pull request and every week, with its widest suite
+(`security-and-quality`). What it finds is in the repository's Security tab, and in the run's
+`codeql-<language>` artifacts for who cannot open that.
 
 **Searched, as well as run** -- the deep test campaign (phase 16). A unit test checks the cases its
 author thought of; these look for the ones nobody did, under ASan and UBSan, every report fatal.

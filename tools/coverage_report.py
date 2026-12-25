@@ -50,6 +50,11 @@ symbols are one name; a template is called when any instantiation of it is. A
 public function no test calls and the list does not name fails: test it. A
 listed function a test calls now, or that is gone, fails: remove the line.
 
+THE README'S BADGES, against tools/badges.txt: the MC/DC of all of src/rmp, and how
+many functions there are, which is what the proofs are a part of (tools/badges.py). It
+is no floor. It fails when the file says more MC/DC than there is, or two points
+less, and when its functions are two in a hundred off; --update writes both.
+
 WHERE IT GATES. Which lines a compiler maps, and which tests a machine can run
 (the audio device, the test locales), differ between machines, and the numbers
 were written inside the pinned image. There the floors and the list are gates;
@@ -80,6 +85,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import badges  # noqa: E402  -- what the README says of this run
 from pointer_check import Walker, documents  # noqa: E402  -- the AST reader it shares
 
 REPO = Path(__file__).resolve().parent.parent
@@ -684,6 +690,42 @@ def symbol(name: str) -> str:
     return tail if sep and tail.startswith("_Z") else name
 
 
+def functions_of(lcov: str, root: Path, cxxfilt: str) -> set[tuple[str, str]]:
+    """(file, name) of each function with code in src/rmp and include/rmp, counted as the
+    proofs count them: a name once a file, whatever it is overloaded for, and a template
+    once. A lambda is part of the function it is in."""
+    here, symbols = None, set()
+    for raw in lcov.splitlines():
+        tag, _, value = raw.partition(":")
+        if tag == "SF":
+            here = relative(value, root)
+        elif tag == "FN" and here is not None and here.startswith(("src/rmp/", "include/rmp/")):
+            symbols.add((here, symbol(value.split(",", 1)[1])))
+    names = demangle(cxxfilt, sorted({name for _, name in symbols}))
+    return {(rel, plain_name(names[name])) for rel, name in symbols
+            if "$_" not in names[name] and "'lambda" not in names[name]}
+
+
+def judge_badges(path: Path, conditions: Share, functions: int, out: Verdicts):
+    """What the README says, against this run: never more than there is."""
+    if not path.is_file():
+        out.fatal.append(f"{path} does not exist: --update in the image writes it")
+        return
+    said, problems = badges.read_measured(path.read_text())
+    out.fatal += problems
+    if problems:
+        return
+    if said["mcdc"] * conditions.of > conditions.have * 100:
+        out.gated.append(f"tools/badges.txt says {said['mcdc']} % of the conditions, and it is "
+                         f"{conditions}: the README would say more than there is")
+    elif (said["mcdc"] + STALE) * conditions.of <= conditions.have * 100:
+        out.gated.append(f"tools/badges.txt says {said['mcdc']} % of the conditions, and it is "
+                         f"{conditions}")
+    if abs(said["functions"] - functions) * 100 >= STALE * functions:
+        out.gated.append(f"tools/badges.txt says {said['functions']} functions, and there are "
+                         f"{functions}")
+
+
 def uncalled(api: dict[str, Api], functions: dict[str, int], cxxfilt: str) -> list[Api]:
     called = [symbol(n) for n, count in functions.items() if count > 0]
     mangled = [a.mangled for a in api.values() if a.mangled]
@@ -789,6 +831,7 @@ def main(argv=None) -> int:
     ap.add_argument("--include", type=Path, help="the folder holding rmp/*.h (default ROOT/include)")
     ap.add_argument("--floor", type=Path, default=FLOOR)
     ap.add_argument("--untested", type=Path, default=UNTESTED)
+    ap.add_argument("--badges", type=Path, default=badges.MEASURED)
     ap.add_argument("--cxx", default=os.environ.get("RMP_CLANGXX") or "clang++")
     ap.add_argument("--cxxfilt", default="llvm-cxxfilt")
     ap.add_argument("--out", type=Path, help="where coverage.json, summary.md, mcdc.txt and "
@@ -805,7 +848,8 @@ def main(argv=None) -> int:
             return 1
     gate = IMAGE_MANIFEST.is_file() or args.strict
 
-    lines_by_file, functions = read_lcov(args.lcov.read_text())
+    lcov = args.lcov.read_text()
+    lines_by_file, functions = read_lcov(lcov)
     verdicts = Verdicts()
     # What --update cannot mend: it would write numbers out of a run that is wrong.
     measured, undecided, blind, structural = measure_files(root, lines_by_file,
@@ -832,6 +876,8 @@ def main(argv=None) -> int:
             to.of += add.of
             to.have += add.have
         total.excluded += m.excluded
+    there_are = len(functions_of(lcov, root, args.cxxfilt))
+    judge_badges(args.badges, total.conditions, there_are, verdicts)
 
     def label(verdict: str) -> str:
         if verdict == "ok":
@@ -852,7 +898,8 @@ def main(argv=None) -> int:
         print(f"  {label(verdict):5} {rel:36} {both.rstrip()}{extra}")
     print(f"  TOTAL lines {total.lines.have}/{total.lines.of} {total.lines}, conditions "
           f"{total.conditions.have}/{total.conditions.of} {total.conditions}"
-          + (f"  ({total.excluded} lines marked out)" if total.excluded else ""))
+          + (f"  ({total.excluded} lines marked out)" if total.excluded else "")
+          + f", functions {there_are}")
     if blind:
         print(f"== coverage: {len(blind)} decisions clang cannot measure ==")
         for rel, line, why in blind:
@@ -872,7 +919,7 @@ def main(argv=None) -> int:
         args.out.mkdir(parents=True, exist_ok=True)
         (args.out / "coverage.json").write_text(json.dumps({
             "gated": gate,
-            "total": counted(total),
+            "total": {**counted(total), "functions": there_are},
             "files": {rel: {**counted(m), "floor": want, "mcdc_floor": shown}
                       for rel, m, (want, shown), _ in rows},
             "unmeasured": [{"file": rel, "line": line, "why": why} for rel, line, why in blind],
@@ -899,7 +946,8 @@ def main(argv=None) -> int:
         keep = listed.keys() & {a.key for a in missing} if args.untested.is_file() else \
             {a.key for a in missing}
         write_untested(args.untested, keep)
-        print(f"  wrote {args.floor.name} and {args.untested.name}")
+        args.badges.write_text(badges.written(total.conditions.floor(), there_are))
+        print(f"  wrote {args.floor.name}, {args.untested.name} and {args.badges.name}")
         return 0
 
     if failed:

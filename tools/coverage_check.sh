@@ -254,3 +254,6 @@ python3 tools/coverage_report.py --lcov "$BUILD/coverage.lcov" --mcdc "$BUILD/mc
   --build-log "$BUILD.build.log" \
   --compile-commands "$BUILD/compile_commands.json" --cxx clang++ --cxxfilt "$CXXFILT" \
   --out "$BUILD" ${UPDATE:+"$UPDATE"}
+if [ -n "$UPDATE" ]; then
+  python3 tools/badges.py write
+fi

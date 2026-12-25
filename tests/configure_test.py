@@ -13592,6 +13592,87 @@ class ActionsArePinnedByShaTest(unittest.TestCase):
                           "probe.yml:3 does not say which version"])
 
 
+class ScorecardWorkflowTest(unittest.TestCase):
+    """OpenSSF publishes a score only out of a workflow file it can trust to have done nothing else:
+    api.scorecard.dev reads the file and refuses the result otherwise. It says so once the change is
+    in main and the badge has stopped, so what it asks for is held here."""
+
+    WORKFLOW = REPO / ".github" / "workflows" / "scorecard.yml"
+    ALLOWED = {"actions/checkout", "actions/upload-artifact", "github/codeql-action/upload-sarif",
+               "ossf/scorecard-action", "step-security/harden-runner"}
+
+    def problems(self, text: str) -> list[str]:
+        data = require_yaml(self).safe_load(text)
+        out = [f"`{key}` at the top" for key in ("env", "defaults") if key in data]
+        top = data.get("permissions")
+        if top is None or "write" in str(top):
+            out.append("a write permission at the top, or none said, which is the repository's own")
+        for name, job in data["jobs"].items():
+            steps = [step.get("uses", "a `run` step").split("@")[0] for step in job.get("steps", [])]
+            scores = "ossf/scorecard-action" in steps
+            if not scores:
+                if "id-token" in (job.get("permissions") or {}):
+                    out.append(f"{name}: id-token outside the job that scores")
+                continue
+            out += [f"{name}: `{key}`" for key in ("env", "defaults", "container", "services")
+                    if key in job]
+            if not str(job.get("runs-on", "")).startswith("ubuntu-"):
+                out.append(f"{name}: not one of GitHub's Ubuntu runners")
+            out += [f"{name}: {step}" for step in steps if step not in self.ALLOWED]
+            if (job.get("permissions") or {}).get("id-token") != "write":
+                out.append(f"{name}: no id-token: write, which signs what it publishes")
+            score = job["steps"][steps.index("ossf/scorecard-action")]
+            if (score.get("with") or {}).get("publish_results") is not True:
+                out.append(f"{name}: publish_results is not true")
+        return out
+
+    def test_openssf_publishes_what_it_says(self):
+        self.assertEqual(self.problems(self.WORKFLOW.read_text()), [])
+
+    def test_each_thing_that_would_stop_it_is_seen(self):
+        text = self.WORKFLOW.read_text()
+        step = "      - name: Score\n"
+        job = "    runs-on: ubuntu-24.04\n"
+        for change, said in (
+                (("permissions: {}\n", "permissions: {}\nenv:\n  A: b\n"), "`env` at the top"),
+                (("permissions: {}\n", "permissions: write-all\n"), "a write permission at the top"),
+                (("permissions: {}\n", ""), "a write permission at the top"),
+                ((job, job + "    container: alpine\n"), "scorecard: `container`"),
+                ((job, job + "    env:\n      A: b\n"), "scorecard: `env`"),
+                ((job, "    runs-on: self-hosted\n"), "scorecard: not one of GitHub's Ubuntu"),
+                ((step, "      - run: echo hello\n\n" + step), "scorecard: a `run` step"),
+                ((step, "      - uses: actions/cache@0\n\n" + step), "scorecard: actions/cache"),
+                (("publish_results: true", "publish_results: false"), "publish_results is not true"),
+                (("      id-token: write         # signs what it publishes\n", ""), "no id-token: write"),
+                (("jobs:\n", "jobs:\n  other:\n    permissions:\n      id-token: write\n    steps: []\n"),
+                 "other: id-token outside")):
+            with self.subTest(change=change):
+                self.assertEqual(text.count(change[0]), 1)
+                found = self.problems(text.replace(*change))
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(said, found[0])
+
+
+class CodeqlWorkflowTest(unittest.TestCase):
+    """CodeQL reads our code, whole, on every pull request, and nothing that is vendored."""
+
+    def test_what_it_reads(self):
+        yaml = require_yaml(self)
+        data = yaml.safe_load((REPO / ".github" / "workflows" / "codeql.yml").read_text())
+        on = data[True]  # YAML 1.1 reads `on` as a boolean
+        self.assertEqual(on["push"], {"branches": ["main"]})
+        self.assertIn("pull_request", on)
+        self.assertIsNone(on["pull_request"], "a path or a branch left out is code nobody reads")
+        job = data["jobs"]["analyze"]
+        self.assertEqual(job["strategy"]["matrix"]["language"], ["c-cpp", "python", "actions"])
+        first = next(s for s in job["steps"] if "codeql-action/init" in s.get("uses", ""))
+        self.assertEqual(first["with"]["queries"], "security-and-quality")
+        config = yaml.safe_load(first["with"]["config"])
+        self.assertEqual(config, {"paths-ignore": ["thirdparty", "raymob", "ios"]})
+        for folder in config["paths-ignore"]:
+            self.assertTrue((REPO / folder).is_dir(), folder)
+
+
 class E2eVerdictReadsTheWholeOutputTest(unittest.TestCase):
     """tools/examples_build.sh decides each e2e script's verdict from its
     output, held in a variable. It asked `printf '%s\\n' "$out" | grep -q`, and

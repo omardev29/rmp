@@ -98,6 +98,8 @@ class Tree:
         self.decisions: dict[str, list] = {}
         self.branches: dict[str, list] = {}
         self.calls = dict(CALLS)
+        self.badges = root / "badges.txt"
+        self.hold_badges = False  # BadgesTest's: what the others measure is not the point there
         self.floor = root / "floor.txt"
         self.untested = root / "untested.txt"
         # The good tree: one file, 20 of 30 lines run, at its floor of 66.
@@ -143,10 +145,13 @@ class Tree:
         """(exit status, what it printed). `image`: as inside the build image."""
         argv = ["--lcov", str(self.lcov()), "--mcdc", str(self.mcdc()), "--root", str(self.root),
                 "--floor", str(self.floor), "--untested", str(self.untested),
+                "--badges", str(self.badges),
                 "--out", str(self.root / "out"), *extra]
         manifest = Path(__file__) if image else NOWHERE  # a file that exists, or not
         out = io.StringIO()
+        judge = report.judge_badges if self.hold_badges else mock.Mock()
         with mock.patch.object(report, "IMAGE_MANIFEST", manifest), \
+                mock.patch.object(report, "judge_badges", judge), \
                 contextlib.redirect_stdout(out):
             code = report.main(argv)
         return code, out.getvalue()
@@ -655,6 +660,81 @@ class UpdateTest(ReportTestCase):
         self.assertIn("rmp::never(int)\n", self.tree.untested.read_text())
         code, out = self.tree.run()
         self.assertEqual(code, 0, out)
+
+
+class BadgesTest(ReportTestCase):
+    """tools/badges.txt, which is what the README says of a run."""
+
+    def setUp(self):
+        super().setUp()
+        # 2 of 3 conditions: 66.66 %.
+        self.tree.decide("src/rmp/a.cpp", [True, True, False])
+        self.tree.floor.write_text("src/rmp/a.cpp 66 66\n")
+        self.tree.hold_badges = True
+        self.functions = len(report.functions_of(self.tree.lcov().read_text(), self.tree.root,
+                                                 "llvm-cxxfilt"))
+        self.says(66)
+
+    def says(self, mcdc: int, functions: int | None = None):
+        self.tree.badges.write_text(report.badges.written(mcdc, functions or self.functions))
+
+    def test_what_was_measured_passes_and_is_said(self):
+        code, out = self.tree.run()
+        self.assertEqual(code, 0, out)
+        self.assertIn(f", functions {self.functions}", out)
+
+    def test_more_than_there_is_fails_by_one(self):
+        self.says(67)
+        self.fails("tools/badges.txt says 67 % of the conditions, and it is 66.67%: the README "
+                   "would say more than there is")
+
+    def test_two_points_less_is_stale_and_one_is_not(self):
+        self.says(65)
+        self.assertEqual(self.tree.run()[0], 0)
+        self.says(64)
+        self.fails("tools/badges.txt says 64 % of the conditions, and it is 66.67%")
+
+    def test_two_functions_in_a_hundred(self):
+        for i in range(100 - self.functions):
+            self.tree.calls[f"_ZN3rmp{len(f'more{i:02}')}more{i:02}Ev"] = 1
+        self.says(66, 101)
+        self.assertEqual(self.tree.run()[0], 0)
+        for said in (98, 102):
+            self.says(66, said)
+            self.fails(f"tools/badges.txt says {said} functions, and there are 100")
+
+    def test_it_gates_in_the_image_alone_and_a_file_that_is_not_one_everywhere(self):
+        self.says(99)
+        code, out = self.tree.run(image=False)
+        self.assertEqual(code, 0, out)
+        self.assertIn("note: tools/badges.txt says 99 %", out)
+        self.tree.badges.write_text("mcdc 66\n")
+        self.fails("tools/badges.txt has no `functions`", image=False)
+        self.tree.badges.unlink()
+        self.fails("does not exist: --update in the image writes it", image=False)
+
+    def test_update_writes_it_and_it_may_go_down(self):
+        self.says(99, 7000)
+        code, out = self.tree.run("--update")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(report.badges.read_measured(self.tree.badges.read_text()),
+                         ({"mcdc": 66, "functions": self.functions}, []))
+        self.assertEqual(self.tree.run()[0], 0)
+
+    def test_a_function_is_a_name_once_a_file_and_a_lambda_is_none(self):
+        lcov = "\n".join([
+            f"SF:{self.tree.root}/src/rmp/a.cpp",
+            "FN:1,_ZN3rmp3oneEi", "FN:2,_ZN3rmp3oneEf",          # rmp::one, for int and for float
+            "FN:3,_ZN3rmp5twiceIiEET_S1_", "FN:3,_ZN3rmp5twiceIfEET_S1_",  # a template, twice
+            "FN:4,a.cpp:_ZN3rmpL5localEv",                       # a static one, as llvm-cov has it
+            "FN:5,_ZZN3rmp3oneEiENK3$_0clEv",                    # a lambda of rmp::one(int)
+            "end_of_record",
+            f"SF:{self.tree.root}/include/rmp/api.h", "FN:1,_ZN3rmp3oneEi", "end_of_record",
+            f"SF:{self.tree.root}/tests/a_test.cpp", "FN:1,_ZN3rmp4testEv", "end_of_record",
+            "SF:/usr/include/c++/v1/vector", "FN:1,_ZNSt3one3twoEv", "end_of_record"])
+        self.assertEqual(report.functions_of(lcov, self.tree.root, "llvm-cxxfilt"),
+                         {("src/rmp/a.cpp", "rmp::one"), ("src/rmp/a.cpp", "rmp::twice"),
+                          ("src/rmp/a.cpp", "rmp::local"), ("include/rmp/api.h", "rmp::one")})
 
 
 class NamesTest(unittest.TestCase):

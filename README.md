@@ -2,6 +2,12 @@
 
 [![CI](https://github.com/omardev29/rmp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/ci.yml?query=branch%3Amain)
 [![Docs](https://github.com/omardev29/rmp-docs/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp-docs/actions/workflows/pages.yml?query=branch%3Amain)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/omardev29/rmp/badge)](https://scorecard.dev/viewer/?uri=github.com/omardev29/rmp)
+<!-- tools/badges.py writes these: `python3 tools/badges.py write` -->
+[![MC/DC: 67 % of the conditions](https://img.shields.io/badge/MC%2FDC-67%25-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#mcdc)
+[![Proved by ESBMC: 168 functions](https://img.shields.io/badge/proved%20by%20ESBMC-8%25%20of%20the%20functions%20%28168%29-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
+[![Proved by IKOS: 93 functions](https://img.shields.io/badge/proved%20by%20IKOS-4%25%20of%20the%20functions%20%2893%29-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#any-size)
+<!-- the end of what it writes -->
 
 **📖 Documentation: <https://omardev29.github.io/rmp-docs/>** — a tutorial that builds a game
 from nothing to a release, the manual, the examples (most of them playable in the browser),

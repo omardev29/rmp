@@ -68,6 +68,7 @@ STAGES=(
   "framework function_casts"
   "framework raylib_check"
   "framework proofs"
+  "framework badges"
 )
 
 unit() {
@@ -582,6 +583,16 @@ lint_proofs() {
   python3 tools/prove.py check
   python3 tools/prove_ikos.py check
   unit 'prove*_test.py'
+}
+
+# The README says how much of the framework the tests have shown to decide and how much is proved,
+# and nobody writes those numbers: tools/badges.py does, from tools/badges.txt (the coverage job
+# measures it) and from the proofs. A README that says other ones, one edited by hand, one without
+# its place for them, and a measure that is not one, each seen red.
+lint_badges() {
+  ci_stage "The README's badges say what was measured"
+  python3 tools/badges.py check
+  unit 'badges_test.py'
 }
 
 # ---------------------------------------------------------------------------
