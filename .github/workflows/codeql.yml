@@ -1,0 +1,58 @@
+# CodeQL, GitHub's static analyzer: it follows a value from where it comes in to where it is used,
+# through functions and files. security-and-quality is its widest suite, with what is wrong and not
+# a hole too. What it finds is in the repository's Security tab, and on the lines of a pull request.
+#
+# Beside clang-tidy, the static analyzer and cppcheck, and in place of none. It reads our code, and
+# not what is vendored. The C++ is read without building it (build-mode: none), so it needs
+# nothing of the build image: the job is the runner's own, where CodeQL is already installed.
+
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Its queries get better between one commit and the next.
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: ${{ matrix.language }}
+    if: github.repository == 'omardev29/rmp'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write  # what it finds, in the Security tab
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [c-cpp, python, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config: |
+            queries:
+              - uses: security-and-quality
+            paths-ignore:
+              - thirdparty
+              - raymob
+              - ios
+
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
