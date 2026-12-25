@@ -105,7 +105,7 @@ NOT_YET = {
     "PVS-Studio": "its licence",
     "SonarQube": "its token",
 }
-SECRETS = {"PVS-Studio": "PVS_STUDIO_CREDENTIALS", "SonarQube": "SONAR_TOKEN"}
+NEEDS = {"PVS-Studio": "PVS_STUDIO_CREDENTIALS", "SonarQube": "SONAR_TOKEN"}
 
 # Tools of this kind that somebody could put in CI one day, by what calls them.
 COULD_BE = (
@@ -183,7 +183,7 @@ def check(root: Path = REPO) -> list[str]:
     return out + unnamed(root) + readme_problems((root / "README.md").read_text(encoding="utf-8"))
 
 
-def secret(name: str, there: bool, outside: bool) -> tuple[int, str]:
+def may_run(name: str, there: bool, outside: bool) -> tuple[int, str]:
     """Whether an analyzer that needs a secret runs, and what is said of it."""
     if there:
         return 0, (f"{name}: {NOT_YET[name]} is here, so it runs. Take it out of NOT_YET in "
@@ -192,9 +192,9 @@ def secret(name: str, there: bool, outside: bool) -> tuple[int, str]:
         return SKIP, (f"{name}: a pull request from outside the repository is given no secret, so it does "
                       "not run here. It does once the change is in main")
     if name in NOT_YET:
-        return SKIP, (f"{name}: waits for {NOT_YET[name]}, the secret {SECRETS[name]} of this repository. "
+        return SKIP, (f"{name}: waits for {NOT_YET[name]}, the secret {NEEDS[name]} of this repository. "
                       "Nothing was analysed")
-    return 1, (f"{name}: the secret {SECRETS[name]} is not there, and it was. Nothing was analysed. "
+    return 1, (f"{name}: the secret {NEEDS[name]} is not there, and it was. Nothing was analysed. "
                "Settings, Secrets and variables, Actions")
 
 
@@ -220,8 +220,8 @@ def main(argv: list[str]) -> int:
         if not problems:
             print(f"  ok    CI runs the {len(ANALYZERS)} analyzers the README names, and no other")
         return 1 if problems else 0
-    if len(argv) == 2 and argv[0] == "secret" and argv[1] in SECRETS:
-        code, message = secret(argv[1], bool(os.environ.get(SECRETS[argv[1]])),
+    if len(argv) == 2 and argv[0] == "secret" and argv[1] in NEEDS:
+        code, message = may_run(argv[1], bool(os.environ.get(NEEDS[argv[1]])),
                                os.environ.get("RMP_FROM_OUTSIDE") == "true")
         if message:
             print(message)

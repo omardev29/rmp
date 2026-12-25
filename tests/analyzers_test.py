@@ -105,36 +105,36 @@ class AnalyzersTest(unittest.TestCase):
                 self.assertEqual(self.change("README.md", old, new), said)
 
     def test_a_secret_that_is_there_is_used(self):
-        for name in tool.SECRETS:
-            code, said = tool.secret(name, there=True, outside=False)
+        for name in tool.NEEDS:
+            code, said = tool.may_run(name, there=True, outside=False)
             self.assertEqual(code, 0)
             self.assertEqual("Take it out of NOT_YET" in said, name in tool.NOT_YET)
         with unittest.mock.patch.object(tool, "NOT_YET", {}):
-            self.assertEqual(tool.secret("SonarQube", there=True, outside=True), (0, ""))
+            self.assertEqual(tool.may_run("SonarQube", there=True, outside=True), (0, ""))
 
     def test_one_that_is_not_there_is_waited_for_until_it_was(self):
         with unittest.mock.patch.object(tool, "NOT_YET", {"PVS-Studio": "its licence"}):
-            code, said = tool.secret("PVS-Studio", there=False, outside=False)
+            code, said = tool.may_run("PVS-Studio", there=False, outside=False)
             self.assertEqual(code, tool.SKIP)
             self.assertIn("waits for its licence, the secret PVS_STUDIO_CREDENTIALS", said)
             self.assertIn("Nothing was analysed", said)
-            code, said = tool.secret("SonarQube", there=False, outside=False)
+            code, said = tool.may_run("SonarQube", there=False, outside=False)
             self.assertEqual(code, 1)
             self.assertIn("the secret SONAR_TOKEN is not there, and it was", said)
-            code, said = tool.secret("SonarQube", there=False, outside=True)
+            code, said = tool.may_run("SonarQube", there=False, outside=True)
             self.assertEqual(code, tool.SKIP)
             self.assertIn("from outside the repository", said)
 
     def test_what_waits_is_one_that_needs_a_secret(self):
-        self.assertLessEqual(set(tool.NOT_YET), set(tool.SECRETS))
-        self.assertLessEqual(set(tool.SECRETS), {a.name for a in tool.ANALYZERS})
+        self.assertLessEqual(set(tool.NOT_YET), set(tool.NEEDS))
+        self.assertLessEqual(set(tool.NEEDS), {a.name for a in tool.ANALYZERS})
         for name, workflow in (("PVS-Studio", "pvs-studio.yml"), ("SonarQube", "sonarqube.yml")):
             text = (REPO / ".github" / "workflows" / workflow).read_text()
-            self.assertIn(f"{tool.SECRETS[name]}: ${{{{ secrets.{tool.SECRETS[name]} }}}}", text)
+            self.assertIn(f"{tool.NEEDS[name]}: ${{{{ secrets.{tool.NEEDS[name]} }}}}", text)
 
     def run_it(self, *argv: str, **env: str) -> tuple[int, str]:
         out = io.StringIO()
-        keep = {k: v for k, v in os.environ.items() if k not in (*tool.SECRETS.values(), "RMP_FROM_OUTSIDE")}
+        keep = {k: v for k, v in os.environ.items() if k not in (*tool.NEEDS.values(), "RMP_FROM_OUTSIDE")}
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
              unittest.mock.patch.dict(os.environ, {**keep, **env}, clear=True):
             code = tool.main(list(argv))
@@ -245,7 +245,7 @@ class ScriptsTest(unittest.TestCase):
     def job(self, name: str, **env: str) -> tuple[int, str, str]:
         self.said.unlink(missing_ok=True)
         base = {k: v for k, v in os.environ.items()
-                if not k.startswith(("GITHUB_", "GIT_CONFIG", "CI_", "GITLAB")) and k not in tool.SECRETS.values()}
+                if not k.startswith(("GITHUB_", "GIT_CONFIG", "CI_", "GITLAB")) and k not in tool.NEEDS.values()}
         run = subprocess.run(["bash", f"tools/ci/{name}.sh"], cwd=self.root, capture_output=True, text=True,
                              timeout=60, env={**base, "SAID": str(self.said), **env,
                                               "PATH": f"{self.bin}:{os.environ['PATH']}"})
@@ -257,7 +257,7 @@ class ScriptsTest(unittest.TestCase):
                 self.waiting("PVS-Studio", "SonarQube")
                 code, out, started = self.job(name)
                 self.assertEqual((code, started), (0, ""), out)
-                self.assertIn(f"{whose}: waits for its secret, the secret {tool.SECRETS[whose]}", out)
+                self.assertIn(f"{whose}: waits for its secret, the secret {tool.NEEDS[whose]}", out)
                 self.waiting()
                 code, out, started = self.job(name)
                 self.assertEqual((code, started), (1, ""), out)
