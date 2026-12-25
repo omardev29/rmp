@@ -1,4 +1,4 @@
-"""tools/codeql_report.py: what of CodeQL's report is ours, and what the log says of it."""
+"""tools/codeql_report.py: what of an analyzer's report is ours, and what the log says of it."""
 
 from __future__ import annotations
 
@@ -76,13 +76,13 @@ class CodeqlReportTest(unittest.TestCase):
 
     def test_no_report_is_a_failure(self):
         self.assertEqual(self.run_it(), (
-            1, [f"  FAIL  there is no .sarif in {self.folder}: CodeQL said nothing"]))
+            1, [f"  FAIL  there is no .sarif in {self.folder}: the analyzer said nothing"]))
         for text in ("", "[]", "{}", '{"runs": [{}]}', '{"runs": [{"results": [{}]}]}'):
             with self.subTest(text=text):
                 (self.folder / "a.sarif").write_text(text)
                 code, out = self.run_it()
                 self.assertEqual(code, 1)
-                self.assertIn("  FAIL  a.sarif is not a report of CodeQL's: ", out[0])
+                self.assertIn("  FAIL  a.sarif is not a report in SARIF: ", out[0])
                 self.assertEqual((self.folder / "a.sarif").read_text(), text)
 
     def test_it_says_how_it_is_used(self):

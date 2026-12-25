@@ -21,6 +21,8 @@ repository already holds:
     IKOS           the functions of tests/prove/ikos.txt, proved by `rmp test ikos`
     demo game      the packed size of the Linux x64 release, from tools/size_budget.txt
     examples       the folders of examples/
+    the analyzers  the ones of tools/analyzers.py, which are the ones CI runs: whether the last run went
+                   well where one has a workflow of its own, and what it waits for until then
 
 What is in tools/badges.txt may be up to 2 % behind, or a test in one pull request would touch the
 same line of the README as a test in every other. It is never more than there is: the README does not
@@ -39,7 +41,7 @@ from urllib.parse import quote
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from tools import cpp_text, prove, prove_ikos, size_check  # noqa: E402
+from tools import analyzers, cpp_text, prove, prove_ikos, size_check  # noqa: E402
 
 README = REPO / "README.md"
 MEASURED = REPO / "tools" / "badges.txt"
@@ -47,6 +49,8 @@ BEGIN = "<!-- tools/badges.py writes these: `python3 tools/badges.py write` -->"
 END = "<!-- the end of what it writes -->"
 SITE = "https://omardev29.github.io/rmp-docs/"
 TESTING = SITE + "framework/testing.html"
+SECURITY = SITE + "framework/security.html"
+REPOSITORY = "https://github.com/omardev29/rmp"
 IN_COVERAGE = ("lines", "mcdc", "functions")  # what only a run in the build image can measure
 IN_THE_TREE = ("tests", "code")
 FAR = 2  # per cent: how far behind a number of tools/badges.txt may be
@@ -168,15 +172,36 @@ def proved() -> tuple[int, int, list[str]]:
     return len(named), len({f for entry in listed.values() for f in entry.functions}), problems
 
 
-def badge(alt: str, label: str, message: str, url: str) -> str:
+def badge(alt: str, label: str, message: str, url: str, colour: str = "blue") -> str:
     # shields.io reads - as the end of a part and _ as a space: each is doubled to be itself.
     part = [quote(text.replace("-", "--").replace("_", "__"), safe="") for text in (label, message)]
-    return f"[![{alt}](https://img.shields.io/badge/{part[0]}-{part[1]}-blue)]({url})"
+    return f"[![{alt}](https://img.shields.io/badge/{part[0]}-{part[1]}-{colour})]({url})"
+
+
+def analysis() -> list[str]:
+    """The analyzers whose badge is no number of functions, and the ones that run the program."""
+    out = [badge("clang-tidy, with clang's Static Analyzer, on every push", "clang-tidy", "every push",
+                 f"{SECURITY}#analysis"),
+           badge("cppcheck, on every push", "cppcheck", "every push", f"{SECURITY}#analysis")]
+    for name, workflow in (("PVS-Studio", "pvs-studio.yml"), ("SonarQube", "sonarqube.yml")):
+        page = f"{REPOSITORY}/actions/workflows/{workflow}?query=branch%3Amain"
+        if name in analyzers.NOT_YET:
+            out.append(badge(f"{name} waits for {analyzers.NOT_YET[name]}", name,
+                             f"waits for {analyzers.NOT_YET[name]}", page, "lightgrey"))
+        else:
+            out.append(f"[![{name}](https://img.shields.io/github/actions/workflow/status/"
+                       f"omardev29/rmp/{workflow}?branch=main&label={quote(name)})]({page})")
+    short = {"AddressSanitizer": "ASan", "UndefinedBehaviorSanitizer": "UBSan",
+             "ThreadSanitizer": "TSan"}
+    names = [a.name for a in analyzers.ANALYZERS if a.section == analyzers.DYNAMIC]
+    out.append(badge("Dynamic analysis: " + ", ".join(names), "dynamic analysis",
+                     ", ".join(short.get(name, name) for name in names), f"{SECURITY}#sanitizers"))
+    return out
 
 
 def lines(n: dict[str, int], esbmc: int, ikos: int, size: int, shown: int) -> list[str]:
-    """What goes in the README: a line a badge, and an empty one between what is tested and proved
-    and what there is."""
+    """What goes in the README: a line a badge, and an empty one between what is tested, what analyses
+    it and what there is."""
     def of_all(count: int) -> str:
         return f"{count * 100 // n['functions']}% of the functions ({count})"
 
@@ -189,6 +214,8 @@ def lines(n: dict[str, int], esbmc: int, ikos: int, size: int, shown: int) -> li
               f"{TESTING}#coverage"),
         badge(f"MC/DC: {n['mcdc']} % of the conditions", "MC/DC", f"{n['mcdc']}%",
               f"{TESTING}#mcdc"),
+        "",
+        *analysis(),
         badge(f"Proved by ESBMC: {esbmc} functions", "proved by ESBMC", of_all(esbmc),
               f"{TESTING}#proofs"),
         badge(f"Proved by IKOS: {ikos} functions", "proved by IKOS", of_all(ikos),
@@ -197,7 +224,7 @@ def lines(n: dict[str, int], esbmc: int, ikos: int, size: int, shown: int) -> li
         badge(f"{thousands} lines of code, with no comment and no empty line", "lines of code",
               thousands, "src/rmp"),
         badge(f"The demo game packed for Linux x64: {size // 1000} KB", "demo game, Linux x64",
-              f"{size // 1000} KB", f"{SITE}framework/security.html#sizes"),
+              f"{size // 1000} KB", f"{SECURITY}#sizes"),
         many("examples", shown, f"{SITE}examples/index.html"),
     ]
 

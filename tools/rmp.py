@@ -96,6 +96,8 @@ BUILD_DIRS = {
     "sanitize": "tools/sanitize_check.sh: the unit tests under gcc's ASan and UBSan",
     "coverage": "tools/coverage_check.sh: the tests under clang's coverage, and its report",
     "codeql": "tools/ci/codeql.sh: what CodeQL found, for tools/codeql_report.py",
+    "pvs-studio": "tools/ci/pvs_studio.sh: PVS-Studio, unpacked for one run, and its report",
+    "sast": "tools/ci/sast.sh: the compile database PVS-Studio and SonarQube read",
     "bits32": "tools/bits32_check.sh: the tests as a 32-bit program, under ASan and UBSan",
     "variants": "tools/variants_check.sh: the tests as a release, and with every check of the library",
     "examples": "rmp example",
@@ -1532,10 +1534,14 @@ STAGES = [
            ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "prove*_test.py"])]),
     # What the README says of all that, held to it (tools/badges.txt, the proofs, the size budget).
-    Stage("badges", "the README's badges say what was measured and is proved",
+    # And the analyzers it names, held to what CI runs (tools/analyzers.py).
+    Stage("badges", "the README's numbers and analyzers are the ones CI has",
           [("run", ["{python}", "tools/badges.py", "check"]),
+           ("run", ["{python}", "tools/analyzers.py", "check"]),
            ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
-                    "badges_test.py"])]),
+                    "badges_test.py"]),
+           ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
+                    "analyzers_test.py"])]),
     Stage("prove", "ESBMC proves tests/prove/, or one file of it (build image)",
           [("run", ["{python}", "tools/configure.py"]),
            ("run", ["{python}", "tools/prove.py", "{args}"])], in_all=False, takes_args=True),
@@ -2150,7 +2156,7 @@ def examples(ctx) -> list[str]:
 def ci_jobs(root: Path) -> list[str]:
     """The jobs `rmp ci` runs: tools/ci/<job>.sh, and tools/ci/<job>.ps1 for
     the jobs that run on Windows, but for what those scripts share (lib.sh,
-    lib.ps1, stages.sh) and what runs inside a BSD VM (bsd_vm.sh, POSIX sh,
+    lib.ps1, stages.sh, sast.sh) and what runs inside a BSD VM (bsd_vm.sh, POSIX sh,
     called by its job's step itself, in the VM)."""
     folder = root / "tools" / "ci"
     if not folder.is_dir():
@@ -2159,7 +2165,7 @@ def ci_jobs(root: Path) -> list[str]:
                    if p.stem not in CI_NOT_JOBS})
 
 
-CI_NOT_JOBS = ("lib", "stages", "bsd_vm")
+CI_NOT_JOBS = ("lib", "stages", "sast", "bsd_vm")
 
 
 def find_pwsh() -> str:
@@ -2977,7 +2983,13 @@ FRAMEWORK_ONLY = {
                          "is a stage of tools/ci/lint.sh",
     "tools/ci/ikos.sh": "CI's ikos job: what IKOS proves of the framework",
     "tools/ci/codeql.sh": "what the framework's CodeQL workflow builds and says",
-    "tools/codeql_report.py": "what CodeQL found in the framework, less what is not its own",
+    "tools/codeql_report.py": "what CodeQL or PVS-Studio found in the framework, less what is not "
+                              "its own",
+    "tools/ci/pvs_studio.sh": "PVS-Studio over the framework, with the framework's licence",
+    "tools/ci/sonarqube.sh": "the framework, sent to its own project on SonarQube Cloud",
+    "tools/ci/sast.sh": "what those two share",
+    "tools/analyzers.py": "the analyzers the framework's README names, held to its CI",
+    "sonar-project.properties": "what SonarQube Cloud reads of the framework",
     "tools/badges.py": "the framework README's badges: how much there is, is tested and is proved",
     "tools/badges.txt": "what those badges say that is measured or counted",
     "tools/prove_ikos.py": "what IKOS proves of the framework (tests/prove/ikos.txt), over its sources",
@@ -2996,7 +3008,8 @@ FRAMEWORK_ONLY = {
     ".github/img/": "the framework README's screenshots; a game gets its own README",
     ".github/scripts/": "the framework's canary scripts",
     ".github/codeql/": "what CodeQL looks for in the framework",
-    ".github/workflows/": "the framework's canary, deep, web-backends, CodeQL and Scorecard workflows",
+    ".github/workflows/": "the framework's canary, deep, web-backends and Scorecard workflows, and the "
+                          "analyzers' (CodeQL, PVS-Studio, SonarQube)",
     "SECURITY.md": "how to report a vulnerability of the framework; a game writes its own",
     "examples/": "the framework's examples",
     "tests/": "the framework's tests",

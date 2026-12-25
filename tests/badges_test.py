@@ -130,6 +130,7 @@ class WriteTest(BadgesTestCase):
             f"[![5 framework tests]({base}framework%20tests-5-blue)]({docs}#at-a-glance)",
             f"[![Lines the tests run: 94 %]({base}line%20coverage-94%25-blue)]({docs}#coverage)",
             f"[![MC/DC: 67 % of the conditions]({base}MC%2FDC-67%25-blue)]({docs}#mcdc)",
+            "", *badges.analysis(),
             # three functions of 40 are 7.5 %, and it is rounded down
             f"[![Proved by ESBMC: 3 functions]({base}proved%20by%20ESBMC-"
             f"7%25%20of%20the%20functions%20%283%29-blue)]({docs}#proofs)",
@@ -144,6 +145,19 @@ class WriteTest(BadgesTestCase):
         text = self.readme.read_text(encoding="utf-8")
         self.assertTrue(text.startswith(f"# RMP \U0001f4d6\n\n[one](of ours)\n{badges.BEGIN}\n"))
         self.assertTrue(text.endswith(f"{badges.END}\n\nWords.\n"))
+
+    def test_an_analyzer_that_waits_says_so_and_then_how_it_went(self):
+        page = "https://github.com/omardev29/rmp/actions/workflows/pvs-studio.yml?query=branch%3Amain"
+        with mock.patch.object(badges.analyzers, "NOT_YET", {"PVS-Studio": "its licence"}):
+            said = badges.analysis()
+        self.assertEqual(len(said), 5)
+        self.assertEqual(said[2], "[![PVS-Studio waits for its licence](https://img.shields.io/badge/"
+                                  f"PVS--Studio-waits%20for%20its%20licence-lightgrey)]({page})")
+        self.assertEqual(said[3], "[![SonarQube](https://img.shields.io/github/actions/workflow/status/"
+                                  "omardev29/rmp/sonarqube.yml?branch=main&label=SonarQube)](https://"
+                                  "github.com/omardev29/rmp/actions/workflows/sonarqube.yml"
+                                  "?query=branch%3Amain)")
+        self.assertIn("dynamic%20analysis-ASan%2C%20UBSan%2C%20TSan%2C%20Valgrind-blue", said[4])
 
     def test_big_numbers(self):
         numbers = MEASURED | {"tests": 1798, "code": 30399}
