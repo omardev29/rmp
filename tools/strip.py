@@ -510,7 +510,8 @@ def write_file(path: Path, text: str, crlf: bool) -> None:
             if path.exists():
                 shutil.copymode(path, name)
             else:
-                os.chmod(name, 0o644)
+                # Whoever may read the folder may read what is new in it.
+                os.chmod(name, path.parent.stat().st_mode & 0o666)
             os.replace(name, path)
         except BaseException:
             Path(name).unlink(missing_ok=True)
@@ -834,7 +835,7 @@ def copies(root: Path, files: list[str]) -> int:
             continue
         copy = root / COPIES / rel
         write_file(copy, left.text(), file.crlf)
-        os.chmod(copy, 0o444)
+        copy.chmod(stat.S_IMODE(copy.stat().st_mode) & ~0o222)
         lines += left.gone
     made = len(files) - len(problems)
     print(f"  made     {COPIES}/: {many(made, 'file')} without {many(lines, 'line')} of comments, "
@@ -1076,5 +1077,6 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         sys.exit(130)
     except BrokenPipeError:
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        with open(os.devnull, "w") as nobody:
+            os.dup2(nobody.fileno(), sys.stdout.fileno())
         sys.exit(0)

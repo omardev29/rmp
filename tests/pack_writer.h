@@ -319,8 +319,10 @@ inline std::vector<Located> chunks(std::span<const std::uint8_t> bytes) {
         out.push_back({ at, at + INFO_SIZE, size });
         at += INFO_SIZE + size;
     }
-    const std::size_t directory = HEADER_SIZE + std::size_t{ get_u32(bytes, 8) };
-    if (directory >= HEADER_SIZE && directory + INFO_SIZE <= bytes.size()) {
+    // In 64 bits, whatever the machine's: the file says any number.
+    const std::uint64_t place = HEADER_SIZE + std::uint64_t{ get_u32(bytes, 8) };
+    if (place + INFO_SIZE <= bytes.size()) {
+        const auto directory = static_cast<std::size_t>(place);
         const std::size_t size = get_u32(bytes, directory + 12);
         if (size <= bytes.size() - directory - INFO_SIZE)
             out.push_back({ directory, directory + INFO_SIZE, size });

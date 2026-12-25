@@ -1604,6 +1604,23 @@ one back.
     to. Nor does it see an index past an array that stays inside the array's struct (the
     proofs' containers ask of each index themselves), a float of a struct that nobody wrote,
     whether a loop ends, or anything of 32 bits.
+- **The README's badges say what was measured, and nobody writes them.** `tools/badges.py`
+  does, out of what the repository already holds: what the coverage run in the image measures
+  (the lines and the MC/DC of all of `src/rmp`, and how many functions there are), what it
+  counts itself (the tests and the lines of code), the functions the proofs are about, the size
+  budget and the folders of `examples/`. `rmp test badges` fails a README that says anything
+  else. What is measured or counted is kept in `tools/badges.txt`, which may be up to 2 %
+  behind and never says more than there is: so a new test does not touch the README, and two
+  pull requests with one each do not collide. Unlike a floor, it may go down.
+- **CodeQL and the OpenSSF Scorecard read this repository, each in a workflow of its own.**
+  `codeql.yml` is GitHub's static analyzer over our C++, our Python and the workflows, beside
+  clang-tidy and cppcheck and in place of neither. It reads the C++ as the build image compiles
+  it, and what is vendored is built before it listens. A finding is mended in the code, or its
+  query is left out in `.github/codeql/config.yml` with the reason; one that is wrong about one
+  line is the owner's to dismiss. `scorecard.yml` publishes how the repository
+  is kept, which is not how good its code is. OpenSSF refuses a score from a file that does
+  anything else, so nothing is added to it (`ScorecardWorkflowTest`). A vulnerability is
+  reported in private, as `SECURITY.md` says.
 - **raylib's own rules are asked of every call in a Debug build.**
   `[dev] check_raylib` (`cmake/raylib_check.cmake`): a window before
   what needs one, `BeginDrawing()` before what is drawn, an open device for a

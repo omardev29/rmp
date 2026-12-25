@@ -1,0 +1,316 @@
+"""tools/badges.py: what the README says of the tests and the proofs, held to where it comes from."""
+
+import contextlib
+import io
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tools import badges, prove, prove_ikos
+
+PROOF = """\
+// PROVES src/rmp/a.cpp: one, two
+// PROVES include/rmp/a.h: one
+// BREAKS src/rmp/a.cpp: `x` -> `y`
+void prove_a_thing_holds() {}
+"""
+LISTED = """\
+# a comment
+a: a thing holds | intervals | asked of sums | claims 1 of 1 | sees 1
+    src/rmp/a.cpp: one, three (2)
+    src/rmp/b.cpp: one
+"""
+
+
+MEASURED = {"lines": 94, "mcdc": 67, "functions": 40}
+BUDGET = "linux-x64-glibc  elf  1501880  494999  # measured at 87458da\nmacos macho 9 -\n"
+CPP_TESTS = """\
+#include <doctest.h>
+    TEST_CASE("one") {}
+TEST_CASE_FIXTURE(Fixture, "two") {}
+// TEST_CASE("not this one") {}
+const char *text = "TEST_CASE(";
+"""
+PY_TESTS = """\
+def test_outside(): pass
+class A:
+    def setUp(self): pass
+    def test_one(self):
+        def test_inside(): pass
+    def test_two(self): pass
+"""
+CODE = """\
+// a comment
+#pragma once
+
+/* and one
+   of two lines */ int a = 1; // beside it
+const char *b = "// not a comment";
+"""
+
+
+class BadgesTestCase(unittest.TestCase):
+    """A repository in small: five tests of the framework, two of the tools, six lines of code, an
+    example and a budget."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = root = Path(tmp.name)
+        self.readme, self.measured = root / "README.md", root / "tools" / "badges.txt"
+        self.proofs, self.list = root / "tests" / "prove", root / "tests" / "prove" / "ikos.txt"
+        self.budget = root / "tools" / "size_budget.txt"
+        for file, text in (
+                ("tests/prove/a.cpp", PROOF), ("tests/prove/ikos.txt", LISTED),
+                ("tests/a_test.cpp", CPP_TESTS), ("tests/fixtures/deep/b.cpp", CPP_TESTS),
+                ("tests/e2e/games/pong.e2e", ""), ("tests/fuzz/value.cpp", ""),
+                ("tests/fuzz/replay_main.cpp", ""), ("tests/a_test.py", PY_TESTS),
+                ("src/rmp/a.cpp", CODE), ("include/rmp/a.h", CODE),
+                ("include/rmp/generated/config.h", CODE), ("src/main.cpp", CODE),
+                ("examples/games/01_pong/src/main.cpp", CODE),
+                ("examples/games/01_pong/src/scenes/a.cpp", CODE),
+                ("examples/plain_c/src/main.c", CODE), ("tools/size_budget.txt", BUDGET)):
+            (root / file).parent.mkdir(parents=True, exist_ok=True)
+            (root / file).write_text(text)
+        self.has()
+        self.readme.write_text(f"# RMP \U0001f4d6\n\n[one](of ours)\n{badges.BEGIN}\n{badges.END}\n\nWords.\n",
+                               encoding="utf-8")
+        for where, name, value in ((badges, "REPO", root), (badges, "README", self.readme),
+                                   (badges, "MEASURED", self.measured),
+                                   (prove, "PROOFS", self.proofs), (prove_ikos, "LIST", self.list)):
+            patched = mock.patch.object(where, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def has(self, **numbers: int):
+        """What tools/badges.txt says: today's, but for these."""
+        self.measured.write_text(badges.written(
+            MEASURED | {"framework_tests": 5, "tool_tests": 2, "code": 6} | numbers))
+
+    def run_it(self, *argv: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = badges.main(list(argv))
+        return code, out.getvalue()
+
+    def written(self) -> list[str]:
+        text = self.readme.read_text(encoding="utf-8")
+        return text[text.index(badges.BEGIN):text.index(badges.END)].splitlines()[1:]
+
+    def refuses(self, said: str):
+        before = self.readme.read_text(), self.measured.is_file() and self.measured.read_text()
+        for verb in ("check", "write"):
+            code, out = self.run_it(verb)
+            self.assertEqual(code, 1, out)
+            self.assertIn(said, out)
+        self.assertEqual((self.readme.read_text(),
+                          self.measured.is_file() and self.measured.read_text()), before)
+
+
+class CountTest(BadgesTestCase):
+    def test_what_is_a_test_of_the_framework(self):
+        # Two TEST_CASEs, a proof, a game played from a script and a fuzz target.
+        self.assertEqual(badges.framework_tests(), 5)
+        (self.root / "tests/property").mkdir()
+        (self.root / "tests/property/a_prop.cpp").write_text('TEST_CASE("three") {}\n')
+        (self.root / "tests/a.h").write_text('TEST_CASE("four") {}\n')
+        self.assertEqual(badges.framework_tests(), 7)
+
+    def test_what_is_a_test_of_the_tools(self):
+        self.assertEqual(badges.tool_tests(), 2)
+
+    def test_what_is_a_line_of_code(self):
+        self.assertEqual(badges.code_lines(CODE), 3)
+        self.assertEqual(badges.code_lines(""), 0)
+        self.assertEqual(badges.code_lines("a\n  // b\n\t\nc // d\n/* e */\nf"), 3)
+        self.assertEqual(badges.code_lines('R"(\n// in a text\n)";\n'), 3)
+        self.assertEqual(badges.code(), 6)  # src/rmp and include/rmp, and nothing generated
+
+    def test_an_example_is_a_folder_with_a_main(self):
+        self.assertEqual(badges.examples(), 2)
+
+
+class WriteTest(BadgesTestCase):
+    def test_it_writes_them_and_nothing_else(self):
+        self.assertEqual(self.run_it("write")[0], 0)
+        base = "https://img.shields.io/badge/"
+        site = "https://omardev29.github.io/rmp-docs/"
+        docs = site + "framework/testing.html"
+        self.assertEqual(self.written(), [
+            f"[![5 framework tests]({base}framework%20tests-5-blue)]({docs}#at-a-glance)",
+            f"[![2 tool tests]({base}tool%20tests-2-blue)]({docs}#at-a-glance)",
+            f"[![Lines the tests run: 94 %]({base}line%20coverage-94%25-blue)]({docs}#coverage)",
+            f"[![MC/DC: 67 % of the conditions]({base}MC%2FDC-67%25-blue)]({docs}#mcdc)",
+            # three functions of 40 are 7.5 %, and it is rounded down
+            f"[![Proved by ESBMC: 3 functions]({base}proved%20by%20ESBMC-"
+            f"7%25%20of%20the%20functions%20%283%29-blue)]({docs}#proofs)",
+            f"[![Proved by IKOS: 3 functions]({base}proved%20by%20IKOS-"
+            f"7%25%20of%20the%20functions%20%283%29-blue)]({docs}#any-size)",
+            "",
+            f"[![0.0k lines of code, with no comment and no empty line]({base}lines%20of%20code-"
+            "0.0k-blue)](src/rmp)",
+            f"[![The demo game packed for Linux x64: 494 KB]({base}demo%20game%2C%20Linux%20x64-"
+            f"494%20KB-blue)]({site}framework/security.html#sizes)",
+            f"[![2 examples]({base}examples-2-blue)]({site}examples/index.html)"])
+        text = self.readme.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith(f"# RMP \U0001f4d6\n\n[one](of ours)\n{badges.BEGIN}\n"))
+        self.assertTrue(text.endswith(f"{badges.END}\n\nWords.\n"))
+
+    def test_big_numbers(self):
+        numbers = MEASURED | {"framework_tests": 1798, "tool_tests": 999, "code": 30399}
+        said = "\n".join(badges.lines(numbers, 3, 3, 500_000, 7))
+        for one in ("framework%20tests-1%2C798-", "tool%20tests-999-", "code-30.3k-", "-500%20KB-"):
+            self.assertIn(one, said)
+
+    def test_it_counts_what_can_be_counted_here(self):
+        """The measured ones stay: only the coverage job has those."""
+        self.has(framework_tests=77, tool_tests=88, code=99)
+        self.assertEqual(self.run_it("write")[0], 0)
+        now = badges.read_numbers(self.measured.read_text())
+        self.assertEqual(now, (MEASURED | {"framework_tests": 5, "tool_tests": 2, "code": 6}, []))
+        self.measured.write_text(badges.written(MEASURED))  # as a first --update leaves it
+        self.assertEqual(self.run_it("write")[0], 0)
+        self.assertEqual(badges.read_numbers(self.measured.read_text()), now)
+
+    def test_written_twice_is_the_same_and_checks(self):
+        self.assertEqual(self.run_it("check")[0], 1)
+        self.assertIn("wrote", self.run_it("write")[1])
+        once = self.readme.read_text(), self.measured.read_text()
+        self.assertEqual(self.run_it("write"), (0, "  ok    the README's badges\n"))
+        self.assertEqual((self.readme.read_text(), self.measured.read_text()), once)
+        self.assertEqual(self.run_it("check"), (0, "  ok    the README's badges\n"))
+
+    def test_a_dash_and_an_underscore_are_themselves(self):
+        self.assertIn("/badge/a--b-c__d-blue", badges.badge("alt", "a-b", "c_d", "here"))
+
+
+class CheckTest(BadgesTestCase):
+    def setUp(self):
+        super().setUp()
+        self.run_it("write")
+
+    def stale(self, said: str = "the README's badges are not today's numbers"):
+        before = self.readme.read_text(), self.measured.read_text()
+        code, out = self.run_it("check")
+        self.assertEqual(code, 1, out)
+        self.assertIn(said, out)
+        self.assertIn("python3 tools/badges.py write", out)
+        self.assertEqual((self.readme.read_text(), self.measured.read_text()), before)
+
+    def test_each_number_that_moves_is_told(self):
+        for number in ({"lines": 95}, {"mcdc": 68}, {"functions": 30}):
+            with self.subTest(number=number):
+                self.has(**number)
+                self.stale()
+        self.has()
+        for file, text in ((self.proofs / "a.cpp", PROOF.replace("one, two", "one")),
+                           (self.list, LISTED + "    src/rmp/c.cpp: four\n"),
+                           (self.budget, BUDGET.replace("494999", "495000")),
+                           (self.root / "examples/ui/01_menu/src/main.cpp", "")):
+            with self.subTest(file=file):
+                was = file.read_text() if file.is_file() else None
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(text)
+                self.stale()
+                file.unlink() if was is None else file.write_text(was)
+                self.assertEqual(self.run_it("check")[0], 0)
+
+    def test_a_number_written_by_hand_is_told(self):
+        text = self.readme.read_text(encoding="utf-8")
+        self.readme.write_text(text.replace("MC%2FDC-67%25", "MC%2FDC-99%25"), encoding="utf-8")
+        self.stale()
+
+    def test_a_count_may_be_a_little_behind_and_never_ahead(self):
+        """Or a test in one pull request would touch the README's line of every other."""
+        now = {"framework_tests": 100, "tool_tests": 100, "code": 100}
+        with mock.patch.object(badges, "COUNT", {key: lambda n=n: n for key, n in now.items()}):
+            for key, says in (("framework_tests", "tests of the framework"),
+                              ("tool_tests", "tests of the tools"), ("code", "lines of code")):
+                with self.subTest(key=key):
+                    self.has(**now | {key: 99})
+                    self.assertNotIn("tools/badges.txt", self.run_it("check")[1])
+                    self.has(**now | {key: 98})
+                    self.stale(f"tools/badges.txt says 98 {says}, and there are 100\n")
+                    self.has(**now | {key: 101})
+                    if key == "code":  # more is not better
+                        self.assertNotIn("tools/badges.txt", self.run_it("check")[1])
+                        self.has(**now | {key: 102})
+                        self.stale("tools/badges.txt says 102 lines of code, and there are 100\n")
+                    else:
+                        self.stale(f"tools/badges.txt says 101 {says}, and there are 100: the README "
+                                   "would say more than there is")
+
+    def test_a_count_that_is_not_there(self):
+        self.measured.write_text(badges.written(MEASURED | {"tool_tests": 2, "code": 6}))
+        self.stale("tools/badges.txt has no `framework_tests`")
+
+
+class RefusesTest(BadgesTestCase):
+    def test_no_measure_or_one_that_is_not(self):
+        good = badges.written(MEASURED)
+        for text, said in ((good.replace("functions        40", ""), "has no `functions`"),
+                           (good.replace("mcdc             67", ""), "has no `mcdc`"),
+                           (good.replace("lines            94", ""), "has no `lines`"),
+                           ("mcdc 67\nfunctions many\n", ":2: not a line of it: `functions many`"),
+                           ("mcdc 67\nmcdc 68\nfunctions 40\n", ":2: not a line of it: `mcdc 68`"),
+                           ("stars 94\nmcdc 67\n", ":1: not a line of it: `stars 94`"),
+                           (good.replace("67", "101"), "`mcdc` is of 100"),
+                           (good.replace("94", "101"), "`lines` is of 100"),
+                           (good.replace("40", "0"), "`functions` is not none")):
+            with self.subTest(text=text[-90:]):
+                self.measured.write_text(text)
+                self.refuses(said)
+        self.measured.unlink()
+        self.refuses("there is no tools/badges.txt")
+
+    def test_a_budget_with_no_size_of_it(self):
+        for text, said in (("macos macho 9 -\n", "has no packed size of linux-x64-glibc"),
+                           (BUDGET.replace("494999", "-"), "has no packed size of linux-x64-glibc"),
+                           ("three words here\n", "tools/size_budget.txt cannot be read")):
+            with self.subTest(text=text):
+                self.budget.write_text(text)
+                self.refuses(said)
+        self.budget.unlink()
+        self.refuses("tools/size_budget.txt cannot be read")
+
+    def test_a_proof_or_a_list_that_cannot_be_read(self):
+        (self.proofs / "a.cpp").write_text(PROOF.replace("// BREAKS ", "// "))
+        self.refuses("prove_a_thing_holds has no BREAKS line")
+        (self.proofs / "a.cpp").write_text(PROOF)
+        self.list.write_text("not a line of it\n")
+        self.refuses("ikos.txt")
+
+    def test_a_readme_without_its_place(self):
+        whole = self.readme.read_text()
+        for text in (whole.replace(badges.BEGIN, ""), whole.replace(badges.END, ""),
+                     whole + badges.BEGIN, f"{badges.END}\n{badges.BEGIN}\n"):
+            with self.subTest(text=text):
+                self.readme.write_text(text)
+                self.refuses("README.md has not one")
+
+    def test_more_proved_than_there_are(self):
+        self.has(functions=2)
+        self.refuses("3 functions are proved and tools/badges.txt says that there are 2")
+
+    def test_a_list_that_is_not_one(self):
+        self.list.write_text("a proof with no columns\n")
+        self.refuses("not a proof as --update writes one")
+
+    def test_any_other_word(self):
+        for argv in ((), ("update",), ("check", "write")):
+            code, out = self.run_it(*argv)
+            self.assertEqual(code, 1)
+            self.assertIn("usage: badges.py check | write", out)
+
+
+class ThisRepositoryTest(unittest.TestCase):
+    def test_the_readme_says_todays_numbers(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = badges.main(["check"])
+        self.assertEqual(code, 0, out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -456,7 +456,7 @@ def require_yaml(case):
     except ImportError:
         if IN_BUILD_IMAGE:
             case.fail("PyYAML is missing inside the build image")
-        case.skipTest("PyYAML not installed (it ships in the build image)")
+        raise unittest.SkipTest("PyYAML not installed (it ships in the build image)") from None
     return yaml
 
 

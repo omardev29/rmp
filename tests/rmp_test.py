@@ -4706,7 +4706,7 @@ def require_yaml(case):
     except ImportError:
         if IN_BUILD_IMAGE:
             case.fail("PyYAML is missing inside the build image")
-        case.skipTest("PyYAML not installed (it ships in the build image)")
+        raise unittest.SkipTest("PyYAML not installed (it ships in the build image)") from None
     return yaml
 
 
@@ -5651,9 +5651,9 @@ class CiModeTest(unittest.TestCase):
                     where = f"{rel}: {job_name} / {step.get('name', step.get('uses'))}"
                     # `rmp ci JOB` is tools/ci/JOB.sh, and a game without it
                     # is told there is no such job.
-                    for job in dict.fromkeys(re.findall(r"\brmp(?:\.ps1|\.cmd)? ci ([a-z0-9_]+)",
-                                                        code)):
-                        script = ci_script_rel(job) or f"tools/ci/{job}.sh"
+                    for named in dict.fromkeys(re.findall(r"\brmp(?:\.ps1|\.cmd)? ci ([a-z0-9_]+)",
+                                                          code)):
+                        script = ci_script_rel(named) or f"tools/ci/{named}.sh"
                         if rmp.classify(script) and rmp.classify(script)[0] != "include":
                             found.append(f"{where} runs {script}, which a game does not get")
                     if re.search(r"(?<![\w/.-])examples(?![\w/-])", code):
@@ -6568,8 +6568,6 @@ class NewTest(unittest.TestCase):
         got = subprocess.run([sys.executable, "tools/rmp.py", "help"], cwd=self.game,
                              capture_output=True, text=True)
         self.assertNotIn("framework only", got.stdout)
-        got = subprocess.run([sys.executable, "tools/rmp.py", "new", "x"], cwd=self.parent,
-                             capture_output=True, text=True, env=dict(os.environ))
         got = subprocess.run([sys.executable, str(self.game / "tools" / "rmp.py"), "new", "y"],
                              cwd=self.parent, capture_output=True, text=True)
         self.assertEqual(got.returncode, 1)

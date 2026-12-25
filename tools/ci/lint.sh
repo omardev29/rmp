@@ -36,6 +36,7 @@ STAGES=(
   "all yarn_scripts"
   "framework yarn_tool_tests"
   "framework analyze_tests"
+  "framework codeql_report_tests"
   "framework strip_tests"
   "framework rmp_tests"
   "framework api_change_tests"
@@ -68,6 +69,7 @@ STAGES=(
   "framework function_casts"
   "framework raylib_check"
   "framework proofs"
+  "framework badges"
 )
 
 unit() {
@@ -188,6 +190,13 @@ lint_analyze_tests() {
   ci_stage "tools/analyze.py"
   local -x RMP_REQUIRE_CLANG_TIDY=1
   unit 'analyze_test.py'
+}
+
+# What the CodeQL workflow says in its log and hands to the Security tab: a report with what is
+# ours, what is vendored and what is wrong on purpose, and files that are no report.
+lint_codeql_report_tests() {
+  ci_stage "tools/codeql_report.py"
+  unit 'codeql_report_test.py'
 }
 
 # rmp strip, which writes in a game's files: over a small one, and over every
@@ -582,6 +591,16 @@ lint_proofs() {
   python3 tools/prove.py check
   python3 tools/prove_ikos.py check
   unit 'prove*_test.py'
+}
+
+# The README says how much of the framework there is, is tested and is proved, and nobody writes those
+# numbers: tools/badges.py does, from what the coverage job measures, what it counts, the proofs and
+# the size budget. A README that says other ones, one edited by hand, one without its place for them,
+# and a number that is not one or says more than there is, each seen red.
+lint_badges() {
+  ci_stage "The README's badges say what was measured"
+  python3 tools/badges.py check
+  unit 'badges_test.py'
 }
 
 # ---------------------------------------------------------------------------

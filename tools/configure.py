@@ -1170,9 +1170,9 @@ def validate_app(cfg: dict) -> None:
             "  0.05 is one twentieth of a second: a frame longer than that is handed\n"
             "  to the game as 0.05 so that nothing teleports. 0 turns the clamp off.")
     # TOML has nan, and every comparison with it is false: it passed each bound
-    # below and reached rmp/config.h as `nanf`, which does not compile. `!=`
-    # and not math.isnan(): an integer too long for a float is not a crash.
-    if md != md:
+    # below and reached rmp/config.h as `nanf`, which does not compile. Only a
+    # float is one, and math.isnan() of an integer too long for a float raises.
+    if isinstance(md, float) and math.isnan(md):
         raise ConfigError(
             f"[app] max_delta = {md!r} is not a number. It is a duration in seconds,\n"
             "  like 0.05, or 0 to switch the clamp off.")
@@ -1823,7 +1823,7 @@ def validate_audio(cfg: dict) -> None:
                 f"[audio] {key} = {value!r} has to be a number between 0 and 1.\n"
                 "It is a volume: 0 is silent, 1 is full. 0.8 is 80 %.",
                 ("audio", key))
-        if value != value or not (0.0 <= value <= 1.0):  # value != value is NaN
+        if not (0.0 <= value <= 1.0):  # NaN too, whose every comparison is false
             raise ConfigError(
                 f"[audio] {key} = {value} has to be between 0 and 1.\n"
                 "It is a fraction of full volume, not a gain: past 1 is clipping, "

@@ -1989,7 +1989,8 @@ TEST_CASE_FIXTURE(Fixture, "a fast disc meets a box where the box is, corners in
                                              rmp::circle(5), { x * 2400, -y * 2400 });
                 frame(other, 1.0f / 60);
                 CHECK(box.hits == (gap < 5 ? 1 : 0));
-                CHECK((goes.position.x == doctest::Approx(x * (past + 20))) == (gap > 5));
+                const float there = x * (past + 20);
+                CHECK((goes.position.x == doctest::Approx(there)) == (gap > 5));
             }
         }
     }

@@ -1,0 +1,60 @@
+# OpenSSF Scorecard: how this repository is kept, scored from 0 to 10 -- the workflows'
+# permissions, the pins, the releases' signatures, the reviews. Not how good the code is.
+#
+# publish_results sends the score to api.scorecard.dev, signed with this workflow's own identity
+# (id-token), which is what the README's badge and https://scorecard.dev show.
+#
+# To publish, OpenSSF asks of THIS FILE: no env or defaults at the top, no write permission at the
+# top, and in the job that runs Scorecard no container, no env and no action but checkout,
+# upload-artifact, codeql-action/upload-sarif, scorecard-action and harden-runner. So nothing else
+# goes in here (ScorecardWorkflowTest), and it runs on main alone, the only branch it scores.
+
+name: Scorecard
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 5 * * 1'
+  # A change of main's protection is a change of the score.
+  branch_protection_rule:
+
+permissions: {}
+
+concurrency:
+  group: scorecard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scorecard:
+    if: github.repository == 'omardev29/rmp' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write  # its findings, in the Security tab
+      id-token: write         # signs what it publishes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Score
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5  # v2.6.0
+        with:
+          results_file: scorecard.sarif
+          results_format: sarif
+          publish_results: true
+          fail_on_publish_error: true
+
+      - name: Keep the report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: scorecard
+          path: scorecard.sarif
+          retention-days: 5
+
+      - name: Its findings, in the Security tab
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          sarif_file: scorecard.sarif
