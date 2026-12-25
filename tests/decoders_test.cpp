@@ -191,6 +191,38 @@ TEST_SUITE("decoders") {
         UnloadImage(strip);
     }
 
+    TEST_CASE("a PIC that breaks off is no picture") {
+        const Quiet quiet;
+        // Its header is right, and says a channel in runs; the run is not there. It
+        // was converted all the same, from address 0.
+        Bytes file{ 0x53, 0x80, 0xF6, 0x34 };
+        file.resize(88, 0);
+        for (const char c : std::string_view("PICT")) {
+            file.push_back(static_cast<std::uint8_t>(c));
+        }
+        for (const int byte : { 0, 4, 0, 2, 0, 0, 0, 0, 0, 3, 0, 0, 0, 8, 9, 0xE0 }) {
+            file.push_back(static_cast<std::uint8_t>(byte));
+        }
+        CHECK(opened(".pic", file).data == nullptr);
+    }
+
+    TEST_CASE("an HDR of no height is no picture") {
+        const Quiet quiet;
+        const auto hdr = [](std::string_view size) {
+            Bytes file;
+            for (const std::string_view part :
+                 { std::string_view("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n"), size,
+                   std::string_view("\n\x0A\x14\x1E\x80") }) {
+                for (const char c : part) file.push_back(static_cast<std::uint8_t>(c));
+            }
+            return file;
+        };
+        CHECK(opened(".hdr", hdr("-Y 0 +X 1")).data == nullptr);
+        const ::Image whole = opened(".hdr", hdr("-Y 1 +X 1"));
+        CHECK(whole.data != nullptr);
+        UnloadImage(whole);
+    }
+
     TEST_CASE("a letter made of itself, and letters no atlas can hold, are none") {
         const Quiet quiet;
         const std::array<int, 3> asked = { 'A', 'g', 0xE9 };

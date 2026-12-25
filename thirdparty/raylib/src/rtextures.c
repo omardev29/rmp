@@ -585,6 +585,14 @@ Image LoadImageFromMemory(const char *fileType, const unsigned char *fileData, i
 #endif
     else TRACELOG(LOG_WARNING, "IMAGE: Data format not supported");
 
+    // PATCHED (rmp): a picture of no width or no height is none, whichever format says
+    // so; stb_image gives one back from a HDR
+    if ((image.data != NULL) && ((image.width <= 0) || (image.height <= 0)))
+    {
+        RL_FREE(image.data);
+        image = (Image){ 0 };
+    }
+
     if (image.data != NULL) TRACELOG(LOG_INFO, "IMAGE: Data loaded successfully (%ix%i | %s | %i mipmaps)", image.width, image.height, rlGetPixelFormatName(image.format), image.mipmaps);
     else TRACELOG(LOG_WARNING, "IMAGE: Failed to load image data");
 
