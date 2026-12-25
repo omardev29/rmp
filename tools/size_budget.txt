@@ -41,9 +41,9 @@ windows-x64            pe       2345984         -  # measured at 8bc6a76
 windows-arm64          pe       1354240         -  # measured at 8bc6a76
 macos                  macho    2111928         -  # measured at 8bc6a76
 freebsd-x64            elf      1028616         -  # measured at 8bc6a76
-freebsd-arm64          elf       980816         -  # measured at 05121b5
+freebsd-arm64          elf       902864         -  # measured at 8bc6a76
 openbsd-x64            elf      1112368         -  # measured at 8bc6a76
-openbsd-arm64          elf      1052136         -  # measured at 9bc4418
+openbsd-arm64          elf      1073584         -  # measured at 8bc6a76
 netbsd-x64             elf      1201456         -  # measured at 8bc6a76
 web                    wasm      581132         -  # measured at 8bc6a76
 android/arm64-v8a      so       1176368         -  # measured at 8bc6a76
