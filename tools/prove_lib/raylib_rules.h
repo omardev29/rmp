@@ -18,7 +18,11 @@ struct RmpRaylib {
 };
 inline RmpRaylib rmp_raylib;
 
+#ifdef __IKOS__
+#define RMP_RL_CLAIM(what, why) ((what) ? (void)0 : __ikos_assert(0))
+#else
 #define RMP_RL_CLAIM(what, why) __ESBMC_assert(what, "raylib: " why)
+#endif
 
 inline void rmp_rl_needs_a_window(const char *) {
     RMP_RL_CLAIM(rmp_raylib.window, "called with no window open");

@@ -38,6 +38,8 @@
 //     held to the window like any other.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: box_z, kept, world_to_screen
+
 #include "floating.h"
 #include "internal.h"
 #include "../internal.h"

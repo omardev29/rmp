@@ -7,6 +7,8 @@
 // The public surface is include/rmp/assets.h.
 // ---------------------------------------------------------------------------
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: chars_of
+
 #include <raylib.h>
 #include <rmp/assets.h> // rmp::Font, which assets::detail::load_font_glyphs() returns
 

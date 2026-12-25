@@ -8,6 +8,7 @@ using namespace rmp::ui::detail;
 // PROVES src/rmp/ui/focus.cpp: copy_name
 // WITH TEXT 4 ITEMS 2 UNWIND 66
 // BREAKS src/rmp/ui/focus.cpp: `s.size() < dst.size() - 1 ? s.size() : dst.size() - 1;` -> `s.size() < dst.size() ? s.size() : dst.size();`
+// IKOS polyhedra
 void prove_a_name_is_kept_whole_or_cut() {
     char letters[70];
     any_bytes(letters);

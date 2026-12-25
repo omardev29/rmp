@@ -22,6 +22,8 @@
 //   out, without an object.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: overlap
+
 #include <rmp/assets.h> // rmp::Shader, make_shader()
 #include <rmp/ecs.h>
 #include <rmp/tilemap.h> // Tilemap::solid_in()

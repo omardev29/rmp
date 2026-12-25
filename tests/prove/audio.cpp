@@ -5,6 +5,8 @@
 // Whatever a game asks for, the mixer is given a volume, a pitch and a side it takes.
 // PROVES src/rmp/audio/audio.cpp: clamp_volume, effect_volume
 // BREAKS src/rmp/audio/audio.cpp: `    if (std::isnan(value)) return previous;` -> ``
+// IKOS intervals
+// IKOS BREAKS src/rmp/audio/audio.cpp: `if (std::isnan(value)) return previous;` -> `float kept; if (std::isnan(value)) return kept;`
 void prove_a_volume_is_between_none_and_whole() {
     const float before = any<float>();
     RMP_GIVEN(before >= 0 && before <= 1);

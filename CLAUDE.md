@@ -1584,6 +1584,24 @@ one back.
     one, the same random calls on both.
   - `tests/prove/not_proved.txt` is every file with code that no proof is about,
     with why. It only shrinks.
+- **What reads a file is proved for a file of any size.** ESBMC stops at a size and
+  a number of loops; IKOS (`tools/prove_ikos.py`, `rmp test ikos`, a CI job of its own that a
+  release waits for) computes for each line a set with every state there can be, so the
+  Aseprite reader is proved for every file and every number of reads. `tests/prove/ikos.txt`
+  is what it proves: the proofs, the functions they go through, what they are asked of and
+  which mistakes they see.
+  - **That list never gets shorter.** Whoever touches a function of it -- the file names them,
+    `// PROVED BY IKOS`, and `src/rmp/CLAUDE.md` says what keeps the reader followed -- runs
+    `rmp test ikos` and writes the change in a way that IKOS still proves. A function of the
+    list is never taken out to get green. It grows by `--update`: more readers next.
+  - **A "safe" is believed only of what was asked.** IKOS says it of a program it never
+    entered. So every run has it find false a claim put after each proof, go through every
+    block of every function of the list, say that it ignored nothing, see a change to the code
+    that is wrong, and find every mistake of `tools/prove_lib/ikos/canaries.cpp` and none in the
+    same program without them. Each of those is a failure when it does not.
+  - **What it does not look at is ESBMC's**, which proves most of the same functions: a float
+    turned into a whole number that does not hold it, and what the numbers of a float come
+    to. Nor does it say whether a loop ends, or anything of 32 bits.
 - **raylib's own rules are asked of every call in a Debug build.**
   `[dev] check_raylib` (`cmake/raylib_check.cmake`): a window before
   what needs one, `BeginDrawing()` before what is drawn, an open device for a
@@ -2240,7 +2258,7 @@ and boots all of them with a screenshot each, plays the platformer to the flag a
 after adding or testing framework code, `rmp test fuzz` after touching a parser (every committed input replayed under libFuzzer and the
 sanitizers), `rmp test bits32` after a size or a count, `rmp test variants` after a container is
 walked while it changes or an `#if` on a release, `rmp test prove NAME` after a function a proof is
-about, `rmp test sanitize` after touching anything that parses, casts or frees (`rmp test`
+about, `rmp test ikos NAME` in the image after one of a file that says `// PROVED BY IKOS`, `rmp test sanitize` after touching anything that parses, casts or frees (`rmp test`
 already runs the unit tests under ASan and UBSan with the default compiler, because every
 framework Debug build is sanitized; `sanitize` is the same under gcc, with `RMP_WERROR` -- the
 first run found UB the tests passed over and three tests reading freed memory), and a screenshot
@@ -2248,7 +2266,7 @@ when the
 change is visual — looking at pixels is how most of the bugs above were
 found. Every stage of `rmp test` has a step in CI -- in the `lint` job (one a game's CI runs too,
 for the stages a game has), or in the job of its own that `StagesAgreeWithLintTest.JOBS` names
-(`examples`, `coverage`, `deep`, `bits32`, `variants`, `prove`; `mutation` is `deep.yml`'s weekly job, a shard a module:
+(`examples`, `coverage`, `deep`, `bits32`, `variants`, `prove`, `ikos`; `mutation` is `deep.yml`'s weekly job, a shard a module:
 `SHARDED`), or, for one step of a stage, `STEP_JOBS` (`examples_build.sh e2e`, the `e2e` job)
 -- and the test checks each stage against that job. `rmp lint` is the `tidy` job. In the image, run
 `xvfb-run -a ./rmp test` as CI's lint job does: with no display the desktop smoke dies in

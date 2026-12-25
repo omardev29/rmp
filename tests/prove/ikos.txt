@@ -1,0 +1,136 @@
+# What IKOS proves of the framework today (`rmp test ikos`; tools/prove_ikos.py says what that is):
+# no index past an end, no pointer followed that is null, freed or to nothing, no variable read
+# before it is written, no signed overflow, no division by zero and no shift past a width, in every
+# line of these functions, however they are reached from their proof.
+#
+# THIS LIST NEVER GETS SHORTER. A function that is in it stays proved: whoever changes its code runs
+# `rmp test ikos` (in the build image: tools/dev_shell.sh ./rmp test ikos), and writes it so that IKOS
+# still follows it. It is written by `python3 tools/prove_ikos.py --update`, and by hand never.
+#
+#   the proof            its domain; what it is asked of in these functions (one that is asked of
+#                        variables alone says little: a function of floats has nothing else that
+#                        IKOS looks at, and its numbers are ESBMC's); its claims that IKOS proves,
+#                        of all it makes; and which of the changes above it are seen (N is the Nth
+#                        of its BREAKS, IKOS's own first)
+#     a file: functions  what it goes through. (N) after one: the places of it, of those where the
+#                        code divides, that no run of the proof gets to, so nothing is said of them
+# 37 proofs, 93 functions
+
+aseprite: a sheet of any size costs something | intervals | asked of sums, variables | claims 1 of 1 | sees 1
+    src/rmp/assets/aseprite.cpp: bytes_of
+
+aseprite: any reads of any file | polyhedra | asked of indices, pointers, shifts, sums, variables | claims 3 of 3 | sees 1, 2, 3, 4, 5, 6
+    src/rmp/assets/aseprite.cpp: Cursor::Cursor, Cursor::at, Cursor::ok, Cursor::rest, Cursor::s16,
+        Cursor::s32, Cursor::skip, Cursor::string, Cursor::take, Cursor::text, Cursor::u16,
+        Cursor::u32, Cursor::u8, Cursor::whole, le16, le32
+    src/rmp/internal.h: chars_of
+
+audio: a volume is between none and whole | intervals | asked of variables | claims 0 of 2 | sees 1
+    src/rmp/audio/audio.cpp: clamp_volume, effect_volume
+
+behaviors: a frame is a number of seconds | intervals | asked of pointers, variables | claims 1 of 2 | sees 1
+    src/rmp/behavior/behaviors.cpp: seconds_of, spawner_cap
+
+behaviors: a speed never passes the one it goes to | intervals | asked of variables | claims 0 of 1 | sees 1
+    src/rmp/behavior/behaviors.cpp: approach
+
+behaviors: an ease begins and ends where it should | intervals | asked of variables | claims 0 of 1 | sees 1
+    src/rmp/behavior/behaviors.cpp: eased
+
+behaviors: life is never less than none once hit | intervals | asked of indices, pointers, sums, variables | claims 0 of 2 | sees 1, 2
+    include/rmp/assets.h: Resource::Resource
+    include/rmp/behavior.h: Health, Health::Health, Health::~Health
+    include/rmp/object.h: Callback::Callback, Callback::clear, Callback::operator bool,
+        Callback::~Callback, Object::Object, Ref::Ref, Shape::Shape, Sprite, Sprite::Sprite
+    src/rmp/behavior/behaviors.cpp: Health::damage (3), Health::heal
+
+behaviors_world: what is inside has every corner inside | intervals | asked of indices, pointers, variables | claims 0 of 2 | sees 1
+    src/rmp/behavior/behaviors_world.cpp: contains_point, has_box, wholly_within
+
+camera: a follow step is a number | intervals | asked of variables | claims 0 of 2 | sees 1
+    src/rmp/scene/camera.cpp: approach
+
+camera: a position and a turn are numbers | intervals | asked of indices, pointers, variables | claims 0 of 2 | sees 1
+    src/rmp/scene/camera.cpp: finite, usable_position, usable_rotation
+
+camera: a shake leaves a number | intervals | asked of variables | claims 0 of 1 | sees 1
+    src/rmp/scene/camera.cpp: shaken
+
+camera: limits leave a number | intervals | asked of indices, pointers, variables | claims 0 of 1 | sees 1
+    src/rmp/scene/camera.cpp: clamp_to, clamp_to lambda, finite
+
+clock: a step is a time that passes | intervals | asked of variables | claims 0 of 2 | sees 1
+    src/rmp/app/clock.cpp: clamp_delta
+
+collision: overlap has no order | intervals | asked of indices, pointers, variables | claims 0 of 2 | sees 1
+    src/rmp/scene/collision.cpp: boxes_overlap
+
+dialogue: a scripts number fits the games type | intervals | asked of variables | claims 0 of 0 | sees 1
+    include/rmp/dialogue.h: dialogue_number
+
+ecs: overlap has no order | intervals | asked of indices, pointers, variables | claims 0 of 1 | sees 1
+    src/rmp/ecs/ecs.cpp: overlap
+
+path: a cell is in the list | intervals | asked of indices, pointers, variables | claims 0 of 1 | sees 1
+    src/rmp/behavior/behaviors_ai.cpp: Grid::Grid, Grid::at, Grid::inside
+
+path: a place is in a cell of the grid or in none | intervals | asked of indices, pointers, variables | claims 0 of 1 | sees 1
+    src/rmp/behavior/behaviors_ai.cpp: Grid::Grid, Grid::cell_of, Grid::inside
+
+stretch: a mode that is none changes nothing | intervals | asked of indices, pointers, variables | claims 1 of 1 | sees 1
+    src/rmp/app/stretch.cpp: set_stretch, stretch
+
+stretch: the world is on the screen | intervals | asked of indices, pointers, variables | claims 0 of 4 | sees 1
+    src/rmp/app/stretch.cpp: world_viewport
+
+ui_blur: a blur is done in a few halvings | polyhedra | asked of indices, pointers, sums, variables | claims 0 of 2 | sees 1
+    src/rmp/ui/backdrop.cpp: plan_blur
+    src/rmp/ui/backdrop.h: BlurPlan::BlurPlan
+
+ui_boxes: a box is over the ones before it and under the menus | intervals | asked of sums, variables | claims 1 of 2 | sees 1
+    src/rmp/ui/at.cpp: box_z
+
+ui_boxes: a point of the world is a place an int can say | intervals | asked of indices, pointers, variables | claims 0 of 1 | sees 1
+    src/rmp/ui/at.cpp: kept, world_to_screen
+
+ui_context: a length is one that clay can keep | intervals | asked of indices, pointers, variables | claims 0 of 4 | sees 1
+    src/rmp/ui/context.cpp: a lambda, font_px, px, ui_scale, whole_pixels, whole_pixels_up_to
+
+ui_context: what has the focus is brought into view | intervals | asked of indices, pointers, variables | claims 0 of 2 | sees 1
+    src/rmp/ui/context.cpp: a lambda, into_view
+
+ui_context: what is cut is inside what cuts it | intervals | asked of indices, pointers, variables | claims 0 of 2 | sees 1
+    src/rmp/ui/context.cpp: a lambda, cut_to, inside_box
+
+ui_focus: a name is kept whole or cut | polyhedra | asked of indices, pointers, variables | claims 0 of 1 | sees 1
+    src/rmp/ui/focus.cpp: copy_name
+
+ui_notify: a notice fades between there and gone | intervals | asked of indices, pointers, variables | claims 0 of 1 | sees 1
+    src/rmp/ui/notify.cpp: alpha_of
+
+ui_overlay: a veil is between clear and black | intervals | asked of indices, pointers, variables | claims 0 of 2 | sees 1
+    src/rmp/ui/overlay.cpp: checked_blur, checked_dim
+
+ui_place: a tip is moved onto the screen | intervals | asked of variables | claims 0 of 2 | sees 1
+    src/rmp/ui/tooltip.cpp: onto_screen
+
+ui_place: the other side of the other side is this one | intervals | asked of indices, pointers, variables | claims 0 of 3 | sees 1
+    src/rmp/ui/tooltip.cpp: above_or_below, attach_for, opposite
+
+ui_render: a corner is no rounder than its box | intervals | asked of indices, pointers, variables | claims 0 of 3 | sees 1
+    src/rmp/ui/render.cpp: corners_of, corners_of lambda, roundness, same_corners
+
+ui_style: a shade past an end is that end | intervals | asked of variables | claims 0 of 2 | sees 1
+    src/rmp/ui/style.cpp: mix8
+
+ui_theme: a metric of a theme is a length | intervals | asked of indices, pointers, variables | claims 0 of 2 | sees 1
+    src/rmp/ui/theme.cpp: keep
+
+utf8: a cut text is as long as it may be | polyhedra | asked of indices, pointers, sums, variables | claims 0 of 2 | sees 1
+    src/rmp/ui/controls.cpp: continues, utf8_length, utf8_truncate
+
+yarn_value: a number of a script is a whole one | intervals | asked of variables | claims 0 of 2 | sees 1
+    src/rmp/dialogue/yarn_value.cpp: whole
+
+yarn_value: a word is itself in any case | polyhedra | asked of indices, pointers, variables | claims 1 of 3 | sees 1
+    src/rmp/dialogue/yarn_value.cpp: word_is

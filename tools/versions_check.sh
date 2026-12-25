@@ -296,6 +296,15 @@ if [ -r "$IMAGE_MANIFEST" ]; then
         printf '  skip  %-26s Wine is amd64-only; this image is %s\n' "image wine" "$(m arch)"
     fi
 
+    # What `rmp test ikos` runs, for amd64 alone.
+    if [ "$(m arch)" = amd64 ]; then
+        check "image ikos"                ikos                "$(m ikos)"
+        check "image apron"               apron               "$(m apron)"
+        check "image ikos's clang"        ikos_llvm           "$(m ikos_llvm)"
+    else
+        printf '  skip  %-26s IKOS is amd64-only; this image is %s\n' "image ikos" "$(m arch)"
+    fi
+
     # The Gradle home the Android job builds --offline from, warmed for this
     # wrapper, this AGP and this AdMob SDK -- amd64 only, where the Android
     # job runs. A pin bumped here and not in the image is a build that would

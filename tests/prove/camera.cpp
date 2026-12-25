@@ -17,6 +17,8 @@ void prove_a_zoom_is_always_one_to_divide_by() {
 
 // PROVES src/rmp/scene/camera.cpp: usable_position, usable_rotation, finite
 // BREAKS src/rmp/scene/camera.cpp: `return std::isfinite(degrees) ? degrees : 0.0f;` -> `return std::isnan(degrees) ? 0.0f : degrees;`
+// IKOS intervals
+// IKOS BREAKS src/rmp/scene/camera.cpp: `std::isfinite(p.y) ? p.y : HOME.y };` -> `std::isfinite(p.y) ? p.y : (&HOME)[1].y };`
 void prove_a_position_and_a_turn_are_numbers() {
     const Vector2 at = rmp::usable_position(Vector2{ any<float>(), any<float>() });
     RMP_HOLDS(rmp::finite(at),
@@ -28,6 +30,8 @@ void prove_a_position_and_a_turn_are_numbers() {
 // A shake never puts the camera at infinity.
 // PROVES src/rmp/scene/camera.cpp: shaken
 // BREAKS src/rmp/scene/camera.cpp: `return std::isfinite(sum) ? sum : at;` -> `return sum;`
+// IKOS intervals
+// IKOS BREAKS src/rmp/scene/camera.cpp: `const float sum = at + by;` -> `float sum;`
 void prove_a_shake_leaves_a_number() {
     const float at = any<float>();
     const float by = any<float>();
@@ -39,6 +43,8 @@ void prove_a_shake_leaves_a_number() {
 // of 65: a solver takes a product of any two floats bit by bit, and does not end.
 // PROVES src/rmp/scene/camera.cpp: approach
 // BREAKS src/rmp/scene/camera.cpp: `if (std::isfinite(at)) return at;` -> `return at;`
+// IKOS intervals
+// IKOS BREAKS src/rmp/scene/camera.cpp: `const float at = from + (to - from) * t;` -> `float at;`
 void prove_a_follow_step_is_a_number() {
     const float from = any<float>();
     const float to = any<float>();
@@ -52,6 +58,8 @@ void prove_a_follow_step_is_a_number() {
 // Limits of any kind -- a NaN edge, an infinite size, none -- leave a position that is a number.
 // PROVES src/rmp/scene/camera.cpp: clamp_to
 // BREAKS src/rmp/scene/camera.cpp: `if (!(size > 0) || !std::isfinite(size) || !std::isfinite(lo_edge)) return at;` -> `if (size <= 0) return at;`
+// IKOS intervals
+// IKOS BREAKS src/rmp/scene/camera.cpp: `const float lo = lo_edge + view / 2;` -> `float lo;`
 void prove_limits_leave_a_number() {
     const Vector2 at{ any<float>(), any<float>() };
     RMP_GIVEN(rmp::finite(at));

@@ -16,6 +16,8 @@ template <class U> void in_a_type() {
 
 // PROVES include/rmp/dialogue.h: dialogue_number
 // BREAKS include/rmp/dialogue.h: `if (n >= static_cast<float>(Limits::max())) return Limits::max();` -> `if (n > static_cast<float>(Limits::max())) return Limits::max();`
+// IKOS intervals
+// IKOS BREAKS include/rmp/dialogue.h: `if (n >= static_cast<float>(Limits::max())) return Limits::max();` -> `U most; if (n >= static_cast<float>(Limits::max())) return most;`
 void prove_a_scripts_number_fits_the_games_type() {
     in_a_type<int>();
     in_a_type<unsigned>();

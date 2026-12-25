@@ -19,6 +19,9 @@
 // pure, so a test can hold every side to it.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: above_or_below, attach_for, onto_screen,
+//     opposite
+
 #include "floating.h"
 #include "internal.h"
 #include "../internal.h"

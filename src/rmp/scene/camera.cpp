@@ -9,6 +9,9 @@
 // anything a game hands it, which never reaches what it draws or where it is.
 // ---------------------------------------------------------------------------
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: approach, clamp_to, finite, shaken,
+//     usable_position, usable_rotation
+
 #include <rmp/scene.h>
 
 #include "../internal.h"

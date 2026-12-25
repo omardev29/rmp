@@ -2,6 +2,7 @@
 #pragma once
 #include_next <type_traits>
 
+#ifndef __IKOS__ // whose <type_traits> is the machine's, with all of it
 namespace std {
 constexpr bool is_constant_evaluated() noexcept { return __builtin_is_constant_evaluated(); }
 template <class R, class... A> struct decay<R(A...)> {
@@ -17,3 +18,4 @@ template <class R, class... A> struct decay<R (&)(A...) noexcept> {
     using type = R (*)(A...) noexcept;
 };
 } // namespace std
+#endif

@@ -17,6 +17,8 @@
 // after that is a runtime call, so an in-game appearance setting is one line.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: keep
+
 #include "../internal.h" // RMP_REPORT_ONCE_KEYED
 
 #include <rmp/ui.h>

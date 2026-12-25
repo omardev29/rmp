@@ -9,6 +9,8 @@ using namespace rmp::ui::detail;
 // PROVES src/rmp/ui/tooltip.cpp: onto_screen
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/ui/tooltip.cpp: `if (start < 0 || size > extent) return -start;` -> `if (start < 0) return -start;`
+// IKOS intervals
+// IKOS BREAKS src/rmp/ui/tooltip.cpp: `const float over = (start + size) - extent;` -> `float over;`
 void prove_a_tip_is_moved_onto_the_screen() {
     const float start = any<float>();
     const float size = any<float>();
@@ -23,6 +25,8 @@ void prove_a_tip_is_moved_onto_the_screen() {
 // PROVES src/rmp/ui/tooltip.cpp: opposite, above_or_below, attach_for
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/ui/tooltip.cpp: `            o = Align::BOTTOM_LEFT;` -> `            o = Align::BOTTOM_RIGHT;`
+// IKOS intervals
+// IKOS BREAKS src/rmp/ui/tooltip.cpp: `Align o = side; // CENTER is its own` -> `Align o;`
 void prove_the_other_side_of_the_other_side_is_this_one() {
     const auto side = static_cast<Align>(any_of(0, 8));
     RMP_HOLDS(opposite(opposite(side)) == side, "there and back");

@@ -190,7 +190,8 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── game.clang-tidy       # what it asks: a game's .clang-tidy, which rmp new puts at its top
 │   ├── strip.py              # rmp strip: code and the .toml without their comments, shown, saved in a game, and back
 │   ├── prove.py              # the proofs of tests/prove/, with ESBMC: the framework's (rmp test prove), a game's (rmp analyze esbmc)
-│   ├── prove_lib/            # what a proof is written with (prove.h, raylib_rules.h) and the C++ library it runs on (std/)
+│   ├── prove_ikos.py         # what IKOS proves of the framework (rmp test ikos): the list of tests/prove/ikos.txt
+│   ├── prove_lib/            # what a proof is written with (prove.h, raylib_rules.h) and the C++ library it runs on (std/, and ikos/ for IKOS)
 │   ├── examples_build.sh     # builds and boots every example headless, with a screenshot each, and plays tests/e2e/
 │   ├── fuzz.sh               # the fuzz targets: build, replay (every input, or fail), run, merge
 │   ├── mutation.sh           # Mull and mutmut, one module at a time; mutation_report.py holds the floors
@@ -1572,6 +1573,20 @@ elements inside -- ESBMC does not end with a heap in them -- and `tests/prove_st
 the real one. `tests/prove/not_proved.txt` is the rest, with why, and only shrinks. Without ESBMC it
 says so and passes; `RMP_REQUIRE_ESBMC=1` makes that a failure. In the image,
 `rmp test prove tilemap` runs one file's.
+
+**And for a file of any size, by abstract interpretation** -- `tools/prove_ikos.py` (`rmp test ikos`, the
+`ikos` job) hands IKOS, NASA's analyser, the proofs with an `// IKOS` line above them. Where ESBMC follows
+each path up to a size, IKOS computes for every line a set with every state the program can be in there,
+so a loop has no bound: `tests/prove/ikos/aseprite.cpp` is the reader of an Aseprite file, of any size,
+read in any order for as long as anybody likes. `tests/prove/ikos.txt`, which the tool writes
+(`--update`, in the image) and which never gets shorter, says what is proved: each proof, its domain
+(`intervals`, or `polyhedra` where a number is held by another, `count <= size - at`), what it is asked
+of, the claims of it that hold, and every function it goes through; each source names its own in a
+`// PROVED BY IKOS` line that the same `--update` writes. The tool's docstring says how a "safe" is shown to
+be one, and what IKOS does not look at. `python3 tools/prove_ikos.py try` in the image says which other
+proofs it would take. The programs it reads are clang 14's, over the proofs' library with three headers
+more (`tools/prove_lib/ikos/`), and two of clang's ways of writing a loop's end and a minus are written
+as this IKOS takes them, with the claim that makes them the same asked of every round (`for_ikos()`).
 
 A game proves its own with the same tool: `rmp analyze esbmc`, over the `tests/prove/*.cpp` its author
 writes, each an `#include "prove.h"` and the source it is about. There `PROVES` and `BREAKS` are the

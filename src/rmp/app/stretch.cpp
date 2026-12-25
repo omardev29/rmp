@@ -8,6 +8,8 @@
 // set a mode and read the numbers back.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: set_stretch, stretch, world_viewport
+
 #include "../internal.h"
 #include "../scene/object_internal.h"
 

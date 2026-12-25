@@ -9,6 +9,8 @@
 // releasing all of it on the way out before the device goes.
 // ---------------------------------------------------------------------------
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: clamp_volume, effect_volume
+
 #include <rmp/assets.h>
 #include <rmp/audio.h>
 

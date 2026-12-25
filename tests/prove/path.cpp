@@ -11,6 +11,8 @@ bool rmp::behavior::detail::finite(Vector2 v) {
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/behavior/behaviors_ai.cpp: `if (fc < 0 || fr < 0 || fc >= static_cast<double>(columns) ||` -> `if (fc < 0 || fr < 0 || fc > static_cast<double>(columns) ||`
 // BREAKS src/rmp/behavior/behaviors_ai.cpp: `if (!finite(p)) return false;` -> ``
+// IKOS intervals
+// IKOS BREAKS src/rmp/behavior/behaviors_ai.cpp: `if (!finite(p)) return false;\n        if (p.x < bounds.x` -> `int cells; if (cells > 0) return false;\n        if (p.x < bounds.x`
 void prove_a_place_is_in_a_cell_of_the_grid_or_in_none() {
     rmp::Grid grid;
     grid.columns = any_of(1, 1 << 20);
@@ -32,6 +34,8 @@ void prove_a_place_is_in_a_cell_of_the_grid_or_in_none() {
 // PROVES src/rmp/behavior/behaviors_ai.cpp: at
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/behavior/behaviors_ai.cpp: `return static_cast<std::size_t>(r) * static_cast<std::size_t>(columns) +` -> `return static_cast<std::size_t>(r) * static_cast<std::size_t>(rows) +`
+// IKOS intervals
+// IKOS BREAKS src/rmp/behavior/behaviors_ai.cpp: `return static_cast<std::size_t>(r) * static_cast<std::size_t>(columns) +` -> `return static_cast<std::size_t>(r) * static_cast<std::size_t>((this + 1)->columns) +`
 void prove_a_cell_is_in_the_list() {
     rmp::Grid grid;
     grid.columns = any_of(1, 64);

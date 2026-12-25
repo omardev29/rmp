@@ -8,6 +8,8 @@ using namespace rmp::ui::detail;
 // PROVES src/rmp/ui/context.cpp: whole_pixels_up_to, whole_pixels, font_px
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/ui/context.cpp: `if (pixels >= 0.0f && pixels <= most) return static_cast<uint16_t>(pixels);` -> `if (pixels <= most) return static_cast<uint16_t>(pixels);`
+// IKOS intervals
+// IKOS BREAKS src/rmp/ui/context.cpp: `const float pixels = design_units * ui_scale();\n    if (std::isfinite(pixels)` -> `float pixels;\n    if (std::isfinite(pixels)`
 void prove_a_length_is_one_that_clay_can_keep() {
     const float most = any_of(1.0f, 65535.0f);
     const float asked = any<float>();
@@ -47,6 +49,8 @@ void prove_a_frame_never_gives_out_past_its_own_memory() {
 // PROVES src/rmp/ui/context.cpp: cut_to, inside_box
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/ui/context.cpp: `if (right <= left || bottom <= top) return Clay_BoundingBox{ 0, 0, 0, 0 };` -> ``
+// IKOS intervals
+// IKOS BREAKS src/rmp/ui/context.cpp: `const float left = box.x > clip.x ? box.x : clip.x;` -> `const float left = box.x > clip.x ? box.x : (&clip + 1)->x;`
 void prove_what_is_cut_is_inside_what_cuts_it() {
     const auto whole = [] { return static_cast<float>(any_of(-60, 60)); };
     const auto size = [] { return static_cast<float>(any_of(0, 60)); };
@@ -64,6 +68,8 @@ void prove_what_is_cut_is_inside_what_cuts_it() {
 // PROVES src/rmp/ui/context.cpp: into_view
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/ui/context.cpp: `if (start < outer_start || size > outer_size) return outer_start - start;` -> `if (start < outer_start) return outer_start - start;`
+// IKOS intervals
+// IKOS BREAKS src/rmp/ui/context.cpp: `const float over = (start + size) - (outer_start + outer_size);\n    return over` -> `float over;\n    return over`
 void prove_what_has_the_focus_is_brought_into_view() {
     const auto start = static_cast<float>(any_of(-60, 60));
     const auto size = static_cast<float>(any_of(0, 60));

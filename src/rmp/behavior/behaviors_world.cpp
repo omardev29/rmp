@@ -10,6 +10,8 @@
 // Animator skipping a tag the sheet has not got).
 // ---------------------------------------------------------------------------
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: contains_point, has_box, wholly_within
+
 #include <rmp/behavior.h>
 
 #include <rmp/audio.h>

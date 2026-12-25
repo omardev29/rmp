@@ -33,6 +33,8 @@ void prove_the_ring_holds_the_last_few() {
 // PROVES src/rmp/ui/notify.cpp: alpha_of
 // WITH TEXT 4 ITEMS 2 UNWIND 12
 // BREAKS src/rmp/ui/notify.cpp: `return left > 0 ? left / fade : 0.0f;` -> `return left / fade;`
+// IKOS intervals
+// IKOS BREAKS src/rmp/ui/notify.cpp: `const float left = n.seconds - n.age;` -> `const float left = n.seconds - (&n + 1)->age;`
 void prove_a_notice_fades_between_there_and_gone() {
     Notice n{};
     n.seconds = any<float>();

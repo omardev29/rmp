@@ -31,6 +31,8 @@
 // engine.
 // ---------------------------------------------------------------------------
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: boxes_overlap
+
 #include <rmp/input.h>
 #include <rmp/object.h>
 #include <rmp/scene.h>

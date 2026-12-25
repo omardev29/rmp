@@ -1,0 +1,61 @@
+// std::tuple for IKOS: a base for each member, and nothing else (array, beside it, says why).
+#pragma once
+#include "../std/base.h"
+
+namespace RMP_STD {
+
+#ifndef RMP_STD_IS_STD // <utility> has them in std
+template <class T> struct tuple_size;
+template <std::size_t I, class T> struct tuple_element;
+#endif
+
+namespace rmp_model {
+template <std::size_t I, class T> struct leaf {
+    T value;
+};
+template <class Places, class... T> struct leaves;
+template <std::size_t... I, class... T>
+struct leaves<std::index_sequence<I...>, T...> : leaf<I, T>... {
+    constexpr leaves() = default;
+    template <class... From>
+    constexpr explicit leaves(int, From &&...from)
+        : leaf<I, T>{ static_cast<From &&>(from) }... {}
+};
+template <std::size_t I, class T> constexpr T &of(leaf<I, T> &one) { return one.value; }
+template <std::size_t I, class T> constexpr const T &of(const leaf<I, T> &one) {
+    return one.value;
+}
+} // namespace rmp_model
+
+template <class... T>
+class tuple : public rmp_model::leaves<std::make_index_sequence<sizeof...(T)>, T...> {
+    using Leaves = rmp_model::leaves<std::make_index_sequence<sizeof...(T)>, T...>;
+
+public:
+    constexpr tuple() = default;
+    template <class... From>
+        requires(sizeof...(From) == sizeof...(T) && sizeof...(From) > 0)
+    constexpr tuple(From &&...from) : Leaves(0, static_cast<From &&>(from)...) {}
+};
+
+template <class... T> tuple(T...) -> tuple<T...>;
+
+template <class... T>
+struct tuple_size<tuple<T...>> : std::integral_constant<std::size_t, sizeof...(T)> {};
+template <class First, class... More> struct tuple_element<0, tuple<First, More...>> {
+    using type = First;
+};
+template <std::size_t I, class First, class... More>
+struct tuple_element<I, tuple<First, More...>> : tuple_element<I - 1, tuple<More...>> {};
+
+template <std::size_t I, class... T> constexpr auto &get(tuple<T...> &t) {
+    return rmp_model::of<I>(t);
+}
+template <std::size_t I, class... T> constexpr const auto &get(const tuple<T...> &t) {
+    return rmp_model::of<I>(t);
+}
+template <class... T> constexpr tuple<std::decay_t<T>...> make_tuple(T &&...from) {
+    return { static_cast<T &&>(from)... };
+}
+
+} // namespace RMP_STD

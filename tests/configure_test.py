@@ -15297,6 +15297,35 @@ class ProveJobTest(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
+class IkosJobTest(unittest.TestCase):
+    """tools/ci/ikos.sh: what IKOS proves, on a runner that has just cloned."""
+
+    def job(self, fails=False):
+        python = ('case "$*" in\n'
+                  '  "tools/rmp.py --mode") echo framework ;;\n'
+                  '  tools/prove_ikos.py*) echo "ikos required: ${RMP_REQUIRE_IKOS:-no}"; '
+                  f'exit {int(fails)} ;;\n'
+                  'esac')
+        box = CiSandbox({"python3": python})
+        try:
+            code, out = box.run("tools/ci/ikos.sh")
+            calls = [c.removeprefix("python3 ") for c in box.calls()]
+        finally:
+            box.close()
+        return code, out, [c for c in calls if c != "tools/rmp.py --mode"]
+
+    def test_the_headers_are_written_and_an_image_with_no_ikos_is_red(self):
+        code, out, calls = self.job()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(calls, ["tools/configure.py", "tools/prove_ikos.py"])
+        self.assertIn("ikos required: 1", out)
+
+    def test_a_list_that_is_not_what_ikos_proves(self):
+        code, out, _ = self.job(fails=True)
+        self.assertNotEqual(code, 0)
+        self.assertIn("tests/prove/ikos.txt is not what IKOS proves", out)
+
+
 class CanaryJobTest(unittest.TestCase):
     """tools/ci/canary.sh config: what the canary builds, narrowed when asked,
     and what it floats, written down for triage."""

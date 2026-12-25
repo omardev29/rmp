@@ -3603,6 +3603,7 @@ GITLAB_FRAMEWORK_JOBS = {
     "bits32": {"timeout": "30m", "artifacts": []},
     "variants": {"timeout": "40m", "artifacts": []},
     "prove": {"timeout": "60m", "artifacts": []}, # all four parts of GitHub's, one after another
+    "ikos": {"timeout": "30m", "artifacts": []},
     "docs": {"timeout": "30m", "artifacts": ["build/ci/summary.md"]},
 }
 GITLAB_NOT_YET = {

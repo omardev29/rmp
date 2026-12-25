@@ -220,10 +220,9 @@ def read_not_proved() -> tuple[dict[str, str], list[str]]:
     return listed, problems
 
 
-def check(proofs: list[Proof]) -> list[str]:
-    """What is not true in the comments and in the list."""
+def names_problems(proofs: list[Proof]) -> list[str]:
+    """What the comments above the proofs name that the code has not."""
     problems = []
-    proved: set[str] = set()
     texts: dict[str, str] = {}
 
     def text_of(path: str) -> str | None:
@@ -241,7 +240,6 @@ def check(proofs: list[Proof]) -> list[str]:
             if text is None:
                 problems.append(f"{where}: PROVES {path}, which is not there")
                 continue
-            proved.add(path)
             for name in names:
                 if not re.search(rf"(?<![\w>.]){re.escape(name)}\b(?=\s*(?:\(|\{{|final|:))", text):
                     problems.append(f"{where}: {path} has no {name}")
@@ -252,8 +250,15 @@ def check(proofs: list[Proof]) -> list[str]:
                 times = "nowhere: there is no such file" if count < 0 else f"{count} times"
                 problems.append(f"{where}: BREAKS {b.file}: `{b.old}` is there {times}, and has "
                                 "to be once")
+    return problems
+
+
+def check(proofs: list[Proof]) -> list[str]:
+    """What is not true in the comments and in the list."""
+    problems = names_problems(proofs)
     if in_a_game():
         return problems
+    proved = {path for proof in proofs for path in proof.proves if (REPO / path).is_file()}
     listed, more = read_not_proved()
     problems += more
     files = code_files()

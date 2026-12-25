@@ -22,6 +22,8 @@ void prove_a_box_is_in_cells_an_int_holds() {
 // PROVES src/rmp/ecs/ecs.cpp: overlap
 // WITH TEXT 4 ITEMS 2 UNWIND 4
 // BREAKS src/rmp/ecs/ecs.cpp: `return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height &&` -> `return a.x <= b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height &&`
+// IKOS intervals
+// IKOS BREAKS src/rmp/ecs/ecs.cpp: `a.y < b.y + b.height &&\n        b.y < a.y + a.height;` -> `a.y < b.y + b.height &&\n        b.y < a.y + (&a + 1)->height;`
 void prove_overlap_has_no_order() {
     const Rectangle a{ any<float>(), any<float>(), any<float>(), any<float>() };
     const Rectangle b{ any<float>(), any<float>(), any<float>(), any<float>() };

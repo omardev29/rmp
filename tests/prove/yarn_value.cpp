@@ -7,6 +7,7 @@ using namespace rmp::yarn;
 // PROVES src/rmp/dialogue/yarn_value.cpp: word_is
 // WITH TEXT 4 ITEMS 2 UNWIND 6
 // BREAKS src/rmp/dialogue/yarn_value.cpp: `if (a.size() != b.size()) return false;` -> ``
+// IKOS polyhedra
 void prove_a_word_is_itself_in_any_case() {
     char one[4];
     char other[4];
@@ -24,6 +25,8 @@ void prove_a_word_is_itself_in_any_case() {
 // WITH TEXT 4 ITEMS 2 UNWIND 4
 // BREAKS src/rmp/dialogue/yarn_value.cpp: `if (n >= PAST) return std::numeric_limits<int>::max();` -> `if (n > PAST) return std::numeric_limits<int>::max();`
 // BREAKS src/rmp/dialogue/yarn_value.cpp: `if (std::isnan(n)) return 0;` -> ``
+// IKOS intervals
+// IKOS BREAKS src/rmp/dialogue/yarn_value.cpp: `if (n < -PAST) return std::numeric_limits<int>::min();` -> `int least; if (n < -PAST) return least;`
 void prove_a_number_of_a_script_is_a_whole_one() {
     const float n = any<float>();
     const int kept = whole(n);

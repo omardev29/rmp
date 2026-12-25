@@ -98,6 +98,7 @@ void prove_a_code_is_a_symbol_of_the_table_or_none() {
 // PROVES src/rmp/assets/aseprite.cpp: bytes_of
 // WITH UNWIND 4
 // BREAKS src/rmp/assets/aseprite.cpp: `const std::int64_t picture = std::int64_t{ width } * height * 4;` -> `const std::int64_t picture = width * height * 4;`
+// IKOS intervals
 void prove_a_sheet_of_any_size_costs_something() {
     const std::int64_t bytes = rmp::animation::detail::bytes_of(
         any_of(1, 65535), any_of(1, 65535), any_of(1, 65535));

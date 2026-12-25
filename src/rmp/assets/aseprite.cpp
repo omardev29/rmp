@@ -39,6 +39,10 @@
 // always fails, leaving the cel's pixels uninitialised.
 // ---------------------------------------------------------------------------
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: Cursor::Cursor, Cursor::at, Cursor::ok,
+//     Cursor::rest, Cursor::s16, Cursor::s32, Cursor::skip, Cursor::string, Cursor::take,
+//     Cursor::text, Cursor::u16, Cursor::u32, Cursor::u8, Cursor::whole, bytes_of, le16, le32
+
 #include "../internal.h" // chars_of
 #include "animation_internal.h"
 
@@ -108,6 +112,11 @@ std::uint32_t le32(std::span<const unsigned char> bytes, std::size_t at) {
 // so does every read after it, each answering 0. ok() asks whether every read
 // fitted, whole() whether they read exactly all of it -- cute_aseprite asserts
 // that a chunk's reads add up to its size.
+//
+// CRITICAL: IKOS proves this class for a file of any size and any number of reads, and it has to
+// stay proved: `rmp test ikos aseprite` after any change here. Each `count <= size - at` is asked
+// before the read it is for, with < and never with == or !=, which tell IKOS nothing of which side
+// it is on. src/rmp/CLAUDE.md, "What IKOS proves".
 class Cursor {
 public:
     explicit Cursor(std::span<const unsigned char> bytes RMP_LIFETIMEBOUND_VIEW)

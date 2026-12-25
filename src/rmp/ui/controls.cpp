@@ -11,6 +11,8 @@
 // nothing to their game.
 // ===========================================================================
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: continues, utf8_length, utf8_truncate
+
 #include "internal.h"
 #include "../internal.h" // RMP_REPORT_ONCE
 
