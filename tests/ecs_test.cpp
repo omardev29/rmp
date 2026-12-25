@@ -286,6 +286,84 @@ TEST_SUITE("ecs: grid") {
         CHECK(out.empty());
     }
 
+    TEST_CASE("few boxes or many, each way a box can be no box is passed over") {
+        // The first of the pair and the second, with the grid and with the plain loop.
+        constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
+        const std::vector<Rectangle> bad{ { NOT_A_NUMBER, 0, 10, 10 },
+                                          { 0, NOT_A_NUMBER, 10, 10 },
+                                          { 0, 0, NOT_A_NUMBER, 10 },
+                                          { 0, 0, 10, NOT_A_NUMBER },
+                                          { 8, 2, -5, 10 },
+                                          { 2, 8, 10, -5 } };
+        for (const std::size_t beside : { std::size_t{ 0 }, std::size_t{ 600 } }) {
+            for (const Rectangle &no : bad) {
+                for (const bool first : { true, false }) {
+                    CAPTURE(beside);
+                    CAPTURE(first);
+                    const Rectangle good{ 0, 0, 10, 10 };
+                    std::vector<Rectangle> boxes{ first ? no : good, first ? good : no };
+                    for (std::size_t i = 0; i < beside; ++i) { // far, and apart
+                        boxes.push_back(
+                            Rectangle{ 1000 + static_cast<float>(i) * 20, 0, 10, 10 });
+                    }
+                    rmp::ecs::Grid grid;
+                    grid.build(boxes);
+                    CHECK(grid.pairs().empty());
+                    std::vector<std::uint32_t> out;
+                    grid.query(Rectangle{ -5, -5, 20, 20 }, out);
+                    CHECK(out == std::vector<std::uint32_t>{ first ? 1u : 0u });
+                    grid.query(Vector2{ 5, 5 }, out);
+                    CHECK(out == std::vector<std::uint32_t>{ first ? 1u : 0u });
+                }
+            }
+        }
+    }
+
+    TEST_CASE("a point that is no number, and one far on each side, hold nothing") {
+        constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
+        const std::vector<Rectangle> boxes{ { 0, 0, 10, 10 }, { 5, 5, 10, 10 } };
+        rmp::ecs::Grid grid;
+        grid.build(boxes);
+        std::vector<std::uint32_t> out;
+        for (const Vector2 point :
+             { Vector2{ NOT_A_NUMBER, 5 }, Vector2{ 5, NOT_A_NUMBER }, Vector2{ -1, 5 },
+               Vector2{ 5, -1 }, Vector2{ 15, 7 }, Vector2{ 7, 15 } }) {
+            out.push_back(9);
+            grid.query(point, out);
+            CHECK(out.empty());
+        }
+        grid.query(Vector2{ 7, 7 }, out);
+        CHECK(out == std::vector<std::uint32_t>{ 0, 1 });
+    }
+
+    TEST_CASE("two boxes further than an int counts cells, each way, among many near") {
+        // As small as a float tells apart so far out, so that the average box, and the cell
+        // with it, stays small and the place is past the last cell.
+        constexpr float FAR = 1099511627776.0f; // 2^40
+        constexpr float SMALL = 131072; // 2^17, the next float after it
+        for (const Vector2 way :
+             { Vector2{ 1, 0 }, Vector2{ -1, 0 }, Vector2{ 0, 1 }, Vector2{ 0, -1 } }) {
+            CAPTURE(way.x);
+            CAPTURE(way.y);
+            const Vector2 at{ way.x * FAR, way.y * FAR };
+            const Vector2 size{ way.x != 0 ? SMALL : 10, way.y != 0 ? SMALL : 10 };
+            std::vector<Rectangle> boxes{ { at.x, at.y, size.x, size.y },
+                                          { at.x, at.y, size.x, size.y } };
+            for (int i = 0; i < 600; ++i) {
+                boxes.push_back(Rectangle{ static_cast<float>(i) * 20, 0, 10, 10 });
+            }
+            rmp::ecs::Grid grid;
+            grid.build(boxes);
+            CHECK(plain(grid.pairs()) ==
+                  std::vector<std::pair<std::uint32_t, std::uint32_t>>{ { 0, 1 } });
+            std::vector<std::uint32_t> out;
+            grid.query(at, out);
+            CHECK(out == std::vector<std::uint32_t>{ 0, 1 });
+            grid.query(Vector2{ 25, 5 }, out);
+            CHECK(out == std::vector<std::uint32_t>{ 3 });
+        }
+    }
+
     TEST_CASE("boxes too far for any cell to be counted are found all the same") {
         // Two that touch where no int counts the cells between there and here, and one
         // that is here.
@@ -792,6 +870,14 @@ TEST_SUITE("ecs: move_box") {
         m = rmp::ecs::move_box(
             map, { 40, 40, std::numeric_limits<float>::quiet_NaN(), 10 }, { 5, 0 });
         CHECK(m.box.x == 45);
+        m = rmp::ecs::move_box(
+            map, { 40, 40, 10, std::numeric_limits<float>::quiet_NaN() }, { 5, 0 });
+        CHECK(m.box.x == 45);
+        // Nor does one that ends past float's end.
+        constexpr float LARGEST = std::numeric_limits<float>::max();
+        m = rmp::ecs::move_box(none, { LARGEST, 2, 10, 20 }, { LARGEST, 5 });
+        CHECK(m.box.x == LARGEST);
+        CHECK(m.box.y == 7);
         // On a map, a delta that is not a number moves nothing along its axis.
         m = rmp::ecs::move_box(map, { 40, 40, 10, 20 },
                                { std::numeric_limits<float>::infinity(), 10 });

@@ -495,6 +495,86 @@ TEST_CASE_FIXTURE(Fixture, "Area: a disc holds what is in the disc, not in its b
     CHECK(inside == 3);
 }
 
+TEST_CASE_FIXTURE(Fixture, "Area: inside is within each of its four sides") {
+    struct Row {
+        Vector2 at;
+        bool inside;
+    };
+    const std::vector<Row> rows{ { { 0, 0 }, true },     { { 45, 45 }, true },
+                                 { { -45, -45 }, true }, { { 46, 0 }, false },
+                                 { { -46, 0 }, false },  { { 0, 46 }, false },
+                                 { { 0, -46 }, false },  { { 46, 46 }, false } };
+    for (const auto &row : rows) {
+        CAPTURE(row.at.x);
+        CAPTURE(row.at.y);
+        World world;
+        rmp::Object &zone = box(world, { 0, 0 }, { 100, 100 });
+        int inside = 0;
+        zone.add<Area>({ .on_inside = [&](rmp::Object &, rmp::Object &) { ++inside; } });
+        box(world, row.at, { 10, 10 });
+        frame(world);
+        CHECK(inside == (row.inside ? 1 : 0));
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "Area: whoever ends one of the two is told nothing more") {
+    for (const bool itself : { false, true }) {
+        CAPTURE(itself);
+        std::vector<std::string> said;
+        const auto ends = [&](rmp::Object &self, rmp::Object &other) {
+            (itself ? self : other).destroy();
+        };
+        World world;
+        rmp::Object &zone = box(world, { 0, 0 }, { 100, 100 });
+        zone.add<Area>({
+            .on_enter =
+                [&](rmp::Object &self, rmp::Object &other) {
+                    said.emplace_back("enter");
+                    ends(self, other);
+                },
+            .on_inside = [&](rmp::Object &,
+                             rmp::Object &) { said.emplace_back("inside"); },
+        });
+        box(world, { 0, 0 }, { 10, 10 });
+        frame(world);
+        CHECK(said == std::vector<std::string>{ "enter" });
+
+        // While it stays: neither that it is inside now, nor that it no longer is.
+        for (const float to : { 0.0f, 52.0f }) {
+            CAPTURE(to);
+            said.clear();
+            rmp::Object &other_zone = box(world, { 0, 500 }, { 100, 100 });
+            other_zone.add<Area>({
+                .on_stay =
+                    [&](rmp::Object &self, rmp::Object &other) {
+                        said.emplace_back("stay");
+                        ends(self, other);
+                    },
+                .on_inside = [&](rmp::Object &,
+                                 rmp::Object &) { said.emplace_back("inside"); },
+                .on_outside = [&](rmp::Object &,
+                                  rmp::Object &) { said.emplace_back("outside"); },
+            });
+            rmp::Object &mover = box(world, { 52 - to, 500 }, { 10, 10 });
+            frame(world);
+            said.clear();
+            const rmp::Handle<> zone_left = other_zone.handle<>();
+            const rmp::Handle<> mover_left = mover.handle<>();
+            mover.position.x = to;
+            frame(world);
+            CHECK(said == std::vector<std::string>{ "stay" });
+            CHECK(static_cast<bool>(zone_left) == !itself);
+            CHECK(static_cast<bool>(mover_left) == itself);
+            if (itself) {
+                mover.destroy();
+            } else {
+                other_zone.destroy();
+            }
+            frame(world);
+        }
+    }
+}
+
 TEST_CASE_FIXTURE(Fixture, "Area: it sees only what its object collides with") {
     World world;
     rmp::Object &zone = box(world, { 0, 0 }, { 100, 100 });
@@ -618,6 +698,71 @@ TEST_CASE_FIXTURE(Fixture,
     CHECK(ally.get<Health>()->hp == 3);
 }
 
+TEST_CASE_FIXTURE(
+    Fixture, "Hitbox: struck from its own centre, away is where it was going, or up") {
+    struct Row {
+        Vector2 target; // from the sword's centre, when they meet
+        Vector2 velocity; // the sword's
+        Vector2 pushed; // which way the target goes
+    };
+    const std::vector<Row> rows{
+        { { 3, 0 }, { 0, 0 }, { 100, 0 } }, // beside it
+        { { 0, 3 }, { 0, 0 }, { 0, 100 } }, // straight under it
+        { { 0, 0 }, { 64, 0 }, { 100, 0 } }, // on it: the way it was going, across
+        { { 0, 0 }, { 0, 64 }, { 0, 100 } }, // and down
+        { { 0, 0 }, { 0, 0 }, { 0, -100 } }, // and going nowhere, up
+    };
+    for (const auto &row : rows) {
+        CAPTURE(row.target.x);
+        CAPTURE(row.target.y);
+        CAPTURE(row.velocity.x);
+        CAPTURE(row.velocity.y);
+        World world;
+        constexpr float DELTA = 1.0f / 64; // a pixel a frame, exactly
+        rmp::Object &sword =
+            box(world, { -row.velocity.x * DELTA, -row.velocity.y * DELTA }, { 10, 10 });
+        sword.velocity = row.velocity;
+        sword.add<Hitbox>({ .knockback = 100 });
+        rmp::Object &enemy = box(world, row.target, { 10, 10 });
+        enemy.add<Health>({ .hp = 3, .invulnerable_for = 0 });
+        frame(world, DELTA);
+        CHECK(enemy.get<Health>()->hp == 2);
+        CHECK(enemy.velocity.x == doctest::Approx(row.pushed.x));
+        CHECK(enemy.velocity.y == doctest::Approx(row.pushed.y));
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "Hitbox: a knockback without end hurts and pushes nobody") {
+    World world;
+    rmp::Object &sword = box(world, { 0, 0 }, { 10, 10 });
+    sword.add<Hitbox>({ .knockback = std::numeric_limits<float>::infinity() });
+    rmp::Object &enemy = box(world, { 4, 0 }, { 10, 10 });
+    enemy.add<Health>({ .hp = 3, .invulnerable_for = 0 });
+    frame(world);
+    CHECK(enemy.get<Health>()->hp == 2);
+    CHECK(enemy.velocity.x == 0);
+    CHECK(enemy.velocity.y == 0);
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "Hitbox: destroy_on_hit, and its on_hit had destroyed it already") {
+    World world;
+    rmp::Object &bullet = box(world, { 0, 0 }, { 4, 4 });
+    int hits = 0;
+    bullet.add<Hitbox>(
+        { .destroy_on_hit = true, .on_hit = [&](rmp::Object &self, rmp::Object &) {
+             ++hits;
+             self.destroy();
+         } });
+    rmp::Object &target = box(world, { 2, 0 }, { 10, 10 });
+    target.add<Health>({ .hp = 5, .invulnerable_for = 0 });
+    const rmp::Handle<> left = bullet.handle<>();
+    frames(world, 3);
+    CHECK_FALSE(left);
+    CHECK(hits == 1);
+    CHECK(target.get<Health>()->hp == 4);
+}
+
 TEST_CASE_FIXTURE(Fixture, "Hitbox: once_per_target and destroy_on_hit") {
     World world;
     rmp::Object &swing = box(world, { 0, 0 }, { 10, 10 });
@@ -702,6 +847,32 @@ TEST_CASE_FIXTURE(Fixture,
     const rmp::Handle<> coin_left = coin.handle<>();
     frames(world, 30);
     CHECK_FALSE(coin_left); // flew to it, and was picked up at once
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "Collectible: solid, or kept in its bounds, it is drawn in the same") {
+    // The plain ones share a list of collectors from one to the next, and these two do not.
+    World world;
+    box(world, { 0, 0 }, { 8, 8 }).collision_layer = 2;
+    std::vector<rmp::Handle<>> coins;
+    for (int i = 0; i < 6; ++i) {
+        rmp::Object &coin = box(world, { 40, 0 }, { 4, 4 });
+        coin.collision_layer = 0;
+        coin.collision_mask = 0;
+        if (i % 3 == 1) coin.solid = true;
+        if (i % 3 == 2) {
+            coin.edges = rmp::Edge::CLAMP;
+            coin.bounds = { -500, -500, 1000, 1000 };
+        }
+        coin.add<Collectible>({ .collected_by = 2, .magnet = 80, .magnet_speed = 100 });
+        coins.push_back(coin.handle<>());
+    }
+    rmp::objects::detail::update(world, STEP);
+    for (const rmp::Handle<> &coin : coins) {
+        REQUIRE(coin);
+        CHECK(coin->velocity.x == doctest::Approx(-100));
+        CHECK(coin->velocity.y == doctest::Approx(0));
+    }
 }
 
 TEST_CASE_FIXTURE(Fixture, "Collectible: ties and changes between magnet updates") {
@@ -960,6 +1131,46 @@ TEST_CASE_FIXTURE(Fixture, "Shooter: the default bullet, aimed at a target, in r
     CHECK_FALSE(turret.get<Shooter>()->fire(turret)); // its target is gone
 }
 
+TEST_CASE_FIXTURE(Fixture, "Shooter: a target beside it, above it, and where it stands") {
+    World world;
+    rmp::Object &gun = box(world, { 0, 0 }, { 10, 10 });
+    rmp::Object &target = box(world, { 0, 0 }, { 10, 10 });
+    std::vector<Vector2> shot;
+    gun.add<Shooter>(
+        { .every = 0,
+          .target = target.handle<>(),
+          .speed = 100,
+          .on_shoot = [&](rmp::Scene &, Vector2, Vector2 v) { shot.push_back(v); } });
+    target.position = { 80, 0 };
+    CHECK(gun.get<Shooter>()->fire(gun));
+    target.position = { 0, -80 };
+    CHECK(gun.get<Shooter>()->fire(gun));
+    REQUIRE(shot.size() == 2);
+    CHECK(shot[0].x == doctest::Approx(100));
+    CHECK(shot[1].y == doctest::Approx(-100));
+    // On top of it there is no way to aim.
+    target.position = { 0, 0 };
+    CHECK_FALSE(gun.get<Shooter>()->fire(gun));
+    CHECK(shot.size() == 2);
+    // With no target, the direction it is given: straight down is one.
+    gun.get<Shooter>()->target = {};
+    gun.get<Shooter>()->direction = { 0, 1 };
+    CHECK(gun.get<Shooter>()->fire(gun));
+    CHECK(shot.back().y == doctest::Approx(100));
+}
+
+TEST_CASE_FIXTURE(Fixture, "Shooter: a wait of nothing, or without end, is no wait") {
+    for (const float every : { 0.0f, std::numeric_limits<float>::infinity(), 0.25f }) {
+        CAPTURE(every);
+        World world;
+        rmp::Object &gun = box(world, { 0, 0 }, { 10, 10 });
+        gun.add<Shooter>(
+            { .every = every, .on_shoot = [](rmp::Scene &, Vector2, Vector2) {} });
+        for (int i = 0; i < 3; ++i) (void)gun.get<Shooter>()->fire(gun);
+        CHECK(gun.get<Shooter>()->shots() == (every == 0.25f ? 1 : 3));
+    }
+}
+
 TEST_CASE_FIXTURE(Fixture, "Shooter: on its action, and the way it faces") {
     World world;
     rmp::input::action("fire", KEY_X);
@@ -1182,6 +1393,124 @@ TEST_CASE_FIXTURE(Fixture, "Draggable: what it tells may be the end of it") {
     CHECK_FALSE(other.alive());
     frame(world);
     CHECK(world.object_count() == 1);
+}
+
+TEST_CASE_FIXTURE(
+    Fixture, "Animator: a rule whose tag the sheet has not lets the next one speak") {
+    World world;
+    rmp::Object &hero = box(world, { 0, 0 }, { 10, 10 });
+    hero.sprite.sheet = sheet_with({ "idle", "dash" });
+    hero.add<Animator>({ .rules = {} });
+    const auto always = [](rmp::Object &) { return true; };
+    hero.get<Animator>()->rules.push_back(AnimationRule{ .tag = "nope", .when = always });
+    rmp::objects::detail::late_update_behaviors(hero, STEP);
+    CHECK(hero.get<Animator>()->playing() == "idle");
+    hero.get<Animator>()->rules.push_back(AnimationRule{ .tag = "dash", .when = always });
+    rmp::objects::detail::late_update_behaviors(hero, STEP);
+    CHECK(hero.get<Animator>()->playing() == "dash");
+}
+
+TEST_CASE_FIXTURE(Fixture, "Draggable: of two places it is over, the nearest takes it") {
+    for (const bool near_first : { true, false }) {
+        CAPTURE(near_first);
+        World world;
+        const auto place = [&](float x) -> rmp::Object & {
+            rmp::Object &made = box(world, { x, 0 }, { 60, 60 });
+            made.add<Area>();
+            return made;
+        };
+        rmp::Object &first = place(near_first ? 10.0f : 25.0f);
+        rmp::Object &second = place(near_first ? 25.0f : 10.0f);
+        rmp::Object &near = near_first ? first : second;
+        rmp::Object &gem = box(world, { 0, 0 }, { 10, 10 });
+        rmp::Handle<> taken;
+        gem.add<Draggable>({ .on_drop = [&](rmp::Object &, rmp::Object &by) {
+            taken = by.handle<>();
+        } });
+        gem.get<Draggable>()->drop(gem);
+        CHECK(taken == near.handle<>());
+        // Gone, though not collected yet, it takes nothing: the other one does.
+        gem.position = { 0, 0 };
+        near.destroy();
+        gem.get<Draggable>()->drop(gem);
+        CHECK(taken == (near_first ? second : first).handle<>());
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "Draggable: over a place that will not have it, it is rejected") {
+    World world;
+    box(world, { 0, 0 }, { 60, 60 }).add<Area>();
+    rmp::Object &gem = box(world, { 5, 0 }, { 10, 10 });
+    bool wanted = false;
+    int drops = 0;
+    int rejects = 0;
+    gem.add<Draggable>({ .return_if_rejected = false,
+                         .accepts = [&](rmp::Object &, rmp::Object &) { return wanted; },
+                         .on_drop = [&](rmp::Object &, rmp::Object &) { ++drops; },
+                         .on_reject = [&](rmp::Object &) { ++rejects; } });
+    gem.get<Draggable>()->drop(gem);
+    CHECK(rejects == 1);
+    CHECK(gem.position.x == 5);
+    wanted = true;
+    gem.get<Draggable>()->drop(gem);
+    CHECK(drops == 1);
+    CHECK(rejects == 1);
+    CHECK(gem.position.x == 0);
+}
+
+TEST_CASE_FIXTURE(
+    Fixture, "Draggable: held under a pointer that does not move, and one snapped way") {
+    World world;
+    rmp::Object &tile = box(world, { 0, 0 }, { 10, 10 });
+    tile.add<Draggable>({ .snap = { 0, 32 }, .return_if_rejected = false });
+    drag(tile, { 37, 37 });
+    frames(world, 3);
+    CHECK(tile.get<Draggable>()->held());
+    CHECK(tile.position.x == doctest::Approx(37));
+    let_go();
+    frame(world);
+    CHECK_FALSE(tile.get<Draggable>()->held());
+    CHECK(tile.position.x == doctest::Approx(37)); // no step along x
+    CHECK(tile.position.y == doctest::Approx(32));
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "Draggable: thrown past any side of its bounds, it stops there") {
+    World world;
+    rmp::Object &puck = box(world, { 0, 0 }, { 10, 10 });
+    puck.add<Draggable>({ .throwable = true, .bounds = { -50, -50, 100, 100 } });
+    const auto thrown_to = [&](Vector2 at, Vector2 velocity) {
+        puck.position = at;
+        puck.velocity = velocity;
+        puck.get<Draggable>()->_update(puck, STEP);
+        return puck.position;
+    };
+    struct Row {
+        Vector2 at;
+        Vector2 ends;
+    };
+    const std::vector<Row> rows{
+        { { 60, 0 }, { 50, 0 } },   { { -60, 0 }, { -50, 0 } },
+        { { 0, 60 }, { 0, 50 } },   { { 0, -60 }, { 0, -50 } },
+        { { 50, 50 }, { 50, 50 } }, { { -50, -50 }, { -50, -50 } }
+    };
+    for (const auto &row : rows) {
+        CAPTURE(row.at.x);
+        CAPTURE(row.at.y);
+        // Thrown straight down, so that what is across is not what makes it a throw.
+        const Vector2 ends = thrown_to(row.at, { 0, 300 });
+        CHECK(ends.x == row.ends.x);
+        CHECK(ends.y == row.ends.y);
+        const bool stopped = row.at.x != row.ends.x || row.at.y != row.ends.y;
+        CHECK((puck.velocity.y == 0) == stopped);
+    }
+    // Bounds with no height, or no width, are none.
+    for (const Rectangle none :
+         { Rectangle{ -50, -50, 100, 0 }, Rectangle{ -50, -50, 0, 100 } }) {
+        puck.get<Draggable>()->bounds = none;
+        CHECK(thrown_to({ 60, 60 }, { 0, 300 }).x == 60);
+    }
 }
 
 TEST_CASE_FIXTURE(Fixture, "Draggable: snapped, bounded, and thrown") {

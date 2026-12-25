@@ -519,6 +519,40 @@ TEST_SUITE("save: Value") {
         rmp::detail::reset_reports_for_tests();
     }
 
+    TEST_CASE("erasing down a path: found only where every step of it is") {
+        Value v;
+        v["team"].push(Value::object());
+        v["team"][0]["name"] = "Ada";
+        v["gold"] = 5;
+        const Value before = v;
+        CHECK_FALSE(v["gold"]["x"].erase("name")); // a number has no member
+        CHECK_FALSE(v["team"]["x"].erase("name")); // nor has a list, by key
+        CHECK_FALSE(v["nobody"][0].erase("name")); // not there at all
+        CHECK_FALSE(v["gold"][0].erase("name")); // a number, by index
+        CHECK_FALSE(v["team"][0][0].erase("name")); // an object, by index
+        CHECK_FALSE(v["team"][-1].erase("name"));
+        CHECK_FALSE(v["team"][1].erase("name")); // one past the last
+        CHECK_FALSE(v["team"][0].erase("nobody"));
+        CHECK(v == before);
+        CHECK(v["team"][0].erase("name"));
+        CHECK(v["team"][0].size() == 0);
+    }
+
+    TEST_CASE("a list is written at what it has and at its end, whatever it was before") {
+        rmp::detail::reset_reports_for_tests();
+        Value v;
+        v["new"][0] = 1; // out of nothing, a list of one
+        CHECK(v["new"].size() == 1);
+        v["text"] = "a"; // a text, an object: neither is one
+        v["text"][0] = 1;
+        v["object"]["k"] = 1;
+        v["object"][0] = 1;
+        CHECK(v["text"].as_string() == "a");
+        CHECK(v["object"].size() == 1);
+        CHECK(v["object"]["k"].as_int() == 1);
+        rmp::detail::reset_reports_for_tests();
+    }
+
     TEST_CASE("a Ref copies VALUES: v[a] = v[b], v[a] = v[a][b], v[copy] = v") {
         Value v;
         v["b"]["x"] = 1;

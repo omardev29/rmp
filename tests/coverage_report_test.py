@@ -3,8 +3,9 @@
 Run with:  python3 -m unittest discover -s tests -p coverage_report_test.py
 
 Every FAIL the report can say is made to happen here, on a tree built in a
-temporary folder: a src/rmp file, an LCOV export written by hand, the floor
-file, the list of untested functions and a public header that clang reads.
+temporary folder: a src/rmp file, an LCOV export and one of decisions written by
+hand, the floor file, the list of untested functions and a public header that
+clang reads. What the two exports look like is asked of clang itself, once.
 Each test asks for the exact sentence and the exit status, and the passing
 fixture is the same tree with nothing wrong in it -- so a gate that also
 failed the good tree would be caught as surely as one that passed the bad.
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -93,6 +95,8 @@ class Tree:
         (root / "include" / "rmp" / "api.h").write_text(HEADER)
         (root / "src" / "rmp").mkdir(parents=True)
         self.lines: dict[str, dict[int, int]] = {}
+        self.decisions: dict[str, list] = {}
+        self.branches: dict[str, list] = {}
         self.calls = dict(CALLS)
         self.floor = root / "floor.txt"
         self.untested = root / "untested.txt"
@@ -122,9 +126,22 @@ class Tree:
         path.write_text("\n".join(out) + "\n")
         return path
 
+    def decide(self, rel: str, *shown: list[bool], line: int = 2):
+        """A decision for each of `shown`, a line each from `line` on."""
+        self.decisions[rel] = [[line + i, 5, line + i, 30, 0, 5, one]
+                               for i, one in enumerate(shown)]
+
+    def mcdc(self) -> Path:
+        path = self.root / "mcdc.json"
+        path.write_text(json.dumps({"data": [{"files": [
+            {"filename": str(self.root / rel), "branches": self.branches.get(rel, []),
+             "mcdc_records": self.decisions.get(rel, [])}
+            for rel in {**self.lines, **self.decisions}]}]}))
+        return path
+
     def run(self, *extra: str, image: bool = True):
         """(exit status, what it printed). `image`: as inside the build image."""
-        argv = ["--lcov", str(self.lcov()), "--root", str(self.root),
+        argv = ["--lcov", str(self.lcov()), "--mcdc", str(self.mcdc()), "--root", str(self.root),
                 "--floor", str(self.floor), "--untested", str(self.untested),
                 "--out", str(self.root / "out"), *extra]
         manifest = Path(__file__) if image else NOWHERE  # a file that exists, or not
@@ -173,7 +190,7 @@ class GoodTreeTest(ReportTestCase):
         got = (self.tree.root / "out" / "untested_api.txt").read_text()
         self.assertEqual([l for l in got.splitlines() if not l.startswith("#")],
                          ["rmp::never(int)"])
-        self.assertIn("| `src/rmp/a.cpp` | 30 | 20 | 66.67 | 66 |",
+        self.assertIn("| `src/rmp/a.cpp` | 30 | 20 | 66.67 | 66 |  |  |  |  |  |",
                       (self.tree.root / "out" / "summary.md").read_text())
         self.assertTrue((self.tree.root / "out" / "coverage.json").is_file())
 
@@ -192,7 +209,7 @@ class FloorTest(ReportTestCase):
 
     def test_two_points_over_the_floor_is_stale(self):
         self.tree.floor.write_text("src/rmp/a.cpp 64\n")  # 66.67 >= 64 + 2
-        self.fails("src/rmp/a.cpp: 66.67% is 2 points or more over its floor of 64%: "
+        self.fails("src/rmp/a.cpp: 66.67% of its lines run is 2 points or more over its floor of 64%: "
                    "raise the line to `src/rmp/a.cpp 66`")
 
     def test_just_under_two_points_over_is_not(self):
@@ -225,6 +242,9 @@ class FloorTest(ReportTestCase):
         for text, said in (("src/rmp/a.cpp 66\nsrc/rmp/a.cpp 66\n", "is listed twice"),
                            ("src/rmp/a.cpp sixty\n", "not understood: `src/rmp/a.cpp sixty`"),
                            ("src/rmp/a.cpp 101\n", "not understood"),
+                           ("src/rmp/a.cpp 66 101\n", "not understood"),
+                           ("src/rmp/a.cpp 66 half\n", "not understood"),
+                           ("src/rmp/a.cpp 66 50 50\n", "not understood"),
                            ("tests/a.cpp 66\n", "not understood"),
                            ("src/rmp/a.cpp\n", "not understood")):
             with self.subTest(text=text):
@@ -234,6 +254,227 @@ class FloorTest(ReportTestCase):
     def test_no_floor_file_fails(self):
         self.tree.floor.unlink()
         self.fails("does not exist: --update in the image writes it", image=False)
+
+
+class ConditionsTest(ReportTestCase):
+    """The second number of a floor: MC/DC, the conditions shown to decide."""
+
+    def setUp(self):
+        super().setUp()
+        # Three of five conditions, in two decisions: 60 %.
+        self.tree.decide("src/rmp/a.cpp", [True, False], [True, True, False])
+        self.tree.floor.write_text("src/rmp/a.cpp 66 60\n")
+
+    def test_the_good_tree_passes_and_says_both(self):
+        code, out = self.tree.run()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"src/rmp/a\.cpp +20/30 +66\.67%  floor 66 +3/5 +60\.00%  floor 60")
+        self.assertIn("TOTAL lines 20/30 66.67%, conditions 3/5 60.00%", out)
+        self.assertIn("PASS: 66.67% of src/rmp's lines run, and 60.00% of its conditions are "
+                      "shown to decide", out)
+        self.assertIn("| `src/rmp/a.cpp` | 30 | 20 | 66.67 | 66 | 5 | 3 | 60.00 | 60 |  |",
+                      (self.tree.root / "out" / "summary.md").read_text())
+        got = json.loads((self.tree.root / "out" / "coverage.json").read_text())
+        self.assertEqual({k: got["files"]["src/rmp/a.cpp"][k]
+                          for k in ("floor", "mcdc_floor", "conditions", "shown", "mcdc")},
+                         {"floor": 66, "mcdc_floor": 60, "conditions": 5, "shown": 3, "mcdc": 60.0})
+
+    def test_below_the_floor_fails_in_the_image_and_is_a_note_outside(self):
+        self.tree.floor.write_text("src/rmp/a.cpp 66 61\n")
+        said = ("src/rmp/a.cpp: 60.00% of its conditions shown to decide (MC/DC), below its floor "
+                "of 61%. build/coverage/mcdc.txt names each that is not")
+        self.assertIn(f"FAIL: {said}", self.fails(said))
+        code, out = self.tree.run(image=False)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"note: {said}", out)
+
+    def test_two_points_over_is_stale_and_just_under_is_not(self):
+        self.tree.floor.write_text("src/rmp/a.cpp 66 58\n")
+        self.fails("src/rmp/a.cpp: 60.00% of its conditions shown to decide (MC/DC) is 2 points or "
+                   "more over its floor of 58%: raise the line to `src/rmp/a.cpp 66 60`")
+        self.tree.floor.write_text("src/rmp/a.cpp 66 59\n")
+        code, out = self.tree.run()
+        self.assertEqual(code, 0, out)
+
+    def test_each_number_is_held_on_its_own(self):
+        self.tree.floor.write_text("src/rmp/a.cpp 67 58\n")  # one below, one stale
+        out = self.fails("of its lines run, below its floor of 67%")
+        self.assertIn("is 2 points or more over its floor of 58%", out)
+        self.assertIn("FAIL: 2 problem(s) above", out)
+
+    def test_conditions_with_no_second_number_fail_everywhere(self):
+        self.tree.floor.write_text("src/rmp/a.cpp 66\n")
+        for image in (True, False):
+            with self.subTest(image=image):
+                self.fails("src/rmp/a.cpp has 5 conditions in its decisions, and no second number: "
+                           "its line in tools/coverage_floor.txt is `src/rmp/a.cpp 66 60`",
+                           image=image)
+
+    def test_a_second_number_with_no_condition_fails_everywhere(self):
+        self.tree.decisions.clear()
+        for image in (True, False):
+            with self.subTest(image=image):
+                self.fails("src/rmp/a.cpp has 0 conditions in its decisions, and a second number: "
+                           "its line in tools/coverage_floor.txt is `src/rmp/a.cpp 66`", image=image)
+
+    def test_a_new_file_is_told_both_numbers(self):
+        self.tree.source("src/rmp/b.cpp", SOURCE, run=3, of=4)
+        self.tree.decide("src/rmp/b.cpp", [True, False])
+        self.fails("add `src/rmp/b.cpp 75 50` to tools/coverage_floor.txt")
+
+    def test_update_writes_both_and_lowers_neither(self):
+        self.tree.floor.write_text("src/rmp/a.cpp 60 40\n")
+        code, out = self.tree.run("--update")
+        self.assertEqual(code, 0, out)
+        self.assertIn("src/rmp/a.cpp                        66 60\n", self.tree.floor.read_text())
+        code, out = self.tree.run()
+        self.assertEqual(code, 0, out)
+        self.tree.floor.write_text("src/rmp/a.cpp 60 70\n")
+        self.fails("nothing was written: --update raises floors and never lowers one", "--update")
+        self.assertEqual(self.tree.floor.read_text(), "src/rmp/a.cpp 60 70\n")
+
+    def test_a_template_is_one_decision_and_any_instantiation_shows_it(self):
+        at = [2, 5, 2, 30, 0, 5]
+        self.tree.decisions["src/rmp/a.cpp"] = [[*at, [True, False]], [*at, [False, False]],
+                                                [*at, [False, True]]]
+        self.tree.floor.write_text("src/rmp/a.cpp 66 100\n")
+        code, out = self.tree.run()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"  2/2 +100\.00%")
+
+    def test_a_decision_between_the_markers_is_not_counted(self):
+        text = "\n" * 3 + "// RMP_COVERAGE_OFF(needs a GPU)\n" + "\n" * 2 + \
+            "// RMP_COVERAGE_ON\n" + "\n" * 25
+        self.tree.source("src/rmp/a.cpp", text, run=20, of=0)
+        self.tree.lines["src/rmp/a.cpp"] = {n: 1 for n in range(8, 28)}
+        self.tree.decisions["src/rmp/a.cpp"] = [[6, 5, 6, 30, 0, 5, [False, False]],
+                                                [9, 5, 9, 30, 0, 5, [True, True]]]
+        self.tree.floor.write_text("src/rmp/a.cpp 100 100\n")
+        code, out = self.tree.run()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"  2/2 +100\.00%")
+
+    def test_somebody_elses_decisions_are_not_ours(self):
+        self.tree.decisions["thirdparty/clay/clay.h"] = [[1, 1, 1, 9, 0, 5, [False, False]]]
+        code, out = self.tree.run()
+        self.assertEqual(code, 0, out)
+        self.assertIn("conditions 3/5", out)
+
+    def test_each_condition_nobody_showed_is_written_down(self):
+        text = "bool f(bool a, int b) {\n    return a &&  // why\n           b > 1;\n}\n"
+        self.tree.source("src/rmp/a.cpp", text, run=4, of=4)
+        self.tree.decisions["src/rmp/a.cpp"] = [[2, 12, 3, 17, 0, 5, [True, False]]]
+        self.tree.branches["src/rmp/a.cpp"] = [[3, 12, 3, 17, 1, 0, 0, 0, 4],
+                                               [2, 12, 2, 13, 1, 1, 0, 0, 4]]
+        self.tree.floor.write_text("src/rmp/a.cpp 100 50\n")
+        code, out = self.tree.run()
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.tree.root / "out" / "mcdc.txt").read_text(),
+                         "src/rmp/a.cpp:2:12: 1 of 2 shown: a && b > 1\n    not shown: b > 1\n")
+
+    def test_a_decision_whose_runs_clang_lost_is_said_and_not_counted(self):
+        """`a && b ? object : object`: clang 18 writes none of its runs down, and its own
+        branches say that the last condition was true and was false."""
+        text = "Text f(bool a, bool b) {\n    return a && b ? one : two;\n}\n"
+        self.tree.source("src/rmp/a.cpp", text, run=3, of=3)
+        at, first, last = [2, 12, 2, 18], [2, 12, 2, 13], [2, 17, 2, 18]
+
+        def measured(shown, both, middle="&&"):
+            self.tree.source("src/rmp/a.cpp", text.replace("&&", middle), run=3, of=3)
+            self.tree.decisions["src/rmp/a.cpp"] = [[*at, 0, 5, shown]]
+            self.tree.branches["src/rmp/a.cpp"] = [[*first, 3, 1, 0, 0, 4],
+                                                   [*last, *both, 0, 0, 4]]
+            self.tree.floor.write_text("src/rmp/a.cpp 100\n")
+            return self.tree.run()
+
+        for middle in ("&&", "||"):
+            with self.subTest(middle=middle):
+                code, out = measured([False, False], (2, 1), middle)
+                self.assertEqual(code, 0, out)
+                self.assertIn("== coverage: 1 decisions clang cannot measure ==\n"
+                              "  src/rmp/a.cpp:2: clang 18 loses the runs", out)
+        # Never both ways, or one of them shown: that is a measure, and it counts.
+        for shown, both in (([False, False], (2, 0)), ([False, False], (0, 2)),
+                            ([True, False], (2, 1))):
+            with self.subTest(shown=shown, both=both):
+                code, out = measured(shown, both)
+                self.assertEqual(code, 1, out)
+                self.assertIn("src/rmp/a.cpp has 2 conditions in its decisions", out)
+
+    def test_what_clang_cannot_measure_is_said_by_name(self):
+        (self.tree.root / "build.log").write_text(
+            f"{self.tree.root}/src/rmp/a.cpp:9:8: warning: unsupported MC/DC boolean expression; "
+            "number of conditions (7) exceeds max (6). Expression will not be covered\n"
+            f"{self.tree.root}/thirdparty/clay/clay.h:3:8: warning: unsupported MC/DC boolean "
+            "expression; number of conditions (7) exceeds max (6). Expression will not be covered\n")
+        code, out = self.tree.run("--build-log", str(self.tree.root / "build.log"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("== coverage: 1 decisions clang cannot measure ==\n  src/rmp/a.cpp:9: number "
+                      "of conditions (7) exceeds max (6)\n", out)
+        self.assertIn("- `src/rmp/a.cpp:9` -- number of conditions (7) exceeds max (6)",
+                      (self.tree.root / "out" / "summary.md").read_text())
+
+
+class ClangsOwnExportTest(unittest.TestCase):
+    """The JSON written by hand above is what clang and llvm-cov write: asked of them, on a
+    program whose tests show one condition of three to decide."""
+
+    def test_a_program(self):
+        measured, missing, lost = self.of(
+            "static bool open(bool key, bool lit, bool ghost) {\n"
+            "    return (key && lit) || ghost;\n}\n"
+            "int main() { return open(true, true, false) && !open(false, true, "
+            "false) ? 0 : 1; }\n")
+        self.assertEqual(lost, [])
+        self.assertEqual(str(measured.conditions), "20.00%")  # main's two too
+        self.assertEqual(report.not_shown(missing),
+                         "src/rmp/a.cpp:2:12: 1 of 3 shown: (key && lit) || ghost\n"
+                         "    not shown: lit\n    not shown: ghost\n"
+                         "src/rmp/a.cpp:4:21: 0 of 2 shown: open(true, true, false) && "
+                         "!open(false, true, false)\n"
+                         "    not shown: open(true, true, false)\n"
+                         "    not shown: !open(false, true, false)\n")
+
+    def test_the_runs_clang_loses(self):
+        """Every combination is run, in an if and in a `? :` of objects. The day a clang
+        writes the second down too, this says so, and lost() can go."""
+        measured, missing, lost = self.of(
+            "struct Two { int a[4]; };\nstatic Two x, y;\n"
+            "static Two pick(bool a, bool b) { return a && b ? x : y; }\n"
+            "static int ask(bool a, bool b) { if (a && b) return 1; return 0; }\n"
+            "int main() {\n    for (int k = 0; k < 4; ++k) {\n"
+            "        pick(k % 2 != 0, k > 1);\n        ask(k % 2 != 0, k > 1);\n    }\n}\n")
+        self.assertEqual((measured.conditions.have, measured.conditions.of, missing), (2, 2, []))
+        self.assertEqual(lost, [("src/rmp/a.cpp", 3, report.LOST)])
+
+    def of(self, program: str):
+        """(what is measured of it, what is not shown, what clang lost)."""
+        tools_or_skip(self)
+        major = subprocess.run(["clang++", "-dumpversion"], capture_output=True,
+                               text=True).stdout.split(".")[0]
+        tools = [shutil.which(f"{name}-{major}") or shutil.which(name)
+                 for name in ("llvm-profdata", "llvm-cov")]
+        if None in tools:
+            self.skipTest("no llvm-profdata or llvm-cov")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "src" / "rmp" / "a.cpp"
+            source.parent.mkdir(parents=True)
+            source.write_text(program)
+            for argv in (["clang++", "-fprofile-instr-generate", "-fcoverage-mapping",
+                          "-fcoverage-mcdc", str(source), "-o", "a"], ["./a"],
+                         [tools[0], "merge", "-sparse", "default.profraw", "-o", "a.profdata"]):
+                got = subprocess.run(argv, cwd=root, capture_output=True, text=True)
+                self.assertEqual(got.returncode, 0, got.stderr)
+            got = subprocess.run([tools[1], "export", "-skip-functions", "-skip-expansions",
+                                  "-instr-profile", "a.profdata", "a"], cwd=root,
+                                 capture_output=True, text=True)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            decisions = report.read_mcdc(got.stdout)
+            lines = {str(source): {1: 1}}
+            measured, missing, lost, problems = report.measure_files(root, lines, decisions)
+            self.assertEqual(problems, [])
+            return measured["src/rmp/a.cpp"], missing, lost
 
 
 class MissingFileTest(ReportTestCase):
@@ -381,7 +622,7 @@ class UpdateTest(ReportTestCase):
         code, out = self.tree.run("--update")
         self.assertEqual(code, 0, out)
         floors = [l for l in self.tree.floor.read_text().splitlines() if not l.startswith("#")]
-        self.assertEqual(floors, ["src/rmp/a.cpp                    66"])
+        self.assertEqual(floors, ["src/rmp/a.cpp                        66"])
         listed = [l for l in self.tree.untested.read_text().splitlines()
                   if not l.startswith("#")]
         self.assertEqual(listed, ["rmp::never(int)"])
@@ -410,7 +651,7 @@ class UpdateTest(ReportTestCase):
         self.tree.untested.unlink()
         code, out = self.tree.run("--update")
         self.assertEqual(code, 0, out)
-        self.assertIn("src/rmp/a.cpp                    66\n", self.tree.floor.read_text())
+        self.assertIn("src/rmp/a.cpp                        66\n", self.tree.floor.read_text())
         self.assertIn("rmp::never(int)\n", self.tree.untested.read_text())
         code, out = self.tree.run()
         self.assertEqual(code, 0, out)

@@ -10,6 +10,7 @@
 
 #include <rmp/text.h>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -267,6 +268,16 @@ TEST_SUITE("text: the pieces") {
         // written: only a letter has a capital.
         CHECK(d::normalize("de-1901") == "de-1901");
         CHECK(d::normalize("de_CH-1996") == "de-CH-1996");
+        // The first and the last letter of each alphabet, what is just past them, and the longest
+        // and shortest a language's code can be.
+        CHECK(d::normalize("AZ_az") == "az-AZ");
+        CHECK(d::normalize("zu-ZANZ-09") == "zu-Zanz-09");
+        CHECK(d::normalize("fil") == "fil");
+        CHECK(d::normalize("four").empty());
+        for (const std::string_view bad : { "e@", "e[", "e`", "e{", "e/", "e:" }) {
+            CAPTURE(bad);
+            CHECK(d::normalize(bad).empty());
+        }
     }
 
     TEST_CASE("the fallback chain walks down to the default, each once") {
@@ -368,6 +379,89 @@ TEST_SUITE("text: the pieces") {
         }
         CHECK(d::plural_form("en", std::numeric_limits<double>::quiet_NaN(), false) ==
               -1);
+    }
+
+    TEST_CASE("English ordinals: 1st, 2nd and 3rd, and 11th, 12th and 13th") {
+        const auto said = [](double n) {
+            return std::string(d::ordinal_category("en", n));
+        };
+        for (const double hundreds : { 0.0, 100.0, 1100.0 }) {
+            CAPTURE(hundreds);
+            CHECK(said(hundreds + 1) == "one");
+            CHECK(said(hundreds + 2) == "two");
+            CHECK(said(hundreds + 3) == "few");
+            CHECK(said(hundreds + 4) == "other");
+            for (const double teen : { 10.0, 11.0, 12.0, 13.0, 14.0 }) {
+                CHECK(said(hundreds + teen) == "other");
+            }
+            CHECK(said(hundreds + 21) == "one");
+            CHECK(said(hundreds + 22) == "two");
+            CHECK(said(hundreds + 23) == "few");
+        }
+        CHECK(d::ordinal_category("en-GB", 1) == "one");
+        CHECK(d::ordinal_category("es", 1) ==
+              "other"); // the only one it knows is English
+        CHECK(said(std::numeric_limits<double>::infinity()) == "other");
+    }
+
+    TEST_CASE("the names of the forms, and a number that is none of them") {
+        struct Row {
+            std::string_view code;
+            double one, few, many, other;
+        };
+        const std::vector<Row> rows{ { "ru", 1, 3, 5, 2.5 },
+                                     { "uk", 21, 4, 11, 0.5 },
+                                     { "pl", 1, 22, 21, 1.5 },
+                                     { "cs", 1, 3, 0.5, 5 },
+                                     { "sk", 1, 4, 1.5, 11 } };
+        for (const auto &row : rows) {
+            CAPTURE(row.code);
+            const auto name = [&row](double n) {
+                return std::string(d::plural_category(row.code, n, n == std::floor(n)));
+            };
+            CHECK(name(row.one) == "one");
+            CHECK(name(row.few) == "few");
+            CHECK(name(row.many) == "many");
+            CHECK(name(row.other) == "other");
+            CHECK(name(std::numeric_limits<double>::quiet_NaN()) == "other");
+        }
+        CHECK(d::plural_count("sk") == d::plural_count("cs"));
+    }
+
+    TEST_CASE("a text with fewer forms than its language has shows the last") {
+        const auto shown = [](std::string_view text, double n) {
+            return d::format(text, std::vector<rmp::TextArg>{ { "n", n } }, "ru");
+        };
+        CHECK(shown("{n} one|{n} few", 1) == "1 one");
+        CHECK(shown("{n} one|{n} few", 5) == "5 few"); // many, which it has not
+        CHECK(shown("{n} one|{n} few|{n} many|{n} other", 5) == "5 many");
+        CHECK(shown("{n} one|{n} few|{n} many|{n} other", 2.5) == "2.5 other");
+        CHECK(shown("{n} one|{n} other", std::numeric_limits<double>::infinity()) ==
+              "inf other");
+    }
+
+    TEST_CASE_FIXTURE(
+        Tables, "tables with holes: no header, a column of nobody, rows cut short") {
+        d::load_tables({ { {},
+                           "key\tcontext\ten\t\tes\n"
+                           "Play\t\tPlay\tnobody's\tJugar\n"
+                           "\t\tno key\t\tsin clave\n"
+                           "Quit\n"
+                           "Load\t\tLoad\t\tCargar\tone too many\n" },
+                         { "fr", "Play\t\tJouer\nQuit\t\t\nLoad\n" },
+                         { "de", "key\tcontext\ttext\nPlay\t\tSpielen\n" },
+                         { "it", "" } });
+        rmp::lang::set("es");
+        CHECK(say("Play") == "Jugar");
+        CHECK(say("Load") == "Cargar");
+        CHECK(say("Quit") == "Quit");
+        rmp::lang::set("fr"); // no header: its first line is a text like the rest
+        CHECK(say("Play") == "Jouer");
+        CHECK(say("Quit") == "Quit");
+        CHECK(say("Load") == "Load");
+        rmp::lang::set("de");
+        CHECK(say("Play") == "Spielen");
+        CHECK(say("key") == "key"); // the header is no text
     }
 
     TEST_CASE("an unknown language takes the last form, other") {

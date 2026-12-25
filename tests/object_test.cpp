@@ -1005,6 +1005,69 @@ TEST_CASE_FIXTURE(Fixture, "Edge::WRAP only fires once the object is COMPLETELY 
     }
 }
 
+TEST_CASE_FIXTURE(Fixture,
+                  "an edge rule whose bounds are no box a float can say does nothing") {
+    constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
+    constexpr float LARGEST = std::numeric_limits<float>::max();
+    for (const Rectangle &area :
+         { Rectangle{ NOT_A_NUMBER, 0, 100, 100 }, Rectangle{ 0, NOT_A_NUMBER, 100, 100 },
+           Rectangle{ 0, 0, NOT_A_NUMBER, 100 }, Rectangle{ 0, 0, 100, NOT_A_NUMBER },
+           Rectangle{ LARGEST, 0, LARGEST, 100 },
+           Rectangle{ 0, LARGEST, 100, LARGEST } }) {
+        CAPTURE(area.x);
+        CAPTURE(area.y);
+        CAPTURE(area.width);
+        rmp::detail::reset_reports_for_tests();
+        World world;
+        const auto &o = world.spawn({ .position = { 500, 500 },
+                                      .shape = rmp::rect({ 10, 10 }),
+                                      .edges = rmp::Edge::CLAMP,
+                                      .bounds = area });
+        rmp::objects::detail::update(world, 1.0f);
+        CHECK(o.position.x == 500);
+        CHECK(o.position.y == 500);
+        CHECK(rmp::detail::report_count() >= 1);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "Edge::DESTROY: who goes at once, and who the collision pass ends") {
+    // What a fast one crossed on its way out it has still met, so it waits for the pass
+    // that says so. One that moved less than half its size, that has no size, or that
+    // nothing can meet, has nothing to wait for.
+    struct Row {
+        float from;
+        float speed;
+        Vector2 size;
+        bool meets;
+        bool waits;
+    };
+    const std::vector<Row> rows{ { 90, 40, { 10, 10 }, true, true },
+                                 { 102, 4, { 10, 10 }, true, false },
+                                 { 90, 40, { 10, 0 }, true, false },
+                                 { 90, 40, { 10, 10 }, false, false } };
+    for (const auto &row : rows) {
+        CAPTURE(row.from);
+        CAPTURE(row.size.y);
+        CAPTURE(row.meets);
+        World world;
+        auto &o = world.spawn({ .position = { row.from, 50 },
+                                .shape = rmp::rect(row.size),
+                                .velocity = { row.speed, 0 },
+                                .edges = rmp::Edge::DESTROY,
+                                .bounds = { 0, 0, 100, 100 } });
+        if (!row.meets) {
+            o.collision_layer = 0;
+            o.collision_mask = 0;
+        }
+        rmp::objects::detail::update(world, 1.0f);
+        CHECK(o.alive() == row.waits);
+        rmp::objects::detail::collide(world);
+        CHECK_FALSE(o.alive());
+        rmp::objects::detail::collect();
+    }
+}
+
 TEST_CASE_FIXTURE(Fixture, "Edge::DESTROY needs the object to have been inside first") {
     // An endless runner spawns its rocks ahead of the camera, outside the
     // view. DESTROY means "it left", and nothing can leave a place it has not

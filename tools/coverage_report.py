@@ -2,12 +2,14 @@
 """What the tests run of the framework, held by two ratchets.
 
     python3 tools/coverage_report.py --lcov build/coverage/coverage.lcov \\
+            --mcdc build/coverage/mcdc.json \\
             --compile-commands build/coverage/compile_commands.json --out build/coverage
     ... --update      raise the floors to this run and drop what is called now
 
 tools/coverage_check.sh builds the unit tests, the UI layout test and
 tests/input_play.cpp with clang's source-based coverage, runs them, and hands
-llvm-cov's per-line export (LCOV) to this. Two things are read out of it.
+llvm-cov's per-line export (LCOV) and its export of decisions (JSON) to this.
+Three things are read out of them.
 
 LINES, per file of src/rmp/, against tools/coverage_floor.txt: `path percent`,
 the line coverage measured inside the pinned build image, rounded down. The
@@ -26,6 +28,18 @@ between two markers, each a line of its own:
 
 and is counted apart instead of against the file. A marker with no reason, or
 an OFF with no ON, fails.
+
+CONDITIONS, per file too: MC/DC, modified condition/decision coverage, the
+second number of the file's line. A decision is an `a && b || c`, and one of its
+conditions counts when the tests have shown that it decides: two runs that
+differ in the outcome, and of the conditions asked in both, in that one alone.
+A line can run, and both its branches too, with nobody having asked what `b` is
+there for. The same floor: it only rises, and two points over it is stale. It is
+no goal of 100: what is not shown is in mcdc.txt, a line each, for whoever wants
+to write a test. A decision clang cannot measure is said by its name and counted
+nowhere: more conditions than it takes, one inside another (both out of
+--build-log), and that of an `a && b ? object : object`, whose runs clang 18
+forgets to write down (lost()).
 
 FUNCTIONS: every public function of include/rmp/ -- in namespace rmp, outside
 every `detail`, not private or protected, not implicit, defaulted or deleted --
@@ -78,7 +92,8 @@ SOURCES = (".c", ".cc", ".cpp")
 MARKER = re.compile(r"RMP_COVERAGE_(OFF|ON)\b")
 MARKER_OFF = re.compile(r"^\s*//\s*RMP_COVERAGE_OFF\((.*)\)\s*$")
 MARKER_ON = re.compile(r"^\s*//\s*RMP_COVERAGE_ON\s*$")
-FLOOR_LINE = re.compile(r"^(\S+)\s+(\d{1,3})$")
+FLOOR_LINE = re.compile(r"^(\S+)\s+(\d{1,3})(?:\s+(\d{1,3}))?$")
+UNMEASURED = re.compile(r"^(.+?):(\d+):\d+: warning: unsupported MC/DC boolean expression; ([^.]+)")
 
 FUNCTIONS = {"FunctionDecl", "CXXMethodDecl", "CXXConstructorDecl", "CXXConversionDecl",
              "CXXDestructorDecl"}
@@ -108,6 +123,78 @@ def read_lcov(text: str):
         elif tag == "end_of_record":
             current = None
     return lines, functions
+
+
+@dataclass
+class Condition:
+    at: tuple[int, int, int, int]
+    both: bool = False  # it was asked, and was true, and was false
+
+
+@dataclass
+class Decision:
+    shown: list[bool]  # a condition each, in the order they are written
+    conditions: list[Condition]  # the same, or none when clang does not say where they are
+
+
+def read_mcdc(text: str) -> dict[str, dict[tuple[int, int, int, int], Decision]]:
+    """{path: {where the decision is: Decision}} out of llvm-cov's JSON. A template's
+    instantiations are one decision, and what any of them has shown is shown."""
+    files: dict[str, dict[tuple[int, int, int, int], Decision]] = {}
+    for unit in json.loads(text)["data"]:
+        for file in unit["files"]:
+            found = files.setdefault(file["filename"], {})
+            branches: dict[tuple[int, int, int, int], bool] = {}
+            for branch in file.get("branches", []):
+                at, both = tuple(branch[:4]), branch[4] > 0 and branch[5] > 0
+                branches[at] = branches.get(at, False) or both
+            for record in file.get("mcdc_records", []):
+                at = tuple(record[:4])
+                shown = next(part for part in record if isinstance(part, list))
+                if at in found:
+                    found[at].shown = [a or b for a, b in zip(found[at].shown, shown)]
+                    continue
+                inside = [Condition(b, both) for b, both in sorted(branches.items())
+                          if at[:2] <= b[:2] and b[2:] <= at[2:]]
+                found[at] = Decision(list(shown), inside if len(inside) == len(shown) else [])
+    return files
+
+
+COMMENTS = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+
+
+def text_at(source: list[str], at: tuple[int, int, int, int]) -> str:
+    """The source between two places, on one line."""
+    first, start, last, end = at
+    lines = source[first - 1:last]
+    if not lines:
+        return ""
+    lines[-1] = lines[-1].encode()[:end - 1].decode(errors="replace")
+    lines[0] = lines[0].encode()[start - 1:].decode(errors="replace")
+    return " ".join(" ".join(COMMENTS.sub("", "\n".join(lines)).split()).split())
+
+
+def lost(decision: Decision, text: str) -> bool:
+    """Whether clang forgot to write down what this decision's runs were. In a chain of
+    && alone, or of || alone, the last condition is only asked when every one before it
+    said the same, so a last one that was true and was false has shown that it decides:
+    a report that says none has is one that lost them."""
+    return (not any(decision.shown) and bool(decision.conditions)
+            and decision.conditions[-1].both and ("&&" in text) != ("||" in text))
+
+
+LOST = "clang 18 loses the runs of an `a && b ? object : object`"
+
+
+def unmeasured(log: str, root: Path) -> list[tuple[str, int, str]]:
+    """(file of src/rmp, line, why) of each decision clang said it cannot measure."""
+    out = set()
+    for line in log.splitlines():
+        m = UNMEASURED.match(line)
+        rel = relative(m.group(1), root) if m else None
+        if rel is not None and rel.startswith("src/rmp/"):
+            out.add((rel, int(m.group(2)), m.group(3)))
+    return sorted(out)
 
 
 def relative(path: str, root: Path) -> str | None:
@@ -163,9 +250,6 @@ def markers(text: str, name: str):
     return excluded, problems
 
 
-COMMENTS = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
-
-
 def has_code(text: str) -> bool:
     """Anything but comments and preprocessor lines: a file that only #defines
     and #includes a vendored library has no line of its own to cover."""
@@ -181,17 +265,32 @@ def has_code(text: str) -> bool:
 # ---------------------------------------------------------------------------
 
 @dataclass
-class Measure:
-    lines: int = 0
-    covered: int = 0
-    excluded: int = 0
+class Share:
+    """So many of so many."""
+    of: int = 0
+    have: int = 0
 
     def percent(self) -> float:
-        return 100.0 * self.covered / self.lines if self.lines else 100.0
+        return 100.0 * self.have / self.of if self.of else 100.0
 
     def floor(self) -> int:
         """What --update writes: the percentage, rounded down, exactly."""
-        return self.covered * 100 // self.lines if self.lines else 100
+        return self.have * 100 // self.of if self.of else 100
+
+    def __str__(self) -> str:
+        return f"{self.percent():.2f}%"
+
+
+@dataclass
+class Measure:
+    lines: Share = field(default_factory=Share)
+    conditions: Share = field(default_factory=Share)
+    excluded: int = 0  # lines between the markers
+
+    def written(self) -> str:
+        """The two numbers of its floor, the second only where there is a decision."""
+        return f"{self.lines.floor()}" + (f" {self.conditions.floor()}" if self.conditions.of
+                                          else "")
 
 
 def read_list_file(path: Path, parse):
@@ -218,13 +317,18 @@ def read_list_file(path: Path, parse):
 
 def parse_floor(line: str):
     m = FLOOR_LINE.match(line)
-    if m is None or not m.group(1).startswith("src/rmp/") or int(m.group(2)) > 100:
+    if m is None or not m.group(1).startswith("src/rmp/"):
         return None
-    return m.group(1), int(m.group(2))
+    lines, conditions = int(m.group(2)), None if m.group(3) is None else int(m.group(3))
+    if lines > 100 or (conditions or 0) > 100:
+        return None
+    return m.group(1), (lines, conditions)
 
 
-def measure_files(root: Path, lines_by_file: dict[str, dict[int, int]]):
-    """({src/rmp file: Measure}, the problems that hold on every machine)."""
+def measure_files(root: Path, lines_by_file: dict[str, dict[int, int]],
+                  decisions: dict[str, dict[tuple[int, int, int, int], Decision]]):
+    """({src/rmp file: Measure}, the decisions with something not shown, the ones clang
+    lost, the problems that hold on every machine)."""
     problems: list[str] = []
     excluded: dict[str, set[int]] = {}
     on_disk = sorted(p for p in (root / "src" / "rmp").rglob("*") if p.is_file())
@@ -246,8 +350,29 @@ def measure_files(root: Path, lines_by_file: dict[str, dict[int, int]]):
             if number in out:
                 m.excluded += 1
             else:
-                m.lines += 1
-                m.covered += 1 if count > 0 else 0
+                m.lines.of += 1
+                m.lines.have += 1 if count > 0 else 0
+
+    missing: list[tuple[str, tuple[int, int, int, int], list[bool], str, list[str]]] = []
+    forgotten: list[tuple[str, int, str]] = []
+    for name, found in decisions.items():
+        rel = relative(name, root)
+        if rel not in measured:
+            continue
+        source = (root / rel).read_text(encoding="utf-8", errors="replace").splitlines()
+        for at, decision in sorted(found.items()):
+            if at[0] in excluded.get(rel, set()):
+                continue
+            text = text_at(source, at)
+            if lost(decision, text):
+                forgotten.append((rel, at[0], LOST))
+                continue
+            measured[rel].conditions.of += len(decision.shown)
+            measured[rel].conditions.have += sum(decision.shown)
+            if not all(decision.shown):
+                conditions = [text_at(source, c.at) for c in decision.conditions]
+                missing.append((rel, at, decision.shown, text, conditions))
+    missing.sort(key=lambda m: m[:2])
 
     for path in on_disk:
         rel = path.relative_to(root).as_posix()
@@ -256,7 +381,7 @@ def measure_files(root: Path, lines_by_file: dict[str, dict[int, int]]):
             problems.append(f"{rel} is not in the coverage report: no test binary holds its "
                             "code. The tests link librmp.a whole under RMP_COVERAGE, so a "
                             "file of src/rmp that is not there is not in the library")
-    return measured, problems
+    return measured, missing, forgotten, problems
 
 
 @dataclass
@@ -268,33 +393,58 @@ class Verdicts:
     below: list[str] = field(default_factory=list)  # the gated ones --update cannot mend
 
 
-def judge_floors(measured: dict[str, Measure], floors: dict[str, int], out: Verdicts,
-                 rows: list):
+def judge(rel: str, share: Share, want: int, what: str, mend: str, m: Measure,
+          out: Verdicts) -> str:
+    """One share of one file against its floor."""
+    if share.have * 100 < want * share.of:
+        out.below.append(f"{rel}: {share} of its {what}, below its floor of {want}%. {mend}")
+        out.gated.append(out.below[-1])
+        return "below"
+    if share.have * 100 >= (want + STALE) * share.of:
+        out.gated.append(f"{rel}: {share} of its {what} is {STALE} points or more over its "
+                         f"floor of {want}%: raise the line to `{rel} {m.written()}`")
+        return "stale"
+    return "ok"
+
+
+def judge_floors(measured: dict[str, Measure], floors: dict[str, tuple[int, int | None]],
+                 out: Verdicts, rows: list):
     for rel in sorted(set(measured) | set(floors)):
         m = measured.get(rel)
-        want = floors.get(rel)
-        if m is None or m.lines == 0:
+        want, shown = floors.get(rel, (None, None))
+        if m is None or m.lines.of == 0:
             if want is not None:
                 why = ("is not in the coverage report" if m is None
                        else "has no line left to cover")
                 out.fatal.append(f"{rel} {why}, and tools/coverage_floor.txt has a line for "
                                  "it: remove the line")
             continue
-        verdict = "ok"
         if want is None:
             verdict = "no floor"
-            out.fatal.append(f"{rel} has {m.lines} lines and no floor: add "
-                             f"`{rel} {m.floor()}` to tools/coverage_floor.txt")
-        elif m.covered * 100 < want * m.lines:
-            verdict = "below"
-            out.below.append(f"{rel}: {m.percent():.2f}% of its lines run, below its floor "
-                             f"of {want}%. Test what the change left untested")
-            out.gated.append(out.below[-1])
-        elif m.covered * 100 >= (want + STALE) * m.lines:
-            verdict = "stale"
-            out.gated.append(f"{rel}: {m.percent():.2f}% is {STALE} points or more over its "
-                             f"floor of {want}%: raise the line to `{rel} {m.floor()}`")
-        rows.append((rel, m, want, verdict))
+            out.fatal.append(f"{rel} has {m.lines.of} lines and no floor: add "
+                             f"`{rel} {m.written()}` to tools/coverage_floor.txt")
+        elif (shown is None) != (m.conditions.of == 0):
+            verdict = "no floor"
+            out.fatal.append(f"{rel} has {m.conditions.of} conditions in its decisions, and "
+                             f"{'no second number' if shown is None else 'a second number'}: "
+                             f"its line in tools/coverage_floor.txt is `{rel} {m.written()}`")
+        else:
+            found = [judge(rel, m.lines, want, "lines run", "Test what the change left untested",
+                           m, out)]
+            if shown is not None:
+                found.append(judge(rel, m.conditions, shown, "conditions shown to decide (MC/DC)",
+                                   "build/coverage/mcdc.txt names each that is not", m, out))
+            verdict = next((v for v in ("below", "stale") if v in found), "ok")
+        rows.append((rel, m, (want, shown), verdict))
+
+
+def not_shown(missing) -> str:
+    """mcdc.txt: every decision with a condition no test has shown to decide."""
+    out = []
+    for rel, at, shown, text, conditions in missing:
+        out.append(f"{rel}:{at[0]}:{at[1]}: {sum(shown)} of {len(shown)} shown: {text}")
+        out += [f"    not shown: {one}" for one, yes in zip(conditions, shown) if not yes]
+    return "".join(line + "\n" for line in out)
 
 
 # ---------------------------------------------------------------------------
@@ -569,11 +719,12 @@ def judge_untested(api: dict[str, Api], missing: list[Api], listed: dict[str, No
 # ---------------------------------------------------------------------------
 
 FLOOR_HEADER = """\
-# Line coverage per file of src/rmp/, in percent, measured inside the pinned
-# build image by tools/coverage_check.sh and rounded down. The floor only rises:
-# tools/coverage_report.py fails a file below its line, and one STALE points or
-# more above it. `bash tools/coverage_check.sh --update` in the image raises the
-# lines to what it measured; lowering one is an edit somebody has to explain.
+# Per file of src/rmp/, in percent, measured inside the pinned build image by
+# tools/coverage_check.sh and rounded down: the lines the tests run, and then the
+# conditions they have shown to decide (MC/DC), where the file has an && or an ||.
+# Each floor only rises: tools/coverage_report.py fails a file below one, and one
+# STALE points or more above it. `bash tools/coverage_check.sh --update` in the image
+# raises them to what it measured; lowering one is an edit somebody has to explain.
 """
 
 UNTESTED_HEADER = """\
@@ -585,7 +736,8 @@ UNTESTED_HEADER = """\
 
 
 def write_floor(path: Path, measured: dict[str, Measure]):
-    body = "".join(f"{rel:32} {m.floor()}\n" for rel, m in sorted(measured.items()) if m.lines)
+    body = "".join(f"{rel:36} {m.written()}\n" for rel, m in sorted(measured.items())
+                   if m.lines.of)
     path.write_text(FLOOR_HEADER.replace("STALE", str(STALE)) + body)
 
 
@@ -593,27 +745,45 @@ def write_untested(path: Path, keys):
     path.write_text(UNTESTED_HEADER + "".join(f"{k}\n" for k in sorted(keys)))
 
 
-def summary(rows, total: Measure, api, missing, gate: bool, failed: list[str]) -> str:
+def summary(rows, total: Measure, blind, api, missing, gate: bool, failed: list[str]) -> str:
     out = ["## Coverage of src/rmp\n",
-           f"**{total.percent():.2f}%** of {total.lines} lines "
-           f"({total.covered} run{f', {total.excluded} marked out' if total.excluded else ''}); "
+           f"**{total.lines}** of {total.lines.of} lines ({total.lines.have} run"
+           f"{f', {total.excluded} marked out' if total.excluded else ''}); "
+           f"**{total.conditions}** of {total.conditions.of} conditions shown to decide (MC/DC); "
            f"{len(missing)} of {len(api)} public functions are called by no test.",
            "" if gate else "\n_Outside the pinned image: the floors and the list were printed, "
            "not enforced._", "",
-           "| file | lines | run | % | floor | |", "|---|---:|---:|---:|---:|---|"]
-    for rel, m, want, verdict in rows:
-        out.append(f"| `{rel}` | {m.lines} | {m.covered} | {m.percent():.2f} | "
-                   f"{'' if want is None else want} | {'' if verdict == 'ok' else verdict} |")
+           "| file | lines | run | % | floor | conditions | shown | % | floor | |",
+           "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+    for rel, m, (want, shown), verdict in rows:
+        cells = [f"`{rel}`", m.lines.of, m.lines.have, f"{m.lines.percent():.2f}",
+                 "" if want is None else want]
+        cells += ([m.conditions.of, m.conditions.have, f"{m.conditions.percent():.2f}",
+                   "" if shown is None else shown] if m.conditions.of else [""] * 4)
+        cells.append("" if verdict == "ok" else verdict)
+        out.append("| " + " | ".join(map(str, cells)) + " |")
     if failed:
         out += ["", "### Failed", ""] + [f"- {f}" for f in failed]
+    if blind:
+        out += ["", f"### Decisions clang cannot measure ({len(blind)})", ""]
+        out += [f"- `{rel}:{line}` -- {why}" for rel, line, why in blind]
     out += ["", f"### Public functions no test calls ({len(missing)})", ""]
     out += [f"- `{a.key}` -- {a.where}" for a in missing]
     return "\n".join(out) + "\n"
 
 
+def counted(m: Measure) -> dict:
+    return {"lines": m.lines.of, "covered": m.lines.have, "excluded": m.excluded,
+            "percent": round(m.lines.percent(), 2), "conditions": m.conditions.of,
+            "shown": m.conditions.have, "mcdc": round(m.conditions.percent(), 2)}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--lcov", type=Path, required=True)
+    ap.add_argument("--mcdc", type=Path, required=True, help="llvm-cov export's JSON")
+    ap.add_argument("--build-log", type=Path, help="what clang said while it compiled: the "
+                                                   "decisions it cannot measure")
     ap.add_argument("--compile-commands", type=Path)
     ap.add_argument("--root", type=Path, default=REPO, help="the tree whose src/rmp is measured")
     ap.add_argument("--include", type=Path, help="the folder holding rmp/*.h (default ROOT/include)")
@@ -621,8 +791,8 @@ def main(argv=None) -> int:
     ap.add_argument("--untested", type=Path, default=UNTESTED)
     ap.add_argument("--cxx", default=os.environ.get("RMP_CLANGXX") or "clang++")
     ap.add_argument("--cxxfilt", default="llvm-cxxfilt")
-    ap.add_argument("--out", type=Path, help="where coverage.json, summary.md and the measured "
-                                             "untested_api.txt go")
+    ap.add_argument("--out", type=Path, help="where coverage.json, summary.md, mcdc.txt and "
+                                             "the measured untested_api.txt go")
     ap.add_argument("--strict", action="store_true", help="gate outside the build image too")
     ap.add_argument("--update", action="store_true", help="raise the floors, shrink the list")
     args = ap.parse_args(argv)
@@ -638,7 +808,10 @@ def main(argv=None) -> int:
     lines_by_file, functions = read_lcov(args.lcov.read_text())
     verdicts = Verdicts()
     # What --update cannot mend: it would write numbers out of a run that is wrong.
-    measured, structural = measure_files(root, lines_by_file)
+    measured, undecided, blind, structural = measure_files(root, lines_by_file,
+                                                           read_mcdc(args.mcdc.read_text()))
+    if args.build_log:
+        blind = sorted(blind + unmeasured(args.build_log.read_text(errors="replace"), root))
     floors, problems = read_list_file(args.floor, parse_floor)
     structural += problems
     listed, problems = read_list_file(args.untested, lambda line: (line, None))
@@ -655,8 +828,9 @@ def main(argv=None) -> int:
 
     total = Measure()
     for m in measured.values():
-        total.lines += m.lines
-        total.covered += m.covered
+        for add, to in ((m.lines, total.lines), (m.conditions, total.conditions)):
+            to.of += add.of
+            to.have += add.have
         total.excluded += m.excluded
 
     def label(verdict: str) -> str:
@@ -666,14 +840,23 @@ def main(argv=None) -> int:
             return "note"  # what --update is about to write
         return "FAIL" if gate or verdict == "no floor" else "note"
 
-    print("== coverage: lines of src/rmp ==")
-    for rel, m, want, verdict in rows:
-        mark = f"  {label(verdict):5}"
+    def shares(share: Share, want) -> str:
+        return (f"{share.have:5}/{share.of:<5} {share.percent():6.2f}%  floor "
+                f"{'-' if want is None else want:<3}")
+
+    print("== coverage: src/rmp, its lines and its conditions (MC/DC) ==")
+    for rel, m, (want, shown), verdict in rows:
         extra = f" ({m.excluded} marked out)" if m.excluded else ""
-        print(f"{mark} {rel:32} {m.covered:5}/{m.lines:<5} {m.percent():6.2f}%  floor "
-              f"{'-' if want is None else want}{extra}")
-    print(f"  TOTAL {'':33}{total.covered:5}/{total.lines:<5} {total.percent():6.2f}%"
+        both = shares(m.lines, want) + (f"  {shares(m.conditions, shown)}" if m.conditions.of
+                                        else "")
+        print(f"  {label(verdict):5} {rel:36} {both.rstrip()}{extra}")
+    print(f"  TOTAL lines {total.lines.have}/{total.lines.of} {total.lines}, conditions "
+          f"{total.conditions.have}/{total.conditions.of} {total.conditions}"
           + (f"  ({total.excluded} lines marked out)" if total.excluded else ""))
+    if blind:
+        print(f"== coverage: {len(blind)} decisions clang cannot measure ==")
+        for rel, line, why in blind:
+            print(f"  {rel}:{line}: {why}")
     print(f"== coverage: {len(missing)} of {len(api)} public functions no test calls "
           f"({len(listed)} listed in {args.untested.name}) ==")
 
@@ -689,15 +872,16 @@ def main(argv=None) -> int:
         args.out.mkdir(parents=True, exist_ok=True)
         (args.out / "coverage.json").write_text(json.dumps({
             "gated": gate,
-            "total": {"lines": total.lines, "covered": total.covered,
-                      "excluded": total.excluded, "percent": round(total.percent(), 2)},
-            "files": {rel: {"lines": m.lines, "covered": m.covered, "excluded": m.excluded,
-                            "percent": round(m.percent(), 2), "floor": want}
-                      for rel, m, want, _ in rows},
+            "total": counted(total),
+            "files": {rel: {**counted(m), "floor": want, "mcdc_floor": shown}
+                      for rel, m, (want, shown), _ in rows},
+            "unmeasured": [{"file": rel, "line": line, "why": why} for rel, line, why in blind],
             "uncalled": [{"function": a.key, "where": a.where} for a in missing],
             "failed": failed,
         }, indent=1) + "\n")
-        (args.out / "summary.md").write_text(summary(rows, total, api, missing, gate, failed))
+        (args.out / "summary.md").write_text(
+            summary(rows, total, blind, api, missing, gate, failed))
+        (args.out / "mcdc.txt").write_text(not_shown(undecided))
         write_untested(args.out / "untested_api.txt", [a.key for a in missing])
 
     if args.update:
@@ -721,7 +905,8 @@ def main(argv=None) -> int:
     if failed:
         print(f"FAIL: {len(failed)} problem(s) above")
         return 1
-    print(f"PASS: {total.percent():.2f}% of src/rmp's lines run"
+    print(f"PASS: {total.lines} of src/rmp's lines run, and {total.conditions} of its conditions "
+          "are shown to decide"
           + ("" if gate else " (not the pinned image: the floors were printed, not enforced)"))
     return 0
 
