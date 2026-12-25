@@ -1,7 +1,8 @@
 # What IKOS proves of the framework today (`rmp test ikos`; tools/prove_ikos.py says what that is):
 # no index past an end, no pointer followed that is null, freed or to nothing, no variable read
 # before it is written, no signed overflow, no division by zero and no shift past a width, in every
-# line of these functions, however they are reached from their proof.
+# line of these functions, however they are reached from their proof. The tool says what IKOS does
+# not look at, too.
 #
 # THIS LIST NEVER GETS SHORTER. A function that is in it stays proved: whoever changes its code runs
 # `rmp test ikos` (in the build image: tools/dev_shell.sh ./rmp test ikos), and writes it so that IKOS

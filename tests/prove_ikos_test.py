@@ -772,6 +772,12 @@ class CanariesTest(unittest.TestCase):
         self.assertIn("IKOS sees an overflow at canaries.cpp:50 with the mistakes",
                       self.run_it(more=[(True, 50, "an overflow")])[0])
 
+    def test_what_it_is_said_not_to_see(self):
+        blind = [n for n, line in self.lines.items() if "// NOT SEEN: " in line]
+        self.assertEqual(len(blind), 3)
+        self.assertIn("now, which tools/prove_ikos.py and the docs say it does not look at",
+                      self.run_it(more=[(True, blind[1], "an index past an end")])[0])
+
     def test_a_loop_with_no_end(self):
         said = self.run_it(ends=False)
         self.assertEqual(len(said), 2)

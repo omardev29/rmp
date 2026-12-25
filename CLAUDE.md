@@ -1601,7 +1601,9 @@ one back.
     same program without them. Each of those is a failure when it does not.
   - **What it does not look at is ESBMC's**, which proves most of the same functions: a float
     turned into a whole number that does not hold it, and what the numbers of a float come
-    to. Nor does it say whether a loop ends, or anything of 32 bits.
+    to. Nor does it see an index past an array that stays inside the array's struct (the
+    proofs' containers ask of each index themselves), a float of a struct that nobody wrote,
+    whether a loop ends, or anything of 32 bits.
 - **raylib's own rules are asked of every call in a Debug build.**
   `[dev] check_raylib` (`cmake/raylib_check.cmake`): a window before
   what needs one, `BeginDrawing()` before what is drawn, an open device for a

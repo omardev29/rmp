@@ -18,6 +18,10 @@ struct Place {
     int x;
     int y;
 };
+struct Vector {
+    float x;
+    float y;
+};
 
 // What a reader of a file is made of: three numbers nobody knows, and what one is to the others.
 class Bytes {
@@ -164,6 +168,21 @@ extern "C" void a_write_nobody_knows() {
     somebody_elses(&where); // WRONG: what a function with no code does
 #endif
     RMP_GIVEN(where != nullptr);
+}
+
+// And what IKOS does not see, which tools/prove_ikos.py says that it does not.
+struct Row {
+    char letters[4];
+    int after;
+};
+extern "C" void what_it_does_not_see() {
+#if RMP_MISTAKES
+    sink = static_cast<int>(any<float>()); // NOT SEEN: a number that an int does not hold
+    Row row{};
+    row.letters[any_of(0, 6)] = 1; // NOT SEEN: an index past an array, inside its struct
+    Vector there;
+    if (there.x > 0) sink = 1; // NOT SEEN: a float of a struct that nobody wrote
+#endif
 }
 
 // What a float is, nobody knows, and no whole number of all there are is left out either.

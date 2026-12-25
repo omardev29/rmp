@@ -53,9 +53,14 @@ of these proofs, with a constructor before them that it did not get out of. So, 
                    mistake of each kind, where it has to find every one, and nothing in the same
                    program without them.
 
-WHAT IT DOES NOT LOOK AT, whatever it says: a number with a point turned into a whole one that
-does not hold it, which is ESBMC's; two threads; memory that is never freed; and whether a loop
-ends. And it is all of 64 bits.
+WHAT IT DOES NOT LOOK AT, whatever it says:
+  a number with a point turned into a whole one that does not hold it, which is ESBMC's;
+  an index past an array that is still inside the struct the array is in: src/rmp has no such
+    array to index but a std::array, which asks of each index itself, and so does all of std/;
+  a float inside a struct that nobody wrote;
+  two threads, memory that is never freed, and whether a loop ends. And it is all of 64 bits.
+The first three are in canaries.cpp too, where IKOS is held to not seeing them: the day it does,
+this says so no longer.
 
 Exit: 0 clean, or no IKOS here, which it says -- RMP_REQUIRE_IKOS=1, as CI sets it, makes that
 a failure; 1 anything else.
@@ -93,7 +98,7 @@ ENDLESS = "with_no_end"  # the one of them that has a loop with no end
 
 CLANG, PP, ANALYZER = "clang++-14", "ikos-pp", "ikos-analyzer"
 
-# What one question may take, in seconds. The longest there is takes a sixth of it.
+# What one question may take, in seconds. The longest there is takes a fifth of it.
 LIMIT = 300
 limit = [LIMIT]
 
@@ -266,7 +271,8 @@ HEAD = """\
 # What IKOS proves of the framework today (`rmp test ikos`; tools/prove_ikos.py says what that is):
 # no index past an end, no pointer followed that is null, freed or to nothing, no variable read
 # before it is written, no signed overflow, no division by zero and no shift past a width, in every
-# line of these functions, however they are reached from their proof.
+# line of these functions, however they are reached from their proof. The tool says what IKOS does
+# not look at, too.
 #
 # THIS LIST NEVER GETS SHORTER. A function that is in it stays proved: whoever changes its code runs
 # `rmp test ikos` (in the build image: tools/dev_shell.sh ./rmp test ikos), and writes it so that IKOS
@@ -840,6 +846,10 @@ def canaries(domain: str, folder: Path) -> list[str]:
         for file, line, kind in sorted((wanted if mistakes else set()) - seen):
             problems.append(f"canaries, {domain}: IKOS does not see {kind} of {name}:{line or file}")
         for file, line, kind in sorted(seen - (wanted if mistakes else set())):
+            if file == name and "// NOT SEEN" in text.splitlines()[line - 1]:
+                problems.append(f"canaries, {domain}: IKOS sees {kind} at {file}:{line} now, which "
+                                "tools/prove_ikos.py and the docs say it does not look at")
+                continue
             problems.append(f"canaries, {domain}: IKOS sees {kind} at {file}:{line} with"
                             f"{'' if mistakes else 'out'} the mistakes, where there is none")
         # One loop of them ends only by the mistake: IKOS gets past it then, and never without.
