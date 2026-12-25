@@ -294,7 +294,7 @@ TEST_CASE("a Condition answers its function, and an empty one false") {
     const rmp::Condition<int> empty;
     CHECK_FALSE(static_cast<bool>(empty));
     CHECK_FALSE(empty(3));
-    rmp::Condition<int> odd = [](int n) { return n % 2 == 1; };
+    rmp::Condition<int> odd = [](int n) { return n % 2 != 0; };
     CHECK(static_cast<bool>(odd));
     CHECK(odd(3));
     CHECK_FALSE(odd(4));

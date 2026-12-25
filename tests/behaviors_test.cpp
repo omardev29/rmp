@@ -1649,7 +1649,7 @@ TEST_CASE_FIXTURE(Fixture,
                                         .ease = rmp::behavior::Ease::LINEAR,
                                         .ping_pong = true };
             tween._update(o, static_cast<float>(passes) * seconds);
-            const float end = passes % 2 == 1 ? 100.0f : 0.0f;
+            const float end = passes % 2 != 0 ? 100.0f : 0.0f;
             CHECK(std::fabs(o.position.y - end) < 0.1f);
             // And back from there, or on: a pass is where it was, not only what is
             // drawn in this frame.

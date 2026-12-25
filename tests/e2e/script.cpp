@@ -552,7 +552,7 @@ bool Parser::line(int number_of_line, std::string_view text) {
         // A `#` starts a comment wherever it is, between the quotes too: one
         // there leaves a quote open before it and the closing one after it.
         // Say that, and not that the quotes are wrong.
-        if (hash != std::string_view::npos && std::ranges::count(rest, '"') % 2 == 1 &&
+        if (hash != std::string_view::npos && std::ranges::count(rest, '"') % 2 != 0 &&
             text.substr(hash).find('"') != std::string_view::npos) {
             return fail(
                 "a `#` cannot be typed: it starts a comment, between the quotes too");

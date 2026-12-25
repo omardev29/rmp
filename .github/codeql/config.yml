@@ -23,5 +23,12 @@ query-filters:
         - py/incomplete-url-substring-sanitization
         # fopen() makes a file for whom the umask says, as every program does.
         - cpp/world-writable-file-creation
+        # It counts the comments of a function by its length.
+        - cpp/poorly-documented-function
+        # It goes by what most calls do. cJSON_IsNumber() of nothing is false, and is the check.
+        - cpp/inconsistent-null-check
+        # The framework keeps where the game's scenes and objects are, and forgets each when it
+        # ends. What is kept for too long is clang's lifetime analysis (rmp lint) to tell.
+        - cpp/stack-address-escape
         # -Wshadow, which every target of ours is built with, and which knows Clay's macros.
         - cpp/nested-loops-with-same-variable
