@@ -1183,6 +1183,7 @@ static stbtt__buf stbtt__buf_range(const stbtt__buf *b, int o, int s)
 {
    stbtt__buf r = stbtt__new_buf(NULL, 0);
    if (o < 0 || s < 0 || o > b->size || s > b->size - o) return r;
+   if (b->data == NULL) return r;    // PATCHED (rmp): a piece of nothing is nothing
    r.data = b->data + o;
    r.size = s;
    return r;
