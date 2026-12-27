@@ -603,6 +603,7 @@ lint_badges() {
   python3 tools/analyzers.py check
   unit 'badges_test.py'
   unit 'analyzers_test.py'
+  unit 'sonar_coverage_test.py'
 }
 
 # ---------------------------------------------------------------------------
