@@ -92,7 +92,12 @@ run() {
   echo "--- result ---"
   python3 -c "import json, sys; print(json.dumps(json.load(open(sys.argv[1])), indent=2)[:2000])" \
     "$CI_DIR/testlab.json" 2> /dev/null || cat "$CI_DIR/testlab.json"
-  [ "$rc" -eq 0 ] || ci_fail "Test Lab says the app did not survive (gcloud exited $rc)"
+  # 10 is a test that failed. Any other is Test Lab, the project or the network.
+  case "$rc" in
+    0) ;;
+    10) ci_fail "Test Lab says the game did not survive on the device (gcloud exited 10)" ;;
+    *) ci_fail "no result: Test Lab did not get to test the game, and says why above (gcloud exited $rc)" ;;
+  esac
 }
 
 fetch() {

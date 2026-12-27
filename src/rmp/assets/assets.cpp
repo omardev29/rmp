@@ -317,7 +317,10 @@ Texture2D load_texture_raw(const char *name) {
     const int count = static_cast<int>(codepoints.size());
     detail::note_gpu_load(name);
     ++detail::loads.requested;
-    if (detail::pack_is_open()) {
+    // A .fnt is letters somebody drew, in pictures beside it that it names. raylib reads it and
+    // each picture by their path, and the loader hook gives them out of the pack.
+    const bool drawn = IsFileExtension(name, ".fnt");
+    if (detail::pack_is_open() && !drawn) {
         // The extension has to come from the name: rres stores the file verbatim
         // and LoadFontFromMemory needs to know what it is. An extensionless name
         // would reach TextToLower(NULL) inside raylib, so it never gets there.
@@ -339,12 +342,21 @@ Texture2D load_texture_raw(const char *name) {
                  "ASSETS: '%s' not usable from pack, falling back to loose file", name);
     }
 
-    std::string path;
-    const bool there = fallback_path(name, path);
+    std::string path = std::string(detail::resources_root()) + name;
+    const bool there = (drawn && detail::pack_has(name)) || fallback_path(name, path);
     if (!there) return ::Font{};
+#if defined(PLATFORM_IOS)
+    // raylib comes built there, without our patches: its LoadFontEx() reads no .fnt.
+    ::Font font = drawn ? ::LoadFont(path.c_str())
+                        : ::LoadFontEx(path.c_str(), font_size, codepoints.data(), count);
+#else
     ::Font font = ::LoadFontEx(path.c_str(), font_size, codepoints.data(), count);
+#endif
     if (!font_decoded(font)) {
         UnloadFont(font);
+        // With no window a right .fnt comes back like this too: raylib gives its own font for
+        // one whose picture did not reach the GPU, and its own is empty until there is one.
+        if (drawn && GetFontDefault().texture.id == 0) return ::Font{};
         decode_failed(name, "fonts: " RMP_FORMATS_FONTS);
         return ::Font{};
     }

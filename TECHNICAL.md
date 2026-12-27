@@ -1754,14 +1754,20 @@ the config file.
 
 Setup, once:
 
-1. Create (or pick) a GCP project and **enable Blaze billing**. Test Lab's free Spark-tier
-   quota no longer exists.
-2. Enable the APIs: `gcloud services enable testing.googleapis.com toolresults.googleapis.com`
-3. Create a service account and grant it
-   `roles/cloudtesting.testAdmin` and `roles/cloudtoolresults.testAdmin`.
-   If you set `FIREBASE_RESULTS_BUCKET`, also grant `roles/storage.objectAdmin` on that bucket.
+1. Create a project for it alone in the Firebase console. **It needs no billing**: on the Spark plan
+   Google gives 10 runs a day on virtual devices and 5 on physical ones. A project with billing is on
+   Blaze, with 60 and 30 minutes a day before it charges.
+2. Enable its two APIs, Cloud Testing and Cloud Tool Results: in the console's API library, or with
+   `gcloud services enable testing.googleapis.com toolresults.googleapis.com`.
+3. Create a service account and grant it the role Editor (`roles/editor`): Test Lab asks for that one of
+   whoever writes in the bucket it keeps the results in, which is why the project holds nothing else.
+   With a bucket of your own (`FIREBASE_RESULTS_BUCKET`), which does need billing, it is
+   `roles/cloudtestservice.testAdmin` and `roles/firebase.analyticsViewer` instead.
 4. Create a JSON key for it and paste the whole file into the `GCP_SA_KEY` secret.
-5. Check the device model still exists: `gcloud firebase test android models list`.
+5. Name the project, by its id: `[deploy.firebase] project_id`, or the variable `FIREBASE_PROJECT`.
+
+Google retires device models: `gcloud firebase test android models list` has today's. And Test Lab
+itself is shut down on September 30, 2027, says gcloud's own reference of `gcloud firebase test`.
 
 The job only ever submits the **debug** APK, and refuses anything else. Robo crawls the UI and
 will happily click an ad banner; the debug build uses Google's official test ad unit ids, so

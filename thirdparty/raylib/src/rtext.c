@@ -389,6 +389,11 @@ Font LoadFont(const char *fileName)
 // font size is provided in pixels height
 Font LoadFontEx(const char *fileName, int fontSize, const int *codepoints, int codepointCount)
 {
+#if SUPPORT_FILEFORMAT_FNT
+    // PATCHED (rmp): a .fnt too, as LoadFont() reads it: its letters are drawn already, at the size it has
+    if (IsFileExtension(fileName, ".fnt")) return LoadBMFont(fileName);
+#endif
+
     Font font = { 0 };
 
     // Loading file to memory
@@ -2777,7 +2782,9 @@ static Font LoadBMFont(const char *fileName)
 
     for (int i = 0; i < pageCount; i++)
     {
-        imFonts[i] = LoadImage(TextFormat("%s/%s", GetDirectoryPath(fileName), imFileName[i]));
+        // PATCHED (rmp): beside the .fnt, by the path the .fnt was given with. GetDirectoryPath() puts "./"
+        // before a relative one, and the assets of an Android package have no "."
+        imFonts[i] = LoadImage(TextFormat("%.*s%s", (int)(GetFileName(fileName) - fileName), fileName, imFileName[i]));
 
         if (imFonts[i].format == PIXELFORMAT_UNCOMPRESSED_GRAYSCALE)
         {
@@ -2880,7 +2887,10 @@ static Font LoadBMFont(const char *fileName)
 
     if (font.texture.id == 0)
     {
-        UnloadFont(font);
+        // PATCHED (rmp): not by UnloadFont(). It tells the default font by its texture, which is 0 too when
+        // there is no window, so it took this one for it and its letters were never freed
+        UnloadFontData(font.glyphs, font.glyphCount);
+        RL_FREE(font.recs);
         font = GetFontDefault();
         TRACELOG(LOG_WARNING, "FONT: [%s] Failed to load texture, reverted to default font", fileName);
     }

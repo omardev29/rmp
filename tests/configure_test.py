@@ -15685,8 +15685,8 @@ class FirebaseJobTest(unittest.TestCase):
     """tools/ci/firebase.sh: a project nobody signed up to Test Lab for is
     warned about and skipped, never red; and only the debug APK goes there."""
 
-    def job(self, *argv: str, env: dict | None = None, apk: str | None = None):
-        box = CiSandbox({"python3": PASSTHROUGH_PYTHON, "gcloud": "", "gsutil": "exit 1"})
+    def job(self, *argv: str, env: dict | None = None, apk: str | None = None, gcloud: str = ""):
+        box = CiSandbox({"python3": PASSTHROUGH_PYTHON, "gcloud": gcloud, "gsutil": "exit 1"})
         try:
             if apk:
                 (box.root / "apk").mkdir()
@@ -15719,6 +15719,22 @@ class FirebaseJobTest(unittest.TestCase):
                         calls)
         # The key goes through a file, never an argument.
         self.assertFalse([c for c in calls if "{}" in c], calls)
+
+    def test_a_game_that_did_not_start_is_not_a_run_that_never_was(self):
+        # The first run on a real project had one of the two APIs off, and was told that the
+        # app did not survive. gcloud says 10 for a test that failed, and 1 for that.
+        env = {"PROJECT": "p", "SA_JSON": "{}", "RESULTS_DIR": "ci-1-1"}
+        for code, said, not_said in ((10, "the game did not survive on the device", "no result"),
+                                     (1, "no result", "did not survive"),
+                                     (15, "no result", "did not survive"),
+                                     (20, "no result", "did not survive")):
+            with self.subTest(code=code):
+                ended, out, _, _ = self.job("run", "apk", env=env, apk="app-debug.apk",
+                                            gcloud=f'case "$1" in firebase) exit {code} ;; esac')
+                self.assertEqual(ended, 1, out)
+                self.assertIn(said, out)
+                self.assertIn(f"(gcloud exited {code})", out)
+                self.assertNotIn(not_said, out)
 
     def test_results_that_cannot_be_fetched_are_a_warning(self):
         code, out, _, _ = self.job("fetch", "bucket", "ci-1-1")
