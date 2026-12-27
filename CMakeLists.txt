@@ -279,6 +279,9 @@ endif()
 #                                   in thirdparty/FROZEN_VERSIONS.md.
 #   linux-drm                    -> PLATFORM=DRM, straight to the screen with
 #                                   no X11 and no Wayland.
+#   [linux], [windows] or [macos] backend = "sdl"
+#                                -> PLATFORM=SDL, and SDL3 is downloaded and
+#                                   built in the tree: thirdparty/sdl3/sdl3.cmake.
 if(RMP_TARGET_DRM)
   set(PLATFORM "DRM" CACHE STRING "" FORCE)
   message(STATUS "=== PLATFORM: DRM/KMS, no X11 and no Wayland ===")
@@ -291,6 +294,18 @@ elseif(WIN32 AND TEMPLATE_WINDOWS_BACKEND STREQUAL "rgfw")
 elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN AND TEMPLATE_LINUX_BACKEND STREQUAL "rgfw")
   set(PLATFORM "RGFW" CACHE STRING "" FORCE)
   message(STATUS "=== LINUX BACKEND: RGFW ===")
+elseif((WIN32 AND TEMPLATE_WINDOWS_BACKEND STREQUAL "sdl") OR (APPLE AND TEMPLATE_MACOS_BACKEND STREQUAL "sdl")
+       OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TEMPLATE_LINUX_BACKEND STREQUAL "sdl"))
+  # Not over a PLATFORM somebody asked for: Memory, the render check's.
+  if(NOT DEFINED CACHE{PLATFORM} OR PLATFORM MATCHES "^(Desktop|SDL)$")
+    set(PLATFORM "SDL" CACHE STRING "" FORCE)
+    message(STATUS "=== DESKTOP BACKEND: SDL3 ===")
+  endif()
+elseif("$CACHE{PLATFORM}" MATCHES "^(SDL|RGFW|Win32)$")
+  # The .toml asked for one of those the last time and does not any more, and
+  # the cache of this folder still says it.
+  set(PLATFORM "Desktop" CACHE STRING "" FORCE)
+  message(STATUS "=== DESKTOP BACKEND: raylib's own, GLFW, again ===")
 endif()
 
 # [web] threads: the game may start threads in the
@@ -351,6 +366,12 @@ endif()
 # command line wins.
 if(NOT DEFINED CMAKE_POLICY_VERSION_MINIMUM)
   set(CMAKE_POLICY_VERSION_MINIMUM 3.30)
+endif()
+
+# Before raylib, which takes SDL3 from the tree it is in.
+if(PLATFORM STREQUAL "SDL")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/sdl3/sdl3.cmake")
+  rmp_add_sdl3()
 endif()
 
 add_subdirectory(thirdparty/raylib)
@@ -1699,7 +1720,8 @@ if(BUILD_TESTS)
   # The three tests with a main() of their own, built under BUILD_UI_TESTS.
   list(REMOVE_ITEM UNIT_TEST_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_layout_test.cpp"
        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_render_test.cpp"
-       "${CMAKE_CURRENT_SOURCE_DIR}/tests/input_tap_test.cpp")
+       "${CMAKE_CURRENT_SOURCE_DIR}/tests/input_tap_test.cpp"
+       "${CMAKE_CURRENT_SOURCE_DIR}/tests/sdl_backend_test.cpp")
 endif()
 # A game made with `rmp new` has tests/smoke_test.h and no tests, and its copy
 # of CMakePresets.json still has the `lint` preset, which asks for them: with
@@ -1870,6 +1892,20 @@ if(BUILD_UI_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/input_tap_test.c
       target_compile_definitions(input_tap_test PRIVATE RMP_TEST_X11=1)
       target_link_libraries(input_tap_test PRIVATE ${X11_X11_LIB})
     endif()
+  endif()
+endif()
+
+# And raylib's SDL3 backend, asked through SDL: a program that says there is
+# nothing to ask when raylib was built on another one.
+if(BUILD_UI_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/sdl_backend_test.cpp")
+  add_executable(sdl_backend_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/sdl_backend_test.cpp")
+  set_property(TARGET sdl_backend_test PROPERTY CXX_STANDARD 20)
+  rmp_link_framework(sdl_backend_test)
+  rmp_apply_compile_flags(sdl_backend_test)
+  rmp_apply_warnings(sdl_backend_test)
+  if(PLATFORM STREQUAL "SDL")
+    target_compile_definitions(sdl_backend_test PRIVATE RMP_TEST_SDL3=1)
+    target_link_libraries(sdl_backend_test PRIVATE SDL3::SDL3)
   endif()
 endif()
 

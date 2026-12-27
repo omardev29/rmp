@@ -273,17 +273,25 @@ max_size_mb = 600
 [linux]
 # Which windowing backend Linux uses, and which display protocols it speaks.
 #
-# backend   "glfw" (default) or "rgfw". GLFW is what the CI matrix is tested
-#           against; RGFW is smaller and younger — and on Linux it is
+# backend   "glfw" (default), "sdl" or "rgfw". GLFW is what the CI matrix is
+#           tested against; RGFW is smaller and younger — and on Linux it is
 #           X11-ONLY, so it takes protocol = ["x11"] and nothing else. The
 #           generator refuses any other pair rather than letting the build
 #           pick one.
 #
+#           "sdl" is SDL3, and it is for gamepads: drivers of its own for
+#           PlayStation, Xbox, Switch, Steam and others, and rumble
+#           (SetGamepadVibration(), which does nothing on GLFW). It costs
+#           about 1 MB, or 350 KB compressed. It is not in the repository:
+#           the first build downloads it (15 MB, one version, checked by its
+#           sha256) into build/downloads/. The same key is in [windows] and
+#           [macos], each its own.
+#
 #           Neither key reaches the DRM targets: DRM talks to the kernel
 #           directly and has no windowing backend and no compositor at all.
 # protocol  The display protocols the binary carries: "x11", "wayland", or
-#           both. GLFW builds each one named into the binary and picks at
-#           startup -- a Wayland session gets Wayland, an X11 session X11.
+#           both. GLFW and SDL3 build each one named into the binary and pick
+#           at startup -- a Wayland session gets Wayland, an X11 session X11.
 #
 #           ["x11"] (default): X11 only. On a Wayland desktop the game runs
 #           through XWayland -- an extra hop, and the reason fractional
@@ -365,11 +373,17 @@ glibc   = "2.28"
 #            fewer and a smaller .exe.
 #   "rgfw"   RGFW, a single-header windowing library. Also no GLFW, also
 #            smaller, and the same caveat as win32 applies.
+#   "sdl"    SDL3, for gamepads: what [linux] backend says of it.
 #
 # "win32" is a real option and a young one. It does not cover everything GLFW
 # does — gamepads, multi-monitor, the clipboard and some keyboard cases are
 # thinner — so it is right for a simple game and wrong as a default. Try it,
 # measure the .exe, and keep it only if nothing you use is missing.
+backend = "glfw"
+
+[macos]
+# Which windowing backend macOS uses: "glfw" (default), or "sdl", which is SDL3
+# and for gamepads: what [linux] backend says of it.
 backend = "glfw"
 
 [ios]

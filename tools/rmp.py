@@ -117,6 +117,7 @@ BUILD_DIRS = {
     "hypothesis": "tests/hypothesis_profiles.py's nightly profile: the examples Hypothesis keeps",
     "findings": "tools/finding.py: what a deep run found, before it is an issue",
     "warnings": "tools/upx_pack.sh: a target it left unpacked, for CI's warnings zip",
+    "downloads": "thirdparty/sdl3/sdl3.cmake: SDL3's release, for a game on that backend",
     "ci": "rmp ci: what a CI job leaves for the next -- its outputs and its summary",
     "rmp-docs": "rmp ci docs: rmp-docs' main, cloned when no checkout of it was given",
 }
@@ -1507,7 +1508,9 @@ STAGES = [
            ("build", "ui_render_test"),
            ("run", ["build/debug/ui_render_test"]),
            ("build", "input_tap_test"),
-           ("run", ["build/debug/input_tap_test"])]),
+           ("run", ["build/debug/input_tap_test"]),
+           ("build", "sdl_backend_test"),
+           ("run", ["build/debug/sdl_backend_test"])]),
     Stage("render", "draw a frame in software and check it",
           [("render", "check")], scope="both"),
     Stage("smoke", "build the game, boot it, see it draw",

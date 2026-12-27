@@ -15,12 +15,12 @@ gets, or the job fails and says which line of it was not.
 What is read, by target:
 
   Linux, the BSDs, Windows, macOS -- BINARY, the release as the linker wrote it:
-    the backend raylib was built against ([linux] backend, [windows] backend;
-    GLFW where the .toml has no choice, raylib's DRM backend on the -drm
-    targets), each one known by the line it logs when it starts; on a
-    desktop Linux built with GLFW, the display protocols it can speak
-    ([linux] protocol: GLFW opens libX11.so.6 for X11 and
-    libwayland-client.so.0 for Wayland, by name, and carries the name only
+    the backend raylib was built against ([linux], [windows] and [macos]
+    backend; GLFW where the .toml has no choice, raylib's DRM backend on the
+    -drm targets), each one known by the line it logs when it starts; on a
+    desktop Linux built with GLFW or SDL3, the display protocols it can speak
+    ([linux] protocol: both open libX11.so.6 for X11 and
+    libwayland-client.so.0 for Wayland, by name, and carry the name only
     when it was built with the protocol); the window's title ([window]
     title); and that a raylib module in [raylib] disabled_modules left
     nothing of itself behind.
@@ -56,11 +56,13 @@ REPO = Path(__file__).resolve().parent.parent
 BACKEND_MARKS = {
     "glfw": b"PLATFORM: DESKTOP (GLFW - ",
     "rgfw": b"PLATFORM: DESKTOP (RGFW - ",
+    "sdl": b"PLATFORM: DESKTOP (SDL3): Initialized successfully",
     "win32": b"PLATFORM: DESKTOP: WIN32: Initialized successfully",
     "drm": b"PLATFORM: DRM: Initialized successfully",
 }
-# What GLFW opens for each protocol (glfw/src/x11_init.c, wl_init.c): the
-# name is in the binary only when GLFW was built with the protocol.
+# What GLFW and SDL open for each protocol (glfw/src/x11_init.c, wl_init.c, and
+# the names SDL's CMake finds): the name is in the binary only when they were
+# built with the protocol.
 PROTOCOL_MARKS = {
     "x11": b"libX11.so.6",
     "wayland": b"libwayland-client.so.0",
@@ -133,13 +135,16 @@ def expected_backend(target: str, family: str, cfg: dict) -> str:
         return cfg["linux"]["backend"]
     if family == "windows":
         return cfg["windows"]["backend"]
-    return "glfw"  # macOS and the BSDs: raylib's desktop backend, no choice
+    if family == "apple":
+        return cfg["macos"]["backend"]
+    return "glfw"  # the BSDs: raylib's desktop backend, no choice
 
 
 def backend_findings(target: str, family: str, cfg: dict, data: bytes) -> list[Finding]:
     want = expected_backend(target, family, cfg)
     key = ("[linux] backend" if family == "linux" and want != "drm" else
-           "[windows] backend" if family == "windows" else "the target")
+           "[windows] backend" if family == "windows" else
+           "[macos] backend" if family == "apple" else "the target")
     out = []
     for name, mark in BACKEND_MARKS.items():
         has = mark in data
@@ -160,12 +165,12 @@ def protocol_findings(cfg: dict, data: bytes) -> list[Finding]:
         has = mark in data
         if name in asked:
             out.append((has, f"speaks {name}, as [linux] protocol says" if has else
-                        f"[linux] protocol names {name}, and GLFW was built without it "
+                        f"[linux] protocol names {name}, and the window's library was built without it "
                         f"(no {mark.decode()}): a player on {name} gets no window. Was it left "
                         "out with a warning? rmp-degraded.txt says"))
         else:
             out.append((not has, f"carries no {name}, as [linux] protocol says" if not has else
-                        f"[linux] protocol does not name {name}, and GLFW was built with it "
+                        f"[linux] protocol does not name {name}, and the window's library was built with it "
                         f"({mark.decode()})"))
     return out
 
@@ -547,7 +552,7 @@ def findings_for(target: str, binary: Path, shipped: Path | None) -> list[Findin
         return (web_findings(cfg, data, js.read_bytes()) + title_findings(cfg, data)
                 + module_findings(cfg, data) + raylib_findings(cfg, data))
     out = backend_findings(target, family, cfg, data)
-    if family == "linux" and expected_backend(target, family, cfg) == "glfw":
+    if family == "linux" and expected_backend(target, family, cfg) in ("glfw", "sdl"):
         out += protocol_findings(cfg, data)
     out += title_findings(cfg, data) + module_findings(cfg, data) + raylib_findings(cfg, data)
     if shipped is not None:

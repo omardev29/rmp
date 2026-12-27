@@ -222,6 +222,10 @@ jobs:
             image: archlinux:latest
             # And every file raylib reads.
             toml: linux.backend="rgfw" raylib.formats.images=["png","jpg","bmp","gif","qoi","tga","psd","hdr","pic","pnm","dds"] raylib.formats.audio=["wav","ogg","mp3","qoa","flac","xm","mod"] raylib.formats.fonts=["ttf","fnt","bdf"] window.wait="busy"
+          - name: arch / SDL3
+            distro: arch
+            image: archlinux:latest
+            toml: linux.backend="sdl" linux.protocol=["x11","wayland"]
           - name: arch / gcc, mold
             distro: arch
             image: archlinux:latest
@@ -280,6 +284,12 @@ jobs:
           - name: mingw (MSYS2), glfw
             compiler: mingw
             toml: dev.compiler="mingw" dev.sanitize=[] windows.backend="glfw"
+          - name: msvc, SDL3
+            compiler: msvc
+            toml: dev.compiler="msvc" dev.sanitize=["address"] windows.backend="sdl"
+          - name: mingw (MSYS2), SDL3
+            compiler: mingw
+            toml: dev.compiler="mingw" dev.sanitize=[] windows.backend="sdl"
     defaults:
       run:
         shell: pwsh
@@ -309,6 +319,9 @@ jobs:
           - name: Homebrew LLVM
             llvm: brew
             toml: dev.compiler="clang" dev.linker="auto"
+          - name: Apple clang, SDL3
+            llvm: ""
+            toml: dev.compiler="clang" macos.backend="sdl"
     defaults:
       run:
         shell: bash

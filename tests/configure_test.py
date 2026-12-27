@@ -1441,6 +1441,10 @@ class TomlCheckTest(unittest.TestCase):
                 ("windows-x64", "windows", self.cfg(windows__backend="win32"), "win32"),
                 ("windows-arm64", "windows", self.cfg(windows__backend="rgfw"), "rgfw"),
                 ("macos", "apple", self.cfg(linux__backend="rgfw"), "glfw"),
+                ("linux-x64-musl", "linux", self.cfg(linux__backend="sdl"), "sdl"),
+                ("windows-x64", "windows", self.cfg(windows__backend="sdl"), "sdl"),
+                ("macos", "apple", self.cfg(macos__backend="sdl"), "sdl"),
+                ("freebsd-x64", "bsd", self.cfg(linux__backend="sdl", macos__backend="sdl"), "glfw"),
                 ("netbsd-x64", "bsd", self.cfg(windows__backend="win32"), "glfw")):
             with self.subTest(target=target, want=want):
                 self.assertEqual(t.expected_backend(target, family, cfg), want)
@@ -1716,7 +1720,8 @@ class TomlCheckTest(unittest.TestCase):
     def test_every_mark_is_what_its_source_logs_and_nothing_else_does(self):
         platforms = REPO / "thirdparty" / "raylib" / "src" / "platforms"
         homes = {"glfw": "rcore_desktop_glfw.c", "rgfw": "rcore_desktop_rgfw.c",
-                 "win32": "rcore_desktop_win32.c", "drm": "rcore_drm.c"}
+                 "win32": "rcore_desktop_win32.c", "drm": "rcore_drm.c",
+                 "sdl": "rcore_desktop_sdl.c"}
         self.assertEqual(set(homes), set(self.tool.BACKEND_MARKS))
         sources = {p.name: p.read_bytes() for p in platforms.glob("rcore_*.c")}
         for name, mark in self.tool.BACKEND_MARKS.items():
@@ -14410,7 +14415,7 @@ class BackendsCountTheirPressesTest(unittest.TestCase):
     of them lost in a raylib bump loses short taps in silence, on that backend
     alone: this reads every backend a game can choose, and a backend raylib adds
     has to be said to be one or not. tests/input_tap_test.cpp plays the
-    desktop's two."""
+    desktop's."""
 
     PLATFORMS = REPO / "thirdparty" / "raylib" / "src" / "platforms"
     # Where each counts a button, one entry a place.
@@ -14418,6 +14423,7 @@ class BackendsCountTheirPressesTest(unittest.TestCase):
         "rcore_desktop_glfw.c": ["if (action == GLFW_PRESS) CORE.Input.Mouse.pressCount[button]++;"],
         "rcore_desktop_rgfw.c": ["CORE.Input.Mouse.pressCount[btn - 1]++;"],
         "rcore_desktop_win32.c": ["if (state == 1) CORE.Input.Mouse.pressCount[button]++;"],
+        "rcore_desktop_sdl.c": ["CORE.Input.Mouse.pressCount[btn]++;"],
         "rcore_web.c": ["if (action == GLFW_PRESS) CORE.Input.Mouse.pressCount[button]++;"],
         "rcore_web_emscripten.c": [
             "CORE.Input.Mouse.pressCount[MOUSE_BUTTON_LEFT]++;\n            else if",
@@ -14433,7 +14439,6 @@ class BackendsCountTheirPressesTest(unittest.TestCase):
     }
     # Which of them a game cannot choose, and why.
     NOT_CHOSEN = {
-        "rcore_desktop_sdl.c": "no [linux], [windows] or [web] backend names it",
         "rcore_memory.c": "the headless one: it has no keys and no mouse",
         "rcore_template.c": "raylib's own blank form for a new backend",
     }
@@ -15679,6 +15684,52 @@ class NightlyValgrindTest(unittest.TestCase):
         self.assertIn("no valgrind here: the build image carries it", out)
         self.assertEqual(toml, self.TOML)
         self.assertEqual(seen, "")
+
+
+class Sdl3Test(unittest.TestCase):
+    """SDL3, the backend that is not in the repository: one version, said twice and the same, for
+    the game that asks for it and for no other, and never with what raylib does not use."""
+
+    CMAKE = (REPO / "thirdparty" / "sdl3" / "sdl3.cmake").read_text()
+
+    def test_the_version_is_the_frozen_one(self):
+        frozen = cfgmod.frozen_versions()
+        for name, key in (("RMP_SDL3_VERSION", "sdl3"), ("RMP_SDL3_SHA256", "sdl3_sha256")):
+            self.assertEqual(re.findall(rf"^set\({name} (\S+)\)$", self.CMAKE, re.M), [frozen[key]])
+        self.assertRegex(frozen["sdl3_sha256"], r"^[0-9a-f]{64}$")
+
+    def test_each_desktop_may_ask_for_it_and_glfw_is_the_default(self):
+        for section in ("linux", "windows", "macos"):
+            with self.subTest(section=section):
+                self.assertEqual(cfgmod.DEFAULTS[section]["backend"], "glfw")
+                with quiet():
+                    cfgmod.validate(base_config(**{section: {"backend": "sdl"}}), False)
+        with quiet():
+            cfgmod.validate(base_config(linux={"backend": "sdl", "protocol": ["x11", "wayland"]}), False)
+        for value in ("sdl3", "SDL", "sdl2", "win32", ["sdl"], ""):
+            with self.subTest(macos=value), self.assertRaises(cfgmod.ConfigError):
+                cfgmod.validate(base_config(macos={"backend": value}), False)
+
+    def test_only_a_game_that_asks_for_it_gets_it(self):
+        text = (REPO / "CMakeLists.txt").read_text()
+        self.assertEqual(text.count("sdl3.cmake\")"), 1)
+        self.assertIn('if(PLATFORM STREQUAL "SDL")\n  include("${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/sdl3/sdl3.cmake")',
+                      text)
+        # And the folder a backend was built in forgets it when the .toml does.
+        self.assertIn('elseif("$CACHE{PLATFORM}" MATCHES "^(SDL|RGFW|Win32)$")', text)
+
+    def test_what_raylib_does_not_use_is_off(self):
+        off = re.search(r"foreach\(_part ([^)]*)\)", self.CMAKE)[1].split()
+        for part in ("AUDIO", "GPU", "RENDER", "CAMERA", "HAPTIC", "SENSOR", "VULKAN", "TESTS", "INSTALL"):
+            self.assertIn(part, off)
+        # What it is for, and what a window needs.
+        for part in ("VIDEO", "JOYSTICK", "HIDAPI", "OPENGL", "X11", "WAYLAND"):
+            self.assertNotIn(part, off)
+
+    def test_the_licences_of_what_it_has_inside_are_there(self):
+        for name, words in (("LICENSE", "Sam Lantinga"), ("LICENSE-hidapi.txt", "Signal 11"),
+                            ("LICENSE-x11.txt", "Red Hat")):
+            self.assertIn(words, (REPO / "thirdparty" / "sdl3" / name).read_text(encoding="utf-8"))
 
 
 class FirebaseJobTest(unittest.TestCase):
