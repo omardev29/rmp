@@ -1650,6 +1650,10 @@ one back.
     to it, and it to CI, both ways: each analyzer is followed from the workflow to the
     script to the command that runs it, and one that some script of CI runs and the README
     does not name fails too (`rmp test badges`).
+  - SonarQube runs no test, and its gate asks what share of the new lines one does: the job
+    measures it and sends it (`tools/sonar_coverage.py`), of `src/rmp`, `include/rmp` and the
+    Python of `tools/`. What nothing measures is left out by name in `sonar-project.properties`,
+    with the reason. It holds nothing of ours: `tools/coverage_floor.txt` does.
   - Each of the two needs a secret that only the owner has. Until it is there it is in
     `NOT_YET`, where its job passes saying what it waits for, and so does its badge. Once
     the secret is there its name comes out of that list, and a run without it fails.
