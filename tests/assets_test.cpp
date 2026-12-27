@@ -406,12 +406,12 @@ TEST_SUITE("assets: loader hook") {
 struct {
     bool blind = false;
 } package;
-// NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming): the linker's names
+// NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming,custom-rmp-raw-pointer): the linker's names, and access()'s own argument
 extern "C" int __real_access(const char *path, int mode);
 extern "C" int __wrap_access(const char *path, int mode) {
     return package.blind ? -1 : __real_access(path, mode);
 }
-// NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
+// NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming,custom-rmp-raw-pointer)
 
 TEST_SUITE("assets: a package") {
     TEST_CASE("a file that can be opened is there, whatever access() says") {
