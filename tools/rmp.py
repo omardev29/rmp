@@ -1459,7 +1459,7 @@ STAGES = [
     Stage("api", "the API-change gate: what a pull request changes of the API",
           [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "api_change_test.py"])]),
-    Stage("binaries", "the readers that judge a shipped .exe and Mac binary, and what a phone showed",
+    Stage("binaries", "the readers of a shipped .exe, Mac binary and phone's log",
           [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "binary_check_test.py"]),
            ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",

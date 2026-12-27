@@ -196,7 +196,7 @@ class ProblemsTest(Results):
 
     def test_a_game_that_never_started(self):
         self.log(GOOD[:-1])
-        self.failed("the game never got to its first frame (no RAY_TEST_BOOT_OK)")
+        self.failed("the game never got to its first frame: its log has no word of it")
         self.log([*GOOD[:-1], (6293, "E", "raylib  ", "RAY_TEST_BOOT_FAIL no window")])
         self.failed("the game had no window to draw in (RAY_TEST_BOOT_FAIL)")
         (self.results / "logcat").unlink()

@@ -165,14 +165,15 @@ def look(results: Path, crashed: bool) -> Seen:
     said = "\n".join(line.text for line in ours)
     problems = ["the game closed by itself: crash.log says why"] if crashed else []
 
-    boot = re.search(r"^RAY_TEST_BOOT_OK assets_failed=(\d+) assets_requested=(\d+)", said, re.M)
+    whole = "RAY_TEST_BOOT_OK assets_failed=0 " in said
+    boot = re.search(r"^RAY_TEST_\w+ assets_failed=(\d+) assets_requested=(\d+)", said, re.M)
     if not ours:
         problems.append("the game said nothing in the phone's log")
     elif "RAY_TEST_BOOT_FAIL" in said:
         problems.append("the game had no window to draw in (RAY_TEST_BOOT_FAIL)")
     elif not boot:
-        problems.append("the game never got to its first frame (no RAY_TEST_BOOT_OK)")
-    elif int(boot[1]):
+        problems.append("the game never got to its first frame: its log has no word of it")
+    elif not whole:
         name = re.search(r"^ASSETS: '(.*)' is not in ", said, re.M)
         problems.append(f"{boot[1]} of the {boot[2]} files the game asked for did not load"
                         + (f": {name[1]} was not found" if name else ""))
