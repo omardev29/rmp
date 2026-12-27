@@ -408,13 +408,14 @@ class AskedTest(Tree):
 
     def test_the_proof_is_followed_by_a_claim_that_is_false(self):
         self.listed()
-        source, bounds, first = self.asked[0]
+        # Two threads ask, one of the code as it is and one of the broken one: either comes first.
+        (source, bounds, first), other = sorted(self.asked, key=lambda asked: asked[2] is not None)
         lines = source.splitlines()
         self.assertEqual(lines[0], f'#include "{self.root}/tests/prove/half.cpp"')
         self.assertEqual(lines[2].strip(), "prove_a_half_is_no_less_than_nothing();")
         self.assertEqual(lines[3].strip(), "__ikos_assert(0);")  # the fourth, as ask() says
         self.assertEqual((bounds["TEXT"], bounds["ITEMS"], first), (1024, 256, None))
-        self.assertIsNotNone(self.asked[1][2])
+        self.assertIsNotNone(other[2])
 
     def test_a_size_of_its_own(self):
         self.write("tests/prove/half.cpp",
