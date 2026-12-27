@@ -1,0 +1,31 @@
+# What the iOS simulator does with our app. Temporary: this branch has nothing else in it.
+name: iOS simulator, tried
+on:
+  push:
+    branches: [ccr-efc98317-t8ebp2-bg]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sim:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8
+        with:
+          name: ios-app-simulator
+          path: zip
+          run-id: 52137366611
+          github-token: ${{ github.token }}
+      - run: mkdir app && ditto -x -k zip/ios-app-simulator.zip app && bash sim.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        if: always()
+        with:
+          name: sim-${{ matrix.runner }}
+          path: out
+          retention-days: 3
