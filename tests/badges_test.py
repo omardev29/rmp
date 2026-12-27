@@ -153,10 +153,9 @@ class WriteTest(BadgesTestCase):
         self.assertEqual(len(said), 5)
         self.assertEqual(said[2], "[![PVS-Studio waits for its licence](https://img.shields.io/badge/"
                                   f"PVS--Studio-waits%20for%20its%20licence-lightgrey)]({page})")
-        self.assertEqual(said[3], "[![SonarQube](https://img.shields.io/github/actions/workflow/status/"
-                                  "omardev29/rmp/sonarqube.yml?branch=main&label=SonarQube)](https://"
-                                  "github.com/omardev29/rmp/actions/workflows/sonarqube.yml"
-                                  "?query=branch%3Amain)")
+        workflow = "https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml"
+        self.assertEqual(said[3], f"[![SonarQube]({workflow}/badge.svg?branch=main)]"
+                                  f"({workflow}?query=branch%3Amain)")
         self.assertIn("dynamic%20analysis-ASan%2C%20UBSan%2C%20TSan%2C%20Valgrind-blue", said[4])
 
     def test_big_numbers(self):

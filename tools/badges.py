@@ -189,8 +189,10 @@ def analysis() -> list[str]:
             out.append(badge(f"{name} waits for {analyzers.NOT_YET[name]}", name,
                              f"waits for {analyzers.NOT_YET[name]}", page, "lightgrey"))
         else:
-            out.append(f"[![{name}](https://img.shields.io/github/actions/workflow/status/"
-                       f"omardev29/rmp/{workflow}?branch=main&label={quote(name)})]({page})")
+            # GitHub's own, with the workflow's name. shields.io asks GitHub each time, and a page on
+            # GitHub gives up on a picture that takes four seconds.
+            out.append(f"[![{name}]({REPOSITORY}/actions/workflows/{workflow}/badge.svg?branch=main)]"
+                       f"({page})")
     short = {"AddressSanitizer": "ASan", "UndefinedBehaviorSanitizer": "UBSan",
              "ThreadSanitizer": "TSan"}
     names = [a.name for a in analyzers.ANALYZERS if a.section == analyzers.DYNAMIC]

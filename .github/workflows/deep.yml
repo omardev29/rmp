@@ -26,7 +26,7 @@
 # and like the canary it runs only here, because a repository made from this
 # one is a copy, not a fork.
 
-name: Deep
+name: Nightly tests
 
 on:
   schedule:
