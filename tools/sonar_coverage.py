@@ -171,7 +171,7 @@ def main(argv: list[str]) -> int:
     if argv not in (["cxx"], ["python"]):
         print("usage: sonar_coverage.py cxx | python", file=sys.stderr)
         return 2
-    (REPO / "build" / "sast").mkdir(parents=True, exist_ok=True)
+    (REPO / CXX).parent.mkdir(parents=True, exist_ok=True)
     return cxx(REPO) if argv == ["cxx"] else python(suites(REPO), REPO)
 
 
