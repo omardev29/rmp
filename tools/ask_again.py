@@ -113,7 +113,8 @@ def main(argv: list[str], api: Api = gh) -> int:
     except NoAnswer as no:
         print(f"FAIL: {no}", file=sys.stderr)
         return 1
-    said = f"{'Asked again' if again else 'Left alone'}: {why}."
+    done = "Left alone" if not again else "It would be asked again" if asked.look else "Asked again"
+    said = f"{done}: {why}."
     print(said)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as page:

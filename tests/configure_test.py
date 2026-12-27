@@ -13970,8 +13970,9 @@ class AskAgainTest(unittest.TestCase):
 
     def test_look_asks_for_nothing(self):
         said = self.run_of(("apple / ios", "cancelled", 0, self.LOST), args=("7", "--look"))
-        self.assertIn("no machine for apple / ios", said)
+        self.assertTrue(said.startswith("It would be asked again: GitHub had no machine for apple / ios"), said)
         self.assertEqual(self.asked, [])
+        self.assertTrue(self.run_of(("lint", "failure", 9, ""), args=("7", "--look")).startswith("Left alone: "))
 
     def test_a_no_from_github_is_red_and_says_which(self):
         def api(path, method="GET"):
