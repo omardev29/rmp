@@ -34,6 +34,7 @@
 #include "../src/rmp/ui/backdrop.h"
 #include "../src/rmp/tilemap/tilemap_internal.h"
 #include "../src/rmp/ui/internal.h"
+#include "pack_writer.h"
 
 #include <raylib.h>
 #include <raymath.h>
@@ -1168,6 +1169,71 @@ void fonts_of_text_files() {
     std::filesystem::remove_all(folder, error);
 }
 
+// A .fnt names the pictures its letters are in, and they are beside it. load_font() handed
+// it to raylib's reader of a .ttf, which knows nothing of one: it never loaded, loose or in
+// a release.
+void a_fnt_loads_as_any_other_font() {
+    namespace pack = rmp::test::pack;
+    const std::filesystem::path loose = std::filesystem::temp_directory_path() /
+        ("rmp-fnt-" + std::to_string(std::random_device{}()));
+    const std::filesystem::path release = loose / "release";
+    std::filesystem::create_directories(loose / "fonts");
+    std::filesystem::create_directories(release);
+
+    const std::string letters =
+        "info face=\"c\" size=16\n"
+        "common lineHeight=16 base=12 scaleW=16 scaleH=16 pages=1 packed=0\n"
+        "page id=0 file=\"c.png\"\nchars count=1\n"
+        "char id=241 x=2 y=1 width=9 height=14 xoffset=0 yoffset=1 xadvance=10 page=0";
+    const ::Image page = GenImageColor(16, 16, GREEN);
+    ExportImage(page, (loose / "fonts" / "c.png").string().c_str());
+    int size = 0;
+    unsigned char *png = ExportImageToMemory(page, ".png", &size);
+    const pack::Bytes picture(png, png + size);
+    MemFree(png);
+    UnloadImage(page);
+    std::ofstream(loose / "fonts" / "c.fnt") << letters;
+    std::ofstream(loose / "alone.fnt") << letters; // and c.png is not beside it
+    pack::save(release / "resources.rres",
+               pack::write({ { "fonts/c.fnt", pack::bytes_of(letters) },
+                             { "fonts/c.png", picture },
+                             { "alone.fnt", pack::bytes_of(letters) } }));
+
+    const auto whole = [](const rmp::Font &font) {
+        if (!font.valid()) return false;
+        const ::Font &f = font.raw();
+        const int n = GetGlyphIndex(f, 0xF1);
+        // As big as it was drawn, whatever was asked for.
+        return f.baseSize == 16 && f.glyphCount == 1 && f.glyphs[n].value == 0xF1 &&
+            f.recs[n].width == 9 && f.glyphs[n].advanceX == 10 &&
+            ColorIsEqual(GetImageColor(f.glyphs[n].image, 8, 13), GREEN);
+    };
+    for (const bool packed : { false, true }) {
+        const std::filesystem::path root = (packed ? release : loose) / "";
+        rmp::assets::detail::set_resources_root(root.string().c_str());
+        rmp::assets::init();
+        check(rmp::assets::using_pack() == packed, "a release has a pack");
+        const int failed = rmp::assets::failed_loads();
+        check(whole(rmp::assets::load_font("fonts/c.fnt", 40)),
+              packed ? "a .fnt and its page load from the pack of a release"
+                     : "a .fnt and its page load from resources/");
+        check(whole(rmp::assets::detail::load_font_glyphs("fonts/c.fnt", 40, {})),
+              "and it is a font for rmp::ui");
+        check(rmp::assets::failed_loads() == failed, "and no load failed");
+        // One whose picture is not there is not raylib's own font instead.
+        check(!rmp::assets::load_font("alone.fnt", 40).valid() &&
+                  rmp::assets::failed_loads() == failed + 1,
+              "a .fnt without its page is a failed load");
+        check(!rmp::assets::load_font("fonts/no.fnt", 40).valid() &&
+                  rmp::assets::failed_loads() == failed + 2,
+              "and so is one that is not there");
+        rmp::assets::shutdown();
+    }
+    rmp::assets::detail::set_resources_root(RMP_RESOURCES_PATH);
+    std::error_code error;
+    std::filesystem::remove_all(loose, error);
+}
+
 // A nine-slice: 24 by 24, its eight-pixel corners red, its edges green, its
 // middle blue, stretched to 200 by 120 -- the corners stay eight pixels a
 // side (times the scale), the edges stretch along, the middle both ways.
@@ -2038,6 +2104,7 @@ int main() {
     what_assets_makes();
     a_ttf_has_its_latin_letters();
     fonts_of_text_files();
+    a_fnt_loads_as_any_other_font();
     a_texture_reloads_in_place();
     a_culled_map_is_the_same_picture();
     a_nine_slice_keeps_its_corners();

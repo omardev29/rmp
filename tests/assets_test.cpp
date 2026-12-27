@@ -1376,6 +1376,69 @@ TEST_SUITE("assets: loads") {
         CHECK(before.more_failed() == 1);
     }
 
+    TEST_CASE("a .fnt with no window is empty, no failed load, and keeps nothing") {
+        // raylib took it for its own font, which with no window has no texture either,
+        // and never let its letters go (LeakSanitizer is the check).
+        const std::string font =
+            "info\ncommon lineHeight=16 base=12 scaleW=16 scaleH=16 pages=1\n"
+            "page id=0 file=\"a.png\"\nchars count=1\nchar id=65 x=0 y=0 width=8 "
+            "height=16 xoffset=0 yoffset=0 xadvance=9 page=0\n";
+        const Scratch loose("fnt");
+        const ::Image page = GenImageColor(16, 16, RED);
+        REQUIRE(ExportImage(page, (loose.root() + "a.png").c_str()));
+        UnloadImage(page);
+        loose.put("a.fnt", font);
+        // Its page is not in the pack: this one is about the name of the .fnt alone.
+        const Scratch release("fnt-pack");
+        release.put_pack(pack::write({ { "a.fnt", pack::bytes_of(font) } }));
+        release.put("b.fnt", font);
+        for (const Scratch *folder : { &loose, &release }) {
+            const AtRoot at(folder->root());
+            rmp::assets::init();
+            CHECK(rmp::assets::using_pack() == (folder == &release));
+            const Counts before;
+            CHECK_FALSE(rmp::assets::load_font("a.fnt", 20).valid());
+            CHECK(before.more_requested() == 1);
+            CHECK(before.more_failed() == 0);
+            // One beside the pack is found where it is in development.
+            CHECK_FALSE(rmp::assets::load_font("b.fnt", 20).valid());
+            CHECK(before.more_failed() == (folder == &release ? 0 : 1));
+            CHECK_FALSE(rmp::assets::load_font("c.fnt", 20).valid());
+            CHECK(before.more_failed() == (folder == &release ? 1 : 2));
+            rmp::assets::shutdown();
+        }
+    }
+
+    TEST_CASE("the page of a .fnt is asked for by the path the .fnt was given with") {
+        // raylib put "./" before a relative one. Android's own reader of files, where
+        // resources/ is the top of the package, has no "." and found no page.
+        static std::vector<std::string> asked;
+        for (const auto &[font, wanted] : { std::pair{ "fonts/a.fnt", "fonts/a.png" },
+                                            { "a.fnt", "a.png" },
+                                            { "/x/a.fnt", "/x/a.png" },
+                                            { "./x/a.fnt", "./x/a.png" } }) {
+            CAPTURE(font);
+            asked.clear();
+            SetLoadFileTextCallback([](const char * /*name*/) {
+                static constexpr std::string_view TEXT =
+                    "info\ncommon lineHeight=16 base=12 scaleW=16 scaleH=16 pages=1\n"
+                    "page id=0 file=\"a.png\"\nchars count=1\nchar id=65\n";
+                auto *copy = static_cast<char *>(MemAlloc(TEXT.size() + 1));
+                std::ranges::copy(TEXT, copy);
+                return copy;
+            });
+            SetLoadFileDataCallback([](const char *name, int *size) -> unsigned char * {
+                asked.emplace_back(name);
+                *size = 0;
+                return nullptr;
+            });
+            UnloadFont(LoadFont(font));
+            SetLoadFileTextCallback(nullptr);
+            SetLoadFileDataCallback(nullptr);
+            CHECK(asked == std::vector<std::string>{ wanted });
+        }
+    }
+
     TEST_CASE("a font size that is not one is refused before the font is read") {
         // stb_truetype asserts on a negative size: load_font("ui.ttf", -1)
         // aborted the program (a debug build; out of bounds in a release).
