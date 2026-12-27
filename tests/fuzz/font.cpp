@@ -63,7 +63,7 @@ void make_pages() {
     std::filesystem::create_directories(pages.folder, error);
     std::atexit(remove_pages);
     const ::Image page = GenImageChecked(32, 32, 4, 4, WHITE, BLACK);
-    for (const char *name : { "0.png", "1.png" }) {
+    for (const std::string_view name : { "0.png", "1.png" }) {
         require(ExportImage(page, (pages.folder / name).string().c_str()),
                 "a page is written");
     }

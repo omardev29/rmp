@@ -179,6 +179,7 @@ TEST_SUITE("decoders") {
         // pixels, and the row below was written over them.
         CHECK(letters_spoiled(std::vector<Size>(95, { 20, 40 }), 24) == 0);
         std::vector<Size> mixed;
+        mixed.reserve(95);
         for (int i = 0; i < 95; ++i) mixed.push_back({ 3 + i % 17, 5 + i * 7 % 60 });
         CHECK(letters_spoiled(mixed, 16) == 0);
         // One alone, narrower than it is tall, or wider than any other atlas would be.
