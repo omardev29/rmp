@@ -99,6 +99,57 @@ Bytes dxt1(std::uint32_t width, std::uint32_t height, std::uint32_t levels, int 
     return LoadImageFromMemory(kind.c_str(), file.data(), static_cast<int>(file.size()));
 }
 
+struct Size {
+    int width = 0;
+    int height = 0;
+};
+
+// How many of these letters are not in the atlas made of them as they were. Each is of a
+// shade of its own, so a pixel says whose it is.
+int letters_spoiled(std::span<const Size> sizes, int font_size) {
+    std::vector<Bytes> shades;
+    std::vector<::GlyphInfo> letters;
+    for (const Size &size : sizes) {
+        const std::size_t pixels =
+            static_cast<std::size_t>(size.width) * static_cast<std::size_t>(size.height);
+        shades.emplace_back(pixels, static_cast<std::uint8_t>(shades.size() + 1));
+        ::GlyphInfo letter{};
+        letter.image = { .data = shades.back().data(),
+                         .width = size.width,
+                         .height = size.height,
+                         .mipmaps = 1,
+                         .format = PIXELFORMAT_UNCOMPRESSED_GRAYSCALE };
+        letters.push_back(letter);
+    }
+    // NOLINTNEXTLINE(custom-rmp-raw-pointer): raylib's array, given back below
+    ::Rectangle *made = nullptr;
+    const ::Image atlas = GenImageFontAtlas(
+        letters.data(), &made, static_cast<int>(letters.size()), font_size, 4, 0);
+    REQUIRE(atlas.data != nullptr);
+    // White, and how much of it: a byte each.
+    const std::span<const std::uint8_t> pixels(
+        static_cast<const std::uint8_t *>(atlas.data),
+        static_cast<std::size_t>(atlas.width) * static_cast<std::size_t>(atlas.height) *
+            2);
+    int spoiled = 0;
+    for (std::size_t i = 0; const ::Rectangle &place : std::span(made, letters.size())) {
+        const int left = static_cast<int>(place.x);
+        const int top = static_cast<int>(place.y);
+        bool whole =
+            left + sizes[i].width <= atlas.width && top + sizes[i].height <= atlas.height;
+        for (int y = top; whole && y < top + sizes[i].height; ++y)
+            for (int x = left; x < left + sizes[i].width; ++x)
+                if (pixels[static_cast<std::size_t>(y * atlas.width + x) * 2 + 1] !=
+                    i + 1)
+                    whole = false;
+        spoiled += whole ? 0 : 1;
+        ++i;
+    }
+    MemFree(made);
+    UnloadImage(atlas);
+    return spoiled;
+}
+
 } // namespace
 
 TEST_SUITE("decoders") {
@@ -121,6 +172,20 @@ TEST_SUITE("decoders") {
         CHECK(letters_of(file, {}).are_none);
         const std::array<int, 1> icon = { 0xE000 };
         CHECK(letters_of(file, icon).with_a_picture == 1);
+    }
+
+    TEST_CASE("each letter is whole in its font's atlas, whatever its size") {
+        // Of a .bdf that says it is of 24 points, at 100 to the inch: its letters are of 40
+        // pixels, and the row below was written over them.
+        CHECK(letters_spoiled(std::vector<Size>(95, { 20, 40 }), 24) == 0);
+        std::vector<Size> mixed;
+        for (int i = 0; i < 95; ++i) mixed.push_back({ 3 + i % 17, 5 + i * 7 % 60 });
+        CHECK(letters_spoiled(mixed, 16) == 0);
+        // One alone, narrower than it is tall, or wider than any other atlas would be.
+        CHECK(letters_spoiled(std::array<Size, 1>{ { { 2, 32 } } }, 32) == 0);
+        CHECK(letters_spoiled(std::array<Size, 1>{ { { 300, 8 } } }, 8) == 0);
+        // And as they always were.
+        CHECK(letters_spoiled(std::vector<Size>(95, { 9, 16 }), 16) == 0);
     }
 
     TEST_CASE("a font cut anywhere is read no further than it goes") {

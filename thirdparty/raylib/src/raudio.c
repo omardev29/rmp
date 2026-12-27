@@ -387,6 +387,7 @@ typedef struct AudioData {
         ma_device device;           // miniaudio device
         ma_mutex lock;              // miniaudio mutex lock
         bool isReady;               // Check if audio device is ready
+        bool isLockReady;           // PATCHED (rmp): Check if the lock is, which outlives the device
         size_t pcmBufferSize;       // Pre-allocated buffer size
         void *pcmBuffer;            // Pre-allocated buffer to read audio data from file/memory
     } System;
@@ -516,13 +517,17 @@ void InitAudioDevice(void)
     // Mixing happens on a separate thread which means synchronization is needed
     // A mutex is used here to make things simple, but may want to look at something
     // a bit smarter later on to keep everything real-time, if that's necessary
-    if (ma_mutex_init(&AUDIO.System.lock) != MA_SUCCESS)
+    // PATCHED (rmp): once in the program. Every function here takes the lock, with a device or
+    // without one, and one was destroyed with the first device that closed
+    if (!AUDIO.System.isLockReady && (ma_mutex_init(&AUDIO.System.lock) != MA_SUCCESS))
     {
         TRACELOG(LOG_WARNING, "AUDIO: Failed to create mutex for mixing");
         ma_device_uninit(&AUDIO.System.device);
         ma_context_uninit(&AUDIO.System.context);
         return;
     }
+
+    AUDIO.System.isLockReady = true;
 
     // Keep the device running the whole time. May want to consider doing something a bit smarter and only have the device running
     // while there's at least one sound being played
@@ -550,9 +555,9 @@ void CloseAudioDevice(void)
 {
     if (AUDIO.System.isReady)
     {
-        // Stop the device first (joins the callback thread) before destroying the mutex it locks
+        // Stop the device first (joins the callback thread)
+        // PATCHED (rmp): and leave the mutex: what is unloaded after this locks it
         ma_device_uninit(&AUDIO.System.device);
-        ma_mutex_uninit(&AUDIO.System.lock);
         ma_context_uninit(&AUDIO.System.context);
 
         AUDIO.System.isReady = false;
