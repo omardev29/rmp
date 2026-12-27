@@ -1,6 +1,6 @@
-# Uses up the day's runs on real phones, and then asks the framework's own job for one more.
+# The framework's own job, asked for a phone that Google retired.
 # Temporary: this branch has nothing else in it.
-name: Test Lab with no runs left
+name: Test Lab without the phone
 on:
   push:
     branches: [ccr-efc98317-t8ebp2-bg]
@@ -24,23 +24,9 @@ jobs:
           path: apk
           run-id: 52144779786
           github-token: ${{ github.token }}
-      - name: Use up what is left
-        run: |
-          f=$(umask 077 && mktemp); trap 'rm -f "$f"' EXIT
-          printf '%s' "$SA_JSON" > "$f"
-          gcloud auth activate-service-account --key-file="$f" --quiet 2> /dev/null
-          gcloud config set project "$PROJECT" --quiet 2> /dev/null
-          for n in 1 2 3; do
-            rc=0
-            gcloud firebase test android run --type robo --app apk/app-debug.apk --timeout 1m \
-              --device model=OP573DL1,version=34,locale=en,orientation=portrait \
-              --results-dir "left-$GITHUB_RUN_ID-$n" > used.log 2>&1 || rc=$?
-            echo "USED $n: gcloud ended with $rc"; grep -vE "^\s*$|Test (is|matrix)|\.\.\.|deprecated" used.log | tail -12
-            [ "$rc" = 0 ] || break
-          done
-      - name: And one more, by the job
+      - name: On a phone that Google retired
         env:
-          DEVICE: ${{ vars.FIREBASE_DEVICE }}
+          DEVICE: model=f2q,version=30,locale=en,orientation=portrait
           RESULTS_DIR: more-${{ github.run_id }}
         run: ./rmp ci firebase run apk
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
