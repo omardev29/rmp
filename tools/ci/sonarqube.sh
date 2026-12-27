@@ -24,9 +24,9 @@ sast_database build/sast/compile_commands.json
 # SonarQube runs no test: of what they run it knows what it is told.
 ci_stage "What the tests run of the C++"
 bash tools/coverage_check.sh --measure
-python3 tools/sonar_coverage.py cxx build/coverage/coverage.lcov build/sast/coverage-cxx.xml
+python3 tools/sonar_coverage.py cxx
 ci_stage "What the tests run of the Python"
-python3 tools/sonar_coverage.py python build/sast/coverage-python.xml
+python3 tools/sonar_coverage.py python
 
 ci_stage "The analysis"
 # It asks git who wrote each line, and git answers nothing about a folder of another user's, which the

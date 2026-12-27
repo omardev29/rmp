@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """What the tests run of the framework, in the two files SonarQube Cloud reads it from.
 
-    python3 tools/sonar_coverage.py cxx build/coverage/coverage.lcov build/sast/coverage-cxx.xml
-    python3 tools/sonar_coverage.py python build/sast/coverage-python.xml [SUITE ...]
+    python3 tools/sonar_coverage.py cxx       build/coverage/coverage.lcov -> build/sast/coverage-cxx.xml
+    python3 tools/sonar_coverage.py python    the suites of tests/ -> build/sast/coverage-python.xml
 
 SonarQube runs nothing: of the coverage it knows what it is told, and for it a line nobody told
 it of is a line no test runs. Its gate asks 80 % of the new lines, so with no report every pull
@@ -38,6 +38,11 @@ sys.path.insert(0, str(REPO))
 from tools.coverage_report import markers, read_lcov, relative  # noqa: E402
 
 OURS = ("src/rmp/", "include/rmp/")
+GENERATED = "include/rmp/generated/"  # what configure.py writes, which SonarQube is not sent
+# Where each is, from the root. sonar-project.properties names the two it reads.
+LCOV = "build/coverage/coverage.lcov"
+CXX = "build/sast/coverage-cxx.xml"
+PYTHON = "build/sast/coverage-python.xml"
 
 
 def read_branches(text: str) -> dict[str, dict[int, dict[tuple[str, str], bool]]]:
@@ -62,7 +67,7 @@ def generic(lcov: str, root: Path) -> tuple[str, int, int]:
     files: dict[str, tuple[dict[int, int], dict[int, dict[tuple[str, str], bool]]]] = {}
     for path, counts in lines.items():
         name = relative(path, root)
-        if name is not None and name.startswith(OURS):
+        if name is not None and name.startswith(OURS) and not name.startswith(GENERATED):
             files[name] = (counts, branches.get(path, {}))
     out = ['<coverage version="1">']
     total = ran = 0
@@ -125,7 +130,7 @@ def measure(suite: str, root: Path, folder: Path) -> str:
     return ""
 
 
-def python(out: Path, names: list[str], root: Path) -> int:
+def python(names: list[str], root: Path) -> int:
     """Runs the suites, one a processor, and writes what they ran together."""
     with tempfile.TemporaryDirectory(prefix="rmp-sonar-") as tmp:
         folder = Path(tmp).resolve()
@@ -141,33 +146,33 @@ def python(out: Path, names: list[str], root: Path) -> int:
             return 1
         config = folder / "combined.rc"
         config.write_text(COMBINED.format(data=folder / "data"), encoding="utf-8")
-        for argv in (["combine", "--quiet"], ["xml", "--quiet", "-o", str(out.resolve())],
+        for argv in (["combine", "--quiet"], ["xml", "--quiet", "-o", PYTHON],
                      ["report", "--format=total"]):
             ran = subprocess.run([sys.executable, "-m", "coverage", argv[0], f"--rcfile={config}", *argv[1:]],
                                  cwd=root, capture_output=True, text=True)
             if ran.returncode:
                 print(f"FAIL: coverage {argv[0]}\n{ran.stdout}{ran.stderr}")
                 return 1
-        print(f"  {ran.stdout.strip()} % of tools/*.py, lines and branches, in {out}")
+        print(f"  {ran.stdout.strip()} % of tools/*.py, lines and branches, in {PYTHON}")
+    return 0
+
+
+def cxx(root: Path) -> int:
+    text, total, ran = generic((root / LCOV).read_text(encoding="utf-8"), root)
+    if not total:
+        print(f"FAIL: {LCOV} has no line of {' or '.join(OURS)}")
+        return 1
+    (root / CXX).write_text(text, encoding="utf-8")
+    print(f"  {ran} of {total} lines of the framework run, in {CXX}")
     return 0
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) == 3 and argv[0] == "cxx":
-        text, total, ran = generic(Path(argv[1]).read_text(encoding="utf-8"), REPO)
-        if not total:
-            print(f"FAIL: {argv[1]} has no line of {' or '.join(OURS)}")
-            return 1
-        Path(argv[2]).parent.mkdir(parents=True, exist_ok=True)
-        Path(argv[2]).write_text(text, encoding="utf-8")
-        print(f"  {ran} of {total} lines of the framework run, in {argv[2]}")
-        return 0
-    if len(argv) >= 2 and argv[0] == "python":
-        names = argv[2:] or suites(REPO)
-        Path(argv[1]).parent.mkdir(parents=True, exist_ok=True)
-        return python(Path(argv[1]), names, REPO)
-    print("usage: sonar_coverage.py cxx LCOV OUT | python OUT [SUITE ...]", file=sys.stderr)
-    return 2
+    if argv not in (["cxx"], ["python"]):
+        print("usage: sonar_coverage.py cxx | python", file=sys.stderr)
+        return 2
+    (REPO / "build" / "sast").mkdir(parents=True, exist_ok=True)
+    return cxx(REPO) if argv == ["cxx"] else python(suites(REPO), REPO)
 
 
 if __name__ == "__main__":

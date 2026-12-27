@@ -37,6 +37,9 @@ end_of_record
 SF:{root}/include/rmp/b.h
 DA:7,0
 end_of_record
+SF:{root}/include/rmp/generated/config.h
+DA:1,1
+end_of_record
 SF:{root}/src/rmp/a.cpp
 DA:2,1
 BRDA:1,0,1,2
@@ -89,25 +92,23 @@ class CxxTest(Tree):
         self.assertIn('covered="false" branchesToCover="1" coveredBranches="0"', text)
 
     def test_it_is_written_and_said(self):
-        self.write({"in.lcov": LCOV.format(root=self.root)})
-        out = self.root / "build/sast/cxx.xml"
-        code, said = self.main("cxx", str(self.root / "in.lcov"), str(out))
-        self.assertEqual((code, said), (0, f"  3 of 4 lines of the framework run, in {out}\n"))
-        self.assertEqual(len(ElementTree.parse(out).getroot()), 2)
+        self.write({tool.LCOV: LCOV.format(root=self.root)})
+        self.assertEqual(self.main("cxx"), (0, f"  3 of 4 lines of the framework run, in {tool.CXX}\n"))
+        self.assertEqual(len(ElementTree.parse(self.root / tool.CXX).getroot()), 2)
 
     def test_a_measure_of_nothing_of_ours_is_no_measure(self):
-        self.write({"in.lcov": "SF:/usr/include/vector\nDA:1,1\nend_of_record\n"})
-        code, said = self.main("cxx", str(self.root / "in.lcov"), str(self.root / "out.xml"))
+        self.write({tool.LCOV: "SF:/usr/include/vector\nDA:1,1\nend_of_record\n"})
+        code, said = self.main("cxx")
         self.assertEqual(code, 1)
         self.assertIn("has no line of src/rmp/ or include/rmp/", said)
-        self.assertFalse((self.root / "out.xml").exists())
+        self.assertFalse((self.root / tool.CXX).exists())
 
     def test_what_is_no_command_is_said(self):
-        for argv in ((), ("cxx",), ("cxx", "a"), ("python",), ("java", "a", "b")):
+        for argv in ((), ("cxx", "a"), ("java",), ("cxx", "python")):
             with self.subTest(argv=argv):
                 code, said = self.main(*argv)
                 self.assertEqual(code, 2)
-                self.assertIn("usage: sonar_coverage.py cxx", said)
+                self.assertIn("usage: sonar_coverage.py cxx | python", said)
 
 
 TOOL = """import sys
@@ -151,23 +152,22 @@ class PythonTest(Tree):
 
     def test_what_a_program_a_test_starts_runs_is_measured(self):
         self.commit()
-        out = self.root / "build/python.xml"
-        code, said = self.main("python", str(out))
+        code, said = self.main("python")
         self.assertEqual(code, 0, said)
         self.assertIn("  ok    a_test.py\n", said)
         got = {file.get("filename"): {int(line.get("number")): line.get("hits") for line in file.iter("line")}
-               for file in ElementTree.parse(out).getroot().iter("class")}
+               for file in ElementTree.parse(self.root / tool.PYTHON).getroot().iter("class")}
         self.assertEqual(got["tools/a.py"], {1: "1", 4: "1", 5: "1", 6: "0", 7: "1", 10: "1", 11: "1"})
         self.assertEqual(got["tools/b.py"], {1: "0"}, "a file no test reaches is there, and runs nothing")
 
     def test_a_suite_that_fails_measures_nothing(self):
         self.write({"tests/a_test.py": SUITE.replace("8", "9")})
         self.commit()
-        code, said = self.main("python", str(self.root / "out.xml"))
+        code, said = self.main("python")
         self.assertEqual(code, 1)
         self.assertIn("FAIL: 1 suite(s) did not pass", said)
         self.assertIn("AssertionError", said)
-        self.assertFalse((self.root / "out.xml").exists())
+        self.assertFalse((self.root / tool.PYTHON).exists())
 
     def test_the_longest_first_and_no_property(self):
         self.write({"tests/long_test.py": "#" * 900 + "\n"})

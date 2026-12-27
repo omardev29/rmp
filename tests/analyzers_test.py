@@ -318,8 +318,7 @@ class ScriptsTest(unittest.TestCase):
         self.assertNotIn("a-token", out)
         self.assertEqual(started.splitlines()[-4:], [
             "coverage --measure",
-            "told cxx build/coverage/coverage.lcov build/sast/coverage-cxx.xml",
-            "told python build/sast/coverage-python.xml",
+            "told cxx", "told python",
             f"sonar-scanner -Dsonar.scanner.javaExePath=/opt/sonar-scanner/jre/bin/java git={self.root}"])
         self.assertTrue((self.root / "build/sast/compile_commands.json").is_file())
         code, out, _ = self.job("sonarqube", SONAR_TOKEN="a-token", FAKE_STATUS="2")
