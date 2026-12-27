@@ -103,7 +103,6 @@ ANALYZERS = (
 # What each of them waits for, and the secret it comes in. The owner adds the secret in GitHub.
 NOT_YET = {
     "PVS-Studio": "its licence",
-    "SonarQube": "its token",
 }
 NEEDS = {"PVS-Studio": "PVS_STUDIO_CREDENTIALS", "SonarQube": "SONAR_TOKEN"}
 

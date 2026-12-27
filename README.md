@@ -14,7 +14,7 @@
 [![clang-tidy, with clang's Static Analyzer, on every push](https://img.shields.io/badge/clang--tidy-every%20push-blue)](https://omardev29.github.io/rmp-docs/framework/security.html#analysis)
 [![cppcheck, on every push](https://img.shields.io/badge/cppcheck-every%20push-blue)](https://omardev29.github.io/rmp-docs/framework/security.html#analysis)
 [![PVS-Studio waits for its licence](https://img.shields.io/badge/PVS--Studio-waits%20for%20its%20licence-lightgrey)](https://github.com/omardev29/rmp/actions/workflows/pvs-studio.yml?query=branch%3Amain)
-[![SonarQube waits for its token](https://img.shields.io/badge/SonarQube-waits%20for%20its%20token-lightgrey)](https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml?query=branch%3Amain)
+[![SonarQube](https://img.shields.io/github/actions/workflow/status/omardev29/rmp/sonarqube.yml?branch=main&label=SonarQube)](https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml?query=branch%3Amain)
 [![Dynamic analysis: AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer, Valgrind](https://img.shields.io/badge/dynamic%20analysis-ASan%2C%20UBSan%2C%20TSan%2C%20Valgrind-blue)](https://omardev29.github.io/rmp-docs/framework/security.html#sanitizers)
 [![Proved by ESBMC: 168 functions](https://img.shields.io/badge/proved%20by%20ESBMC-8%25%20of%20the%20functions%20%28168%29-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
 [![Proved by IKOS: 93 functions](https://img.shields.io/badge/proved%20by%20IKOS-4%25%20of%20the%20functions%20%2893%29-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#any-size)
