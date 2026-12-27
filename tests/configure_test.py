@@ -11429,7 +11429,8 @@ class IosProjectTest(unittest.TestCase):
     def test_the_notice_and_the_icon_are_copied_where_they_are(self):
         code = [{"path": "../src", "excludes": ["**/*.md"]},
                 {"path": "../include", "excludes": ["**/*.md"]},
-                {"path": "../resources", "type": "folder", "buildPhase": "resources"}]
+                {"path": "../resources", "type": "folder", "buildPhase": {
+                    "copyFiles": {"destination": "resources", "subpath": "_game"}}}]
         notice = {"path": f"../{self.NOTICE}", "buildPhase": "resources"}
         icon = {"path": "Assets.xcassets", "buildPhase": "resources"}
         for there, licenses, more in (((), True, []), ((self.NOTICE,), True, [notice]),

@@ -1,9 +1,10 @@
 # Orchestrator. This is the only workflow you normally read or edit.
 #
-#   push / pull_request  ->  fast lane: Linux x64, Web, Android, Windows x64,
-#                            macOS and iOS; a push to main (a merge) starts the
-#                            game on a phone too, in Firebase Test Lab
+#   push / pull_request  ->  fast lane: Linux x64, Web, Android, Windows x64
 #                            (none at all with [ci] on_push = false in the .toml)
+#                            and, in a public repository, macOS and iOS. A push
+#                            to main, which is a merge, starts the game on a phone
+#                            too, in Firebase Test Lab
 #   tag v*               ->  all 17 targets, then Release and itch.io
 #   workflow_dispatch    ->  either, via the `full` input, or exactly the targets
 #                            and groups `targets` lists, comma-separated: the
