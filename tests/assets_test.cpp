@@ -1392,19 +1392,19 @@ TEST_SUITE("assets: loads") {
         const Scratch release("fnt-pack");
         release.put_pack(pack::write({ { "a.fnt", pack::bytes_of(font) } }));
         release.put("b.fnt", font);
-        for (const Scratch *folder : { &loose, &release }) {
-            const AtRoot at(folder->root());
+        for (const bool packed : { false, true }) {
+            const AtRoot at((packed ? release : loose).root());
             rmp::assets::init();
-            CHECK(rmp::assets::using_pack() == (folder == &release));
+            CHECK(rmp::assets::using_pack() == packed);
             const Counts before;
             CHECK_FALSE(rmp::assets::load_font("a.fnt", 20).valid());
             CHECK(before.more_requested() == 1);
             CHECK(before.more_failed() == 0);
             // One beside the pack is found where it is in development.
             CHECK_FALSE(rmp::assets::load_font("b.fnt", 20).valid());
-            CHECK(before.more_failed() == (folder == &release ? 0 : 1));
+            CHECK(before.more_failed() == (packed ? 0 : 1));
             CHECK_FALSE(rmp::assets::load_font("c.fnt", 20).valid());
-            CHECK(before.more_failed() == (folder == &release ? 1 : 2));
+            CHECK(before.more_failed() == (packed ? 1 : 2));
             rmp::assets::shutdown();
         }
     }
@@ -1419,6 +1419,7 @@ TEST_SUITE("assets: loads") {
                                             { "./x/a.fnt", "./x/a.png" } }) {
             CAPTURE(font);
             asked.clear();
+            // NOLINTBEGIN(custom-rmp-raw-pointer): what raylib's callbacks take and give
             SetLoadFileTextCallback([](const char * /*name*/) {
                 static constexpr std::string_view TEXT =
                     "info\ncommon lineHeight=16 base=12 scaleW=16 scaleH=16 pages=1\n"
@@ -1432,6 +1433,7 @@ TEST_SUITE("assets: loads") {
                 *size = 0;
                 return nullptr;
             });
+            // NOLINTEND(custom-rmp-raw-pointer)
             UnloadFont(LoadFont(font));
             SetLoadFileTextCallback(nullptr);
             SetLoadFileDataCallback(nullptr);
