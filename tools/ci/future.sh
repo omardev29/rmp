@@ -52,7 +52,7 @@ setup() {
     arch)
       pacman -Syu --noconfirm --needed base-devel clang lld llvm git python ninja \
         pkgconf libx11 libxrandr libxinerama libxcursor libxi libxext mesa \
-        wayland libxkbcommon mold tcc ;;
+        wayland libxkbcommon mold tcc xorg-server-xvfb ;;
     debian-*)
       apt-get update
       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -125,6 +125,22 @@ linux() {
   cmake --preset debug -DRMP_SANITIZE=OFF -DBUILD_TESTS=ON
   cmake --build --preset debug --target "$name" game_test
   ./build/debug/game_test
+
+  # The one place it is started with a window: no other job builds on it.
+  case "${TOML:-}" in
+    *'linux.backend="sdl"'*)
+      ci_stage "raylib's SDL3 backend, asked through SDL, and the game on it"
+      mkdir -p "$CI_DIR"
+      cmake --preset debug -DRMP_SANITIZE=ON -DBUILD_UI_TESTS=ON
+      cmake --build --preset debug --target "$name" sdl_backend_test input_tap_test
+      LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./build/debug/sdl_backend_test < /dev/null
+      LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./build/debug/input_tap_test < /dev/null
+      LIBGL_ALWAYS_SOFTWARE=1 RAY_TEST_MAX_FRAMES=60 \
+        xvfb-run -a "./build/debug/$name" < /dev/null 2>&1 | tee "$CI_DIR/sdl.log"
+      grep -q "PLATFORM: DESKTOP (SDL3): Initialized successfully" "$CI_DIR/sdl.log" \
+        || ci_fail "the game did not start on SDL3"
+      ci_boot_check "$CI_DIR/sdl.log" ;;
+  esac
 
   ci_stage "Release, with gcc"
   CC=gcc CXX=g++ python3 tools/rmp.py build release

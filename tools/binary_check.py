@@ -71,6 +71,9 @@ ALLOWED = {
     "user32.dll": "windows, messages and input: GLFW, RGFW and raylib's Win32 backend",
     "gdi32.dll": "pixel formats and SwapBuffers for the WGL context: GLFW, RGFW, Win32",
     "shell32.dll": "dropped files (DragQueryFileW): GLFW and RGFW",
+    "imm32.dll": "input methods, which write Chinese or Japanese: SDL3",
+    "setupapi.dll": "which gamepads are plugged in, by their drivers: SDL3",
+    "version.dll": "the version of a system file: SDL3",
     "winmm.dll": "timeBeginPeriod for frame timing: raylib links it on every backend",
     "opengl32.dll": "the system's OpenGL: linked by the Win32 and RGFW backends "
                     "(GLFW loads it at run time instead)",

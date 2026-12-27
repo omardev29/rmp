@@ -466,13 +466,25 @@ one back.
   installs nothing, and fails only when a build cannot run (`DoctorTest`).
 - **`[linux] protocol` names the display protocols a desktop Linux binary
   speaks**, replacing `[linux] wayland`: `["x11"]` by
-  default, `["x11", "wayland"]` for both (GLFW picks at startup), `["wayland"]`
+  default, `["x11", "wayland"]` for both (GLFW or SDL3 picks at startup), `["wayland"]`
   for Wayland alone, which needs no X11 package to build.
   `cmake/linux_protocols.cmake` looks for each one the way GLFW will and
   leaves out, with a warning that says what the binary loses, one this
   machine cannot build; with none left it stops and names the packages. RGFW
   takes `["x11"]` only. `wayland =` in an old `.toml` is refused with the
   sentence that says what to write instead (`RETIRED_KEYS`).
+- **SDL3 is a desktop backend a game may choose, for its gamepads, and nobody else pays for
+  it.** `[linux]`, `[windows]` and `[macos] backend = "sdl"`; GLFW is the default in the three.
+  It is one version, not vendored: `thirdparty/sdl3/sdl3.cmake` downloads SDL's own release
+  into `build/downloads/`, checks its sha256 (`thirdparty/FROZEN_VERSIONS.md`) and builds it
+  static and unmodified, with everything raylib does not ask of it off. SDL's table of its own
+  functions is left out too, through the one macro it takes for it: with the table nothing
+  unused could be dropped, and the demo game was 4.0 MB. What was wrong is in raylib's side of
+  it (`rcore_desktop_sdl.c`), and is patched there (`thirdparty/raylib/PATCHES.md`):
+  `tests/sdl_backend_test.cpp` asks through SDL itself, with a gamepad it makes up. CI's own
+  jobs download nothing, so the canary builds and starts a game on it, on Linux, Windows and
+  macOS, each week. Not for iOS: SDL draws there with Apple's OpenGL ES, which the simulator
+  shows as black.
 - **A release does not need GitHub.** `[deploy]
   destinations` says where one `rmp deploy VERSION` sends it, all of them in
   one run: `"github"` (the default) pushes the tag and CI builds every target,

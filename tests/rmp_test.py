@@ -4913,6 +4913,8 @@ class FutureCanaryTest(unittest.TestCase):
         self.assertIn('DEVELOPER_DIR="$newest/Contents/Developer"', script)
         self.assertNotIn("xcode-select -s", script)
         self.assertEqual({e["llvm"] for e in self.entries("future-macos")}, {"", "brew"})
+        self.assertEqual({json.loads(s.get("macos.backend", '"glfw"')) for s in self.settings("future-macos")},
+                         cfg_module().MACOS_BACKENDS)
         self.assertIn("./build/debug/game_test", script)
 
     def test_the_web_has_the_newest_emsdk_and_every_backend(self):
