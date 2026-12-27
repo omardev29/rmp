@@ -3823,9 +3823,10 @@ def tree_of(folder: Path, commit: str = "HEAD") -> dict[str, tuple[str, str]]:
     out = {}
     for entry in git_must(folder, "ls-tree", "-r", "-z", commit).split("\0"):
         if entry:
-            meta, path = entry.split("\t", 1)
-            mode, _kind, sha = meta.split()
-            out[path] = (mode, sha)
+            said = re.fullmatch(r"([0-7]+) [a-z]+ ([0-9a-f]+)\t(.+)", entry, re.S)
+            if not said:
+                raise Refused(f"git ls-tree in {folder} said {entry!r}, which is no file of a commit")
+            out[said[3]] = (said[1], said[2])
     return out
 
 

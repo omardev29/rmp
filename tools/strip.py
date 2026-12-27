@@ -452,6 +452,8 @@ def put_back(now: str, whole: str, kind: str) -> tuple[str, list[int]]:
         free = {j: lines[j].strip() for j in range(j1, j2) if lines[j].strip() and here.bare[j] == lines[j]}
         for i in range(i1, i2):
             said += [read.lines[n] for n in (*over(i), was[i].number) if read.only_comment(n)]
+            if was[i].added:
+                continue  # that one is a comment whole, and has no code for anything to be beside
             code, (end, *rest) = was[i].text, beside(was[i])
             if not end:
                 continue
