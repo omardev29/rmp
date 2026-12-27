@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,6 +52,7 @@ class BadgesTestCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = root = Path(tmp.name)
         self.readme, self.measured = root / "README.md", root / "tools" / "badges.txt"
+        self.pictures = root / ".github" / "img" / "badges"
         self.proofs, self.list = root / "tests" / "prove", root / "tests" / "prove" / "ikos.txt"
         self.budget = root / "tools" / "size_budget.txt"
         for file, text in (
@@ -66,10 +68,12 @@ class BadgesTestCase(unittest.TestCase):
             (root / file).parent.mkdir(parents=True, exist_ok=True)
             (root / file).write_text(text)
         self.has()
-        self.readme.write_text(f"# RMP \U0001f4d6\n\n[one](of ours)\n{badges.BEGIN}\n{badges.END}\n\nWords.\n",
+        self.readme.write_text("# RMP \U0001f4d6\n\n[one](of ours)\n"
+                               f"{badges.BEGIN}\n{badges.END}\n\nWords.\n",
                                encoding="utf-8")
         for where, name, value in ((badges, "REPO", root), (badges, "README", self.readme),
                                    (badges, "MEASURED", self.measured),
+                                   (badges, "PICTURES", self.pictures),
                                    (prove, "PROOFS", self.proofs), (prove_ikos, "LIST", self.list)):
             patched = mock.patch.object(where, name, value)
             patched.start()
@@ -123,25 +127,31 @@ class CountTest(BadgesTestCase):
 class WriteTest(BadgesTestCase):
     def test_it_writes_them_and_nothing_else(self):
         self.assertEqual(self.run_it("write")[0], 0)
-        base = "https://img.shields.io/badge/"
+        base = ".github/img/badges/"
         site = "https://omardev29.github.io/rmp-docs/"
         docs = site + "framework/testing.html"
         self.assertEqual(self.written(), [
-            f"[![5 framework tests]({base}framework%20tests-5-blue)]({docs}#at-a-glance)",
-            f"[![Lines the tests run: 94 %]({base}line%20coverage-94%25-blue)]({docs}#coverage)",
-            f"[![MC/DC: 67 % of the conditions]({base}MC%2FDC-67%25-blue)]({docs}#mcdc)",
-            "", *badges.analysis(),
-            # three functions of 40 are 7.5 %, and it is rounded down
-            f"[![Proved by ESBMC: 3 functions]({base}proved%20by%20ESBMC-"
-            f"7%25%20of%20the%20functions%20%283%29-blue)]({docs}#proofs)",
-            f"[![Proved by IKOS: 3 functions]({base}proved%20by%20IKOS-"
-            f"7%25%20of%20the%20functions%20%283%29-blue)]({docs}#any-size)",
+            f"[![5 framework tests]({base}framework-tests.svg)]({docs}#at-a-glance)",
+            f"[![Lines the tests run: 94 %]({base}line-coverage.svg)]({docs}#coverage)",
+            f"[![MC/DC: 67 % of the conditions]({base}mc-dc.svg)]({docs}#mcdc)",
+            "", *[b if isinstance(b, str) else b.markdown() for b in badges.analysis()],
+            f"[![Proved by ESBMC: 3 functions]({base}proved-by-esbmc.svg)]({docs}#proofs)",
+            f"[![Proved by IKOS: 3 functions]({base}proved-by-ikos.svg)]({docs}#any-size)",
             "",
-            f"[![0.0k lines of code, with no comment and no empty line]({base}lines%20of%20code-"
-            "0.0k-blue)](src/rmp)",
-            f"[![The demo game packed for Linux x64: 494 KB]({base}demo%20game%2C%20Linux%20x64-"
-            f"494%20KB-blue)]({site}framework/security.html#sizes)",
-            f"[![2 examples]({base}examples-2-blue)]({site}examples/index.html)"])
+            f"[![0.0k lines of code, with no comment and no empty line]({base}lines-of-code.svg)](src/rmp)",
+            f"[![The demo game packed for Linux x64: 494 KB]({base}demo-game-linux-x64.svg)]"
+            f"({site}framework/security.html#sizes)",
+            f"[![2 examples]({base}examples.svg)]({site}examples/index.html)"])
+        said = {p.name: re.search("<title>(.*)</title>", p.read_text())[1] for p in self.pictures.iterdir()}
+        self.assertEqual(said, {
+            "licence.svg": "licence: MIT", "framework-tests.svg": "framework tests: 5",
+            "line-coverage.svg": "line coverage: 94%", "mc-dc.svg": "MC/DC: 67%",
+            # three functions of 40 are 7.5 %, and it is rounded down
+            "proved-by-esbmc.svg": "proved by ESBMC: 7% of the functions (3)",
+            "proved-by-ikos.svg": "proved by IKOS: 7% of the functions (3)",
+            "lines-of-code.svg": "lines of code: 0.0k", "examples.svg": "examples: 2",
+            "demo-game-linux-x64.svg": "demo game, Linux x64: 494 KB",
+            **{b.file: f"{b.label}: {b.message}" for b in badges.analysis() if isinstance(b, badges.Badge)}})
         text = self.readme.read_text(encoding="utf-8")
         self.assertTrue(text.startswith(f"# RMP \U0001f4d6\n\n[one](of ours)\n{badges.BEGIN}\n"))
         self.assertTrue(text.endswith(f"{badges.END}\n\nWords.\n"))
@@ -151,18 +161,19 @@ class WriteTest(BadgesTestCase):
         with mock.patch.object(badges.analyzers, "NOT_YET", {"PVS-Studio": "its licence"}):
             said = badges.analysis()
         self.assertEqual(len(said), 5)
-        self.assertEqual(said[2], "[![PVS-Studio waits for its licence](https://img.shields.io/badge/"
-                                  f"PVS--Studio-waits%20for%20its%20licence-lightgrey)]({page})")
+        self.assertEqual(said[2], ("PVS-Studio waits for its licence", "PVS-Studio", "waits for its licence",
+                                   page, "lightgrey"))
         workflow = "https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml"
         self.assertEqual(said[3], f"[![SonarQube]({workflow}/badge.svg?branch=main)]"
                                   f"({workflow}?query=branch%3Amain)")
-        self.assertIn("dynamic%20analysis-ASan%2C%20UBSan%2C%20TSan%2C%20Valgrind-blue", said[4])
+        self.assertEqual(said[4].message, "ASan, UBSan, TSan, Valgrind")
 
     def test_big_numbers(self):
         numbers = MEASURED | {"tests": 1798, "code": 30399}
-        said = "\n".join(badges.lines(numbers, 3, 3, 500_000, 7))
-        for one in ("framework%20tests-1%2C798-", "code-30.3k-", "-500%20KB-", "examples-7-"):
-            self.assertIn(one, said)
+        said = {b.label: b.message for b in badges.lines(numbers, 3, 3, 500_000, 7) if not isinstance(b, str)}
+        for label, message in (("framework tests", "1,798"), ("lines of code", "30.3k"),
+                               ("demo game, Linux x64", "500 KB"), ("examples", "7")):
+            self.assertEqual(said[label], message)
 
     def test_it_counts_what_can_be_counted_here(self):
         """The measured ones stay: only the coverage job has those."""
@@ -182,8 +193,35 @@ class WriteTest(BadgesTestCase):
         self.assertEqual((self.readme.read_text(), self.measured.read_text()), once)
         self.assertEqual(self.run_it("check"), (0, "  ok    the README's badges\n"))
 
-    def test_a_dash_and_an_underscore_are_themselves(self):
-        self.assertIn("/badge/a--b-c__d-blue", badges.badge("alt", "a-b", "c_d", "here"))
+    def test_a_picture(self):
+        """Whole: what it says, twice, for the shadow, and to whoever does not see it."""
+        self.assertEqual(badges.Badge("alt", "a & b", "9%", "here", "lightgrey").svg(), """\
+<svg xmlns="http://www.w3.org/2000/svg" width="67" height="20" role="img" aria-label="a &amp; b: 9%">\
+<title>a &amp; b: 9%</title>
+<clipPath id="r"><rect width="67" height="20" rx="3"/></clipPath>
+<g clip-path="url(#r)"><rect width="39" height="20" fill="#555"/>\
+<rect x="39" width="28" height="20" fill="#9f9f9f"/></g>
+<g text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">\
+<text x="19.5" y="15" fill="#010101" fill-opacity=".3" textLength="29">a &amp; b</text>\
+<text x="19.5" y="14" fill="#fff" textLength="29">a &amp; b</text>\
+<text x="53.0" y="15" fill="#010101" fill-opacity=".3" textLength="18">9%</text>\
+<text x="53.0" y="14" fill="#fff" textLength="18">9%</text></g></svg>
+""")
+
+    def test_how_long_a_text_is(self):
+        """Verdana's and DejaVu Sans's, the widest letters and the thinnest: within a pixel of theirs."""
+        for text, long in (("framework tests", 90), ("1,826", 32), ("8% of the functions (168)", 141),
+                           ("ASan, UBSan, TSan, Valgrind", 158), ("", 0), ("W", 11), ("i", 3), ("\u00e9", 7)):
+            with self.subTest(text=text):
+                self.assertEqual(badges.width(text), long)
+
+    def test_a_picture_nobody_asks_for_any_more_goes(self):
+        self.assertEqual(self.run_it("write")[0], 0)
+        (self.pictures / "old.svg").write_text("<svg/>")
+        self.assertEqual(self.run_it("check")[0], 1)
+        self.assertIn("wrote", self.run_it("write")[1])
+        self.assertFalse((self.pictures / "old.svg").exists())
+        self.assertEqual(self.run_it("check")[0], 0)
 
 
 class CheckTest(BadgesTestCase):
@@ -218,8 +256,15 @@ class CheckTest(BadgesTestCase):
                 self.assertEqual(self.run_it("check")[0], 0)
 
     def test_a_number_written_by_hand_is_told(self):
-        text = self.readme.read_text(encoding="utf-8")
-        self.readme.write_text(text.replace("MC%2FDC-67%25", "MC%2FDC-99%25"), encoding="utf-8")
+        for file, said, other in ((self.pictures / "mc-dc.svg", "67%", "99%"),
+                                  (self.readme, "MC/DC: 67 %", "MC/DC: 99 %")):
+            with self.subTest(file=file.name):
+                text = file.read_text(encoding="utf-8")
+                self.assertIn(said, text)
+                file.write_text(text.replace(said, other), encoding="utf-8")
+                self.stale()
+                file.write_text(text, encoding="utf-8")
+        (self.pictures / "mc-dc.svg").unlink()
         self.stale()
 
     def test_a_count_may_be_a_little_behind_and_never_ahead(self):
