@@ -13953,7 +13953,7 @@ class ReadmeStatusBadgesTest(unittest.TestCase):
                                        f"{file}?query=branch%3Amain")
 
     def test_the_licence_is_the_one_there_is(self):
-        self.assertIn("[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)",
+        self.assertIn("[![Licence: MIT](.github/img/badges/licence.svg)](LICENSE)",
                       (REPO / "README.md").read_text(encoding="utf-8"))
         self.assertTrue((REPO / "LICENSE").read_text().startswith("MIT License"))
 

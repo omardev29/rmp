@@ -1622,8 +1622,9 @@ functions there are.
 **Said, as it is** -- the README's badges. Nobody writes a number of theirs: `tools/badges.py write`
 does, out of `tools/badges.txt` (what the coverage measures, and the tests and the lines of code it
 counts), of what the proofs are about (the PROVES lines for ESBMC, `tests/prove/ikos.txt` for IKOS),
-of `tools/size_budget.txt` and of the folders of `examples/`. `rmp test badges` fails when the README
-says anything else, or `tools/badges.txt` more tests than there are or 2 % fewer, and the `coverage`
+of `tools/size_budget.txt` and of the folders of `examples/`. It draws their pictures too, in
+`.github/img/badges/`, so that the page asks nobody else for one. `rmp test badges` fails when the README
+or a picture says anything else, or `tools/badges.txt` more tests than there are or 2 % fewer, and the `coverage`
 job when that file says more than it measures. The OpenSSF Scorecard's is
 OpenSSF's own: `.github/workflows/scorecard.yml` scores `main` and publishes it. It is about how the
 repository is kept -- permissions, pins, reviews, signatures -- and not about the code.
