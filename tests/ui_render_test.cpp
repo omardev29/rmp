@@ -54,6 +54,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -1188,9 +1189,9 @@ void a_fnt_loads_as_any_other_font() {
     const ::Image page = GenImageColor(16, 16, GREEN);
     ExportImage(page, (loose / "fonts" / "c.png").string().c_str());
     int size = 0;
-    unsigned char *png = ExportImageToMemory(page, ".png", &size);
-    const pack::Bytes picture(png, png + size);
-    MemFree(png);
+    const std::unique_ptr<unsigned char, decltype(&MemFree)> png(
+        ExportImageToMemory(page, ".png", &size), &MemFree);
+    const pack::Bytes picture(png.get(), png.get() + size);
     UnloadImage(page);
     std::ofstream(loose / "fonts" / "c.fnt") << letters;
     std::ofstream(loose / "alone.fnt") << letters; // and c.png is not beside it
