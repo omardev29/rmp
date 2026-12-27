@@ -916,11 +916,10 @@ game saves a small file to its platform's real folder, reads it back and removes
 print `RAY_TEST_BOOT_OK` (`after_ready()` in `src/rmp/app/app.cpp`). Every target CI actually boots
 does it: Windows (with `%APPDATA%` set to a folder called "José Müller"), macOS, Linux on glibc,
 musl and DRM, the three BSDs, every example, and the web, whose boot test opens the page with
-`?ray_test_save=1` and requires the save to have gone through IndexedDB. **Two families are not
-covered at run time:** iOS, because the hosted simulator does not boot and the job only builds;
-and Android, because the Firebase job is a Robo crawl in Test Lab that proves the app starts
-and does not crash, with no log to read a marker from. Their folder code (Application Support,
-internal storage) is only reviewed, not run. Nor does any job check that a web save survives a
+`?ray_test_save=1` and requires the save to have gone through IndexedDB. The iOS simulator does too
+(`Library/Application Support`). **One family is not covered at run time:** Android, because Test
+Lab starts the app as a player does, without the smoke test. Its folder code (internal storage) is
+only reviewed, not run. Nor does any job check that a web save survives a
 real page reload.
 
 ## AdMob (Android)
@@ -1298,11 +1297,11 @@ OpenBSD's `ksh` in its BSD job.
 
 | Trigger | What builds |
 |---|---|
-| push to `main`, pull request | **Fast lane** — Linux x64, Web, Android, Windows x64, plus the framework's own jobs: `lint`, `tidy` (clang-tidy), `examples` (build and boot), `e2e` (the scripts played), `coverage`, `deep` (the deep campaign's deterministic half), `docs` and `rmp_new` (~8 min, every job side by side); a pull request also runs `api`, below |
+| push to `main`, pull request | **Fast lane** — Linux x64, Web, Android, Windows x64, macOS and iOS (the last two when the repository is public: a private one is charged ten minutes for each of theirs), plus the framework's own jobs: `lint`, `tidy` (clang-tidy), `examples` (build and boot), `e2e` (the scripts played), `coverage`, `deep` (the deep campaign's deterministic half), `docs` and `rmp_new` (~8 min, every job side by side); a pull request also runs `api`, below, and a push to `main` starts the game on a phone, in [Firebase Test Lab](#firebase-test-lab) |
 | tag `v*` | All 17 targets, then Release, then itch.io |
 | `workflow_dispatch` | Fast lane, or everything with the `full` input, or the **debug lane**: `-f targets=linux-x64-glibc,windows-x64,macos`, a comma-separated list of targets and groups, builds exactly those (and the framework's own jobs) |
 
-The full matrix costs about an hour of BSD QEMU and macOS runner time. Paying that per commit
+The full matrix costs about an hour of BSD QEMU and other processors' time. Paying that per commit
 buys either a slow loop or, worse, a team that has learned to ignore CI.
 
 `workflow_dispatch` also takes `image_digest`, so you can smoke-test a candidate build image
@@ -1447,7 +1446,8 @@ and signature).
 | macOS, the BSDs | `tools/render_check.sh`: raylib's own software rasteriser, the BSDs in QEMU VMs |
 | Windows x64 | on the real runner, with Mesa's software rasteriser staged next to the `.exe` |
 | Web | headless Chromium; the composited canvas is screenshotted and measured |
-| iOS | *(disabled)* — written, but the `macos-26` simulator will not boot under `simctl`. Set `vars.IOS_SIMULATOR_TEST=true` to try it. |
+| iOS | in the simulator, on the newest iPhone the runner has: `rmp ci apple ios`, or `rmp ci apple simulator APP` for an app that is built. Its log and its picture are the artifact `ios-simulator` |
+| Android | the debug APK on a real phone in Firebase Test Lab, on every merge, with no frame budget (below) |
 
 `RAY_TEST_WINDOW=WxH` opens the window at another size, so a `[window] stretch` can be booted on a
 screen of another shape -- at the design size every mode is the same picture. It is read only
@@ -1694,10 +1694,9 @@ author thought of; these look for the ones nobody did, under ASan and UBSan, eve
 
 > **What the tests still do NOT cover.** Windows ARM64 is compiled and format-checked but never
 > run — there is no runner or emulator for it here. RISC-V runs under QEMU user-mode emulation and
-> the BSDs headless in QEMU VMs, which is not the hardware a player has. Android is built
-> and can optionally be smoke-run in Firebase Test Lab (below). iOS is built
-> and statically verified (the app bundle must contain a readable `CFBundleIdentifier` and its
-> `resources/` folder) but not executed, because the hosted simulator does not boot reliably.
+> the BSDs headless in QEMU VMs, which is not the hardware a player has. Android is started
+> on a real phone when Firebase Test Lab is set up (below). iOS runs in the simulator, and has never
+> been started on an iPhone.
 > **Test your actual game on each platform you ship.**
 
 ### Releasing
@@ -1782,6 +1781,13 @@ to its first frame, or there is nothing on its screen.
 another. When Test Lab gives no result there -- the day's runs are used, the model was retired -- the job
 starts the game on a virtual device, MediumPhone.arm, warns, and says so in the report. When the game fails
 on the phone, that is the result.
+
+**When it runs, and when the day's runs are used up.** On every push to `main`, on a tag, and with
+`gh workflow run ci.yml -f targets=android`; never on a push to a pull request, or five of them would spend
+the day. A merge takes one run on a phone, and one on a virtual device only when no phone is left. When both
+are used up the job is green with the warning **"NOT TESTED"**: that is Test Lab's limit and not your game,
+nothing is known of it, and the next merge asks again. It is red for the game ("What the device showed"), and
+red with "no result, and it is not the game" when Test Lab, the project or the network is what failed.
 
 Google retires device models: `gcloud firebase test android models list` has today's. And Test Lab
 itself is shut down on September 30, 2027, says gcloud's own reference of `gcloud firebase test`.

@@ -285,7 +285,8 @@ namespace detail {
 // container, not inside the bundle, and raylib's iOS backend does not chdir for
 // you -- so the relative RMP_RESOURCES_PATH would resolve to nothing and every
 // asset would silently load as 0x0; GetApplicationDirectory() is the .app root
-// there, which is where bundle resources live. A desktop release is the same
+// there, and the game's resources/ is in its _game/ (ios/project.yml says why it
+// is not at the top). A desktop release is the same
 // problem with a different cause: see enter_executable_folder(). Either way it
 // has to happen before assets::init() looks for the pack.
 void begin_run() {
@@ -337,7 +338,7 @@ void begin_run() {
     SmokeTest_Begin();
     guard_console(); // DRM/KMS: the terminal back however the game ends (console.cpp)
 #if defined(PLATFORM_IOS)
-    ChangeDirectory(GetApplicationDirectory());
+    ChangeDirectory((std::string(GetApplicationDirectory()) + "/_game").c_str());
 #elif RMP_PRODUCTION_BUILD && !defined(PLATFORM_WEB) && !defined(__EMSCRIPTEN__) && \
     !defined(PLATFORM_ANDROID) && !defined(__ANDROID__)
     enter_executable_folder();

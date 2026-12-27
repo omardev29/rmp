@@ -3267,13 +3267,19 @@ targets:
         excludes: ["**/*.md"]
       - path: ../include
         excludes: ["**/*.md"]
-      # Folder reference (not a group): the whole directory is copied into the
-      # bundle as `resources/`, so RMP_RESOURCES_PATH="./resources/" resolves once
-      # the app chdir's to its bundle (see RMP_IOS_FUNCS in rmp/app.h).
-      # Without this the app builds and boots but every LoadTexture returns 0x0.
+      # Folder reference (not a group): the whole directory is copied into the app,
+      # as `_game/resources/`, and the game starts in `_game/` (begin_run() in
+      # src/rmp/app/app.cpp), so RMP_RESOURCES_PATH="./resources/" is what it says.
+      # No game is called `_game`, whose program would be a file of that name.
+      # NEVER at the top of the app: Apple takes a folder called `resources` there,
+      # in any case, for the `Resources` of an old kind of bundle, looks for the
+      # app's Info.plist inside it, and nothing installs: "Missing bundle ID".
       - path: ../resources
         type: folder
-        buildPhase: resources
+        buildPhase:
+          copyFiles:
+            destination: resources
+            subpath: _game
 {flecs_source}{notice}{icon}    dependencies:
       - framework: ../thirdparty/raylib-ios/raylib.xcframework
         embed: false
