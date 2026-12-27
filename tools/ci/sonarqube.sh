@@ -4,9 +4,10 @@
 #
 #   rmp ci sonarqube    in the build image, with SONAR_TOKEN in the environment
 #
-# sonar-project.properties says what is read, and tools/sonar_coverage.py what the tests run of it. The scanner is free software and is in the image. The
-# analyzer of C++ is not: the scanner downloads it from the server here, in the run that uses it. There
-# is no build wrapper: how each file is compiled is our own compile_commands.json.
+# sonar-project.properties says what is read, and tools/sonar_coverage.py what the tests run of it. The
+# scanner is free software and is in the image. The analyzer of C++ is not: the scanner downloads it from
+# the server here, in the run that uses it. There is no build wrapper: how each file is compiled is our own
+# compile_commands.json.
 
 set -euo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
