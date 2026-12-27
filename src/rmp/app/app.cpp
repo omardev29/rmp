@@ -379,6 +379,9 @@ void after_ready() {
     // said why, with RAY_TEST_BOOT_FAIL.
     if (test_window.refused) return;
     SmokeTest_ReportBoot(rmp::assets::failed_loads(), rmp::assets::requested_loads());
+    if (const auto &missing = rmp::assets::detail::loads.missing)
+        TraceLog(LOG_WARNING, "ASSETS: '%s' is not in %s", missing->c_str(),
+                 rmp::assets::using_pack() ? "the pack, nor beside it" : "resources/");
     boot.failed = !IsWindowReady();
 }
 

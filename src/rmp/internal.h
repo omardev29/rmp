@@ -389,6 +389,8 @@ bool in_resources_dir(const char *path);
 struct LoadCounts {
     int requested = 0;
     int failed = 0;
+    // The first that was in neither the pack nor resources/, for the boot to name.
+    std::optional<std::string> missing;
 };
 extern LoadCounts loads;
 

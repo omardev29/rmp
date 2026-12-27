@@ -234,6 +234,8 @@ lint_api_change_tests() {
 lint_binary_check_tests() {
   ci_stage "The binary readers"
   unit 'binary_check_test.py'
+  # And what reads a phone's log and its pictures (tools/ci/firebase.sh).
+  unit 'testlab_report_test.py'
 }
 
 # Every tools/*_check.sh seen red: each copied with what it reads into a

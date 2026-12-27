@@ -401,6 +401,49 @@ TEST_SUITE("assets: loader hook") {
 // The pack
 // ---------------------------------------------------------------------------
 
+#if defined(RMP_TEST_WRAPS_ACCESS)
+// Every access() of this program goes through here (-Wl,--wrap=access, CMakeLists.txt).
+struct {
+    bool blind = false;
+} package;
+// NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming): the linker's names
+extern "C" int __real_access(const char *path, int mode);
+extern "C" int __wrap_access(const char *path, int mode) {
+    return package.blind ? -1 : __real_access(path, mode);
+}
+// NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
+
+TEST_SUITE("assets: a package") {
+    TEST_CASE("a file that can be opened is there, whatever access() says") {
+        // On Android resources/ is inside the package. raylib puts an fopen() of its own in
+        // the place of the system's, which looks in it, and access() stays the system's,
+        // which does not: raylib's FileExists() said no of every file, and no picture, sound,
+        // font or level loaded on a phone.
+        const Scratch folder("package");
+        const ::Image page = GenImageColor(2, 2, RED);
+        REQUIRE(ExportImage(page, (folder.root() + "a.png").c_str()));
+        UnloadImage(page);
+        folder.put("maps/a.txt", "text");
+        const AtRoot at(folder.root());
+        const Counts before;
+        package.blind = true;
+        CHECK_FALSE(FileExists((folder.root() + "a.png").c_str()));
+        CHECK(rmp::assets::load_image("a.png").valid());
+        CHECK(text_of(rmp::assets::load_data("maps/a.txt")) == "text");
+        CHECK(rmp::assets::detail::resource_exists("a.png"));
+        CHECK(before.more_failed() == 0);
+        // And what is not there is not.
+        CHECK_FALSE(rmp::assets::load_image("b.png").valid());
+        CHECK_FALSE(rmp::assets::detail::resource_exists("b.png"));
+        CHECK(before.more_failed() == 1);
+        CHECK(rmp::assets::detail::loads.missing.has_value()); // the first of this run
+        package.blind = false;
+        // Nor is a folder a file.
+        CHECK_FALSE(rmp::assets::detail::resource_exists("maps"));
+    }
+}
+#endif
+
 TEST_SUITE("assets: pack") {
     TEST_CASE("a pack with no entries is not opened, and the game falls back") {
         // A truncated, corrupt or empty resources.rres. It has to come back as

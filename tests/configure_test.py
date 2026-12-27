@@ -15683,36 +15683,75 @@ class NightlyValgrindTest(unittest.TestCase):
 
 class FirebaseJobTest(unittest.TestCase):
     """tools/ci/firebase.sh: a project nobody signed up to Test Lab for is
-    warned about and skipped, never red; and only the debug APK goes there."""
+    warned about and skipped, never red; only the debug APK goes there; what
+    comes back is looked at; and a phone that gives no result is answered by a
+    virtual device, where a game that failed on it never is."""
 
-    def job(self, *argv: str, env: dict | None = None, apk: str | None = None, gcloud: str = ""):
-        box = CiSandbox({"python3": PASSTHROUGH_PYTHON, "gcloud": gcloud, "gsutil": "exit 1"})
+    ENV = {"PROJECT": "p", "SA_JSON": "{}", "RESULTS_DIR": "ci-1-1", "GITHUB_ACTIONS": "true"}
+    PHONE = "model=pa1q,version=36,locale=en,orientation=portrait"
+
+    def job(self, *argv: str, env: dict | None = None, apk: str | None = None, phone: int = 0,
+            virtual: int = 0, failed: int = 0, bucket: bool = True):
+        """The job with a Test Lab that ends with `phone` on a real one and with `virtual` on its own,
+        where the game loaded all of its files but `failed`."""
+        gcloud = f"""case "$*" in
+  "firebase test android run"*)
+    echo "Raw results will be stored in your GCS bucket at [https://x/storage/browser/test-lab-7/the-folder/]" >&2
+    echo '[]'
+    case "$*" in
+      *MediumPhone.arm*) [ {virtual} = 0 ] || echo "ERROR: the virtual one" >&2; exit {virtual} ;;
+      *) [ {phone} = 0 ] || echo "ERROR: (gcloud) no more runs today" >&2; exit {phone} ;;
+    esac ;;
+  *"describe pa1q"*) echo '{{"brand": "samsung", "name": "Galaxy S25", "form": "PHYSICAL"}}' ;;
+  *describe*) echo '{{"brand": "Generic", "name": "MediumPhone.arm", "form": "VIRTUAL"}}' ;;
+esac"""
+        gsutil = f"""[ {int(bucket)} = 1 ] || exit 1
+for to; do :; done
+mkdir -p "$to/a-device/artifacts" && cp -r results/. "$to/a-device/"
+"""
+        box = CiSandbox({"python3": PASSTHROUGH_PYTHON, "gcloud": gcloud, "gsutil": gsutil})
         try:
+            shutil.copy(REPO / "tools" / "testlab_report.py", box.root / "tools")
+            seen = box.root / "results"
+            (seen / "artifacts").mkdir(parents=True)
+            (seen / "logcat").write_text(
+                "12-27 09:13:41.137  62  63 I raylib  : RAY_TEST_BOOT_OK "
+                f"assets_failed={failed} assets_requested=1 testFrames=0 vsync=1\n")
+            (seen / "actions.json").write_text('{"events": [{"destinationScreenId": "1", "launch": {}}]}')
+            shutil.copy(REPO / "tests" / "e2e" / "golden" / "ui" / "01_menu" / "options.png",
+                        seen / "artifacts" / "1.png")
             if apk:
                 (box.root / "apk").mkdir()
                 (box.root / "apk" / apk).write_bytes(b"apk")
             code, out = box.run("tools/ci/firebase.sh", *argv, env=env)
-            outputs = box.root / "build" / "ci" / "outputs.env"
-            return code, out, box.calls(), outputs.read_text() if outputs.exists() else ""
+            built = box.root / "build" / "ci"
+            read = {name: (built / name).read_text() if (built / name).exists() else ""
+                    for name in ("outputs.env", "summary.md", "android/README.md")}
+            return code, out, box.calls(), read
         finally:
             box.close()
 
+    def started(self, **how):
+        code, out, calls, read = self.job("run", "apk", env={**self.ENV, "DEVICE": self.PHONE, **how.pop("env", {})},
+                                          apk="app-debug.apk", **how)
+        runs = [c.split("--device ")[1].split(",")[0] for c in calls if c.startswith("gcloud firebase test android run")]
+        return code, out, runs, calls, read
+
     def test_without_its_configuration_it_warns_and_skips(self):
-        code, out, _, outputs = self.job("check", env={"GITHUB_ACTIONS": "true"})
+        code, out, _, read = self.job("check", env={"GITHUB_ACTIONS": "true"})
         self.assertEqual(code, 0, out)
         self.assertIn("::warning title=Firebase Test Lab::not configured; missing: "
                       "[deploy.firebase] project_id secrets.GCP_SA_KEY", out)
-        self.assertEqual(outputs, "ok=false\n")
-        code, out, _, outputs = self.job("check", env={"PROJECT": "p", "SA": "{}"})
-        self.assertEqual((code, outputs), (0, "ok=true\n"), out)
+        self.assertEqual(read["outputs.env"], "ok=false\n")
+        code, out, _, read = self.job("check", env={"PROJECT": "p", "SA": "{}"})
+        self.assertEqual((code, read["outputs.env"]), (0, "ok=true\n"), out)
 
     def test_only_the_debug_apk_goes_to_test_lab(self):
-        env = {"PROJECT": "p", "SA_JSON": "{}", "RESULTS_DIR": "ci-1-1"}
-        code, out, calls, _ = self.job("run", "apk", env=env, apk="app-release.apk")
+        code, out, calls, _ = self.job("run", "apk", env=self.ENV, apk="app-release.apk")
         self.assertEqual(code, 1, out)
         self.assertIn("refusing to run Test Lab on a non-debug APK (apk/app-release.apk)", out)
         self.assertFalse([c for c in calls if c.startswith("gcloud")], calls)
-        code, out, calls, _ = self.job("run", "apk", env=env, apk="app-debug.apk")
+        code, out, calls, _ = self.job("run", "apk", env=self.ENV, apk="app-debug.apk")
         self.assertEqual(code, 0, out)
         self.assertTrue([c for c in calls if c.startswith("gcloud firebase test android run "
                                                           "--type robo --app apk/app-debug.apk")],
@@ -15720,27 +15759,64 @@ class FirebaseJobTest(unittest.TestCase):
         # The key goes through a file, never an argument.
         self.assertFalse([c for c in calls if "{}" in c], calls)
 
-    def test_a_game_that_did_not_start_is_not_a_run_that_never_was(self):
-        # The first run on a real project had one of the two APIs off, and was told that the
-        # app did not survive. gcloud says 10 for a test that failed, and 1 for that.
-        env = {"PROJECT": "p", "SA_JSON": "{}", "RESULTS_DIR": "ci-1-1"}
-        for code, said, not_said in ((10, "the game did not survive on the device", "no result"),
-                                     (1, "no result", "did not survive"),
-                                     (15, "no result", "did not survive"),
-                                     (20, "no result", "did not survive")):
-            with self.subTest(code=code):
-                ended, out, _, _ = self.job("run", "apk", env=env, apk="app-debug.apk",
-                                            gcloud=f'case "$1" in firebase) exit {code} ;; esac')
-                self.assertEqual(ended, 1, out)
-                self.assertIn(said, out)
-                self.assertIn(f"(gcloud exited {code})", out)
-                self.assertNotIn(not_said, out)
+    def test_what_the_phone_showed_is_brought_and_looked_at(self):
+        code, out, runs, calls, read = self.started()
+        self.assertEqual((code, runs), (0, ["model=pa1q"]), out)
+        self.assertIn("gsutil -q -m cp -r gs://test-lab-7/ci-1-1/* build/ci/testlab/", calls)
+        self.assertTrue(read["android/README.md"].startswith(
+            "# Passed: the game on Samsung Galaxy S25, API 36, a real phone\n"), read)
+        self.assertIn("# Passed: the game on Samsung Galaxy S25", read["summary.md"])
+        _, _, _, calls, _ = self.started(env={"BUCKET": "ours"})
+        self.assertIn("gsutil -q -m cp -r gs://ours/ci-1-1/* build/ci/testlab/", calls)
+        self.assertTrue([c for c in calls if "--results-bucket=ours" in c], calls)
 
-    def test_results_that_cannot_be_fetched_are_a_warning(self):
-        code, out, _, _ = self.job("fetch", "bucket", "ci-1-1")
-        self.assertEqual(code, 0, out)
-        self.assertIn("WARNING: Firebase Test Lab: could not fetch the results from "
-                      "gs://bucket/ci-1-1", out)
+    def test_a_game_that_lost_its_files_is_red_though_test_lab_passes_it(self):
+        # The demo on the first two real phones: "Passed", with no picture loaded.
+        code, out, runs, _, read = self.started(failed=1)
+        self.assertEqual((code, runs), (1, ["model=pa1q"]), out)
+        self.assertIn('FAIL in "What the device showed": 1 of the 1 files the game asked for did not load', out)
+        self.assertIn("# FAILED: the game on Samsung Galaxy S25", read["summary.md"])
+
+    def test_a_phone_that_gives_no_result_is_answered_by_a_virtual_device(self):
+        for phone in (1, 2, 15, 18, 19, 20):
+            with self.subTest(phone=phone):
+                code, out, runs, calls, read = self.started(phone=phone)
+                self.assertEqual((code, runs), (0, ["model=pa1q", "model=MediumPhone.arm"]), out)
+                self.assertIn("::warning title=Firebase Test Lab::Not on the phone that was asked for, model=pa1q: "
+                              f"Test Lab gave no result there (gcloud exited {phone}).", out)
+                self.assertIn("ERROR: (gcloud) no more runs today", read["summary.md"])
+                self.assertIn("gsutil -q -m cp -r gs://test-lab-7/ci-1-1-virtual/* build/ci/testlab/", calls)
+                self.assertTrue(read["android/README.md"].startswith(
+                    "# Passed: the game on MediumPhone.arm, API 33, a virtual device\n"), read)
+                self.assertIn("Not on the phone that was asked for", read["android/README.md"])
+        # And it is looked at there too.
+        code, out, _, _, _ = self.started(phone=1, failed=1)
+        self.assertEqual(code, 1, out)
+
+    def test_a_game_that_closed_on_the_phone_is_not_asked_again(self):
+        code, out, runs, _, read = self.started(phone=10)
+        self.assertEqual((code, runs), (1, ["model=pa1q"]), out)
+        self.assertIn("the game closed by itself", out)
+        self.assertIn("a real phone", read["android/README.md"])
+
+    def test_no_result_anywhere_does_not_say_that_the_game_closed(self):
+        # The first run on a real project had one of the two APIs off, and was told that the
+        # app did not survive.
+        code, out, runs, _, _ = self.started(phone=1, virtual=1)
+        self.assertEqual((code, len(runs)), (1, 2), out)
+        self.assertIn("no result: Test Lab did not get to test the game, and says why above (gcloud exited 1)", out)
+        self.assertNotIn("closed", out)
+        code, out, runs, _, _ = self.started(virtual=1, env={"DEVICE": ""})
+        self.assertEqual((code, runs), (1, ["model=MediumPhone.arm"]), "the virtual one is not asked twice")
+
+    def test_results_that_cannot_be_brought_are_not_a_pass(self):
+        code, out, _, _, _ = self.started(bucket=False)
+        self.assertEqual(code, 1, out)
+        self.assertIn("its log and its pictures could not be brought from Test Lab's bucket", out)
+
+    def test_the_virtual_device_is_the_default_of_the_toml(self):
+        wanted = f"VIRTUAL={cfgmod.DEFAULTS['deploy']['firebase']['device']}\n"
+        self.assertIn(wanted, (REPO / "tools" / "ci" / "firebase.sh").read_text())
 
 
 class ProveJobTest(unittest.TestCase):
