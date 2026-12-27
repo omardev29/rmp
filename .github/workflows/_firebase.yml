@@ -18,9 +18,8 @@
 # vars.FIREBASE_PROJECT / vars.FIREBASE_DEVICE still work and take precedence,
 # for anyone who set them up before the config file existed.
 #
-# With those missing the job warns and skips. Setup steps are in TECHNICAL.md —
-# note that Test Lab now requires a Blaze (pay-as-you-go) billing account; the
-# old free Spark quota is gone.
+# With those missing the job warns and skips. Setup steps are in TECHNICAL.md:
+# a project with no billing has a few runs a day.
 
 name: Firebase Test Lab (Android)
 

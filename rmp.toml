@@ -892,7 +892,8 @@ game = ""
 # Runs the debug APK in Firebase Test Lab. The default device, MediumPhone.arm, is
 # one of Test Lab's Arm virtual devices; a physical model (gcloud firebase test
 # android models list --filter=physical) runs it on a phone. Needs the GCP_SA_KEY
-# secret and a Blaze billing account. Empty = skip.
+# secret, and no billing: Google gives a few runs a day. Empty = skip, unless the
+# repository has the variable FIREBASE_PROJECT, which comes first.
 project_id = ""
 device     = "model=MediumPhone.arm,version=33,locale=en,orientation=portrait"
 
