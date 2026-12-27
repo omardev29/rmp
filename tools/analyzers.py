@@ -58,7 +58,12 @@ ANALYZERS = (
     Analyzer("SonarQube", STATIC, (
         (".github/workflows/sonarqube.yml", r"\./rmp ci sonarqube\b"),
         ("tools/ci/sonarqube.sh", r"\bsonar-scanner\b"),
-        ("sonar-project.properties", r"^sonar\.cfamily\.compile-commands=build/sast/")),
+        ("sonar-project.properties", r"^sonar\.cfamily\.compile-commands=build/sast/"),
+        ("tools/ci/sonarqube.sh", r"sonar_coverage\.py cxx \S+ build/sast/coverage-cxx\.xml"),
+        ("sonar-project.properties", r"^sonar\.coverageReportPaths=build/sast/coverage-cxx\.xml$"),
+        ("tools/ci/sonarqube.sh", r"sonar_coverage\.py python build/sast/coverage-python\.xml"),
+        ("sonar-project.properties",
+         r"^sonar\.python\.coverage\.reportPaths=build/sast/coverage-python\.xml$")),
         ("sonar-scanner",)),
     Analyzer("CodeQL", STATIC, (
         (".github/workflows/codeql.yml", r"\./rmp ci codeql ours"),
@@ -134,7 +139,7 @@ def unused(analyzer: Analyzer, root: Path) -> list[str]:
             out.append(f"{analyzer.name}: there is no {name}, and it is how CI gets to it")
         elif not any(re.search(wanted, line) for line in said(file.read_text(encoding="utf-8"))):
             out.append(f"{analyzer.name}: nothing in {name} is `{wanted}`, and it is how CI gets to it")
-    return out
+    return list(dict.fromkeys(out))  # a file that is not there is said once
 
 
 def scripts(root: Path) -> list[Path]:

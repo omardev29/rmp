@@ -19,6 +19,8 @@
 #   bash tools/coverage_check.sh              or   rmp test coverage
 #   bash tools/coverage_check.sh --update     in the image: raise the floors
 #                                             to this run, drop what is called
+#   bash tools/coverage_check.sh --measure    stop at coverage.lcov, and hold it
+#                                             to nothing (tools/ci/sonarqube.sh)
 #
 # Writes build/coverage/: coverage.lcov and mcdc.json (what the report reads),
 # coverage.json, summary.md, mcdc.txt (each decision with a condition nobody has
@@ -37,10 +39,12 @@ cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="build/coverage"
 PROF="$BUILD/prof"
 UPDATE=""
+MEASURE=""
 for arg in "$@"; do
   case "$arg" in
     --update) UPDATE="--update" ;;
-    *) echo "usage: bash tools/coverage_check.sh [--update]"; exit 2 ;;
+    --measure) MEASURE=1 ;;
+    *) echo "usage: bash tools/coverage_check.sh [--update | --measure]"; exit 2 ;;
   esac
 done
 
@@ -239,6 +243,10 @@ OBJECTS="$BUILD/unit_test -object $BUILD/ui_layout_test -object $BUILD/input_pla
   > "$BUILD/coverage.lcov" 2> "$BUILD/export.log" \
   || { cat "$BUILD/export.log"; echo "FAIL: $LLVMCOV export"; exit 1; }
 grep -v 'functions have mismatched data$' "$BUILD/export.log" || true
+if [ -n "$MEASURE" ]; then
+  echo "  ok    $BUILD/coverage.lcov, held to nothing here"
+  exit 0
+fi
 # shellcheck disable=SC2086
 "$LLVMCOV" export -skip-functions -skip-expansions -instr-profile "$BUILD/coverage.profdata" \
   $OBJECTS > "$BUILD/mcdc.json" 2> "$BUILD/export.log" \

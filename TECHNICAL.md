@@ -1646,7 +1646,9 @@ the licence: the name, a space and the key.
 **Read by SonarQube Cloud** -- `.github/workflows/sonarqube.yml`, `rmp ci sonarqube`: the scanner of the
 image sends it our C++, with the same database, our Python and our scripts, and
 `sonar-project.properties` says which. The secret is `SONAR_TOKEN`. The project's automatic analysis
-has to be off (Administration, Analysis Method), or SonarQube refuses this one.
+has to be off (Administration, Analysis Method), or SonarQube refuses this one. It runs no test, so the job
+does, and sends what they ran: `tools/coverage_check.sh --measure` for the C++, and the suites of the tools
+under coverage.py for the Python. `tools/sonar_coverage.py` writes both as SonarQube reads them.
 
 **Held to the README** -- `tools/analyzers.py`, a part of `rmp test badges`: every analyzer the README
 names is followed from the workflow that runs it to its command, and one CI runs that it does not name

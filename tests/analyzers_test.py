@@ -62,7 +62,9 @@ class AnalyzersTest(unittest.TestCase):
                 ("tools/ci/lint.sh", "bash tools/cppcheck_check.sh", "true", "cppcheck: nothing in tools/ci"),
                 ("tools/ci/pvs_studio.sh", "-t sarif", "-t html", "PVS-Studio: nothing in tools/ci"),
                 (".github/workflows/pvs-studio.yml", "upload-sarif", "init", "PVS-Studio: nothing in "),
-                ("sonar-project.properties", "\nsonar.cfamily", "\n# sonar.cfamily", "SonarQube: nothing")):
+                ("sonar-project.properties", "\nsonar.cfamily", "\n# sonar.cfamily", "SonarQube: nothing"),
+                ("sonar-project.properties", "=build/sast/coverage-cxx.xml", "=build/cxx.xml", "SonarQube: nothing"),
+                ("tools/ci/sonarqube.sh", "sonar_coverage.py python", "sonar_coverage.py", "SonarQube: nothing")):
             with self.subTest(name=name, old=old):
                 problems = self.change(name, old, new)
                 self.assertTrue(problems and all(p.startswith(said.split(":")[0]) for p in problems)
@@ -226,6 +228,10 @@ class ScriptsTest(unittest.TestCase):
             shutil.copy(REPO / name, self.root / name)
         (self.root / "src").mkdir()
         (self.root / "src/a.cpp").write_text("int a;\n")
+        # The two that measure for SonarQube: minutes of tests, and a suite of their own.
+        (self.root / "tools/coverage_check.sh").write_text('echo "coverage $*" >> "$SAID"; exit "${FAKE_TESTS:-0}"\n')
+        (self.root / "tools/sonar_coverage.py").write_text(
+            "import os, sys\nprint('told', *sys.argv[1:], file=open(os.environ['SAID'], 'a'))\n")
         self.said = self.root / "said"
         self.bin = self.root / "bin"
         self.bin.mkdir()
@@ -310,13 +316,19 @@ class ScriptsTest(unittest.TestCase):
         code, out, started = self.job("sonarqube", SONAR_TOKEN="a-token")
         self.assertEqual(code, 0, out)
         self.assertNotIn("a-token", out)
-        self.assertEqual(started.splitlines()[-1],
-                         "sonar-scanner -Dsonar.scanner.javaExePath=/opt/sonar-scanner/jre/bin/java "
-                         f"git={self.root}")
+        self.assertEqual(started.splitlines()[-4:], [
+            "coverage --measure",
+            "told cxx build/coverage/coverage.lcov build/sast/coverage-cxx.xml",
+            "told python build/sast/coverage-python.xml",
+            f"sonar-scanner -Dsonar.scanner.javaExePath=/opt/sonar-scanner/jre/bin/java git={self.root}"])
         self.assertTrue((self.root / "build/sast/compile_commands.json").is_file())
         code, out, _ = self.job("sonarqube", SONAR_TOKEN="a-token", FAKE_STATUS="2")
         self.assertEqual(code, 1)
         self.assertIn("Administration, Analysis Method", out)
+        # Tests that fail measure nothing, and a coverage of nothing is not sent.
+        code, out, started = self.job("sonarqube", SONAR_TOKEN="a-token", FAKE_TESTS="1")
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("sonar-scanner", started)
 
     def test_a_secret_that_was_waited_for_is_said_to_be_here(self):
         self.waiting("SonarQube")
