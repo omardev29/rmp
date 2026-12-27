@@ -49,6 +49,12 @@ rapidcheck                  thirdparty/rapidcheck                               
 # modified, its PATCHES.md says how. (Its test cases, tests/dialogue/yarn/,
 # carry their own LICENSE.md and ship in nothing.)
 yarnspinner                 src/rmp/dialogue/LICENSE-YarnSpinner.md                 MIT                      -              yes       all       file
+# SDL3, in a desktop game whose backend is "sdl" and in no other: downloaded by the
+# build and not here (thirdparty/sdl3/sdl3.cmake). hidapi reads its gamepads, and two
+# files of X.org's its keyboards and monitors on Linux.
+sdl3                        thirdparty/sdl3                                         zlib                     -              no        desktop   file
+sdl3-hidapi                 thirdparty/sdl3/LICENSE-hidapi.txt                      BSD-3                    -              no        desktop   file
+sdl3-x11                    thirdparty/sdl3/LICENSE-x11.txt                         MIT                      -              no        desktop   file
 raylib-ios                  thirdparty/raylib-ios                                   zlib                     -              no        ios       file
 angle                       ios/ANGLE-LICENSE.txt                                   BSD-3                    -              no        ios       file
 # What raylib bundles under src/external/. Statically linked into every binary

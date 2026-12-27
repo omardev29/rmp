@@ -115,12 +115,16 @@ if [ -z "$ZIG_BIN" ] && [ ! -x "$ZIG_HOME/zig" ]; then
   mv "$TMP/$NAME" "$ZIG_HOME"
 fi
 
+LIBC_ARGS=()
 if [ "$LIBC" = "musl" ]; then
-  # No version suffix: musl is one ABI, not a series of them. The binary comes
-  # out DYNAMIC because it links against the system's X11 and GL, which is what
-  # we want -- a static musl binary cannot dlopen, and dlopen is exactly how
-  # GLFW reaches the window system.
+  # No version suffix: musl is one ABI, not a series of them.
   TARGET="${TRIPLE_ARCH}-linux-musl"
+  # A static musl binary cannot dlopen, and dlopen is exactly how GLFW and SDL
+  # reach the window system. zig links one unless the program names a library of
+  # the system's: a game on GLFW names libX11 and came out dynamic by itself; on
+  # SDL3 it names none, and opened no window. So CMakeLists.txt asks for it, for
+  # the game alone: rres_pack runs on this machine, whose loader is not musl's.
+  LIBC_ARGS=(-DRMP_ZIG_MUSL=ON)
 else
   TARGET="${TRIPLE_ARCH}-linux-gnu.${GLIBC}"
 fi
@@ -206,5 +210,6 @@ cmake -B "$BUILD_DIR" -G Ninja \
       -DCMAKE_C_IMPLICIT_INCLUDE_DIRECTORIES=/usr/include \
       -DCMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES=/usr/include \
       "${MULTIARCH_ARGS[@]}" \
+      "${LIBC_ARGS[@]}" \
       "$@"
 quiet_build

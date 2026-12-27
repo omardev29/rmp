@@ -1673,21 +1673,27 @@ void PollInputEvents(void)
             {
                 // NOTE: event.text.text data comes an UTF-8 text sequence but register codepoints (int)
 
+            #if defined(USING_VERSION_SDL3)
+                // PATCHED (rmp): every codepoint of the event, not its first alone: an input method hands a
+                // whole word at once
+                const char *text = event.text.text;
+                while ((text != NULL) && (*text != '\0') && (CORE.Input.Keyboard.charPressedQueueCount < MAX_CHAR_PRESSED_QUEUE))
+                {
+                    CORE.Input.Keyboard.charPressedQueue[CORE.Input.Keyboard.charPressedQueueCount] = (int)SDL_StepUTF8(&text, NULL);
+                    CORE.Input.Keyboard.charPressedQueueCount++;
+                }
+            #else
                 // Check if there is space available in the queue
                 if (CORE.Input.Keyboard.charPressedQueueCount < MAX_CHAR_PRESSED_QUEUE)
                 {
                     // Add character (codepoint) to the queue
-                #if defined(USING_VERSION_SDL3)
-                    size_t textLen = strlen(event.text.text);
-                    unsigned int codepoint = (unsigned int)SDL_StepUTF8(&event.text.text, &textLen);
-                #else
                     int codepointSize = 0;
                     int codepoint = GetCodepointNextSDL(event.text.text, &codepointSize);
-                #endif
 
                     CORE.Input.Keyboard.charPressedQueue[CORE.Input.Keyboard.charPressedQueueCount] = codepoint;
                     CORE.Input.Keyboard.charPressedQueueCount++;
                 }
+            #endif
             } break;
 
             // Check mouse events
@@ -1698,6 +1704,12 @@ void PollInputEvents(void)
                 int btn = event.button.button - 1;
                 if (btn == 2) btn = 1;
                 else if (btn == 1) btn = 2;
+
+                // PATCHED (rmp): SDL says up to 255 buttons, and these arrays have 8
+                if ((btn < 0) || (btn >= MAX_MOUSE_BUTTONS) || (btn >= MAX_TOUCH_POINTS)) break;
+
+                // PATCHED (rmp): Count the press, which is over before the frame when the button comes up in it
+                CORE.Input.Mouse.pressCount[btn]++;
 
                 CORE.Input.Mouse.currentButtonState[btn] = 1;
                 CORE.Input.Touch.currentTouchState[btn] = 1;
@@ -1711,6 +1723,8 @@ void PollInputEvents(void)
                 int btn = event.button.button - 1;
                 if (btn == 2) btn = 1;
                 else if (btn == 1) btn = 2;
+
+                if ((btn < 0) || (btn >= MAX_MOUSE_BUTTONS) || (btn >= MAX_TOUCH_POINTS)) break; // PATCHED (rmp): as above
 
                 CORE.Input.Mouse.currentButtonState[btn] = 0;
                 CORE.Input.Touch.currentTouchState[btn] = 0;
@@ -1937,6 +1951,10 @@ void PollInputEvents(void)
                         {
                             // SDL axis value range is -32768 to 32767, normalizing it to raylib's -1.0 to 1.0f range
                             float value = event.jaxis.value/(float)32767;
+
+                            // PATCHED (rmp): SDL's triggers go from 0, at rest, to 32767, and raylib's from -1.0 as they
+                            // are set when the gamepad is found and as every other backend says them
+                            if ((axis == GAMEPAD_AXIS_LEFT_TRIGGER) || (axis == GAMEPAD_AXIS_RIGHT_TRIGGER)) value = value*2.0f - 1.0f;
                             CORE.Input.Gamepad.axisState[i][axis] = value;
 
                             // Register button state for triggers in addition to their axes
@@ -1998,8 +2016,17 @@ int InitPlatform(void)
 {
     // Initialize SDL internal global state, only required systems
     // NOTE: Not all systems need to be initialized, SDL_INIT_AUDIO is not required, managed by miniaudio
+#if defined(USING_VERSION_SDL3)
+    // PATCHED (rmp): SDL3 answers with a bool, which is never below 0, so a machine with no display went on
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER))
+    {
+        TRACELOG(LOG_WARNING, "SDL: Failed to initialize SDL: %s", SDL_GetError());
+        return -1;
+    }
+#else
     int result = SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER);
     if (result < 0) { TRACELOG(LOG_WARNING, "SDL: Failed to initialize SDL"); return -1; }
+#endif
 
     // Initialize graphic device: display/window and graphic context
     //----------------------------------------------------------------------------
@@ -2132,7 +2159,12 @@ int InitPlatform(void)
     }
     else
     {
-        TRACELOG(LOG_FATAL, "PLATFORM: Failed to initialize graphics device");
+        // PATCHED (rmp): a warning and a -1, as on GLFW: LOG_FATAL ends the program here, before
+        // anybody can ask IsWindowReady()
+        TRACELOG(LOG_WARNING, "PLATFORM: Failed to initialize graphics device: %s", SDL_GetError());
+        if (platform.glContext != NULL) { SDL_GL_DeleteContext(platform.glContext); platform.glContext = NULL; }
+        if (platform.window != NULL) { SDL_DestroyWindow(platform.window); platform.window = NULL; }
+        SDL_Quit();
         return -1;
     }
 
@@ -2147,7 +2179,7 @@ int InitPlatform(void)
     }
 
 #if defined(USING_VERSION_SDL3)
-    int numJoysticks;
+    int numJoysticks = 0;
     SDL_JoystickID *joysticks = SDL_GetJoysticks(&numJoysticks);
 #else
     int numJoysticks = SDL_NumJoysticks();
@@ -2173,11 +2205,15 @@ int InitPlatform(void)
 #else
             const char *joystickName = SDL_GameControllerNameForIndex(i);
 #endif
-            snprintf(CORE.Input.Gamepad.name[i], MAX_GAMEPAD_NAME_LENGTH, "%s", joystickName);
+            // PATCHED (rmp): a gamepad may have no name, and "%s" is not for a NULL
+            snprintf(CORE.Input.Gamepad.name[i], MAX_GAMEPAD_NAME_LENGTH, "%s", (joystickName != NULL)? joystickName : "noname");
             CORE.Input.Gamepad.name[i][MAX_GAMEPAD_NAME_LENGTH - 1] = '\0';
         }
         else TRACELOG(LOG_WARNING, "PLATFORM: Unable to open game controller [ERROR: %s]", SDL_GetError());
     }
+#if defined(USING_VERSION_SDL3)
+    SDL_free(joysticks); // PATCHED (rmp): SDL3's list is the caller's
+#endif
 
     // Disable mouse events being interpreted as touch events
     // NOTE: This is wanted because there are SDL_FINGER* events available which provide unique data

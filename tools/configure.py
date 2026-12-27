@@ -542,6 +542,7 @@ DEFAULTS: dict = {
     "audio": {"master": 1.0, "music": 0.8, "sfx": 1.0, "latency_ms": 0},
     "save": {"portable": False, "encrypt": False, "version": 1},
     "windows": {"backend": "glfw"},
+    "macos": {"backend": "glfw"},
     # Exactly the targets whose packed binary CI starts -- see the .toml.
     "upx": {"enabled": ["linux-x64-glibc", "linux-arm64-glibc", "linux-x64-musl",
                         "linux-x64-glibc-drm"], "disabled": [],
@@ -585,6 +586,7 @@ EXAMPLE_ID_PREFIX = "com.example."
 RESERVED_NAMES = {
     "rmp", "raylib", "raylib_static", "raymoblib", "rres_pack", "unit_test",
     "ui_layout_test", "ui_render_test", "input_tap_test", "platformer_play", "input_play", "assembler", "rmp_yarnc",
+    "sdl_backend_test", "SDL3", "SDL3-static", "SDL3-shared", "SDL3_Headers", "SDL3_test", "SDL_uclibc",
     "pack_resources", "unpack_resources", "game_test", "sanitizer_canary", "race_canary",
     "rmp_e2e_driver", "console_canary", "tcc_runtime", "tcc_fixup_lint", "flecs",
     "rmp_raylib_check",
@@ -784,10 +786,11 @@ def one_of(value, allowed: set[str], where: str, extra: str = "") -> None:
         raise ConfigError(message + (f"\n{extra}" if extra else ""))
 
 
-WINDOWS_BACKENDS = {"glfw", "win32", "rgfw"}
+WINDOWS_BACKENDS = {"glfw", "win32", "rgfw", "sdl"}
+MACOS_BACKENDS = {"glfw", "sdl"}
 # The backend is named after the library raylib TALKS TO, which is the same rule
-# on all three platforms: glfw / win32 / rgfw on Windows, glfw / rgfw on Linux,
-# and here glfw / emscripten / rgfw. Emscripten is the compiler either way — the
+# on every platform: glfw / win32 / rgfw / sdl on Windows, glfw / rgfw / sdl on
+# Linux, glfw / sdl on macOS, and here glfw / emscripten / rgfw. Emscripten is the compiler either way — the
 # question this answers is whether raylib calls GLFW (which Emscripten emulates
 # in JavaScript) or calls the browser through Emscripten's own API.
 WEB_BACKENDS = {"glfw", "emscripten"}
@@ -804,7 +807,7 @@ WEB_REFUSED = {
             "program with async support\" — which is how this was found: the boot test in "
             ".github/workflows/web-backends.yml opened it in Chromium.",
 }
-LINUX_BACKENDS = {"glfw", "rgfw"}
+LINUX_BACKENDS = {"glfw", "rgfw", "sdl"}
 # The display protocols a desktop Linux binary can speak, as [linux] protocol
 # names them. GLFW carries each one asked for and picks at startup.
 LINUX_PROTOCOLS = ("x11", "wayland")
@@ -924,6 +927,7 @@ def validate(cfg: dict, strict_release: bool) -> None:
     validate_lists(cfg)
     validate_upx(cfg)
     validate_windows(cfg)
+    validate_macos(cfg)
     validate_linux(cfg)
     validate_dev_compiler(cfg)
     validate_web(cfg)
@@ -1018,10 +1022,15 @@ def validate_windows(cfg: dict) -> None:
     one_of(cfg["windows"]["backend"], WINDOWS_BACKENDS, "[windows] backend")
 
 
+def validate_macos(cfg: dict) -> None:
+    """[macos] backend."""
+    one_of(cfg["macos"]["backend"], MACOS_BACKENDS, "[macos] backend")
+
+
 def validate_linux(cfg: dict) -> None:
     """[linux]: the backend, the display protocols, and the oldest glibc a binary may need."""
     one_of(cfg["linux"]["backend"], LINUX_BACKENDS, "[linux] backend",
-           'For native Wayland keep backend = "glfw" and add "wayland" to protocol.')
+           'For native Wayland use "glfw" or "sdl" and add "wayland" to protocol.')
     protocol = cfg["linux"]["protocol"]
     list_of_strings(protocol, "[linux] protocol",
                     'For example protocol = ["x11"], or ["x11", "wayland"].')
@@ -1040,7 +1049,7 @@ def validate_linux(cfg: dict) -> None:
                 near = difflib.get_close_matches(name.lower(), LINUX_PROTOCOLS, n=1)
                 hint = f" Did you mean {near[0]!r}?" if near else ""
             raise ConfigError(f"[linux] protocol: unknown protocol {name!r}.{hint}\n"
-                              "The ones GLFW speaks: x11, wayland.")
+                              "The ones GLFW and SDL3 speak: x11, wayland.")
     if len(set(protocol)) != len(protocol):
         raise ConfigError(f"[linux] protocol = {protocol!r} names a protocol twice.")
     # Combinations. Each of these is a pair of keys that are individually valid
@@ -1052,9 +1061,9 @@ def validate_linux(cfg: dict) -> None:
         raise ConfigError(
             f"[linux] backend = \"rgfw\" and protocol = {protocol!r} cannot both hold.\n"
             "RGFW's Linux backend is X11-only — it reports itself as "
-            "\"DESKTOP (RGFW - X11)\" — and protocol only reaches GLFW.\n"
+            "\"DESKTOP (RGFW - X11)\" — and protocol only reaches GLFW and SDL3.\n"
             "Leaving it would build an X11 binary while the config said Wayland.\n"
-            'Pick one: backend = "glfw" to get native Wayland, or protocol = ["x11"].')
+            'Pick one: backend = "glfw" or "sdl" to get native Wayland, or protocol = ["x11"].')
 
     # [linux] glibc — the oldest glibc the shipped binary is allowed to need.
     #
@@ -2544,6 +2553,7 @@ set(TEMPLATE_WEB_BACKEND "{cfg["web"]["backend"]}")
 set(TEMPLATE_WEB_THREADS {"ON" if web["threads"] else "OFF"})
 set(TEMPLATE_WINDOWS_BACKEND "{cfg["windows"]["backend"]}")
 set(TEMPLATE_LINUX_BACKEND "{cfg["linux"]["backend"]}")
+set(TEMPLATE_MACOS_BACKEND "{cfg["macos"]["backend"]}")
 set(TEMPLATE_LINUX_PROTOCOLS "{";".join(cfg["linux"]["protocol"])}")
 set(TEMPLATE_DIALOGUE_BUILD "{cfg["dialogue"]["build"]}")
 set(TEMPLATE_ECS_FLECS {"ON" if cfg["ecs"]["flecs"] else "OFF"})
@@ -4126,6 +4136,7 @@ ALLOWED = {
     "android.gl_version": GL_VERSIONS,
     "android.category": APP_CATEGORIES,
     "windows.backend": WINDOWS_BACKENDS,
+    "macos.backend": MACOS_BACKENDS,
     "linux.backend": LINUX_BACKENDS,
     "web.backend": WEB_BACKENDS,
     "dev.compiler": COMPILERS,
