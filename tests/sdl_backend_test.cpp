@@ -40,7 +40,8 @@ struct {
 } results;
 
 void check(const bool ok, const std::string_view what) {
-    std::printf("%s  %.*s\n", ok ? "ok  " : "FAIL", static_cast<int>(what.size()), what.data());
+    std::printf("%s  %.*s\n", ok ? "ok  " : "FAIL", static_cast<int>(what.size()),
+                what.data());
     if (!ok) ++results.failures;
 }
 
@@ -66,7 +67,8 @@ void push_button(const int button, const bool down) {
 void starts_with_no_display() {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "none-of-them");
     InitWindow(320, 200, "no display");
-    check(!IsWindowReady(), "with no display there is no window, and the program is alive to say it");
+    check(!IsWindowReady(),
+          "with no display there is no window, and the program is alive to say it");
     SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
 }
 
@@ -77,14 +79,16 @@ void hears_the_mouse() {
     push_button(SDL_BUTTON_LEFT, true);
     push_button(SDL_BUTTON_LEFT, false);
     frames(1);
-    check(GetMouseButtonPressCount(MOUSE_BUTTON_LEFT) - before == 2, "two clicks in one frame are two");
+    check(GetMouseButtonPressCount(MOUSE_BUTTON_LEFT) - before == 2,
+          "two clicks in one frame are two");
     push_button(SDL_BUTTON_RIGHT, true);
     frames(1);
-    check(IsMouseButtonDown(MOUSE_BUTTON_RIGHT) && !IsMouseButtonDown(MOUSE_BUTTON_MIDDLE),
+    check(IsMouseButtonDown(MOUSE_BUTTON_RIGHT) &&
+              !IsMouseButtonDown(MOUSE_BUTTON_MIDDLE),
           "SDL's third button is raylib's right one");
     push_button(SDL_BUTTON_RIGHT, false);
     // Under ASan and UBSan, which stop the program at the first one that is wrong.
-    for (const int button : {0, 8, 9, 12, 32, 255}) {
+    for (const int button : { 0, 8, 9, 12, 32, 255 }) {
         push_button(button, true);
         push_button(button, false);
     }
@@ -93,7 +97,8 @@ void hears_the_mouse() {
 }
 
 void hears_a_word() {
-    while (GetCharPressed() != 0) {}
+    while (GetCharPressed() != 0) {
+    }
     SDL_Event event{};
     event.type = SDL_EVENT_TEXT_INPUT;
     event.text.text = "a\u00f1\u65e5";
@@ -118,12 +123,15 @@ void plays_with_a_gamepad() {
     const SDL_JoystickID id = SDL_AttachVirtualJoystick(&pad);
     frames(3);
     check(id != 0 && IsGamepadAvailable(0), "a gamepad that is plugged in is there");
-    SDL_Joystick *stick = SDL_GetJoystickFromID(id);
+    // SDL's own handle, which SDL owns and closes.
+    SDL_Joystick *stick = SDL_GetJoystickFromID(id); // NOLINT(custom-rmp-raw-pointer)
     if (stick == nullptr) {
         check(false, "SDL opened it");
         return;
     }
-    const auto trigger = [] { return GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_TRIGGER); };
+    const auto trigger = [] {
+        return GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_TRIGGER);
+    };
     check(near(trigger(), -1.0F), "a trigger at rest is -1");
     SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, INT16_MAX);
     SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFTX, INT16_MAX);
@@ -131,11 +139,14 @@ void plays_with_a_gamepad() {
     frames(2);
     check(near(trigger(), 1.0F) && IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_TRIGGER_2),
           "all the way down it is 1, and a button");
-    check(near(GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X), 1.0F), "a stick to the right is 1");
-    check(IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN), "the button below is down");
+    check(near(GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X), 1.0F),
+          "a stick to the right is 1");
+    check(IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN),
+          "the button below is down");
     SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, INT16_MIN);
     frames(2);
-    check(near(trigger(), -1.0F) && !IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_TRIGGER_2),
+    check(near(trigger(), -1.0F) &&
+              !IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_TRIGGER_2),
           "let go of, it is -1 again and no button");
     SDL_DetachVirtualJoystick(id);
     frames(2);
