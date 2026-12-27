@@ -13938,7 +13938,13 @@ class ReadmeStatusBadgesTest(unittest.TestCase):
         text = (REPO / "README.md").read_text(encoding="utf-8")
         ours = re.findall(r"\]\((\S+/([\w.-]+\.yml)\S*)\)\]\((\S+)\)", text)
         ours = [(image, file, page) for image, file, page in ours if "omardev29/rmp/" in image]
-        self.assertEqual([file for _, file, _ in ours], ["ci.yml", "deep.yml", "codeql.yml"])
+        # The two that need a secret say how they went once they have it (tools/analyzers.py).
+        sys.path.insert(0, str(REPO))
+        self.addCleanup(sys.path.remove, str(REPO))
+        from tools.analyzers import NOT_YET as waits
+        self.assertEqual([file for _, file, _ in ours], [
+            "ci.yml", "deep.yml", "codeql.yml", *(["pvs-studio.yml"] if "PVS-Studio" not in waits else []),
+            *(["sonarqube.yml"] if "SonarQube" not in waits else [])])
         for image, file, page in ours:
             with self.subTest(file=file):
                 self.assertTrue((REPO / ".github" / "workflows" / file).is_file())
