@@ -1,0 +1,7 @@
+info face="t" size=16
+common lineHeight=16 base=12 scaleW=32 scaleH=32 pages=2 packed=0
+page id=0 file="0.png"
+page id=1 file="1.png"
+chars count=2
+char id=65 x=0 y=0 width=8 height=16 xoffset=0 yoffset=0 xadvance=9 page=0 chnl=15
+char id=66 x=8 y=0 width=8 height=16 xoffset=0 yoffset=0 xadvance=9 page=1 chnl=15

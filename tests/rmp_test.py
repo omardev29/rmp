@@ -8255,6 +8255,25 @@ MIT notice ships with every build, in LICENSES.txt.
         self.assertEqual(ask("v2.0.0"), (None, ""))
 
 
+class TreeOfTest(unittest.TestCase):
+    def test_what_git_says_of_a_commit(self):
+        sha, other = "a" * 40, "b" * 64
+        for said, want in (
+                ("", {}), (f"100644 blob {sha}\ta b.txt\0", {"a b.txt": ("100644", sha)}),
+                (f"100755 blob {sha}\tx/\ta\nb\0" f"160000 commit {other}\tios\0",
+                 {"x/\ta\nb": ("100755", sha), "ios": ("160000", other)})):
+            with unittest.mock.patch.object(rmp, "git_must", return_value=said):
+                self.assertEqual(rmp.tree_of(Path("g")), want)
+
+    def test_what_is_no_file_of_a_commit_is_said_and_not_thrown(self):
+        for said in ("0", "100644 blob\ta", f"100644 blob {'a' * 40}", f"100644 blob {'a' * 40}\t",
+                     "x blob aa\ta"):
+            with self.subTest(said=said), unittest.mock.patch.object(rmp, "git_must", return_value=said + "\0"):
+                with self.assertRaises(rmp.Refused) as refused:
+                    rmp.tree_of(Path("g"))
+                self.assertIn("which is no file of a commit", str(refused.exception))
+
+
 class UpdateTest(unittest.TestCase):
     """`rmp update`: the framework's part of a game moves to the framework's
     commit, git merging what the game changed in it; what is the game's is not

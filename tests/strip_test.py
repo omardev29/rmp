@@ -430,6 +430,17 @@ class PutBackTest(unittest.TestCase):
         self.assertEqual(strip.put_back("int a;\nint n;\nint b;\n", whole, "code"),
                          ("int a; /* one\n   two */\nint n;\nint b;\n", []))
 
+    def test_a_comment_alone_between_two_declarations_that_changed(self):
+        """The empty line `save` leaves in its place is no line of the file: what is beside
+        that one was asked for, and it is the end of a comment."""
+        whole = "int a;\n/* why\n   why */\nint b;\n"
+        self.assertEqual(left(whole, save=True), "int a;\n\nint b;\n")
+        for now, want in (("int c;\n", "/* why\n   why */\nint c;\n"),
+                          ("", whole[7:-7]),
+                          ("int a;\nint b;\n", "int a;\n/* why\n   why */\nint b;\n")):
+            with self.subTest(now=now):
+                self.assertEqual(strip.put_back(now, whole, "code")[0], want)
+
     def test_the_last_line_ends_as_it_did(self):
         for whole in ("int a; // why\n// more", "int a;\n// more\n", "// only\n", "// only", "\n", ""):
             with self.subTest(whole=whole):

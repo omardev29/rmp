@@ -423,6 +423,25 @@ TEST_SUITE("audio: device") {
         CHECK(rmp::audio::detail::music_time() >= before); // not back at 0
     }
 
+    TEST_CASE("asked for again without looping, a song that is playing ends") {
+        const Device device;
+        if (!device.ok) return;
+        rmp::audio::music("jingle", true);
+        rmp::audio::music("jingle", false);
+        CHECK(rmp::audio::music_playing());
+        wait(0.6); // well past its end, stream buffers included
+        CHECK_FALSE(rmp::audio::music_playing());
+    }
+
+    TEST_CASE("the song called nothing is no song") {
+        const Device device;
+        if (!device.ok) return;
+        rmp::audio::music("long", true);
+        CHECK(rmp::audio::music_playing());
+        rmp::audio::music("");
+        CHECK_FALSE(rmp::audio::music_playing());
+    }
+
     TEST_CASE("pause_all() silences what rings, and resume_all() brings back only that") {
         // [window] pause_unfocused: a window without focus is a quiet one.
         const Device device;

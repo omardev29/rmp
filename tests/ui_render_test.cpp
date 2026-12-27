@@ -51,6 +51,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <optional>
 #include <span>
@@ -1123,6 +1124,50 @@ void a_ttf_has_its_latin_letters() {
     rmp::assets::detail::set_resources_root(RMP_RESOURCES_PATH);
 }
 
+// The two fonts that are a text file, which only a window can load: a letter goes to the
+// GPU. What is wrong in one is tests/fuzz/font.cpp's to find; these two are right.
+void fonts_of_text_files() {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() /
+        ("rmp-fonts-" + std::to_string(std::random_device{}()));
+    std::filesystem::create_directories(folder);
+
+    // 24 points at 100 to the inch are 33 pixels: PIXEL_SIZE says so, and was not read.
+    std::ofstream(folder / "a.bdf")
+        << "STARTFONT 2.1\nFONT a\nSIZE 24 100 100\nFONTBOUNDINGBOX 8 2 0 0\n"
+           "STARTPROPERTIES 2\nPIXEL_SIZE 33\nFONT_ASCENT 2\nENDPROPERTIES\nCHARS 1\n"
+           "STARTCHAR A\nENCODING 65\nDWIDTH 9 0\nBBX 8 2 0 0\nBITMAP\nF0\n0F\n"
+           "ENDCHAR\nENDFONT\n";
+    const ::Font bdf = LoadFont((folder / "a.bdf").string().c_str());
+    const int a = GetGlyphIndex(bdf, 'A');
+    check(bdf.baseSize == 33 && bdf.glyphs[a].advanceX == 9 && bdf.recs[a].width == 8 &&
+              GetImageColor(bdf.glyphs[a].image, 0, 0).a == 255 &&
+              GetImageColor(bdf.glyphs[a].image, 0, 1).a == 0,
+          "a .bdf of 100 dots an inch is of the size its pixels are, and has its letter");
+    UnloadFont(bdf);
+
+    // A letter in each of two pages. The second page was freed before it was drawn into
+    // the atlas.
+    for (const auto &[name, colour] : { std::pair{ "0.png", RED }, { "1.png", BLUE } }) {
+        const ::Image page = GenImageColor(16, 16, colour);
+        ExportImage(page, (folder / name).string().c_str());
+        UnloadImage(page);
+    }
+    std::ofstream(folder / "b.fnt")
+        << "info face=\"b\" size=16\n"
+           "common lineHeight=16 base=12 scaleW=16 scaleH=16 pages=2 packed=0\n"
+           "page id=0 file=\"0.png\"\npage id=1 file=\"1.png\"\nchars count=2\n"
+           "char id=65 x=0 y=0 width=8 height=16 xoffset=0 yoffset=0 xadvance=9 page=0\n"
+           "char id=66 x=4 y=2 width=8 height=14 xoffset=0 yoffset=2 xadvance=9 page=1";
+    const ::Font fnt = LoadFont((folder / "b.fnt").string().c_str());
+    check(fnt.glyphCount == 2 && fnt.texture.height == 32 &&
+              ColorIsEqual(GetImageColor(fnt.glyphs[0].image, 7, 15), RED) &&
+              ColorIsEqual(GetImageColor(fnt.glyphs[1].image, 7, 13), BLUE),
+          "a .fnt of two pages has the letters of both");
+    UnloadFont(fnt);
+    std::error_code error;
+    std::filesystem::remove_all(folder, error);
+}
+
 // A nine-slice: 24 by 24, its eight-pixel corners red, its edges green, its
 // middle blue, stretched to 200 by 120 -- the corners stay eight pixels a
 // side (times the scale), the edges stretch along, the middle both ways.
@@ -1992,6 +2037,7 @@ int main() {
     follows_an_odd_size();
     what_assets_makes();
     a_ttf_has_its_latin_letters();
+    fonts_of_text_files();
     a_texture_reloads_in_place();
     a_culled_map_is_the_same_picture();
     a_nine_slice_keeps_its_corners();

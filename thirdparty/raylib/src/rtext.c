@@ -863,11 +863,11 @@ Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyp
 
     // Calculate image size based on total glyph width and glyph row count
     long long totalWidth = 0;    // PATCHED (rmp): an int did not hold the sum of a wrong font's
-    //int maxGlyphWidth = 0; // Not currently used
+    int maxGlyphWidth = 0;
 
     for (int i = 0; i < glyphCount; i++)
     {
-        //if (glyphs[i].image.width > maxGlyphWidth) maxGlyphWidth = glyphs[i].image.width;
+        if (glyphs[i].image.width > maxGlyphWidth) maxGlyphWidth = glyphs[i].image.width;
         totalWidth += glyphs[i].image.width + 2*padding;
     }
 
@@ -879,6 +879,9 @@ Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyp
     float totalArea = (float)(totalWidth*paddedFontSize)*1.2f;
     float imageMinSize = sqrtf(totalArea);
     int imageSize = (int)powf(2, ceilf(logf(imageMinSize)/logf(2)));
+
+    // PATCHED (rmp): as wide as the widest letter, which was cut at the edge of the atlas
+    while ((totalArea > 0.0f) && (imageSize <= 32768) && (imageSize < (maxGlyphWidth + 2*padding))) imageSize *= 2;
 
     // PATCHED (rmp): no atlas that a texture cannot be. Its size did not fit in an int, the
     // buffer was made with what was left of it, and the letters were written past its end
@@ -912,6 +915,7 @@ Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyp
     {
         int offsetX = padding;
         int offsetY = padding;
+        int rowHeight = fontSize + 2*padding;   // PATCHED (rmp): or of the tallest letter in the row, see below
 
         // NOTE: Using simple packaging, one char after another
         for (int i = 0; i < glyphCount; i++)
@@ -924,31 +928,39 @@ Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyp
                 // NOTE: Be careful on offsetY for SDF fonts, by default SDF
                 // use an internal padding of 4 pixels, it means char rectangle
                 // height is bigger than fontSize, it could be up to (fontSize + 8)
-                offsetY += (fontSize + 2*padding);
+                offsetY += rowHeight;
+                rowHeight = fontSize + 2*padding;
+            }
 
-                if (offsetY > (atlas.height - fontSize - padding))
+            // PATCHED (rmp): a letter taller than the font says its letters are has a row as tall as
+            // it is, and an atlas it is whole in. The row below was written over it: a .bdf's
+            // letters often are, and had each other's pixels
+            int glyphHeight = glyphs[i].image.height;
+            if (glyphHeight > rowHeight) rowHeight = glyphHeight + 2*padding;
+            if (glyphHeight < (fontSize + padding)) glyphHeight = fontSize + padding;
+
+            while (offsetY > (atlas.height - glyphHeight))
+            {
+                TRACELOG(LOG_WARNING, "FONT: Updating atlas size to fit all characters");
+
+                // Update atlas size to fit all characters
+                int updatedAtlasHeight = atlas.height*2;
+                int updatedAtlasDataSize = (updatedAtlasHeight <= 32768)? atlas.width*updatedAtlasHeight : 0;
+                unsigned char *updatedAtlasData = (updatedAtlasDataSize > 0)? (unsigned char *)RL_CALLOC(updatedAtlasDataSize, 1) : NULL;
+
+                if (updatedAtlasData == NULL)    // PATCHED (rmp): as above
                 {
-                    TRACELOG(LOG_WARNING, "FONT: Updating atlas size to fit all characters");
-
-                    // Update atlas size to fit all characters
-                    int updatedAtlasHeight = atlas.height*2;
-                    int updatedAtlasDataSize = (updatedAtlasHeight <= 32768)? atlas.width*updatedAtlasHeight : 0;
-                    unsigned char *updatedAtlasData = (updatedAtlasDataSize > 0)? (unsigned char *)RL_CALLOC(updatedAtlasDataSize, 1) : NULL;
-
-                    if (updatedAtlasData == NULL)    // PATCHED (rmp): as above
-                    {
-                        TRACELOG(LOG_WARNING, "FONT: Glyphs do not fit in any atlas");
-                        RL_FREE(atlas.data);
-                        RL_FREE(recs);
-                        return (Image){ 0 };
-                    }
-
-                    memcpy(updatedAtlasData, atlas.data, atlasDataSize);
+                    TRACELOG(LOG_WARNING, "FONT: Glyphs do not fit in any atlas");
                     RL_FREE(atlas.data);
-                    atlas.data = updatedAtlasData;
-                    atlas.height = updatedAtlasHeight;
-                    atlasDataSize = updatedAtlasDataSize;
+                    RL_FREE(recs);
+                    return (Image){ 0 };
                 }
+
+                memcpy(updatedAtlasData, atlas.data, atlasDataSize);
+                RL_FREE(atlas.data);
+                atlas.data = updatedAtlasData;
+                atlas.height = updatedAtlasHeight;
+                atlasDataSize = updatedAtlasDataSize;
             }
 
             // Copy pixel data from glyph image to atlas
@@ -2658,13 +2670,22 @@ int GetCodepointPrevious(const char *text, int *codepointSize)
 // Read a line from memory
 // REQUIRES: memcpy()
 // NOTE: Returns the number of bytes read
-static int GetLine(const char *origin, char *buffer, int maxLength)
+// PATCHED (rmp): of the bytes there are, which can be none. It looked for the end of the
+// last line past the end of the file
+static int GetLine(const char *origin, long long available, char *buffer, int maxLength)
 {
     int count = 0;
-    for (; count < maxLength - 1; count++) if (origin[count] == '\n') break;
-    memcpy(buffer, origin, count);
+    for (; (count < maxLength - 1) && (count < available); count++) if (origin[count] == '\n') break;
+    if (count > 0) memcpy(buffer, origin, count);
     buffer[count] = '\0';
     return count;
+}
+
+// PATCHED (rmp): a number a font says, or the nearest one that is not nonsense: no atlas has
+// more pixels a side, and two of them added up fit in an int
+static int GetFontNumber(int value)
+{
+    return (value < -32768)? -32768 : ((value > 32768)? 32768 : value);
 }
 #endif
 
@@ -2699,15 +2720,19 @@ static Font LoadBMFont(const char *fileName)
 
     char *fileTextPtr = fileText;
 
+    // PATCHED (rmp): no line is looked for past the end of the text, and what is not in the line
+    // it should be in makes the file malformed: sscanf() was given the NULL of a strstr()
+    const char *fileTextEnd = fileText + strlen(fileText);
+
     // NOTE: Skip first line, it contains no useful information
-    readBytes = GetLine(fileTextPtr, buffer, MAX_BUFFER_SIZE);
-    fileTextPtr += (readBytes + 1);
+    readBytes = GetLine(fileTextPtr, fileTextEnd - fileTextPtr, buffer, MAX_BUFFER_SIZE);
+    fileTextPtr += readBytes + ((fileTextPtr + readBytes) < fileTextEnd);
 
     // Read line data
-    readBytes = GetLine(fileTextPtr, buffer, MAX_BUFFER_SIZE);
+    readBytes = GetLine(fileTextPtr, fileTextEnd - fileTextPtr, buffer, MAX_BUFFER_SIZE);
     searchPoint = strstr(buffer, "lineHeight");
-    readVars = sscanf(searchPoint, "lineHeight=%i base=%i scaleW=%i scaleH=%i pages=%i", &fontSize, &base, &imWidth, &imHeight, &pageCount);
-    fileTextPtr += (readBytes + 1);
+    readVars = (searchPoint == NULL)? 0 : sscanf(searchPoint, "lineHeight=%i base=%i scaleW=%i scaleH=%i pages=%i", &fontSize, &base, &imWidth, &imHeight, &pageCount);
+    fileTextPtr += readBytes + ((fileTextPtr + readBytes) < fileTextEnd);
 
     if (readVars < 4) { UnloadFileText(fileText); return font; } // Some data not available, file malformed
 
@@ -2717,22 +2742,35 @@ static Font LoadBMFont(const char *fileName)
         pageCount = MAX_FONT_IMAGE_PAGES;
     }
 
+    // PATCHED (rmp): nor is there a font of no size or of no page, or one of several pages whose
+    // atlas has more bytes than an int
+    imWidth = GetFontNumber(imWidth);
+    imHeight = GetFontNumber(imHeight);
+    if ((fontSize < 1) || (fontSize > 32768) || (pageCount < 1) ||
+        ((pageCount > 1) && ((imWidth < 1) || (imHeight < 1) || ((long long)imWidth*imHeight*pageCount > 0x1fffffff))))
+    {
+        UnloadFileText(fileText);
+        return font;
+    }
+
     for (int i = 0; i < pageCount; i++)
     {
-        readBytes = GetLine(fileTextPtr, buffer, MAX_BUFFER_SIZE);
+        readBytes = GetLine(fileTextPtr, fileTextEnd - fileTextPtr, buffer, MAX_BUFFER_SIZE);
         searchPoint = strstr(buffer, "file");
-        readVars = sscanf(searchPoint, "file=\"%128[^\"]\"", imFileName[i]);
-        fileTextPtr += (readBytes + 1);
+        readVars = (searchPoint == NULL)? 0 : sscanf(searchPoint, "file=\"%128[^\"]\"", imFileName[i]);
+        fileTextPtr += readBytes + ((fileTextPtr + readBytes) < fileTextEnd);
 
         if (readVars < 1) { UnloadFileText(fileText); return font; } // No fileName read
     }
 
-    readBytes = GetLine(fileTextPtr, buffer, MAX_BUFFER_SIZE);
+    readBytes = GetLine(fileTextPtr, fileTextEnd - fileTextPtr, buffer, MAX_BUFFER_SIZE);
     searchPoint = strstr(buffer, "count");
-    readVars = sscanf(searchPoint, "count=%i", &glyphCount);
-    fileTextPtr += (readBytes + 1);
+    readVars = (searchPoint == NULL)? 0 : sscanf(searchPoint, "count=%i", &glyphCount);
+    fileTextPtr += readBytes + ((fileTextPtr + readBytes) < fileTextEnd);
 
-    if (readVars < 1) { UnloadFileText(fileText); return font; } // No glyphCount read
+    // PATCHED (rmp): nor more letters than there is text for
+    if (glyphCount > (fileTextEnd - fileTextPtr)) glyphCount = (int)(fileTextEnd - fileTextPtr);
+    if ((readVars < 1) || (glyphCount < 1)) { UnloadFileText(fileText); return font; } // No glyphCount read
 
     // Load all required images for further compose
     Image *imFonts = (Image *)RL_CALLOC(pageCount, sizeof(Image)); // Font atlases, multiple images
@@ -2764,7 +2802,6 @@ static Font LoadBMFont(const char *fileName)
     }
 
     Image fullFont = imFonts[0];
-    for (int i = 1; i < pageCount; i++) UnloadImage(imFonts[i]);
 
     // If multiple atlas, then merge atlas
     // NOTE: WARNING: This process could be really slow!
@@ -2778,6 +2815,7 @@ static Font LoadBMFont(const char *fileName)
             Rectangle srcRec = { 0.0f, 0.0f, (float)imWidth, (float)imHeight };
             Rectangle dstRec = { 0.0f, (float)imHeight*(float)i, (float)imWidth, (float)imHeight };
             ImageDrawImagePro(&fullFont, imFonts[i], srcRec, dstRec, (Vector2){ 0 }, 0.0f, WHITE);
+            UnloadImage(imFonts[i]);    // PATCHED (rmp): after it is drawn, not before
         }
     }
 
@@ -2789,8 +2827,8 @@ static Font LoadBMFont(const char *fileName)
     font.baseSize = fontSize;
     font.glyphCount = glyphCount;
     font.glyphPadding = 0;
-    font.glyphs = (GlyphInfo *)RL_MALLOC(glyphCount*sizeof(GlyphInfo));
-    font.recs = (Rectangle *)RL_MALLOC(glyphCount*sizeof(Rectangle));
+    font.glyphs = (GlyphInfo *)RL_CALLOC(glyphCount, sizeof(GlyphInfo));    // PATCHED (rmp): a letter
+    font.recs = (Rectangle *)RL_CALLOC(glyphCount, sizeof(Rectangle));      // whose line is wrong is read below
 
     int charId = 0;
     int charX = 0;
@@ -2804,24 +2842,31 @@ static Font LoadBMFont(const char *fileName)
 
     for (int i = 0; i < glyphCount; i++)
     {
-        readBytes = GetLine(fileTextPtr, buffer, MAX_BUFFER_SIZE);
+        readBytes = GetLine(fileTextPtr, fileTextEnd - fileTextPtr, buffer, MAX_BUFFER_SIZE);
         readVars = sscanf(buffer, "char id=%i x=%i y=%i width=%i height=%i xoffset=%i yoffset=%i xadvance=%i page=%i",
                        &charId, &charX, &charY, &charWidth, &charHeight, &charOffsetX, &charOffsetY, &charAdvanceX, &pageID);
-        fileTextPtr += (readBytes + 1);
+        fileTextPtr += readBytes + ((fileTextPtr + readBytes) < fileTextEnd);
 
         if (readVars == 9) // Make sure all char data has been properly read
         {
             // Get character rectangle in the font atlas texture
-            font.recs[i] = (Rectangle){ (float)charX, (float)charY + (float)imHeight*pageID, (float)charWidth, (float)charHeight };
+            // PATCHED (rmp): in numbers that are still one when they are added up
+            font.recs[i] = (Rectangle){ (float)GetFontNumber(charX), (float)GetFontNumber(charY) + (float)imHeight*GetFontNumber(pageID),
+                (float)GetFontNumber(charWidth), (float)GetFontNumber(charHeight) };
 
             // Save data properly in sprite font
             font.glyphs[i].value = charId;
-            font.glyphs[i].offsetX = charOffsetX;
-            font.glyphs[i].offsetY = charOffsetY;
-            font.glyphs[i].advanceX = charAdvanceX;
+            font.glyphs[i].offsetX = GetFontNumber(charOffsetX);
+            font.glyphs[i].offsetY = GetFontNumber(charOffsetY);
+            font.glyphs[i].advanceX = GetFontNumber(charAdvanceX);
 
             // Fill character image data from full font data
             font.glyphs[i].image = ImageFromImage(fullFont, font.recs[i]);
+
+            // PATCHED (rmp): a letter outside of the pages is none
+            if ((font.recs[i].x < 0.0f) || (font.recs[i].y < 0.0f) || (font.recs[i].width < 0.0f) || (font.recs[i].height < 0.0f) ||
+                ((font.recs[i].x + font.recs[i].width) > (float)fullFont.width) ||
+                ((font.recs[i].y + font.recs[i].height) > (float)fullFont.height)) font.recs[i] = (Rectangle){ 0 };
         }
         else
         {
@@ -2867,12 +2912,12 @@ static GlyphInfo *LoadFontDataBDF(const unsigned char *fileData, int dataSize, c
     GlyphInfo *outGlyphPtr = NULL;  // Pointer to output glyph info (NULL if not set)
     bool internalCodepoints = false;
 
+    int glyphsFound = 0;            // Letters asked for that the file has
     int totalReadBytes = 0;         // Data bytes read (total)
     int readBytes = 0;              // Data bytes read (line)
     int readVars = 0;               // Variables filled by sscanf()
 
     const char *fileText = (const char *)fileData;
-    const char *fileTextPtr = fileText;
 
     bool fontMalformed = false;     // Is the font malformed
     bool fontStarted = false;       // Has font started (STARTFONT)
@@ -2913,11 +2958,10 @@ static GlyphInfo *LoadFontDataBDF(const unsigned char *fileData, int dataSize, c
 
     glyphs = (GlyphInfo *)RL_CALLOC(codepointCount, sizeof(GlyphInfo));
 
-    while (totalReadBytes <= dataSize)
+    while ((glyphs != NULL) && (totalReadBytes < dataSize))
     {
-        readBytes = GetLine(fileTextPtr, buffer, MAX_BUFFER_SIZE);
+        readBytes = GetLine(fileText + totalReadBytes, dataSize - totalReadBytes, buffer, MAX_BUFFER_SIZE);
         totalReadBytes += (readBytes + 1);
-        fileTextPtr += (readBytes + 1);
 
         // Line: COMMENT
         if (strstr(buffer, "COMMENT") != NULL) continue; // Ignore line
@@ -2967,6 +3011,8 @@ static GlyphInfo *LoadFontDataBDF(const unsigned char *fileData, int dataSize, c
             if (strstr(buffer, "BBX") != NULL)
             {
                 readVars = sscanf(buffer, "BBX %i %i %i %i", &charBBw, &charBBh, &charBBxoff0, &charBByoff0);
+                charBBxoff0 = GetFontNumber(charBBxoff0);
+                charBByoff0 = GetFontNumber(charBByoff0);
                 continue;
             }
 
@@ -2974,6 +3020,7 @@ static GlyphInfo *LoadFontDataBDF(const unsigned char *fileData, int dataSize, c
             if (strstr(buffer, "DWIDTH") != NULL)
             {
                 readVars = sscanf(buffer, "DWIDTH %i %i", &charDWidthX, &charDWidthY);
+                charDWidthX = GetFontNumber(charDWidthX);
                 continue;
             }
 
@@ -2995,6 +3042,18 @@ static GlyphInfo *LoadFontDataBDF(const unsigned char *fileData, int dataSize, c
                 // Init glyph info
                 if (outGlyphPtr != NULL)
                 {
+                    // PATCHED (rmp): a letter whose rows are not in what is left of the file is a
+                    // wrong one, and is left empty. Each row is a digit for every four pixels and
+                    // the end of its line; the size alone could be less than nothing, or not fit
+                    // in an int, and the rows were written past the picture it gave
+                    long long charBytes = (((long long)charBBw + 3)/4 + 1)*charBBh;
+                    if ((charBBw < 0) || (charBBh < 0) || (charBytes > (dataSize - totalReadBytes)) || (charBytes > 0x1fffffff))
+                    {
+                        charBBw = 0;
+                        charBBh = 0;
+                    }
+
+                    glyphsFound++;
                     outGlyphPtr->value = charEncoding;
                     // BBX offsets place the glyph bitmap relative to the pen position on the baseline,
                     // raylib offsets are measured from the top of the line, fontAscent above the baseline
@@ -3002,7 +3061,9 @@ static GlyphInfo *LoadFontDataBDF(const unsigned char *fileData, int dataSize, c
                     outGlyphPtr->offsetY = fontAscent - (charBBh + charBByoff0);
                     outGlyphPtr->advanceX = charDWidthX;
 
+                    RL_FREE(outGlyphPtr->image.data);   // PATCHED (rmp): a letter that is there twice leaked its first picture
                     outGlyphPtr->image.data = RL_CALLOC(charBBw*charBBh, 1);
+                    if (outGlyphPtr->image.data == NULL) { charBBw = 0; charBBh = 0; }
                     outGlyphPtr->image.width = charBBw;
                     outGlyphPtr->image.height = charBBh;
                     outGlyphPtr->image.mipmaps = 1;
@@ -3024,17 +3085,23 @@ static GlyphInfo *LoadFontDataBDF(const unsigned char *fileData, int dataSize, c
                 break;
             }
 
-            // Line: SIZE
-            if (strstr(buffer, "SIZE") != NULL)
-            {
-                if (outFontSize != NULL) readVars = sscanf(buffer, "SIZE %i", outFontSize);
-                continue;
-            }
-
+            // PATCHED (rmp): a size no font has is as one that is not there. And PIXEL_SIZE is asked
+            // for first: it has SIZE in it, so it was taken for that line and never read
             // PIXEL_SIZE
             if (strstr(buffer, "PIXEL_SIZE") != NULL)
             {
-                if (outFontSize != NULL) readVars = sscanf(buffer, "PIXEL_SIZE %i", outFontSize);
+                int pixelSize = 0;
+                readVars = sscanf(buffer, "PIXEL_SIZE %i", &pixelSize);
+                if ((outFontSize != NULL) && (pixelSize > 0) && (pixelSize <= 32768)) *outFontSize = pixelSize;
+                continue;
+            }
+
+            // Line: SIZE
+            if (strstr(buffer, "SIZE") != NULL)
+            {
+                int pointSize = 0;
+                readVars = sscanf(buffer, "SIZE %i", &pointSize);
+                if ((outFontSize != NULL) && (pointSize > 0) && (pointSize <= 32768)) *outFontSize = pointSize;
                 continue;
             }
 
@@ -3042,7 +3109,7 @@ static GlyphInfo *LoadFontDataBDF(const unsigned char *fileData, int dataSize, c
             if (strstr(buffer, "FONTBOUNDINGBOX") != NULL)
             {
                 readVars = sscanf(buffer, "FONTBOUNDINGBOX %i %i %i %i", &fontBBw, &fontBBh, &fontBBxoff0, &fontBByoff0);
-                fontAscent = fontBBh + fontBByoff0; // Default if FONT_ASCENT property is not provided
+                fontAscent = GetFontNumber(fontBBh) + GetFontNumber(fontBByoff0); // Default if FONT_ASCENT property is not provided
                 continue;
             }
 
@@ -3050,6 +3117,7 @@ static GlyphInfo *LoadFontDataBDF(const unsigned char *fileData, int dataSize, c
             if (strstr(buffer, "FONT_ASCENT") != NULL)
             {
                 readVars = sscanf(buffer, "FONT_ASCENT %i", &fontAscent);
+                fontAscent = GetFontNumber(fontAscent);
                 continue;
             }
 
@@ -3092,9 +3160,10 @@ static GlyphInfo *LoadFontDataBDF(const unsigned char *fileData, int dataSize, c
 
     RL_FREE(requiredCodepoints);
 
-    if (fontMalformed)
+    // PATCHED (rmp): none of the letters asked for is no font, as LoadFontData() says it
+    if (fontMalformed || (glyphsFound == 0))
     {
-        RL_FREE(glyphs);
+        UnloadFontData(glyphs, codepointCount);
         glyphs = NULL;
     }
 
