@@ -4,8 +4,10 @@
     python3 tools/badges.py check    what `rmp test badges` runs: the README says today's numbers
     python3 tools/badges.py write    writes them, there and in tools/badges.txt
 
-Nobody writes a number of theirs by hand, and no service is asked for one. Each comes from what this
-repository already holds:
+Nobody writes a number of theirs by hand, and no service is asked for one, nor for the picture: each
+is drawn here, in .github/img/badges/, and its name does not change with its number. A page on GitHub
+fetches a picture of somebody else's through a proxy that gives up in four seconds, and then shows a
+line of text. Each number comes from what this repository already holds:
 
   measured, by the coverage job in the build image (tools/coverage_report.py), in tools/badges.txt:
     lines, MC/DC   of src/rmp, how many lines the tests run and conditions they have shown to decide
@@ -35,8 +37,9 @@ from __future__ import annotations
 
 import re
 import sys
+from html import escape
 from pathlib import Path
-from urllib.parse import quote
+from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
@@ -45,6 +48,7 @@ from tools import analyzers, cpp_text, prove, prove_ikos, size_check  # noqa: E4
 
 README = REPO / "README.md"
 MEASURED = REPO / "tools" / "badges.txt"
+PICTURES = REPO / ".github" / "img" / "badges"
 BEGIN = "<!-- tools/badges.py writes these: `python3 tools/badges.py write` -->"
 END = "<!-- the end of what it writes -->"
 SITE = "https://omardev29.github.io/rmp-docs/"
@@ -172,21 +176,65 @@ def proved() -> tuple[int, int, list[str]]:
     return len(named), len({f for entry in listed.values() for f in entry.functions}), problems
 
 
-def badge(alt: str, label: str, message: str, url: str, colour: str = "blue") -> str:
-    # shields.io reads - as the end of a part and _ as a space: each is doubled to be itself.
-    part = [quote(text.replace("-", "--").replace("_", "__"), safe="") for text in (label, message)]
-    return f"[![{alt}](https://img.shields.io/badge/{part[0]}-{part[1]}-{colour})]({url})"
+# How wide a letter of 11 pixels is, in Verdana and in DejaVu Sans, to half a pixel. The rest are 7.
+WIDTHS = {width: letters for width, letters in (
+    (3.0, "'IJijl"), (3.5, " ,./:;\\|"), (4.0, "-f"), (4.5, "!()[]rt"), (5.5, "*_`s"), (6.0, "?Lcz"),
+    (6.5, "FPTYakovxy"), (7.5, "ABCRVXZ"), (8.0, "NU"), (8.5, "&DGHOQ"), (9.0, "#+<=>^w~"), (9.5, "M"),
+    (10.5, "%m"), (11.0, "@W"))}
+COLOURS = {"blue": "#007ec6", "lightgrey": "#9f9f9f"}
 
 
-def analysis() -> list[str]:
+def width(text: str) -> int:
+    """How many pixels a text takes. The picture says it too, and any other font is fitted to it."""
+    return round(sum(next((w for w, letters in WIDTHS.items() if c in letters), 7.0) for c in text))
+
+
+class Badge(NamedTuple):
+    alt: str
+    label: str
+    message: str
+    url: str
+    colour: str = "blue"
+
+    @property
+    def file(self) -> str:
+        """The label's, so that the address of a picture stays when its number moves."""
+        return re.sub(r"[^a-z0-9]+", "-", self.label.lower()).strip("-") + ".svg"
+
+    def markdown(self) -> str:
+        return f"[![{self.alt}](.github/img/badges/{self.file})]({self.url})"
+
+    def svg(self) -> str:
+        left, right = width(self.label) + 10, width(self.message) + 10
+        said = escape(f"{self.label}: {self.message}")
+
+        def text(what: str, middle: float, long: int) -> str:
+            return "".join(f'<text x="{middle}" y="{y}" fill="{fill}" textLength="{long}">'
+                           f"{escape(what)}</text>"
+                           for y, fill in ((15, '#010101" fill-opacity=".3'), (14, "#fff")))
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{left + right}" height="20" role="img" '
+                f'aria-label="{said}"><title>{said}</title>\n'
+                f'<clipPath id="r"><rect width="{left + right}" height="20" rx="3"/></clipPath>\n'
+                f'<g clip-path="url(#r)"><rect width="{left}" height="20" fill="#555"/>'
+                f'<rect x="{left}" width="{right}" height="20" fill="{COLOURS[self.colour]}"/></g>\n'
+                '<g text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">'
+                f"{text(self.label, left / 2, left - 10)}{text(self.message, left + right / 2, right - 10)}"
+                "</g></svg>\n")
+
+
+# The README's own line of it is in its first row, which is not written here.
+LICENCE = Badge("Licence: MIT", "licence", "MIT", "LICENSE")
+
+
+def analysis() -> list[Badge | str]:
     """The analyzers whose badge is no number of functions, and the ones that run the program."""
-    out = [badge("clang-tidy, with clang's Static Analyzer, on every push", "clang-tidy", "every push",
+    out = [Badge("clang-tidy, with clang's Static Analyzer, on every push", "clang-tidy", "every push",
                  f"{SECURITY}#analysis"),
-           badge("cppcheck, on every push", "cppcheck", "every push", f"{SECURITY}#analysis")]
+           Badge("cppcheck, on every push", "cppcheck", "every push", f"{SECURITY}#analysis")]
     for name, workflow in (("PVS-Studio", "pvs-studio.yml"), ("SonarQube", "sonarqube.yml")):
         page = f"{REPOSITORY}/actions/workflows/{workflow}?query=branch%3Amain"
         if name in analyzers.NOT_YET:
-            out.append(badge(f"{name} waits for {analyzers.NOT_YET[name]}", name,
+            out.append(Badge(f"{name} waits for {analyzers.NOT_YET[name]}", name,
                              f"waits for {analyzers.NOT_YET[name]}", page, "lightgrey"))
         else:
             # GitHub's own, with the workflow's name. shields.io asks GitHub each time, and a page on
@@ -196,36 +244,36 @@ def analysis() -> list[str]:
     short = {"AddressSanitizer": "ASan", "UndefinedBehaviorSanitizer": "UBSan",
              "ThreadSanitizer": "TSan"}
     names = [a.name for a in analyzers.ANALYZERS if a.section == analyzers.DYNAMIC]
-    out.append(badge("Dynamic analysis: " + ", ".join(names), "dynamic analysis",
+    out.append(Badge("Dynamic analysis: " + ", ".join(names), "dynamic analysis",
                      ", ".join(short.get(name, name) for name in names), f"{SECURITY}#sanitizers"))
     return out
 
 
-def lines(n: dict[str, int], esbmc: int, ikos: int, size: int, shown: int) -> list[str]:
+def lines(n: dict[str, int], esbmc: int, ikos: int, size: int, shown: int) -> list[Badge | str]:
     """What goes in the README: a line a badge, and an empty one between what is tested, what analyses
     it and what there is."""
     def of_all(count: int) -> str:
         return f"{count * 100 // n['functions']}% of the functions ({count})"
 
-    def many(label: str, count: int, url: str) -> str:
-        return badge(f"{count} {label}", label, f"{count:,}", url)
+    def many(label: str, count: int, url: str) -> Badge:
+        return Badge(f"{count} {label}", label, f"{count:,}", url)
     thousands = f"{n['code'] // 100 / 10}k"
     return [
         many("framework tests", n["tests"], f"{TESTING}#at-a-glance"),
-        badge(f"Lines the tests run: {n['lines']} %", "line coverage", f"{n['lines']}%",
+        Badge(f"Lines the tests run: {n['lines']} %", "line coverage", f"{n['lines']}%",
               f"{TESTING}#coverage"),
-        badge(f"MC/DC: {n['mcdc']} % of the conditions", "MC/DC", f"{n['mcdc']}%",
+        Badge(f"MC/DC: {n['mcdc']} % of the conditions", "MC/DC", f"{n['mcdc']}%",
               f"{TESTING}#mcdc"),
         "",
         *analysis(),
-        badge(f"Proved by ESBMC: {esbmc} functions", "proved by ESBMC", of_all(esbmc),
+        Badge(f"Proved by ESBMC: {esbmc} functions", "proved by ESBMC", of_all(esbmc),
               f"{TESTING}#proofs"),
-        badge(f"Proved by IKOS: {ikos} functions", "proved by IKOS", of_all(ikos),
+        Badge(f"Proved by IKOS: {ikos} functions", "proved by IKOS", of_all(ikos),
               f"{TESTING}#any-size"),
         "",
-        badge(f"{thousands} lines of code, with no comment and no empty line", "lines of code",
+        Badge(f"{thousands} lines of code, with no comment and no empty line", "lines of code",
               thousands, "src/rmp"),
-        badge(f"The demo game packed for Linux x64: {size // 1000} KB", "demo game, Linux x64",
+        Badge(f"The demo game packed for Linux x64: {size // 1000} KB", "demo game, Linux x64",
               f"{size // 1000} KB", f"{SECURITY}#sizes"),
         many("examples", shown, f"{SITE}examples/index.html"),
     ]
@@ -276,8 +324,11 @@ def main(argv: list[str]) -> int:
             print("        python3 tools/badges.py write")
         return 1
 
-    want = "".join(f"{line}\n" for line in lines(numbers, esbmc, ikos, size, examples()))
-    same = text[slice(*place)] == want
+    badges = lines(numbers, esbmc, ikos, size, examples())
+    want = "".join(f"{b.markdown() if isinstance(b, Badge) else b}\n" for b in badges)
+    drawn = {b.file: b.svg() for b in [LICENCE, *badges] if isinstance(b, Badge)}
+    there = {p.name: p.read_text(encoding="utf-8") for p in PICTURES.glob("*")}
+    same = text[slice(*place)] == want and there == drawn
     if argv == ["check"] and not same:
         print("  FAIL  the README's badges are not today's numbers\n"
               "        python3 tools/badges.py write")
@@ -286,6 +337,11 @@ def main(argv: list[str]) -> int:
         MEASURED.write_text(written(numbers))
         if not same:
             README.write_text(text[:place[0]] + want + text[place[1]:], encoding="utf-8")
+            PICTURES.mkdir(parents=True, exist_ok=True)
+            for name in there.keys() - drawn.keys():
+                (PICTURES / name).unlink()
+            for name, picture in drawn.items():
+                (PICTURES / name).write_text(picture, encoding="utf-8")
     print(f"  {'ok   ' if same else 'wrote'} the README's badges")
     return 0
 

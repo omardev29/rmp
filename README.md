@@ -5,23 +5,23 @@
 [![CodeQL](https://github.com/omardev29/rmp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/codeql.yml?query=branch%3Amain)
 [![Docs](https://github.com/omardev29/rmp-docs/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp-docs/actions/workflows/pages.yml?query=branch%3Amain)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/omardev29/rmp?label=OpenSSF%20Scorecard&cacheSeconds=86400)](https://scorecard.dev/viewer/?uri=github.com/omardev29/rmp)
-[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+[![Licence: MIT](.github/img/badges/licence.svg)](LICENSE)
 <!-- tools/badges.py writes these: `python3 tools/badges.py write` -->
-[![1826 framework tests](https://img.shields.io/badge/framework%20tests-1%2C826-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
-[![Lines the tests run: 94 %](https://img.shields.io/badge/line%20coverage-94%25-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#coverage)
-[![MC/DC: 67 % of the conditions](https://img.shields.io/badge/MC%2FDC-67%25-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#mcdc)
+[![1826 framework tests](.github/img/badges/framework-tests.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
+[![Lines the tests run: 94 %](.github/img/badges/line-coverage.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#coverage)
+[![MC/DC: 67 % of the conditions](.github/img/badges/mc-dc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#mcdc)
 
-[![clang-tidy, with clang's Static Analyzer, on every push](https://img.shields.io/badge/clang--tidy-every%20push-blue)](https://omardev29.github.io/rmp-docs/framework/security.html#analysis)
-[![cppcheck, on every push](https://img.shields.io/badge/cppcheck-every%20push-blue)](https://omardev29.github.io/rmp-docs/framework/security.html#analysis)
-[![PVS-Studio waits for its licence](https://img.shields.io/badge/PVS--Studio-waits%20for%20its%20licence-lightgrey)](https://github.com/omardev29/rmp/actions/workflows/pvs-studio.yml?query=branch%3Amain)
+[![clang-tidy, with clang's Static Analyzer, on every push](.github/img/badges/clang-tidy.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#analysis)
+[![cppcheck, on every push](.github/img/badges/cppcheck.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#analysis)
+[![PVS-Studio waits for its licence](.github/img/badges/pvs-studio.svg)](https://github.com/omardev29/rmp/actions/workflows/pvs-studio.yml?query=branch%3Amain)
 [![SonarQube](https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml?query=branch%3Amain)
-[![Dynamic analysis: AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer, Valgrind](https://img.shields.io/badge/dynamic%20analysis-ASan%2C%20UBSan%2C%20TSan%2C%20Valgrind-blue)](https://omardev29.github.io/rmp-docs/framework/security.html#sanitizers)
-[![Proved by ESBMC: 168 functions](https://img.shields.io/badge/proved%20by%20ESBMC-8%25%20of%20the%20functions%20%28168%29-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
-[![Proved by IKOS: 93 functions](https://img.shields.io/badge/proved%20by%20IKOS-4%25%20of%20the%20functions%20%2893%29-blue)](https://omardev29.github.io/rmp-docs/framework/testing.html#any-size)
+[![Dynamic analysis: AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer, Valgrind](.github/img/badges/dynamic-analysis.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#sanitizers)
+[![Proved by ESBMC: 168 functions](.github/img/badges/proved-by-esbmc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
+[![Proved by IKOS: 93 functions](.github/img/badges/proved-by-ikos.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#any-size)
 
-[![30.3k lines of code, with no comment and no empty line](https://img.shields.io/badge/lines%20of%20code-30.3k-blue)](src/rmp)
-[![The demo game packed for Linux x64: 456 KB](https://img.shields.io/badge/demo%20game%2C%20Linux%20x64-456%20KB-blue)](https://omardev29.github.io/rmp-docs/framework/security.html#sizes)
-[![32 examples](https://img.shields.io/badge/examples-32-blue)](https://omardev29.github.io/rmp-docs/examples/index.html)
+[![30.3k lines of code, with no comment and no empty line](.github/img/badges/lines-of-code.svg)](src/rmp)
+[![The demo game packed for Linux x64: 456 KB](.github/img/badges/demo-game-linux-x64.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#sizes)
+[![32 examples](.github/img/badges/examples.svg)](https://omardev29.github.io/rmp-docs/examples/index.html)
 <!-- the end of what it writes -->
 
 **📖 Documentation: <https://omardev29.github.io/rmp-docs/>** — a tutorial that builds a game
