@@ -1,0 +1,30 @@
+# Lists the devices of Firebase Test Lab. Temporary: this branch has nothing else in it.
+name: Test Lab models
+on:
+  push:
+    branches: [ccr-efc98317-t8ebp2-bg]
+permissions:
+  contents: read
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: List
+        env:
+          SA_JSON: ${{ secrets.GCP_SA_KEY }}
+          PROJECT: ${{ vars.FIREBASE_PROJECT }}
+        run: |
+          f=$(umask 077 && mktemp); trap 'rm -f "$f"' EXIT
+          printf '%s' "$SA_JSON" > "$f"
+          gcloud auth activate-service-account --key-file="$f" --quiet 2> /dev/null
+          gcloud config set project "$PROJECT" --quiet 2> /dev/null
+          gcloud firebase test android models list --format=json > models.json 2> /dev/null
+          gcloud firebase test android list-device-capacities --format=json > capacity.json 2> /dev/null || echo "no capacities"
+          python3 - <<'PY'
+          import json
+          for m in json.load(open("models.json")):
+              if m.get("form") != "PHYSICAL": continue
+              info = " ".join(f"{v.get('versionId')}:{str(v.get('deviceCapacity','?')).replace('DEVICE_CAPACITY_','')}" for v in m.get("perVersionInfo", []))
+              print("MODEL", m["id"], "|", m.get("brand"), m.get("name"), "|", m.get("formFactor"), "| api", ",".join(m.get("supportedVersionIds", [])), "|", info, "| tags", ",".join(m.get("tags", [])), "| abi", ",".join(m.get("supportedAbis", [])))
+          PY
