@@ -669,6 +669,13 @@ short *qoa_decode(const unsigned char *bytes, int size, qoa_desc *qoa) {
 
 	/* Calculate the required size of the sample buffer and allocate, round up to full frames */
 	unsigned long long num_frames = ((unsigned long long)qoa->samples + QOA_FRAME_LEN - 1) / QOA_FRAME_LEN;
+
+	/* PATCHED (rmp): of the frames there can be in the file, and not the ones its header says: 83
+	bytes asked for two gigabytes. Only the last frame is not a whole one, and nothing is decoded
+	after it */
+	unsigned long long max_frames = (unsigned long long)(size - p) / QOA_FRAME_SIZE(qoa->channels, QOA_SLICES_PER_FRAME) + 1;
+	if (num_frames > max_frames) { num_frames = max_frames; }
+
 	unsigned long long total_samples_ull = num_frames * QOA_FRAME_LEN * (unsigned long long)qoa->channels;
 
 	if (total_samples_ull > 0x7fffffff) { return NULL; }
