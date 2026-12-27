@@ -538,7 +538,7 @@ one back.
   `future_windows.ps1` for the newest toolchains, `future.sh setup` run with
   bash before the second checkout, since a distribution's bare image has no
   git), `web-backends.yml` (`web.sh backend BACKEND`, which puts `rmp.toml`
-  back however it ends) and Firebase (`firebase.sh check`, `run`, `fetch`).
+  back however it ends) and Firebase (`firebase.sh check` and `run`).
   What stays in YAML is GitHub's alone: the `api` job's judge (the base's
   copy of `tools/api_change.py`, run on the merge GitHub made), the canary's
   triage (`.github/scripts/canary_triage.py`, which reads the jobs' logs
@@ -2236,6 +2236,19 @@ Each of these was a real bug, found by reproducing rather than by reading.
   to have crashed", and App Review rejects it. `rmp::app::quit()` logs and does
   nothing there; the process-ending path is `rmp::app::detail::exit_process()`,
   used only by the CI smoke test.
+- **On Android a file of `resources/` is there when `fopen()` opens it, and only then.** It is
+  inside the package. raylib puts an `fopen()` of its own in the place of the system's
+  (`-Wl,--wrap=fopen`), which looks there; `access()`, which is all raylib's `FileExists()` is,
+  does not. The framework asked `FileExists()`, so no picture, sound, font or level loaded on a
+  phone, for weeks, with every job green: CI only built the APK, and Firebase Test Lab says
+  "Passed" of any game that does not close. `loose_file()` in `src/rmp/assets/assets.cpp` opens
+  it, `unit_test` is linked with an `access()` that can be made blind, and
+  `tools/testlab_report.py` reads what the phone's log and its pictures say.
+- **Test Lab's own verdict is about the game only when gcloud ends with 0 or 10.** 10 is a game
+  that closed. Anything else -- no runs left today, a model that was retired, an API that is off
+  -- says nothing of it, and `tools/ci/firebase.sh` starts it on a virtual device instead, with a
+  warning. A game that failed on a real phone is never asked again on a virtual one: that would
+  hide what the phone is for.
 - **Android: `android:required` is only valid on `<uses-feature>`**, silently
   ignored on `<uses-permission>`. And the app category is `android:appCategory`
   on `<application>` — putting it in the launcher `<intent-filter>` replaced

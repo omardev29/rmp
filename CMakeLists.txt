@@ -1744,6 +1744,14 @@ if(BUILD_TESTS AND UNIT_TEST_SOURCES)
   # somebody with a different habit.
   target_compile_definitions(unit_test PRIVATE
     RMP_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/")
+  # An Android package, as far as a file is asked for: fopen() finds what access() does not
+  # (tests/assets_test.cpp). An ELF linker's option.
+  include(CheckLinkerFlag)
+  check_linker_flag(CXX "-Wl,--wrap=access" RMP_LINKER_WRAPS) # zig's does not
+  if(RMP_LINKER_WRAPS AND NOT APPLE AND NOT WIN32)
+    target_link_options(unit_test PRIVATE -Wl,--wrap=access)
+    target_compile_definitions(unit_test PRIVATE RMP_TEST_WRAPS_ACCESS=1)
+  endif()
   # The library calls raylib's Unload* functions, so this DOES link raylib —
   # but it never opens a window. The tests use zeroed payloads, and raylib's
   # unloaders are defined on those: UnloadImage is free(nullptr), UnloadTexture

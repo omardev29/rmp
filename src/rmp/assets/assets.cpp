@@ -11,6 +11,8 @@
 #include <raylib.h>
 #include <rlgl.h> // rlGetShaderIdDefault(), rlFramebufferComplete(): what raylib does not say
 
+#include <cstdio>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -139,6 +141,25 @@ rmp::Shader make_shader(const std::string_view vertex, const std::string_view fr
 
 namespace {
 
+// Whether there is a loose file at `path`.
+//
+// A folder is not a file: load_data("") asked for resources/ itself, which
+// exists, so every loader called it "there" and then "could not be decoded"
+// -- a report for a name that names nothing (tests/property/assets_prop.cpp).
+//
+// CRITICAL: opened, and not asked for with raylib's FileExists(). That is access(), and on
+// Android resources/ is inside the package, where only fopen() looks, because raylib puts one
+// of its own in the place of the system's. Asked that way every file was missing on a phone,
+// and nothing of a game's loaded.
+bool loose_file(const std::string &path) {
+    struct Close {
+        // NOLINTNEXTLINE(custom-rmp-raw-pointer,cppcoreguidelines-owning-memory)
+        void operator()(std::FILE *file) const { std::fclose(file); }
+    };
+    const std::unique_ptr<std::FILE, Close> file(std::fopen(path.c_str(), "rb"));
+    return file != nullptr && !DirectoryExists(path.c_str());
+}
+
 // Build the loose-file path for `name`, and notice when there is nothing
 // behind it. This is the one place that can tell "you asked for a resource and
 // there is nothing to give you" apart from "you never asked for anything" —
@@ -152,14 +173,11 @@ namespace {
 // Returns whether the file is there. A loader that then cannot DECODE it counts
 // that too, with decode_failed(): a corrupt PNG left a blank texture and a
 // green boot, because only a name with nothing behind it was counted.
-//
-// A folder is not a file: load_data("") asked for resources/ itself, which
-// exists, so every loader called it "there" and then "could not be decoded"
-// -- a report for a name that names nothing (tests/property/assets_prop.cpp).
 bool fallback_path(const char *name, std::string &out) {
     out = std::string(detail::resources_root()) + name;
-    if (FileExists(out.c_str()) && !DirectoryExists(out.c_str())) return true;
+    if (loose_file(out)) return true;
     ++detail::loads.failed;
+    if (!detail::loads.missing) detail::loads.missing = name;
     return false;
 }
 
@@ -215,8 +233,7 @@ bool font_decoded(const ::Font &font) {
 bool detail::resource_exists(const char *name) {
     if (name == nullptr || name[0] == '\0') return false;
     if (detail::pack_has(name)) return true;
-    const std::string path = std::string(detail::resources_root()) + name;
-    return FileExists(path.c_str()) && !DirectoryExists(path.c_str());
+    return loose_file(std::string(detail::resources_root()) + name);
 }
 
 void init() {

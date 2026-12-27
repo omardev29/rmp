@@ -562,7 +562,7 @@ DEFAULTS: dict = {
                "local_targets": ["machine", "windows", "web", "android"],
                "itch": {"user": "", "game": ""},
                "firebase": {"project_id": "",
-                            "device": "model=MediumPhone.arm,version=33,"
+                            "device": "model=pa1q,version=36,"
                                       "locale=en,orientation=portrait"},
                "ssh": {"host": "", "user": "deploy", "port": 22, "path": "", "host_key": "",
                        "method": "rsync"}},
@@ -1740,7 +1740,7 @@ def validate_deploy(cfg: dict) -> None:
         ("[deploy.firebase] project_id", cfg["deploy"]["firebase"]["project_id"],
          r"^[a-z0-9-]*\Z", "a GCP project id (lowercase, digits, hyphens)"),
         ("[deploy.firebase] device", cfg["deploy"]["firebase"]["device"],
-         r"^[A-Za-z0-9_.,=-]*\Z", "a gcloud device spec, e.g. model=MediumPhone.arm,version=33"),
+         r"^[A-Za-z0-9_.,=-]*\Z", "a gcloud device spec, e.g. model=pa1q,version=36"),
     ):
         if not isinstance(value, str) or not re.match(pattern, value):
             # The literal half of this message carries the only words a test can

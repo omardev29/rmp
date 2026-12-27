@@ -1245,7 +1245,7 @@ job, and `rmp ci lint STAGE ...` some of them (`rmp ci lint nosuch` lists the st
 | `_bsd.yml` | FreeBSD / OpenBSD / NetBSD in QEMU VMs: `rmp ci bsd`, `tools/ci/bsd.sh` and `bsd_vm.sh` |
 | `_release.yml` | `SHA256SUMS` + GitHub Release: `rmp ci release assemble`, `tools/ci/release.sh`, and GitHub's release action |
 | `_itch.yml` | itch.io upload with butler: `rmp ci itch check` and `push`, `tools/ci/itch.sh` |
-| `_firebase.yml` | Firebase Test Lab robo test on a real Android device: `rmp ci firebase check`, `run` and `fetch`, `tools/ci/firebase.sh` |
+| `_firebase.yml` | Firebase Test Lab robo test on a real Android device: `rmp ci firebase check` and `run`, `tools/ci/firebase.sh`, and `tools/testlab_report.py`, which looks at what the device showed |
 
 ### GitLab
 
@@ -1738,9 +1738,8 @@ Two details that are easy to get wrong and are handled for you:
 ### Firebase Test Lab
 
 An emulator inside an unaccelerated runner is slow and fails for reasons unrelated to your
-game. Test Lab runs the actual APK on one of Google's devices -- by default MediumPhone.arm, an
-Arm virtual device with GPU acceleration; a physical model in `[deploy.firebase] device` puts it on
-a phone -- which is the one thing CI cannot otherwise check.
+game. Test Lab runs the actual APK on a real phone, a Galaxy S25 unless `[deploy.firebase] device` names
+another -- which is the one thing CI cannot otherwise check.
 
 | Key | Where |
 |---|---|
@@ -1765,6 +1764,23 @@ Setup, once:
    `roles/cloudtestservice.testAdmin` and `roles/firebase.analyticsViewer` instead.
 4. Create a JSON key for it and paste the whole file into the `GCP_SA_KEY` secret.
 5. Name the project, by its id: `[deploy.firebase] project_id`, or the variable `FIREBASE_PROJECT`.
+
+**What makes it red.** Test Lab passes any game that does not close by itself, so what it brings back
+is looked at (`tools/testlab_report.py`): the game closed, a file it asked for did not load, it never got
+to its first frame, or there is nothing on its screen.
+
+**What comes back**, for seven days, linked from the run's page:
+
+| Artifact | |
+|---|---|
+| `report.html` | one file, which a browser opens as it is: what is wrong first, then the pictures, the video and what the game said |
+| `android-device` | the same as files: `README.md`, `picture-1.png`..., `video.mp4`, `game.log` (the game's lines alone), `crash.log` when it closed, and `raw/logcat.txt`, the phone's whole log. `gh run download RUN -n android-device` |
+
+**A real phone, and a virtual one when there is none.** The default is
+`model=pa1q,version=36,locale=en,orientation=portrait`, a Galaxy S25, and `FIREBASE_DEVICE` or `device` names
+another. When Test Lab gives no result there -- the day's runs are used, the model was retired -- the job
+starts the game on a virtual device, MediumPhone.arm, warns, and says so in the report. When the game fails
+on the phone, that is the result.
 
 Google retires device models: `gcloud firebase test android models list` has today's. And Test Lab
 itself is shut down on September 30, 2027, says gcloud's own reference of `gcloud firebase test`.

@@ -8,13 +8,19 @@
 #                                  as a warning, and the output ok=false skips
 #                                  the rest: a game nobody signed up to Test
 #                                  Lab for is not red over it.
-#   rmp ci firebase run APK_DIR    Robo on DEVICE, the debug APK in APK_DIR,
-#                                  its results in RESULTS_DIR (and BUCKET when
-#                                  there is one). SA_JSON is the service
-#                                  account's JSON.
-#   rmp ci firebase fetch BUCKET RESULTS_DIR
-#                                  what Test Lab wrote there, into
-#                                  testlab-results/
+#   rmp ci firebase run APK_DIR    Robo on DEVICE with the debug APK in APK_DIR,
+#                                  its results in RESULTS_DIR of Test Lab's
+#                                  bucket (or BUCKET, when there is one).
+#                                  SA_JSON is the service account's JSON.
+#
+# `run` looks at what came back, for Test Lab passes any game that does not
+# close: tools/testlab_report.py reads the game's log and its pictures, and
+# leaves them in build/ci/android/, with a report.html that says it all.
+#
+# And a phone is lent: a day has so many runs, models are retired. When Test
+# Lab gives NO result on DEVICE, the game is started on a virtual device
+# instead, and the report says so. A game that closed there, or lost its files,
+# is a result, and it is never asked again somewhere else.
 
 set -euo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -23,7 +29,7 @@ cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ci_trap
 
 usage() {
-  echo "usage: rmp ci firebase check | run APK_DIR | fetch BUCKET RESULTS_DIR"
+  echo "usage: rmp ci firebase check | run APK_DIR"
   exit 2
 }
 
@@ -40,13 +46,67 @@ check() {
   fi
 }
 
+# What is used when DEVICE says nothing: a Galaxy S25, the default of
+# [deploy.firebase] device. And what is used when a phone gives no result.
+PHONE=model=pa1q,version=36,locale=en,orientation=portrait
+VIRTUAL=model=MediumPhone.arm,version=33,locale=en,orientation=portrait
+
+# start APK DEVICE RESULTS_DIR: Robo there. What gcloud ended with is RC, and
+# what it said is in $CI_DIR/testlab.log.
+start() {
+  local bucket_arg=()
+  if [ -n "${BUCKET:-}" ]; then bucket_arg=(--results-bucket="$BUCKET"); fi
+  echo "device: $2"
+  RC=0
+  # --type robo explores the app with no test code. In a game it finds nothing
+  # to press, and taps here and there.
+  gcloud firebase test android run \
+    --type robo \
+    --app "$1" \
+    --device "$2" \
+    --timeout 5m \
+    --results-dir "$3" \
+    ${bucket_arg[@]+"${bucket_arg[@]}"} \
+    --format json 2>&1 > "$CI_DIR/testlab.json" | tee "$CI_DIR/testlab.log" || RC=${PIPESTATUS[0]}
+}
+
+# The device as a person says it: "Samsung Galaxy S25, API 36, a real phone".
+name_of() {
+  local model=${1#*model=} version=${1#*version=}
+  model=${model%%,*} version=${version%%,*}
+  gcloud firebase test android models describe "$model" --format json 2> /dev/null \
+    | python3 -c '
+import json, sys
+try:
+    m = json.load(sys.stdin)
+    name = m.get("name", sys.argv[1])
+    brand = m.get("brand", "")
+    brand = brand if brand[:1].isupper() else brand.capitalize()
+    brand = "" if brand.lower() in ("", "generic", *name.lower().split()[:1]) else brand + " "
+    kind = "a real phone" if m.get("form") == "PHYSICAL" else "a virtual device"
+    print(f"{brand}{name}, API {sys.argv[2]}, {kind}")
+except ValueError:
+    print(f"{sys.argv[1]}, API {sys.argv[2]}")' "$model" "$version"
+}
+
+# collect RESULTS_DIR: that device's folder of the bucket, in $CI_DIR/testlab/.
+# The bucket is Test Lab's own unless there is one, and gcloud says which.
+collect() {
+  local bucket=${BUCKET:-}
+  [ -n "$bucket" ] || bucket=$(sed -n 's,.*storage/browser/\([^/]*\)/.*,\1,p' "$CI_DIR/testlab.log" | sed -n 1p)
+  rm -rf "$CI_DIR/testlab" && mkdir -p "$CI_DIR/testlab"
+  [ -n "$bucket" ] || return 1
+  gsutil -q -m cp -r "gs://$bucket/$1/*" "$CI_DIR/testlab/" || return 1
+  [ -n "$(find "$CI_DIR/testlab" -name logcat)" ]
+}
+
 run() {
-  local dir=${1:-} app sa_file rc=0 bucket_arg=()
+  local dir=${1:-} app sa_file note="" crashed=()
   [ -n "$dir" ] || usage
   [ -n "${PROJECT:-}" ] || ci_fail "PROJECT is not set: \`rmp ci firebase check\` says what is missing"
   [ -n "${SA_JSON:-}" ] || ci_fail "SA_JSON is not set: the service account's JSON"
   [ -n "${RESULTS_DIR:-}" ] || ci_fail "RESULTS_DIR is not set: where Test Lab writes this run's results"
-  local device=${DEVICE:-model=MediumPhone.arm,version=33,locale=en,orientation=portrait}
+  local device=${DEVICE:-$PHONE} results=$RESULTS_DIR
 
   ci_stage "Robo test in Firebase Test Lab"
   # The DEBUG apk only. Robo crawls the UI and will happily tap an ad;
@@ -66,54 +126,41 @@ run() {
   # the runner's process list.
   sa_file=$(umask 077 && mktemp)
   # shellcheck disable=SC2064  # the name is known now, and the trap must keep it
-  trap "rm -f '$sa_file'; ci_finish \$?" EXIT
+  trap "code=\$?; rm -f '$sa_file'; ci_finish \$code" EXIT
   (umask 077 && printf '%s' "$SA_JSON" > "$sa_file")
   gcloud auth activate-service-account --key-file="$sa_file"
   gcloud config set project "$PROJECT"
 
-  # Results go to a known bucket and folder, to be pulled back as artifacts
-  # instead of living only in a console nobody opens.
-  ci_output results-dir "$RESULTS_DIR"
-  if [ -n "${BUCKET:-}" ]; then bucket_arg=(--results-bucket="$BUCKET"); fi
-
-  # --type robo explores the app with no test code. For a game it will not
-  # discover much, but it establishes what matters here: that it starts on
-  # the device without crashing.
   mkdir -p "$CI_DIR"
-  gcloud firebase test android run \
-    --type robo \
-    --app "$app" \
-    --device "$device" \
-    --timeout 5m \
-    --results-dir "$RESULTS_DIR" \
-    ${bucket_arg[@]+"${bucket_arg[@]}"} \
-    --format json > "$CI_DIR/testlab.json" || rc=$?
-
-  echo "--- result ---"
-  python3 -c "import json, sys; print(json.dumps(json.load(open(sys.argv[1])), indent=2)[:2000])" \
-    "$CI_DIR/testlab.json" 2> /dev/null || cat "$CI_DIR/testlab.json"
-  # 10 is a test that failed. Any other is Test Lab, the project or the network.
-  case "$rc" in
-    0) ;;
-    10) ci_fail "Test Lab says the game did not survive on the device (gcloud exited 10)" ;;
-    *) ci_fail "no result: Test Lab did not get to test the game, and says why above (gcloud exited $rc)" ;;
-  esac
-}
-
-fetch() {
-  local bucket=${1:-} results=${2:-}
-  if [ -z "$bucket" ] || [ -z "$results" ]; then usage; fi
-  ci_stage "Fetch Test Lab results"
-  mkdir -p testlab-results
-  if ! gsutil -m cp -r "gs://$bucket/$results/*" testlab-results/; then
-    ci_warning "Firebase Test Lab" "could not fetch the results from gs://$bucket/$results"
+  start "$app" "$device" "$results"
+  # 0 is a game that did not close and 10 one that did. Any other is Test Lab,
+  # the project or the network, and says nothing of the game.
+  if [ "$RC" -ne 0 ] && [ "$RC" -ne 10 ] && [ "${device%%,*}" != "${VIRTUAL%%,*}" ]; then
+    note="Not on the phone that was asked for, ${device%%,*}: Test Lab gave no result there (gcloud exited $RC)."
+    ci_warning "Firebase Test Lab" "$note The game is started on a virtual device instead. $(grep -m 1 '^ERROR' "$CI_DIR/testlab.log" || true)"
+    device=$VIRTUAL results=$RESULTS_DIR-virtual
+    start "$app" "$device" "$results"
   fi
-  find testlab-results -maxdepth 3 | sed -n '1,40p'
+  case "$RC" in
+    0) ;;
+    10) crashed=(--crashed) ;;
+    *) ci_fail "no result: Test Lab did not get to test the game, and says why above (gcloud exited $RC)" ;;
+  esac
+
+  ci_stage "What the device showed"
+  collect "$results" || ci_fail "the game ran, and its log and its pictures could not be brought from Test Lab's bucket"
+  local logcat code=0
+  logcat=$(find "$CI_DIR/testlab" -name logcat | sed -n 1p)
+  python3 tools/testlab_report.py "$(dirname "$logcat")" "$CI_DIR/android" --device "$(name_of "$device")" \
+    --note "$note" ${crashed[@]+"${crashed[@]}"} > "$CI_DIR/android.md" || code=$?
+  [ "$code" -le 1 ] || ci_fail "tools/testlab_report.py could not read what the device left (it exited $code)"
+  cat "$CI_DIR/android.md"
+  ci_summary "$(cat "$CI_DIR/android.md")"
+  [ "$code" -eq 0 ] || ci_fail "$(sed -n 's/^- \*\*\(.*\)\*\*$/\1/p' "$CI_DIR/android.md" | paste -sd ';')"
 }
 
 case "${1:-}" in
   check) check ;;
   run) shift; run "$@" ;;
-  fetch) shift; fetch "$@" ;;
   *) usage ;;
 esac
