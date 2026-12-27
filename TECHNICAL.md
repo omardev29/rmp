@@ -1738,9 +1738,8 @@ Two details that are easy to get wrong and are handled for you:
 ### Firebase Test Lab
 
 An emulator inside an unaccelerated runner is slow and fails for reasons unrelated to your
-game. Test Lab runs the actual APK on one of Google's devices -- by default MediumPhone.arm, an
-Arm virtual device with GPU acceleration; a physical model in `[deploy.firebase] device` puts it on
-a phone -- which is the one thing CI cannot otherwise check.
+game. Test Lab runs the actual APK on a real phone, a Galaxy S25 unless `[deploy.firebase] device` names
+another -- which is the one thing CI cannot otherwise check.
 
 | Key | Where |
 |---|---|
@@ -1777,11 +1776,11 @@ to its first frame, or there is nothing on its screen.
 | `report.html` | one file, which a browser opens as it is: what is wrong first, then the pictures, the video and what the game said |
 | `android-device` | the same as files: `README.md`, `picture-1.png`..., `video.mp4`, `game.log` (the game's lines alone), `crash.log` when it closed, and `raw/logcat.txt`, the phone's whole log. `gh run download RUN -n android-device` |
 
-**A real phone, and a virtual one when there is none.** `FIREBASE_DEVICE` (or `device`) can name a real
-model: `model=pa1q,version=36,locale=en,orientation=portrait` is a Galaxy S25. A project with no billing has
-five runs a day on them. When Test Lab gives no result there -- the day's runs are used, the model was
-retired -- the job starts the game on the virtual device, warns, and says so in the report. When the game
-fails on the phone, that is the result.
+**A real phone, and a virtual one when there is none.** The default is
+`model=pa1q,version=36,locale=en,orientation=portrait`, a Galaxy S25, and `FIREBASE_DEVICE` or `device` names
+another. When Test Lab gives no result there -- the day's runs are used, the model was retired -- the job
+starts the game on a virtual device, MediumPhone.arm, warns, and says so in the report. When the game fails
+on the phone, that is the result.
 
 Google retires device models: `gcloud firebase test android models list` has today's. And Test Lab
 itself is shut down on September 30, 2027, says gcloud's own reference of `gcloud firebase test`.

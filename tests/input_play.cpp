@@ -23,6 +23,8 @@
 //   4. the scene is made as RMP_GAME makes it: after open_window(), so the
 //      texture its members load has a window and comes out with a picture,
 //      and nothing was loaded before the window.
+//   5. with a window, a .fnt that raylib cannot read is a failed load. With
+//      none nobody can tell, and tests/assets_test.cpp asks that half.
 //
 // Built with the examples (CMakeLists.txt, target input_play) and run by
 // tools/examples_build.sh: `rmp test examples` here, the examples job in CI.
@@ -157,6 +159,13 @@ void frame(float delta) {
     expect("out of sight, frames the scene was drawn", run.draws, 10);
     expect("out of sight, _suspend()", run.suspends, 1);
     expect("out of sight, _resume()", run.resumes, 1);
+    const int failed = rmp::assets::failed_loads();
+    rmp::assets::detail::set_resources_root(RMP_RESOURCES_PATH
+                                            "../tests/fixtures/corrupt/");
+    const bool font = rmp::assets::load_font("broken.fnt", 20).valid();
+    expect("a .fnt that is none, a font", font ? 1 : 0, 0);
+    expect("a .fnt that is none, a failed load", rmp::assets::failed_loads() - failed, 1);
+    rmp::detail::reset_reports_for_tests();
     if (run.failures == 0) {
         std::printf("INPUT PASS\n");
     } else {

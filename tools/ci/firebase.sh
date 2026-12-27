@@ -46,8 +46,9 @@ check() {
   fi
 }
 
-# What is used when DEVICE says nothing, and when it gives no result: the
-# default of [deploy.firebase] device.
+# What is used when DEVICE says nothing: a Galaxy S25, the default of
+# [deploy.firebase] device. And what is used when a phone gives no result.
+PHONE=model=pa1q,version=36,locale=en,orientation=portrait
 VIRTUAL=model=MediumPhone.arm,version=33,locale=en,orientation=portrait
 
 # start APK DEVICE RESULTS_DIR: Robo there. What gcloud ended with is RC, and
@@ -105,7 +106,7 @@ run() {
   [ -n "${PROJECT:-}" ] || ci_fail "PROJECT is not set: \`rmp ci firebase check\` says what is missing"
   [ -n "${SA_JSON:-}" ] || ci_fail "SA_JSON is not set: the service account's JSON"
   [ -n "${RESULTS_DIR:-}" ] || ci_fail "RESULTS_DIR is not set: where Test Lab writes this run's results"
-  local device=${DEVICE:-$VIRTUAL} results=$RESULTS_DIR
+  local device=${DEVICE:-$PHONE} results=$RESULTS_DIR
 
   ci_stage "Robo test in Firebase Test Lab"
   # The DEBUG apk only. Robo crawls the UI and will happily tap an ad;

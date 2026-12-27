@@ -1,6 +1,6 @@
-# Run the Android build in Firebase Test Lab: by default on MediumPhone.arm, one
-# of Test Lab's Arm virtual devices (an emulator Google runs, with the GPU
-# accelerated); a physical model in [deploy.firebase] device runs it on a phone.
+# Run the Android build in Firebase Test Lab, on a real phone: a Galaxy S25 unless
+# [deploy.firebase] device names another. One of Test Lab's virtual devices (an
+# emulator Google runs) is what answers when no phone does.
 #
 # Reusable (`workflow_call`) — called from ci.yml after the Android job.
 #
@@ -81,7 +81,7 @@ jobs:
           PROJECT: ${{ vars.FIREBASE_PROJECT || inputs.project_id }}
           # Overridable: Google retires device models every couple of years, and
           # a hard-coded model turns into a mystery failure long after the fact.
-          DEVICE: ${{ vars.FIREBASE_DEVICE || inputs.device || 'model=MediumPhone.arm,version=33,locale=en,orientation=portrait' }}
+          DEVICE: ${{ vars.FIREBASE_DEVICE || inputs.device || 'model=pa1q,version=36,locale=en,orientation=portrait' }}
           RESULTS_DIR: ci-${{ github.run_id }}-${{ github.run_attempt }}
           BUCKET: ${{ vars.FIREBASE_RESULTS_BUCKET }}
         run: ./rmp ci firebase run apk

@@ -15806,7 +15806,7 @@ mkdir -p "$to/a-device/artifacts" && cp -r results/. "$to/a-device/"
         self.assertEqual((code, len(runs)), (1, 2), out)
         self.assertIn("no result: Test Lab did not get to test the game, and says why above (gcloud exited 1)", out)
         self.assertNotIn("closed", out)
-        code, out, runs, _, _ = self.started(virtual=1, env={"DEVICE": ""})
+        code, out, runs, _, _ = self.started(virtual=1, env={"DEVICE": "model=MediumPhone.arm,version=33"})
         self.assertEqual((code, runs), (1, ["model=MediumPhone.arm"]), "the virtual one is not asked twice")
 
     def test_results_that_cannot_be_brought_are_not_a_pass(self):
@@ -15814,9 +15814,15 @@ mkdir -p "$to/a-device/artifacts" && cp -r results/. "$to/a-device/"
         self.assertEqual(code, 1, out)
         self.assertIn("its log and its pictures could not be brought from Test Lab's bucket", out)
 
-    def test_the_virtual_device_is_the_default_of_the_toml(self):
-        wanted = f"VIRTUAL={cfgmod.DEFAULTS['deploy']['firebase']['device']}\n"
-        self.assertIn(wanted, (REPO / "tools" / "ci" / "firebase.sh").read_text())
+    def test_a_real_phone_is_what_is_asked_for_when_nobody_says(self):
+        phone = cfgmod.DEFAULTS["deploy"]["firebase"]["device"]
+        self.assertNotIn("MediumPhone", phone)
+        self.assertIn(f"\nPHONE={phone}\n", (REPO / "tools" / "ci" / "firebase.sh").read_text())
+        workflow = (REPO / ".github" / "workflows" / "_firebase.yml").read_text()
+        self.assertIn(f"DEVICE: ${{{{ vars.FIREBASE_DEVICE || inputs.device || '{phone}' }}}}\n", workflow)
+        self.assertIn(f'device     = "{phone}"\n', (REPO / "rmp.toml").read_text())
+        code, out, runs, _, _ = self.started(env={"DEVICE": ""})
+        self.assertEqual((code, runs), (0, ["model=pa1q"]), out)
 
 
 class ProveJobTest(unittest.TestCase):

@@ -14,7 +14,7 @@ src/rmp/app/stretch.cpp              97 75
 src/rmp/app/watch.cpp                98 61
 src/rmp/assets/animation.cpp         100 72
 src/rmp/assets/aseprite.cpp          100 65
-src/rmp/assets/assets.cpp 85 75
+src/rmp/assets/assets.cpp 85 77
 src/rmp/assets/loader_hook.cpp       100 100
 src/rmp/assets/pack.cpp              100 63
 src/rmp/assets/pack_internal.h       100
