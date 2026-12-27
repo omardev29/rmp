@@ -281,11 +281,11 @@ max_size_mb = 600
 #
 #           "sdl" is SDL3, and it is for gamepads: drivers of its own for
 #           PlayStation, Xbox, Switch, Steam and others, and rumble
-#           (SetGamepadVibration(), which does nothing on GLFW). It costs
-#           about 1 MB, or 350 KB compressed. It is not in the repository:
-#           the first build downloads it (15 MB, one version, checked by its
-#           sha256) into build/downloads/. The same key is in [windows] and
-#           [macos], each its own.
+#           (SetGamepadVibration(), which does nothing on GLFW). A Linux
+#           release grows by 840 KB, or 290 KB packed. It is not in the
+#           repository: the first build downloads it (15 MB, one version,
+#           checked by its sha256) into build/downloads/. The same key is in
+#           [windows] and [macos], each its own.
 #
 #           Neither key reaches the DRM targets: DRM talks to the kernel
 #           directly and has no windowing backend and no compositor at all.
