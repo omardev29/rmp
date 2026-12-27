@@ -1,43 +1,41 @@
 #!/bin/bash
-# What the simulator does with the app our CI built: every runtime of this machine, one iPhone each.
+# Why the simulator says "Missing bundle ID" of our app: the folder's name, or something else.
 set -u
 out=$PWD/out; mkdir -p "$out"
-app=$(find "$PWD/app" -name '*.app' -maxdepth 3 -type d | head -1)
-id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
-{ sw_vers; xcodebuild -version; xcode-select -p; ls -d /Applications/Xcode*; sysctl -n hw.ncpu hw.memsize
-  xcrun simctl list runtimes; echo "app $app $id"; lipo -info "$app/$exe"
-  /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist"; } 2>&1 | tee "$out/machine.txt"
-# limit SECONDS COMMAND...: macOS has no timeout
+src=$(find "$PWD/app" -name '*.app' -maxdepth 3 -type d | head -1)
+id=com.example.raytest
 limit() { local n=$1; shift; perl -e 'alarm shift; exec @ARGV or die' "$n" "$@"; }
-xcrun simctl list devices available -j | python3 -c '
+says() { osascript -l JavaScript -e "ObjC.import('Foundation'); var b = \$.NSBundle.bundleWithPath('$1'); 'NSBundle: ' + ObjC.unwrap(b.bundleIdentifier) + ' | resources at ' + ObjC.unwrap(b.resourcePath)"; }
+sw_vers; xcodebuild -version
+# A: as our CI made it. B: the same, its folder under another name of the same length, in the binary too.
+mkdir -p t/A t/B; ditto "$src" t/A/ray_test.app; ditto "$src" t/B/ray_test.app
+mv t/B/ray_test.app/resources t/B/ray_test.app/rmp_files_ && mv t/B/ray_test.app/rmp_files_ t/B/ray_test.app/rmp_files
+python3 - <<'PY'
+from pathlib import Path
+for f in Path('t/B/ray_test.app').iterdir():
+    if f.is_file() and f.name.startswith('ray_test'):
+        b = f.read_bytes(); n = b.count(b'resources/'); print(f.name, 'names resources/', n, 'times')
+        f.write_bytes(b.replace(b'resources/', b'rmp_files/'))
+PY
+for f in t/B/ray_test.app/ray_test.debug.dylib t/B/ray_test.app/__preview.dylib t/B/ray_test.app/ray_test; do [ -f "$f" ] && codesign -f -s - "$f"; done
+for k in A B; do echo "== $k"; says "$PWD/t/$k/ray_test.app"; codesign -dv "t/$k/ray_test.app" 2>&1 | head -4; done
+udid=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
 seen = json.load(sys.stdin)["devices"]
 for key in sorted(seen, reverse=True):
     if "iOS" in key:
-        phones = [d for d in seen[key] if d["name"].startswith("iPhone")]
-        if phones: print(key.split(".")[-1], phones[0]["udid"], phones[0]["name"].replace(" ", "_"))' > "$out/devices.txt"
-cat "$out/devices.txt"
-while read -r runtime udid name; do
-  echo "::group::$runtime $name"
-  t=$SECONDS
-  xcrun simctl boot "$udid"; echo "boot: $?"
-  limit 480 xcrun simctl bootstatus "$udid" -b 2>&1 | tail -5; echo "bootstatus: ${PIPESTATUS[0]} after $((SECONDS - t)) s"
-  xcrun simctl list devices | grep "$udid"
-  for try in 1 2 3; do
-    limit 120 xcrun simctl install "$udid" "$app"; r=$?; echo "install, try $try: $r after $((SECONDS - t)) s"
-    [ $r = 0 ] && break; sleep 20
-  done
-  if [ $r = 0 ]; then
-    SIMCTL_CHILD_RAY_TEST_MAX_FRAMES=60 limit 120 xcrun simctl launch --console-pty "$udid" "$id" > "$out/$runtime.log" 2>&1 < /dev/null
-    echo "launch: $? after $((SECONDS - t)) s"
-    tail -60 "$out/$runtime.log"
-    limit 60 xcrun simctl launch "$udid" "$id" < /dev/null; sleep 12
-    limit 60 xcrun simctl io "$udid" screenshot "$out/$runtime.png"
-  fi
-  limit 60 xcrun simctl spawn "$udid" log show --last 3m --style compact --predicate "process == \"$exe\"" 2>/dev/null | tail -200 > "$out/$runtime.system.log"
-  xcrun simctl shutdown "$udid"
-  echo "::endgroup::"
-done < "$out/devices.txt" 2>&1 | tee "$out/all.log"
-cp ~/Library/Logs/DiagnosticReports/*.ips "$out/" 2>/dev/null
-ls -la "$out"
+        for d in seen[key]:
+            if d["name"].startswith("iPhone"): print(d["udid"], key.split(".")[-1], d["name"].replace(" ", "_")); sys.exit()')
+echo "$udid"; udid=${udid%% *}
+t=$SECONDS; xcrun simctl boot "$udid"; limit 480 xcrun simctl bootstatus "$udid" -b | tail -3; echo "booted after $((SECONDS - t)) s"
+for k in A B; do
+  echo "== $k"
+  limit 150 xcrun simctl install "$udid" "t/$k/ray_test.app"; r=$?; echo "install $k: $r after $((SECONDS - t)) s"
+  [ $r = 0 ] || continue
+  SIMCTL_CHILD_RAY_TEST_MAX_FRAMES=60 limit 150 xcrun simctl launch --console-pty "$udid" "$id" > "$out/$k.log" 2>&1 < /dev/null
+  echo "launch $k: $? after $((SECONDS - t)) s"; tr -d '\r' < "$out/$k.log" | tail -70
+  limit 60 xcrun simctl launch "$udid" "$id" < /dev/null; sleep 15
+  limit 60 xcrun simctl io "$udid" screenshot "$out/$k.png"
+  limit 60 xcrun simctl terminate "$udid" "$id"
+done
+cp ~/Library/Logs/DiagnosticReports/*.ips "$out/" 2>/dev/null; ls -la "$out"
