@@ -3013,8 +3013,9 @@ FRAMEWORK_ONLY = {
     ".github/img/": "the framework README's screenshots; a game gets its own README",
     ".github/scripts/": "the framework's canary scripts",
     ".github/codeql/": "what CodeQL looks for in the framework",
-    ".github/workflows/": "the framework's canary, deep, web-backends and Scorecard workflows, and the "
-                          "analyzers' (CodeQL, PVS-Studio, SonarQube)",
+    ".github/workflows/": "the framework's canary, deep, web-backends and Scorecard workflows, the "
+                          "analyzers' (CodeQL, PVS-Studio, SonarQube), and the one that asks again "
+                          "for a job GitHub had no machine for",
     "SECURITY.md": "how to report a vulnerability of the framework; a game writes its own",
     "examples/": "the framework's examples",
     "tests/": "the framework's tests",
