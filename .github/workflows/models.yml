@@ -1,16 +1,23 @@
-# Lists the devices of Firebase Test Lab. Temporary: this branch has nothing else in it.
-name: Test Lab models
+# Starts the debug APK of a run on two real phones. Temporary: this branch has nothing else in it.
+name: Test Lab phones
 on:
   push:
     branches: [ccr-efc98317-t8ebp2-bg]
 permissions:
   contents: read
+  actions: read
 jobs:
-  models:
+  phones:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
-      - name: List
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8
+        with:
+          name: android-debug-apk
+          path: apk
+          run-id: 52139923262
+          github-token: ${{ github.token }}
+      - name: Start
         env:
           SA_JSON: ${{ secrets.GCP_SA_KEY }}
           PROJECT: ${{ vars.FIREBASE_PROJECT }}
@@ -19,12 +26,21 @@ jobs:
           printf '%s' "$SA_JSON" > "$f"
           gcloud auth activate-service-account --key-file="$f" --quiet 2> /dev/null
           gcloud config set project "$PROJECT" --quiet 2> /dev/null
-          gcloud firebase test android models list --format=json > models.json 2> /dev/null
-          gcloud firebase test android list-device-capacities --format=json > capacity.json 2> /dev/null || echo "no capacities"
-          python3 - <<'PY'
-          import json
-          for m in json.load(open("models.json")):
-              if m.get("form") != "PHYSICAL": continue
-              info = " ".join(f"{v.get('versionId')}:{str(v.get('deviceCapacity','?')).replace('DEVICE_CAPACITY_','')}" for v in m.get("perVersionInfo", []))
-              print("MODEL", m["id"], "|", m.get("brand"), m.get("name"), "|", m.get("formFactor"), "| api", ",".join(m.get("supportedVersionIds", [])), "|", info, "| tags", ",".join(m.get("tags", [])), "| abi", ",".join(m.get("supportedAbis", [])))
-          PY
+          rc=0
+          gcloud firebase test android run --type robo --app "$(find apk -name '*.apk' | head -1)" \
+            --device model=pa1q,version=36,locale=en,orientation=portrait \
+            --device model=OP573DL1,version=34,locale=en,orientation=portrait \
+            --timeout 5m --results-dir "phones-$GITHUB_RUN_ID" 2>&1 | tee run.log || rc=$?
+          echo "gcloud ended with ${PIPESTATUS[0]} $rc"
+          bucket=$(grep -oE 'storage/browser/[^/]+' run.log | head -1 | cut -d/ -f3)
+          mkdir -p out; gsutil -q -m cp -r "gs://$bucket/phones-$GITHUB_RUN_ID/*" out/ || true
+          find out -type f | grep -vE "/(video|artifacts/.*json)" | head -60
+          for log in $(find out -name logcat); do
+            echo "LOGCAT $log"; grep -E "raylib|RAY_TEST|FATAL|AndroidRuntime" "$log" | grep -iE "Renderer|Vendor|Version|GLSL|RAY_TEST|WARNING|ERROR|FATAL|Failed" | cut -c1-220 | head -30
+          done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        if: always()
+        with:
+          name: phones
+          path: out
+          retention-days: 1
