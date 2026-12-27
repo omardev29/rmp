@@ -1,16 +1,18 @@
 # Orchestrator. This is the only workflow you normally read or edit.
 #
-#   push / pull_request  ->  fast lane: Linux x64, Web, Android, Windows x64
+#   push / pull_request  ->  fast lane: Linux x64, Web, Android, Windows x64,
+#                            macOS and iOS; a push to main (a merge) starts the
+#                            game on a phone too, in Firebase Test Lab
 #                            (none at all with [ci] on_push = false in the .toml)
 #   tag v*               ->  all 17 targets, then Release and itch.io
 #   workflow_dispatch    ->  either, via the `full` input, or exactly the targets
 #                            and groups `targets` lists, comma-separated: the
 #                            debug lane, -f targets=linux-x64-glibc,windows-x64,macos
 #
-# Why a fast lane: the full matrix spends about an hour of BSD QEMU and macOS
-# runner time. Paying that on every commit means either a slow loop or (much
-# worse) people learning to ignore CI. The subset below covers the four targets
-# that catch most regressions, beside the framework's own jobs (lint, tidy,
+# Why a fast lane: the full matrix spends about an hour of BSD QEMU and other
+# processors' time. Paying that on every commit means either a slow loop or (much
+# worse) people learning to ignore CI. The subset below covers a target of each
+# family but the BSDs, beside the framework's own jobs (lint, tidy,
 # examples, e2e, coverage, deep, bits32, variants, prove, ikos, docs, rmp_new), every one side by
 # side. None takes over about seven minutes on the runner -- at c93818c
 # (runs 38140549914 and 38140551313) lint and tidy about six, deep three to
@@ -736,9 +738,12 @@ jobs:
       packages: read
     secrets: inherit
 
+  # In the fast lane too, where it costs nothing: GitHub's Macs are free for a
+  # public repository. In a private one a minute of theirs is charged as ten, and
+  # they build on a tag, or when they are asked for.
   apple:
     needs: config
-    if: needs.config.outputs.full == 'true' &&
+    if: (needs.config.outputs.full == 'true' || !github.event.repository.private) &&
         contains(fromJSON(needs.config.outputs.families), 'apple')
     uses: ./.github/workflows/_apple.yml
     with:
@@ -765,10 +770,15 @@ jobs:
 
   # Optional: runs the debug APK in Firebase Test Lab. Skips with a warning when
   # vars.FIREBASE_PROJECT / secrets.GCP_SA_KEY are absent, which is the default.
+  #
+  # On a tag, when Android is asked for, and on every push to main: one a merge,
+  # and never one a push to a pull request, because a day has five runs on phones
+  # (_firebase.yml). A game with no project is not told so at every push.
   firebase:
     needs: [config, android]
-    if: needs.config.outputs.full == 'true' &&
-        contains(fromJSON(needs.config.outputs.families), 'android')
+    if: contains(fromJSON(needs.config.outputs.families), 'android') &&
+        (needs.config.outputs.full == 'true' || (github.event_name == 'push' &&
+        (vars.FIREBASE_PROJECT != '' || needs.config.outputs.firebase_project != '')))
     uses: ./.github/workflows/_firebase.yml
     with:
       project_id: ${{ needs.config.outputs.firebase_project }}
