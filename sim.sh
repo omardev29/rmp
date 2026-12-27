@@ -17,6 +17,10 @@ for f in Path('t/B/ray_test.app').iterdir():
         b = f.read_bytes(); n = b.count(b'resources/'); print(f.name, 'names resources/', n, 'times')
         f.write_bytes(b.replace(b'resources/', b'rmp_files/'))
 PY
+# An Intel Mac's simulator is no arm64, which the app asks for: taken out of both, there.
+if [ "$(uname -m)" = x86_64 ]; then
+  for k in A B; do /usr/libexec/PlistBuddy -c 'Delete :UIRequiredDeviceCapabilities' "t/$k/ray_test.app/Info.plist" && echo "$k: no device capabilities asked for (Intel)"; done
+fi
 for f in t/B/ray_test.app/ray_test.debug.dylib t/B/ray_test.app/__preview.dylib t/B/ray_test.app/ray_test; do [ -f "$f" ] && codesign -f -s - "$f"; done
 for k in A B; do echo "== $k"; says "$PWD/t/$k/ray_test.app"; codesign -dv "t/$k/ray_test.app" 2>&1 | head -4; done
 udid=$(xcrun simctl list devices available -j | python3 -c '
