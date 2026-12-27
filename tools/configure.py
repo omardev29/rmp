@@ -586,6 +586,7 @@ EXAMPLE_ID_PREFIX = "com.example."
 RESERVED_NAMES = {
     "rmp", "raylib", "raylib_static", "raymoblib", "rres_pack", "unit_test",
     "ui_layout_test", "ui_render_test", "input_tap_test", "platformer_play", "input_play", "assembler", "rmp_yarnc",
+    "sdl_backend_test", "SDL3", "SDL3-static", "SDL3-shared", "SDL3_Headers", "SDL3_test", "SDL_uclibc",
     "pack_resources", "unpack_resources", "game_test", "sanitizer_canary", "race_canary",
     "rmp_e2e_driver", "console_canary", "tcc_runtime", "tcc_fixup_lint", "flecs",
     "rmp_raylib_check",

@@ -55,6 +55,9 @@ function(rmp_add_sdl3)
   set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
   set(CMAKE_POLICY_DEFAULT_CMP0126 NEW)
   set(BUILD_SHARED_LIBS OFF)
+  # The release is a PIE (RMP_RELEASE_PIE), and everything in it can be loaded
+  # anywhere. Not every compiler does it unasked: zig for musl does not.
+  set(CMAKE_POSITION_INDEPENDENT_CODE ON)
   set(SDL_SHARED OFF)
   set(SDL_STATIC ON)
   foreach(_part AUDIO GPU RENDER CAMERA HAPTIC SENSOR POWER DIALOG TRAY VULKAN OPENVR KMSDRM OFFSCREEN DUMMYVIDEO

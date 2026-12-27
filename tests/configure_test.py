@@ -792,7 +792,7 @@ class ConfigureValidateTest(unittest.TestCase):
                 self.assert_rejects(base_config(web={"memory": value, "grow": False}))
 
     def test_linux_backend_and_protocol(self):
-        self.assert_rejects(base_config(linux={"backend": "sdl"}))
+        self.assert_rejects(base_config(linux={"backend": "win32"}))
         for value, words in ((["X11"], "lowercase: 'x11'"), (["wayand"], "Did you mean 'wayland'"),
                              (["mir"], "unknown protocol 'mir'"), ([], "no way to open a window"),
                              (["x11", "x11"], "names a protocol twice"),
@@ -917,7 +917,7 @@ class ConfigureValidateTest(unittest.TestCase):
         self.assertIn("!defined(NDEBUG)", app_cpp)
 
     def test_windows_backend(self):
-        self.assert_rejects(base_config(windows={"backend": "sdl"}))
+        self.assert_rejects(base_config(windows={"backend": "wgl"}))
 
 
 class GeneratedFallbacksTest(unittest.TestCase):
@@ -8385,21 +8385,21 @@ endfunction()
                              dialogue={"build": "auto"}, ecs={"flecs": False},
                              dev={"check_raylib": True, "sanitize": ["address", "undefined"]},
                              raylib={"disabled_modules": []}),
-                 ["one", "", "67108864", "1", "web", "OFF", "glfw", "glfw", "x11;wayland", "auto",
+                 ["one", "", "67108864", "1", "web", "OFF", "glfw", "glfw", "glfw", "x11;wayland", "auto",
                   "OFF", "ON", "address;undefined", ""]),
                 (base_config(project={"name": "two"}, resources={"rres_password": "a b"},
                              web={"memory": 100, "grow": False, "backend": "rgfw", "threads": True},
                              windows={"backend": "win32"},
-                             linux={"backend": "rgfw", "protocol": ["x11"]},
+                             linux={"backend": "rgfw", "protocol": ["x11"]}, macos={"backend": "sdl"},
                              dialogue={"build": "embedded"}, ecs={"flecs": True},
                              dev={"check_raylib": False, "sanitize": []},
                              raylib={"disabled_modules": ["raudio"]}),
-                 ["two", "a b", "104857600", "0", "rgfw", "ON", "win32", "rgfw", "x11", "embedded",
+                 ["two", "a b", "104857600", "0", "rgfw", "ON", "win32", "rgfw", "sdl", "x11", "embedded",
                   "ON", "OFF", "", "@/module_stubs.c"])):
             names = ["TEMPLATE_PROJECT_NAME", "TEMPLATE_RRES_PASSWORD", "TEMPLATE_WEB_TOTAL_MEMORY",
                      "TEMPLATE_WEB_ALLOW_MEMORY_GROWTH", "TEMPLATE_WEB_BACKEND",
                      "TEMPLATE_WEB_THREADS", "TEMPLATE_WINDOWS_BACKEND", "TEMPLATE_LINUX_BACKEND",
-                     "TEMPLATE_LINUX_PROTOCOLS", "TEMPLATE_DIALOGUE_BUILD", "TEMPLATE_ECS_FLECS",
+                     "TEMPLATE_MACOS_BACKEND", "TEMPLATE_LINUX_PROTOCOLS", "TEMPLATE_DIALOGUE_BUILD", "TEMPLATE_ECS_FLECS",
                      "TEMPLATE_DEV_CHECK_RAYLIB", "RMP_DEV_SANITIZE", "RAYLIB_STUB_SOURCES"]
             written = {}
             with self.subTest(name=wanted[0]), tempfile.TemporaryDirectory() as tmp, quiet(), \
@@ -9333,12 +9333,15 @@ class ConfigurePlatformValuesTest(unittest.TestCase):
         as one of the values above. A backend with no PLATFORM behind it would
         build the default and say nothing."""
         accepted = self.platform_values_raylib_accepts()
-        # glfw is the default on all three platforms and sets no PLATFORM at
+        # glfw is the default on every platform and sets no PLATFORM at
         # all, which is why it is not in this table.
         expected = {
             ("windows", "win32"): "Win32",
             ("windows", "rgfw"): "RGFW",
             ("linux", "rgfw"): "RGFW",
+            ("windows", "sdl"): "SDL",
+            ("linux", "sdl"): "SDL",
+            ("macos", "sdl"): "SDL",
             ("web", "emscripten"): "WebEmscripten",
         }
         for (section, backend), platform in expected.items():
@@ -9347,6 +9350,7 @@ class ConfigurePlatformValuesTest(unittest.TestCase):
         # And nothing in the sets is missing from the table except glfw.
         for section, allowed in (("windows", cfgmod.WINDOWS_BACKENDS),
                                  ("linux", cfgmod.LINUX_BACKENDS),
+                                 ("macos", cfgmod.MACOS_BACKENDS),
                                  ("web", cfgmod.WEB_BACKENDS)):
             for backend in allowed:
                 if backend == "glfw":
