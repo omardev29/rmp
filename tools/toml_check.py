@@ -175,6 +175,16 @@ def protocol_findings(cfg: dict, data: bytes) -> list[Finding]:
     return out
 
 
+def loader_findings(data: bytes) -> list[Finding]:
+    """A Linux game opens the window system's libraries while it runs, whatever
+    draws its window, and a static program cannot. musl's static one says so to
+    nobody: it starts, and finds no display."""
+    loader = load_tool("binary_check").Elf(data).interpreter()
+    return [(loader is not None, f"opens the display's libraries when it starts, through {loader}"
+             if loader else "is linked statically, so it cannot open the display's libraries: "
+             "a player gets no window")]
+
+
 def title_findings(cfg: dict, data: bytes) -> list[Finding]:
     title = cfg["window"]["title"]
     if not title:
@@ -553,7 +563,7 @@ def findings_for(target: str, binary: Path, shipped: Path | None) -> list[Findin
                 + module_findings(cfg, data) + raylib_findings(cfg, data))
     out = backend_findings(target, family, cfg, data)
     if family == "linux" and expected_backend(target, family, cfg) in ("glfw", "sdl"):
-        out += protocol_findings(cfg, data)
+        out += protocol_findings(cfg, data) + loader_findings(data)
     out += title_findings(cfg, data) + module_findings(cfg, data) + raylib_findings(cfg, data)
     if shipped is not None:
         out += upx_findings(target, packed, shipped)

@@ -1473,6 +1473,16 @@ class TomlCheckTest(unittest.TestCase):
                     self.cfg(linux__protocol=asked), self.binary(*carried)))
                 self.assertEqual(len(wrong), bad, wrong)
 
+    def test_a_static_program_is_refused_because_it_opens_no_window(self):
+        from tests.binary_check_test import elf
+        loader = "/lib/ld-musl-x86_64.so.1"
+        found = self.tool.loader_findings(elf(interp_path=loader))
+        self.assertEqual(self.failed(found), [])
+        self.assertIn(loader, found[0][1])
+        wrong = self.failed(self.tool.loader_findings(elf(interp=False)))
+        self.assertEqual(len(wrong), 1)
+        self.assertIn("a player gets no window", wrong[0])
+
     def test_the_title_is_in_the_binary_as_utf8(self):
         cfg = self.cfg(window__title="Café ??/ test")
         self.assertEqual(self.failed(self.tool.title_findings(

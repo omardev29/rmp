@@ -1381,6 +1381,13 @@ function(rmp_add_game NAME DIR)
     target_link_libraries(${NAME} PRIVATE rmp)
   endif()
 
+  # A static musl program cannot open a library while it runs, which is how SDL3
+  # reaches the window system; and zig links a static one when nothing names a
+  # library (tools/linux_build.sh). tools/toml_check.py reads it back.
+  if(RMP_ZIG_MUSL AND PLATFORM STREQUAL "SDL")
+    target_link_options(${NAME} PRIVATE -dynamic)
+  endif()
+
   if(EXISTS "${DIR}/include")
     target_include_directories(${NAME} PRIVATE "${DIR}/include")
   endif()
