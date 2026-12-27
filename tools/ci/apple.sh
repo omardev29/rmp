@@ -9,8 +9,11 @@
 #                        held to its size budget and to rmp.toml
 #   rmp ci apple ios     raylib's xcframework and the game's app for the
 #                        simulator, unsigned: what is in the bundle, what
-#                        rmp.toml says of it, a start in the simulator when
-#                        IOS_SIMULATOR_TEST=true, and ios-app-simulator.zip
+#                        rmp.toml says of it, ios-app-simulator.zip, and a
+#                        start in the simulator
+#   rmp ci apple simulator APP
+#                        that start alone, of an app that is built: its log
+#                        and its picture in build/ci/ios/
 #
 # The tools are pinned in thirdparty/FROZEN_VERSIONS.md. The workflow hands
 # them (XCODE_VERSION, NINJA_VERSION, NINJA_MAC_SHA256, XCODEGEN_VERSION,
@@ -352,17 +355,18 @@ ios() {
     ls -la "$app"
     ci_fail "no Info.plist in the .app"
   fi
-  if ! bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist"); then
+  if ! bundle_id=$(bundle_id_of "$app"); then
     plutil -p "$app/Info.plist"
     ci_fail "Info.plist has no CFBundleIdentifier"
   fi
   echo "bundle id: $bundle_id"
+  as_apple_reads_it "$app" "$bundle_id"
   # The assets fix: resources/ must actually be inside the bundle.
-  if [ ! -d "$app/resources" ]; then
-    ls -la "$app"
-    ci_fail "resources/ not copied into the .app"
+  if [ ! -d "$app/_game/resources" ]; then
+    ls -la "$app" "$app/_game"
+    ci_fail "resources/ not copied into the .app, as _game/resources"
   fi
-  ls "$app/resources"
+  ls "$app/_game/resources"
   echo "PASS: iOS artifact checks ($app)"
 
   # What rmp.toml says, read back out of the .app's Info.plist as Xcode wrote
@@ -371,46 +375,70 @@ ios() {
   ci_stage "The app is what rmp.toml says"
   python3 tools/toml_check.py ios "$app"
 
-  simulator "$app" "$bundle_id"
-
+  # Before the simulator: an app that does not start is one to look at.
   ci_stage "Package .app"
   rm -f ios-app-simulator.zip
   ditto -c -k --sequesterRsrc --keepParent "$app" ios-app-simulator.zip
   ls -la ios-app-simulator.zip
+
+  simulator "$app"
 }
 
-# Runtime coverage: until this, iOS only proved a Mach-O file existed on disk.
-# The simulator on these runners is Apple Silicon with real Metal, and the app
-# links ANGLE (ES3 over Metal), which is what makes it possible at all.
-#
-# OFF unless IOS_SIMULATOR_TEST=true -- the repository variable of that name,
-# which the workflow hands. Gated rather than deleted, and gated rather than
-# let to fail in silence: that is what let it report green through two
-# separate failures. What is wrong: the simulator on macos-26 will not come
-# up. `simctl bootstatus` ends at Status=4294967295 (-1) and the install then
-# fails with IXErrorDomain code=13 "Missing bundle ID" -- which is
-# misleading, because the bundle is fine: the static stage above proves it.
-# Already ruled out: the missing GNU `timeout` on macOS, and first-boot Data
-# Migration from `simctl create` (a pre-baked device boots in 1m22s instead of
-# 4m14s, and still ends at -1). Next to try: `xcodebuild test` with a real
-# test target rather than raw simctl.
-simulator() {
-  local app=$1 bundle_id=$2
-  ci_stage "Test (runtime) -- boot in the iOS Simulator"
-  if [ "${IOS_SIMULATOR_TEST:-}" != true ]; then
-    echo "  off: IOS_SIMULATOR_TEST is not true (the simulator does not come up on macos-26)"
-    return 0
+# What the app's Info.plist says, read as a file.
+bundle_id_of() {
+  python3 -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb"))["CFBundleIdentifier"])' "$1/Info.plist"
+}
+
+# as_apple_reads_it APP ID: the same id, as Apple's own code reads it, which is
+# how anything that installs the app does. The file alone is right in an app that
+# no simulator takes: a folder called `resources` at the top of it, in any case,
+# makes it another kind of bundle, whose Info.plist is looked for in there.
+as_apple_reads_it() {
+  local seen path=$1
+  case "$path" in /*) ;; *) path=$PWD/$path ;; esac
+  seen=$(osascript -l JavaScript -e "ObjC.import('Foundation'); String(ObjC.unwrap(\$.NSBundle.bundleWithPath('$path').bundleIdentifier))")
+  if [ "$seen" != "$2" ]; then
+    ls -la "$1"
+    ci_fail "Apple reads '$seen' as the app's bundle id, and its Info.plist says '$2': is there a folder called resources, contents or support files at the top of the .app?"
   fi
-  # A simulator the runner image already made, rather than `simctl create`:
+}
+
+# limit SECONDS COMMAND...: macOS has no `timeout`, and every one of simctl's
+# waits is without end. A command that is cut ends with 142.
+limit() { perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$@"; }
+
+# The app started in the simulator, for real: Apple Silicon's Metal under the
+# app's ANGLE (ES3 over Metal). The game says it booted, loaded its files, drew
+# and ended, which is what every other target's boot is held to.
+#
+# What it writes to be looked at is in build/ci/ios/: game.log and picture.png.
+#
+# A simulator that does not come up is said so, and is not the game's fault:
+# GitHub's Macs are virtual, and their first `simctl` takes minutes
+# (actions/runner-images #15247 and #13459). `simctl bootstatus` ends its list
+# with "Status=4294967295, isTerminal=YES" when all is well.
+simulator() {
+  local app=${1%/} out=$CI_DIR/ios bundle_id udid launch last try
+  [ -d "$app" ] || ci_fail "no app at $app"
+  bundle_id=$(bundle_id_of "$app")
+  as_apple_reads_it "$app" "$bundle_id"
+  rm -rf "$out" && mkdir -p "$out"
+
+  ci_stage "The iOS simulator comes up"
+  # One the machine already has, of its newest iOS, rather than `simctl create`:
   # a fresh one runs first-boot Data Migration, which took over four minutes.
-  local udid log launch last
   udid=$(xcrun simctl list devices available -j | python3 -c '
-import json, sys
+import json, re, sys
+found = []
 for key, devices in json.load(sys.stdin)["devices"].items():
-    if "iOS" in key:
-        for d in devices:
-            if d.get("isAvailable") and "iPhone" in d.get("name", ""):
-                print(d["udid"]); sys.exit(0)')
+    version = re.search(r"\.iOS-([0-9-]+)$", key)
+    if version:
+        found += [([int(n) for n in version[1].split("-")], d["udid"], d["name"]) for d in devices
+                  if d.get("isAvailable", True) and d.get("name", "").startswith("iPhone")]
+if found:
+    version, udid, name = max(found, key=lambda one: one[0])
+    print(udid)
+    print("%s, iOS %s" % (name, ".".join(map(str, version))), file=sys.stderr)')
   if [ -z "$udid" ]; then
     xcrun simctl list devices available
     ci_fail "no available iPhone simulator on this machine"
@@ -418,16 +446,22 @@ for key, devices in json.load(sys.stdin)["devices"].items():
   echo "simulator: $udid"
   SIMULATOR=$udid
   trap 'code=$?; shutdown_simulator; ci_finish "$code"' EXIT
-  xcrun simctl boot "$udid" || true      # already-booted is not an error
-  xcrun simctl bootstatus "$udid" -b
-  xcrun simctl install "$udid" "$app"
+  for try in 1 2; do
+    xcrun simctl boot "$udid" || true      # already-booted is not an error
+    if limit 600 xcrun simctl bootstatus "$udid" -b; then break; fi
+    [ "$try" = 1 ] || ci_fail "the simulator did not come up, twice: this is the Mac and says nothing of the game. Run the job again."
+    echo "the simulator did not come up: once more"
+    xcrun simctl shutdown "$udid" || true
+  done
+
+  ci_stage "The app starts in it"
+  limit 300 xcrun simctl install "$udid" "$app" || ci_fail "the simulator came up and did not take the app: it says why above"
   echo "installed $bundle_id"
-  # No `timeout`: macOS does not ship GNU coreutils. The launch is put in the
-  # background and watched. SIMCTL_CHILD_* reaches the app's process: without
-  # the frame budget the app never exits -- UIKit owns the run loop.
-  log=$(mktemp "${TMPDIR:-/tmp}/rmp-sim.XXXXXX")
+  # The launch is put in the background and watched. SIMCTL_CHILD_* reaches the
+  # app's process: without the frame budget the app never exits -- UIKit owns
+  # the run loop.
   SIMCTL_CHILD_RAY_TEST_MAX_FRAMES=60 \
-    xcrun simctl launch --console-pty "$udid" "$bundle_id" > "$log" 2>&1 &
+    xcrun simctl launch --console-pty "$udid" "$bundle_id" > "$out/pty.log" 2>&1 < /dev/null &
   launch=$!
   # A 240 s ceiling, left as soon as the app says it is done: its last line,
   # the count of the game's mistakes the framework reported -- printed after
@@ -435,20 +469,28 @@ for key, devices in json.load(sys.stdin)["devices"].items():
   last=RAY_TEST_DONE_FRAMES
   if [ -d src/rmp ]; then last=RAY_TEST_REPORTS=; fi
   for _ in $(seq 1 120); do
-    grep -q "$last" "$log" && break
+    grep -q "$last" "$out/pty.log" && break
     kill -0 "$launch" 2>/dev/null || break
     sleep 2
   done
   kill "$launch" 2>/dev/null || true
   wait "$launch" 2>/dev/null || true
-  echo "--- simulator log ---"
-  cat "$log"
   # The console is a pty, which ends a line with \r\n: the marks are read
   # without it.
-  tr -d '\r' < "$log" > "$log.lf"
+  tr -d '\r' < "$out/pty.log" > "$out/game.log"
+  rm -f "$out/pty.log"
+  echo "--- simulator log ---"
+  cat "$out/game.log"
   # texture=0x0 meant the app booted and its assets were not in the bundle,
   # which is what this caught the first time it ran: the marks hold it.
-  ci_boot_check "$log.lf"
+  ci_boot_check "$out/game.log"
+
+  # And once more with no budget, to be looked at. The run above is the test:
+  # a picture that cannot be taken is not a failure of the game's.
+  if limit 60 xcrun simctl launch "$udid" "$bundle_id" < /dev/null; then sleep 5; fi
+  if ! limit 60 xcrun simctl io "$udid" screenshot "$out/picture.png"; then
+    echo "no picture: simctl did not take it"
+  fi
   echo "PASS: iOS simulator boot + render"
 }
 
@@ -463,5 +505,6 @@ shutdown_simulator() {
 case "${1:-}" in
   macos) macos ;;
   ios) ios ;;
-  *) echo "usage: rmp ci apple macos | ios"; exit 2 ;;
+  simulator) [ -n "${2:-}" ] || { echo "usage: rmp ci apple simulator APP"; exit 2; }; simulator "$2" ;;
+  *) echo "usage: rmp ci apple macos | ios | simulator APP"; exit 2 ;;
 esac

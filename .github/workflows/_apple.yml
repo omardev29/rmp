@@ -110,9 +110,8 @@ jobs:
           retention-days: 7
 
   # raylib's xcframework and the game's app for the simulator, unsigned: what
-  # is in the bundle, what rmp.toml says of it, and a start in the simulator
-  # when the repository variable IOS_SIMULATOR_TEST is true (apple.sh says why
-  # it is off).
+  # is in the bundle, what rmp.toml says of it, and a start in the simulator,
+  # which has to boot, load its files and draw.
   ios:
     if: contains(fromJSON(inputs.targets), 'ios')
     runs-on: ${{ inputs.runner }}
@@ -123,9 +122,16 @@ jobs:
           submodules: recursive
 
       - name: rmp ci apple ios
-        env:
-          IOS_SIMULATOR_TEST: ${{ vars.IOS_SIMULATOR_TEST }}
         run: ./rmp ci apple ios
+
+      # What the simulator showed: picture.png, and game.log, what the game said.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        if: always()
+        with:
+          name: ios-simulator
+          path: build/ci/ios
+          if-no-files-found: ignore
+          retention-days: 7
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
@@ -137,6 +143,7 @@ jobs:
       # This is the simulator build of the app itself; it is unsigned and NOT
       # installable on a device (that needs an Apple developer account).
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        if: always() && hashFiles('ios-app-simulator.zip') != ''
         with:
           name: ios-app-simulator
           path: ios-app-simulator.zip

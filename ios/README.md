@@ -32,15 +32,15 @@ not need a Mac for it. It checks out the submodule, runs
 `tools/configure.py --require-notices`, builds `raylib.xcframework`, generates
 the Xcode project with XcodeGen, and **builds the app itself** for the
 simulator, unsigned. Then it checks the bundle -- an executable Mach-O, an
-`Info.plist` with a bundle identifier, and `resources/` inside the `.app` -- and
+`Info.plist` with a bundle identifier that Apple's own code reads too, and
+`_game/resources/` inside the `.app` -- and
 uploads two artifacts: `ios-app-simulator` (the `.app`) and
 `ios-raylib-xcframework`.
 
-The step that would boot the app in the simulator is **switched off**: it runs
-only when the repository variable `IOS_SIMULATOR_TEST` is `true`, because the
-hosted simulator does not boot reliably under `simctl`. It is gated off rather
-than made `continue-on-error`, on purpose -- a step that is allowed to fail
-reports green whatever happens, and a disabled one says so. Nothing in CI makes
+Then it **starts the app in the simulator**, the newest iPhone the runner has. The
+game has to boot, load its files, draw and end, and what it said and a picture of
+it are the artifact `ios-simulator`. `rmp ci apple simulator ios/dd/Build/Products/Debug-iphonesimulator/ray_test.app`
+does the same on your Mac. Nothing in CI makes
 a build for a device: that needs signing, which needs credentials that do not
 belong in CI.
 
@@ -84,9 +84,10 @@ CODE_SIGN_STYLE  = "Automatic"
 
 - **Resources:** `RMP_RESOURCES_PATH` is `./resources/`, and an iOS process
   does not start inside its bundle. `rmp::app::detail::begin_run()` (in
-  `src/rmp/app/app.cpp`, called by `RMP_IOS_FUNCS`) does a
-  `ChangeDirectory(GetApplicationDirectory())` before anything loads, so the
-  relative path resolves against the `.app`. The bundle is read-only: write
+  `src/rmp/app/app.cpp`, called by `RMP_IOS_FUNCS`) changes
+  into `_game/` in the `.app` before anything loads, which is where
+  `resources/` is. It is never at the top of the `.app`: Apple takes a folder of
+  that name there for another kind of bundle, and the app does not install. The bundle is read-only: write
   with `rmp::save`, which puts saves in the app's `Library/Application Support/`.
 - **Audio:** check miniaudio's output on a device; the simulator is not the
   phone.

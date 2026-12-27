@@ -1750,13 +1750,49 @@ one back.
   proof: nothing here may start a DRM binary on a developer's display -- the
   tests use a fake `/dev`, a stand-in for the master probe and
   pseudo-terminals.
+- **The fast lane builds and starts the game on every kind of machine but the BSDs**: Linux x64,
+  Web, Android, Windows x64, macOS and iOS, on every pull request and every merge. iOS is
+  started in the simulator, always, with no variable that turns it off. The Macs are there
+  because GitHub gives them for nothing to a public repository; in a private one a minute of
+  theirs is charged as ten, so there they build on a tag or when they are asked for. When
+  GitHub has no Mac to give, it cancels the job after a quarter of an hour in the queue ("The
+  job was not acquired by Runner"): that is not the change's fault, and the job is run again.
+- **A merge starts the game on a real phone, and a day has five of those.** The Firebase job
+  runs on a push to `main`, on a tag and when Android is asked for (`-f targets=android`),
+  and **never on a push to a pull request**: that would spend the day's runs before noon, and
+  the merge would be the one nobody tested. What is known of the limits:
+
+  | | A project with no billing (Spark), which is ours |
+  |---|---|
+  | Real phones | 5 runs a day |
+  | Virtual devices | 10 runs a day, counted apart |
+  | A merge | 1 run on a phone. When there is none left, 1 on a virtual device instead |
+  | A day | 15 merges are tested at most, the first 5 on a phone |
+  | Whose they are | the project's: a pull request's `-f targets=android`, a run again and a second repository with the same key spend the same ones |
+  | When the day starts | Google's page does not say |
+  | How strict it is | not known: on 2026-12-27 it let six runs on phones through |
+
+  **How the job tells a bug from a day with no runs left**, in `tools/ci/firebase.sh`:
+
+  | The job ends | It means | gcloud |
+  |---|---|---|
+  | green, "Passed" | the game started, loaded its files and drew, on the device the report names | 0 |
+  | **red, "What the device showed"** | **the game**: it closed, lost a file, or drew nothing | 10, or 0 and the report found it |
+  | green, with the warning "Not on a real phone" | the phones of the day are used up; a virtual device was asked, and what it found counts | 1 and `TEST_QUOTA_EXCEEDED`, then 0 |
+  | green, with the warning **"NOT TESTED"** | the virtual ones are used up too. Nothing is known of the game: the next merge asks again | 1 and `TEST_QUOTA_EXCEEDED`, twice |
+  | red, "no result, and it is not the game" | Test Lab, the project or the network | anything else, twice |
+
+  The quota is told by the API's own word, never by "gcloud failed". A game that failed is never
+  asked again on another device, and a quota message beside a game that closed changes nothing.
+  Only a project with no billing was used. Test Lab is shut down on September 30, 2027.
 - **One fast lane per TWO stages; a debug lane when it is red; the full
   matrix once, at the very end of the plan.** Stages are
   integrated two at a time and pushed together, so one fast lane covers both.
   When it is red, the fix is checked on a **debug lane**: a dispatch limited to
   the platforms involved, `gh workflow run ci.yml -f
   targets=linux-x64-glibc,windows-x64,macos` -- Linux, Windows and macOS by
-  default, `android` or `ios` added only when the bug is there. `-f targets`
+  default, `android` or `ios` added only when the bug is there (`android` spends
+  one of the day's runs in Test Lab). `-f targets`
   takes a comma-separated list of targets and groups (`configure.py --only`,
   every wrong item refused with its position), builds exactly those, and runs
   every framework job beside them (`lint`, `tidy`, `examples`, `e2e`, `deep`,
@@ -2248,6 +2284,14 @@ Each of these was a real bug, found by reproducing rather than by reading.
   to have crashed", and App Review rejects it. `rmp::app::quit()` logs and does
   nothing there; the process-ending path is `rmp::app::detail::exit_process()`,
   used only by the CI smoke test.
+- **An iOS app has no folder called `resources` at its top.** Apple's code takes one there, in
+  any case, for the `Resources` of an old kind of bundle, and looks for the app's Info.plist
+  inside it: the id is undefined, and nothing installs, with "Missing bundle ID"
+  (`IXErrorDomain`, code 13). The .app looked right for months, because `PlistBuddy` opens the
+  file and never asks what kind of bundle it is in, and these pages blamed the simulator, whose
+  `Status=4294967295, isTerminal=YES` is only the last line of a start that went well. The
+  folder is `_game/resources/` now, a name no game can have, and the game starts in `_game/`.
+  `as_apple_reads_it()` in `tools/ci/apple.sh` asks NSBundle itself.
 - **On Android a file of `resources/` is there when `fopen()` opens it, and only then.** It is
   inside the package. raylib puts an `fopen()` of its own in the place of the system's
   (`-Wl,--wrap=fopen`), which looks there; `access()`, which is all raylib's `FileExists()` is,
@@ -2259,7 +2303,7 @@ Each of these was a real bug, found by reproducing rather than by reading.
 - **Test Lab's own verdict is about the game only when gcloud ends with 0 or 10.** 10 is a game
   that closed. Anything else -- no runs left today, a model that was retired, an API that is off
   -- says nothing of it, and `tools/ci/firebase.sh` starts it on a virtual device instead, with a
-  warning. A game that failed on a real phone is never asked again on a virtual one: that would
+  warning ("A merge starts the game on a real phone", above, has every way it ends). A game that failed on a real phone is never asked again on a virtual one: that would
   hide what the phone is for.
 - **Android: `android:required` is only valid on `<uses-feature>`**, silently
   ignored on `<uses-permission>`. And the app category is `android:appCategory`
@@ -2355,7 +2399,7 @@ against the manifest) run for real only inside the pinned image: `podman run
 --rm --init -v "$PWD":/work -w /work ghcr.io/omardev29/rmp-image-build@sha256:<digest>
 bash tools/<x>_check.sh` is how to see what CI sees.
 CI: a push to `main` and a pull request run the fast set (a pull request the `api` job
-too), `gh workflow run ci.yml -f full=true` runs all 17
+too, and a push to `main` the game on a phone), `gh workflow run ci.yml -f full=true` runs all 17
 targets, and `-f targets=linux-x64-glibc,windows-x64,macos` the debug lane: those
 targets and the framework's jobs. The `docs` job checks `omardev29/rmp-docs` (main) against the commit:
 every page's gates and every code block compiled against these headers. It only

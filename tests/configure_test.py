@@ -29,6 +29,7 @@ import bisect
 import hashlib
 import contextlib
 import copy
+import plistlib
 import re
 import shlex
 import shutil
@@ -4022,11 +4023,29 @@ class ConfigureGeneratorsTest(unittest.TestCase):
         spec = yaml.safe_load(path.read_text())   # raises on malformed YAML
         self.assertIn("targets", spec)
 
+    def test_no_folder_called_resources_is_at_the_top_of_the_app(self):
+        """Apple takes one there, in any case, for another kind of bundle, whose Info.plist is in it:
+        the app had no id, and no simulator installed it. The game starts beside it instead."""
+        yaml = require_yaml(self)
+        with quiet():
+            cfgmod.gen_ios_project(base_config())
+        spec = yaml.safe_load((Path(self._tmp.name) / "ios" / "project.yml").read_text())
+        (target,) = spec["targets"].values()
+        folders = [s for s in target["sources"] if isinstance(s, dict) and s.get("type") == "folder"]
+        self.assertEqual([s["path"] for s in folders], ["../resources"])
+        copied = folders[0]["buildPhase"]["copyFiles"]
+        self.assertEqual(copied, {"destination": "resources", "subpath": "_game"})
+        # No game's program is a file of that name, beside it.
+        self.assertIsNone(cfgmod.NAME_RE.match(copied["subpath"]))
+        self.assertIn('GetApplicationDirectory()) + "/_game"',
+                      (REPO / "src" / "rmp" / "app" / "app.cpp").read_text())
+        self.assertIn("$app/_game/resources", (REPO / "tools" / "ci" / "apple.sh").read_text())
+
     def test_nothing_of_src_and_include_but_code_goes_into_the_app(self):
         """Xcode copies what it does not compile into the app, all into one folder:
         src/rmp/CLAUDE.md and include/rmp/CLAUDE.md were "Multiple commands produce
         ray_test.app/CLAUDE.md", and the iOS build stopped there from the day the
-        second was written. No job of the fast lane builds for iOS."""
+        second was written: no job of the fast lane built for iOS then."""
         yaml = require_yaml(self)
         with quiet():
             cfgmod.gen_ios_project(base_config())
@@ -11429,7 +11448,8 @@ class IosProjectTest(unittest.TestCase):
     def test_the_notice_and_the_icon_are_copied_where_they_are(self):
         code = [{"path": "../src", "excludes": ["**/*.md"]},
                 {"path": "../include", "excludes": ["**/*.md"]},
-                {"path": "../resources", "type": "folder", "buildPhase": "resources"}]
+                {"path": "../resources", "type": "folder", "buildPhase": {
+                    "copyFiles": {"destination": "resources", "subpath": "_game"}}}]
         notice = {"path": f"../{self.NOTICE}", "buildPhase": "resources"}
         icon = {"path": "Assets.xcassets", "buildPhase": "resources"}
         for there, licenses, more in (((), True, []), ((self.NOTICE,), True, [notice]),
@@ -15408,7 +15428,8 @@ class CiLibTest(unittest.TestCase):
 class AppleJobTest(unittest.TestCase):
     """tools/ci/apple.sh, run with stand-ins for Apple's tools: the Xcode it
     chooses and how, and the Ninja it downloads, checked against its pin. The
-    build, the checks and the simulator are the macOS runner's, in CI."""
+    build and the checks are the macOS runner's, in CI; the simulator's start is
+    IosSimulatorTest's."""
 
     PINS = ("xcode                     26.6\n"
             "ninja_mac                 1.13.2\n"
@@ -15442,8 +15463,11 @@ class AppleJobTest(unittest.TestCase):
     def test_it_says_its_usage_and_ends_with_2(self):
         code, out, calls, _ = self.job("nope")
         self.assertEqual(code, 2, out)
-        self.assertIn("usage: rmp ci apple macos | ios", out)
+        self.assertIn("usage: rmp ci apple macos | ios | simulator APP", out)
         self.assertEqual(calls, [])
+        code, out, calls, _ = self.job("simulator")
+        self.assertEqual((code, calls), (2, []), out)
+        self.assertIn("usage: rmp ci apple simulator APP", out)
 
     def test_in_ci_an_xcode_that_is_not_there_stops_the_job_and_names_the_pin(self):
         code, out, calls, _ = self.job("macos", env={"GITHUB_ACTIONS": "true",
@@ -15478,6 +15502,104 @@ class AppleJobTest(unittest.TestCase):
         self.assertIn("1.99", out)
         self.assertIn('cmake --preset release -DCMAKE_OSX_ARCHITECTURES=arm64;x86_64', calls)
         self.assertIn('FAIL in "Configure": a command failed with status 7', out)
+
+
+class IosSimulatorTest(unittest.TestCase):
+    """`rmp ci apple simulator APP`, with stand-ins for Apple's simulator: the app is started in
+    the newest iPhone there is, held to the marks every boot is held to, and what is the Mac's
+    fault is not told as the game's."""
+
+    BOOTED = ("RAY_TEST_BOOT_OK assets_failed=0 assets_requested=1\r\nRAY_TEST_RENDER_OK frame=5\r\n"
+              "RAY_TEST_DONE_FRAMES rendered=60\r\nRAY_TEST_REPORTS=0\r\n")
+    DEVICES = {"devices": {
+        "com.apple.CoreSimulator.SimRuntime.iOS-9-3": [{"name": "iPhone 5", "udid": "OLD", "isAvailable": True}],
+        "com.apple.CoreSimulator.SimRuntime.iOS-26-2": [
+            {"name": "iPad Pro", "udid": "PAD", "isAvailable": True},
+            {"name": "iPhone 17", "udid": "BROKEN", "isAvailable": False},
+            {"name": "iPhone 17 Pro", "udid": "NEW", "isAvailable": True}],
+        "com.apple.CoreSimulator.SimRuntime.iOS-26-1": [{"name": "iPhone 16", "udid": "LAST"}],
+        "com.apple.CoreSimulator.SimRuntime.tvOS-27-0": [{"name": "iPhone TV", "udid": "TV"}]}}
+
+    def start(self, said: str = BOOTED, seen: str = "com.example.demo", boots: str = "0 0", install: int = 0,
+              picture: int = 0, devices: dict | None = None):
+        """(exit code, output, xcrun's calls, what is in build/ci/ios/)."""
+        box = CiSandbox({
+            "python3": f'exec {sys.executable} "$@"',
+            "osascript": f"echo '{seen}'",
+            "sleep": f"exec {shutil.which('sleep')} 0.05",
+            # Each bootstatus ends with the next of `boots`.
+            "xcrun": f"""case "$*" in
+  "simctl list devices available -j") cat devices.json ;;
+  "simctl bootstatus"*) n=$(($(cat booted 2> /dev/null || echo 0) + 1)); echo $n > booted
+    exit "$(echo {boots} | cut -d' ' -f$n)" ;;
+  "simctl install"*) exit {install} ;;
+  "simctl launch --console-pty"*) echo "frames: $SIMCTL_CHILD_RAY_TEST_MAX_FRAMES" >> calls.log; cat said ;;
+  "simctl io"*) [ {picture} = 0 ] && echo png > "$5"; exit {picture} ;;
+esac"""})
+        try:
+            (box.root / "said").write_bytes(said.encode())
+            (box.root / "src" / "rmp").mkdir(parents=True)
+            (box.root / "devices.json").write_text(json.dumps(devices or self.DEVICES))
+            (box.root / "demo.app").mkdir()
+            (box.root / "demo.app" / "Info.plist").write_bytes(
+                plistlib.dumps({"CFBundleIdentifier": "com.example.demo"}))
+            code, out = box.run("tools/ci/apple.sh", "simulator", "demo.app/")
+            left = {p.name: p.read_text() for p in (box.root / "build" / "ci" / "ios").glob("*")}
+            return code, out, [c for c in box.calls() if c.startswith(("xcrun", "frames"))], left
+        finally:
+            box.close()
+
+    def test_the_game_starts_in_the_newest_iphone_and_is_looked_at(self):
+        code, out, calls, left = self.start()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(calls, [
+            "xcrun simctl list devices available -j", "xcrun simctl boot NEW",
+            "xcrun simctl bootstatus NEW -b", "xcrun simctl install NEW demo.app",
+            "xcrun simctl launch --console-pty NEW com.example.demo", "frames: 60",
+            "xcrun simctl launch NEW com.example.demo",
+            "xcrun simctl io NEW screenshot build/ci/ios/picture.png", "xcrun simctl shutdown NEW"])
+        self.assertIn("iPhone 17 Pro, iOS 26.2", out)
+        self.assertEqual(left, {"game.log": self.BOOTED.replace("\r", ""), "picture.png": "png\n"})
+
+    def test_an_app_that_apple_reads_otherwise_never_gets_there(self):
+        # resources/ at the top of the .app: its Info.plist says the id, and NSBundle has none.
+        code, out, calls, _ = self.start(seen="undefined")
+        self.assertEqual((code, calls), (1, []), out)
+        self.assertIn("Apple reads 'undefined' as the app's bundle id, and its Info.plist says "
+                      "'com.example.demo'", out)
+
+    def test_a_simulator_that_does_not_come_up_is_asked_twice_and_is_not_the_game(self):
+        code, out, calls, _ = self.start(boots="1 0")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(calls.count("xcrun simctl boot NEW"), 2)
+        code, out, calls, left = self.start(boots="1 142")
+        self.assertEqual((code, left), (1, {}), out)
+        self.assertIn('FAIL in "The iOS simulator comes up": the simulator did not come up, twice: this is '
+                      "the Mac and says nothing of the game", out)
+        self.assertFalse([c for c in calls if "install" in c], calls)
+        self.assertEqual(calls[-1], "xcrun simctl shutdown NEW")
+        code, out, _, _ = self.start(devices={"devices": {}})
+        self.assertEqual(code, 1, out)
+        self.assertIn("no available iPhone simulator on this machine", out)
+
+    def test_an_app_that_does_not_install_or_does_not_play_is_red(self):
+        code, out, calls, _ = self.start(install=13)
+        self.assertEqual(code, 1, out)
+        self.assertIn("the simulator came up and did not take the app", out)
+        self.assertFalse([c for c in calls if "launch" in c], calls)
+        for lost, why in ((" assets_failed=0", "it did not boot, or an asset failed to load"),
+                          ("RAY_TEST_RENDER_OK", "it drew nothing"), ("RAY_TEST_DONE_FRAMES", "it died before the end"),
+                          ("REPORTS=0", "the framework reported a mistake in the game")):
+            with self.subTest(lost=lost):
+                code, out, _, left = self.start(said=self.BOOTED.replace(lost, "REPORTS=1" if "=0" in lost else ""))
+                self.assertEqual(code, 1, out)
+                self.assertIn(why, out)
+                self.assertIn("game.log", left)
+
+    def test_a_picture_that_cannot_be_taken_is_not_the_game(self):
+        code, out, _, left = self.start(picture=1)
+        self.assertEqual((code, list(left)), (0, ["game.log"]), out)
+        self.assertIn("no picture: simctl did not take it", out)
 
 
 # A python3 that answers `tools/configure.py --print-name` and writes down
@@ -15746,6 +15868,51 @@ class Sdl3Test(unittest.TestCase):
             self.assertIn(words, (REPO / "thirdparty" / "sdl3" / name).read_text(encoding="utf-8"))
 
 
+class FastLaneTest(unittest.TestCase):
+    """Which jobs of ci.yml start for what: their own `if:`, asked as GitHub asks it."""
+
+    def setUp(self):
+        self.jobs = require_yaml(self).safe_load(
+            (REPO / ".github" / "workflows" / "ci.yml").read_text())["jobs"]
+
+    def starts(self, job: str, event: str = "pull_request", full: bool = False, private: bool = False,
+               families: str = "linux windows apple web android bsd", project: str = "", variable: str = "") -> bool:
+        said = {"needs.config.outputs.full": str(full).lower(), "github.event_name": event,
+                "needs.config.outputs.families": json.dumps(families.split()),
+                "needs.config.outputs.firebase_project": project, "vars.FIREBASE_PROJECT": variable,
+                "github.event.repository.private": private}
+        text = " ".join(self.jobs[job]["if"].split()).replace("&&", " and ").replace("||", " or ")
+        text = re.sub(r"!(?!=)", " not ", text)
+        for name in sorted(said, key=len, reverse=True):
+            text = text.replace(name, repr(said[name]))
+        return bool(eval(text, {"contains": lambda all_, one: one in all_, "fromJSON": json.loads}))  # noqa: S307
+
+    def test_a_pull_request_and_a_merge_build_and_start_macos_and_ios(self):
+        for event in ("pull_request", "push"):
+            for job in ("linux", "windows", "web", "android", "apple"):
+                self.assertTrue(self.starts(job, event), (job, event))
+            self.assertFalse(self.starts("bsd", event), event)
+            # A private repository is charged ten minutes for each of a Mac's.
+            self.assertFalse(self.starts("apple", event, private=True), event)
+            self.assertFalse(self.starts("apple", event, families="linux"), event)
+        self.assertTrue(self.starts("apple", "push", full=True, private=True))
+
+    def test_a_phone_is_spent_on_a_merge_and_never_on_a_push_to_a_pull_request(self):
+        for named in ({"project": "p"}, {"variable": "p"}):
+            self.assertTrue(self.starts("firebase", "push", **named))
+            self.assertFalse(self.starts("firebase", "pull_request", **named))
+            self.assertFalse(self.starts("firebase", "workflow_dispatch", **named))
+        # A tag, and -f targets=android, say that it is not set up; a merge does not, each time.
+        self.assertFalse(self.starts("firebase", "push"))
+        self.assertTrue(self.starts("firebase", "push", full=True))
+        self.assertTrue(self.starts("firebase", "workflow_dispatch", full=True))
+        self.assertFalse(self.starts("firebase", "push", full=True, families="linux"))
+
+    def test_the_simulator_has_no_switch(self):
+        for file in ("tools/ci/apple.sh", ".github/workflows/_apple.yml"):
+            self.assertNotIn("IOS_SIMULATOR_TEST", (REPO / file).read_text())
+
+
 class FirebaseJobTest(unittest.TestCase):
     """tools/ci/firebase.sh: a project nobody signed up to Test Lab for is
     warned about and skipped, never red; only the debug APK goes there; what
@@ -15755,17 +15922,27 @@ class FirebaseJobTest(unittest.TestCase):
     ENV = {"PROJECT": "p", "SA_JSON": "{}", "RESULTS_DIR": "ci-1-1", "GITHUB_ACTIONS": "true"}
     PHONE = "model=pa1q,version=36,locale=en,orientation=portrait"
 
+    # What gcloud says of a matrix that was refused for the day's runs, by the version of the API
+    # that answers (tool_results.py of the SDK), and what Google's front door says of too many calls.
+    SPENT = ("ERROR: (gcloud.firebase.test.android.run) Matrix [matrix-1] failed during validation.\n"
+             "Reason: TEST_QUOTA_EXCEEDED Message: Some message of theirs.",
+             "ERROR: (gcloud.firebase.test.android.run) \nMatrix [matrix-1] failed during validation: "
+             "Not enough test quota to run the executions in this matrix..",
+             "ERROR: (gcloud.firebase.test.android.run) RESOURCE_EXHAUSTED: Quota exceeded for quota metric "
+             "'Test matrices' of service 'testing.googleapis.com'")
+
     def job(self, *argv: str, env: dict | None = None, apk: str | None = None, phone: int = 0,
-            virtual: int = 0, failed: int = 0, bucket: bool = True):
+            virtual: int = 0, failed: int = 0, bucket: bool = True,
+            says: str = "ERROR: (gcloud) model is retired", virtual_says: str = "ERROR: the virtual one"):
         """The job with a Test Lab that ends with `phone` on a real one and with `virtual` on its own,
-        where the game loaded all of its files but `failed`."""
+        saying so with `says` and `virtual_says`, where the game loaded all of its files but `failed`."""
         gcloud = f"""case "$*" in
   "firebase test android run"*)
     echo "Raw results will be stored in your GCS bucket at [https://x/storage/browser/test-lab-7/the-folder/]" >&2
     echo '[]'
     case "$*" in
-      *MediumPhone.arm*) [ {virtual} = 0 ] || echo "ERROR: the virtual one" >&2; exit {virtual} ;;
-      *) [ {phone} = 0 ] || echo "ERROR: (gcloud) no more runs today" >&2; exit {phone} ;;
+      *MediumPhone.arm*) [ {virtual} = 0 ] || printf '%s\\n' {shlex.quote(virtual_says)} >&2; exit {virtual} ;;
+      *) [ {phone} = 0 ] || printf '%s\\n' {shlex.quote(says)} >&2; exit {phone} ;;
     esac ;;
   *"describe pa1q"*) echo '{{"brand": "samsung", "name": "Galaxy S25", "form": "PHYSICAL"}}' ;;
   *describe*) echo '{{"brand": "Generic", "name": "MediumPhone.arm", "form": "VIRTUAL"}}' ;;
@@ -15849,7 +16026,7 @@ mkdir -p "$to/a-device/artifacts" && cp -r results/. "$to/a-device/"
                 self.assertEqual((code, runs), (0, ["model=pa1q", "model=MediumPhone.arm"]), out)
                 self.assertIn("::warning title=Firebase Test Lab::Not on the phone that was asked for, model=pa1q: "
                               f"Test Lab gave no result there (gcloud exited {phone}).", out)
-                self.assertIn("ERROR: (gcloud) no more runs today", read["summary.md"])
+                self.assertIn("ERROR: (gcloud) model is retired", read["summary.md"])
                 self.assertIn("gsutil -q -m cp -r gs://test-lab-7/ci-1-1-virtual/* build/ci/testlab/", calls)
                 self.assertTrue(read["android/README.md"].startswith(
                     "# Passed: the game on MediumPhone.arm, API 33, a virtual device\n"), read)
@@ -15869,10 +16046,64 @@ mkdir -p "$to/a-device/artifacts" && cp -r results/. "$to/a-device/"
         # app did not survive.
         code, out, runs, _, _ = self.started(phone=1, virtual=1)
         self.assertEqual((code, len(runs)), (1, 2), out)
-        self.assertIn("no result: Test Lab did not get to test the game, and says why above (gcloud exited 1)", out)
+        self.assertIn("no result, and it is not the game: Test Lab, the project or the network did not let it start, "
+                      "and says why above (gcloud exited 1)", out)
+        self.assertNotIn("NOT TESTED", out)
         self.assertNotIn("closed", out)
         code, out, runs, _, _ = self.started(virtual=1, env={"DEVICE": "model=MediumPhone.arm,version=33"})
         self.assertEqual((code, runs), (1, ["model=MediumPhone.arm"]), "the virtual one is not asked twice")
+
+    def test_the_days_runs_on_phones_are_used_up_and_the_virtual_one_answers(self):
+        for says in self.SPENT:
+            with self.subTest(says=says):
+                code, out, runs, _, read = self.started(phone=1, says=says)
+                self.assertEqual((code, runs), (0, ["model=pa1q", "model=MediumPhone.arm"]), out)
+                self.assertIn("::warning title=Firebase Test Lab::Not on a real phone: today's runs on phones "
+                              "are used up.", out)
+                self.assertTrue(read["android/README.md"].startswith("# Passed: the game on MediumPhone.arm"), read)
+                self.assertNotIn("NOT TESTED", out)
+        # What the virtual one finds is the game's, all the same.
+        code, out, _, _, _ = self.started(phone=1, says=self.SPENT[0], failed=1)
+        self.assertEqual(code, 1, out)
+        self.assertIn("1 of the 1 files the game asked for did not load", out)
+
+    def test_a_day_with_no_runs_left_is_no_bug_and_no_pass(self):
+        for says in self.SPENT:
+            with self.subTest(says=says):
+                code, out, runs, calls, read = self.started(phone=1, virtual=1, says=says, virtual_says=says)
+                self.assertEqual((code, len(runs)), (0, 2), out)
+                self.assertIn("::warning title=Firebase Test Lab: NOT TESTED::Not on a real phone: today's runs on "
+                              "phones are used up. Today's runs on virtual devices are used up. This is Test Lab's "
+                              "limit and not a mistake of the game's", out)
+                self.assertIn("### Firebase Test Lab: NOT TESTED\n", read["summary.md"])
+                self.assertNotIn("Passed", read["summary.md"])
+                self.assertEqual(read["android/README.md"], "")
+                self.assertFalse([c for c in calls if c.startswith("gsutil")], "nothing ran: nothing to bring")
+        # A phone that is retired, on a day with no virtual ones left: each says its own.
+        code, out, _, _, _ = self.started(phone=18, virtual=1, virtual_says=self.SPENT[0])
+        self.assertEqual(code, 0, out)
+        self.assertIn("NOT TESTED::Not on the phone that was asked for, model=pa1q: Test Lab gave no result there "
+                      "(gcloud exited 18). Today's runs on virtual devices are used up.", out)
+        # And the other way round it is Test Lab that is broken, which is red.
+        code, out, _, _, _ = self.started(phone=1, says=self.SPENT[0], virtual=20)
+        self.assertEqual(code, 1, out)
+        self.assertIn("no result, and it is not the game", out)
+
+    def test_a_game_that_closed_is_red_whatever_gcloud_says_beside_it(self):
+        code, out, runs, _, _ = self.started(phone=10, says=self.SPENT[0])
+        self.assertEqual((code, runs), (1, ["model=pa1q"]), out)
+        self.assertIn("the game closed by itself", out)
+
+    def test_gcloud_still_says_it_with_those_words(self):
+        """In the SDK of this machine, when it has one."""
+        found = shutil.which("gcloud")
+        source = found and (Path(found).resolve().parent.parent
+                            / "lib/googlecloudsdk/api_lib/firebase/test/tool_results.py")
+        if not source or not source.is_file():
+            self.skipTest("no Google Cloud SDK here")
+        text = source.read_text()
+        for words in ("Not enough test quota", "Reason: {invalid_detail.reason}", "TEST_QUOTA_EXCEEDED"):
+            self.assertIn(words, text)
 
     def test_results_that_cannot_be_brought_are_not_a_pass(self):
         code, out, _, _, _ = self.started(bucket=False)

@@ -21,6 +21,16 @@
 # Lab gives NO result on DEVICE, the game is started on a virtual device
 # instead, and the report says so. A game that closed there, or lost its files,
 # is a result, and it is never asked again somewhere else.
+#
+# So the job ends in one of four ways, and says which on the run's page:
+#
+#   passed          the game, on the phone or on the virtual device
+#   failed          the game: red. gcloud ends with 10, or the report found it
+#   NOT TESTED      the day's runs are used up, on phones and on virtual ones.
+#                   A warning, and green: nothing is known of the game, and
+#                   nothing is wrong with it. The next merge asks again
+#   no result       Test Lab, the project or the network: red, and it says that
+#                   it is not the game
 
 set -euo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -68,6 +78,16 @@ start() {
     --results-dir "$3" \
     ${bucket_arg[@]+"${bucket_arg[@]}"} \
     --format json 2>&1 > "$CI_DIR/testlab.json" | tee "$CI_DIR/testlab.log" || RC=${PIPESTATUS[0]}
+}
+
+# spent: whether the device gave no result because the project has no runs left
+# today. Test Lab refuses the matrix before it starts, gcloud ends with 1, and
+# the reason is one of the API's own words, TEST_QUOTA_EXCEEDED, or gcloud's
+# sentence for it. An HTTP 429 is the same said by Google's front door. What the
+# game said is not in this log, so none of it is the game's.
+spent() {
+  [ "$RC" -ne 0 ] && [ "$RC" -ne 10 ] \
+    && grep -qE 'TEST_QUOTA_EXCEEDED|Not enough test quota|RESOURCE_EXHAUSTED|HTTPError 429|[Qq]uota exceeded' "$CI_DIR/testlab.log"
 }
 
 # The device as a person says it: "Samsung Galaxy S25, API 36, a real phone".
@@ -136,15 +156,23 @@ run() {
   # 0 is a game that did not close and 10 one that did. Any other is Test Lab,
   # the project or the network, and says nothing of the game.
   if [ "$RC" -ne 0 ] && [ "$RC" -ne 10 ] && [ "${device%%,*}" != "${VIRTUAL%%,*}" ]; then
-    note="Not on the phone that was asked for, ${device%%,*}: Test Lab gave no result there (gcloud exited $RC)."
+    if spent; then
+      note="Not on a real phone: today's runs on phones are used up."
+    else
+      note="Not on the phone that was asked for, ${device%%,*}: Test Lab gave no result there (gcloud exited $RC)."
+    fi
     ci_warning "Firebase Test Lab" "$note The game is started on a virtual device instead. $(grep -m 1 '^ERROR' "$CI_DIR/testlab.log" || true)"
     device=$VIRTUAL results=$RESULTS_DIR-virtual
     start "$app" "$device" "$results"
   fi
+  if spent; then
+    ci_warning "Firebase Test Lab: NOT TESTED" "${note:+$note }Today's runs on virtual devices are used up. This is Test Lab's limit and not a mistake of the game's: nothing is known of it on Android until a later run. Google gives a project with no billing 5 runs a day on phones and 10 on virtual devices."
+    return 0
+  fi
   case "$RC" in
     0) ;;
     10) crashed=(--crashed) ;;
-    *) ci_fail "no result: Test Lab did not get to test the game, and says why above (gcloud exited $RC)" ;;
+    *) ci_fail "no result, and it is not the game: Test Lab, the project or the network did not let it start, and says why above (gcloud exited $RC)" ;;
   esac
 
   ci_stage "What the device showed"
