@@ -6028,6 +6028,7 @@ class ClangdConfigTest(unittest.TestCase):
                 "function(rmp_apply_compile_flags t)\nendfunction()\n"
                 "function(rmp_apply_warnings t)\nendfunction()\n"
                 "function(rmp_check_raylib t)\nendfunction()\n"
+                "function(rmp_game_speed t)\nendfunction()\n"
                 "include(game_tests.cmake)\n")
             for tests, in_all in (("OFF", False), ("ON", True)):
                 with self.subTest(BUILD_TESTS=tests):
@@ -6485,6 +6486,7 @@ class NewTest(unittest.TestCase):
         mine["dev"]["sanitize"] = base["dev"]["sanitize"]
         mine["dev"]["c_compiler"] = base["dev"]["c_compiler"]
         mine["dev"]["check_raylib"] = base["dev"]["check_raylib"]
+        mine["dev"]["pch"] = base["dev"]["pch"]
         mine["ci"]["riscv64"] = base["ci"]["riscv64"]
         for key in ("name",):
             mine["project"][key] = base["project"][key]
@@ -6762,7 +6764,8 @@ class MakeGameInProcessTest(unittest.TestCase):
         self.assertEqual(len(framework.splitlines()), len(toml.splitlines()))
         self.assertRegex(toml.split("\n[dev]")[1].split("\n[")[0],
                          r"(?m)^check_raylib\s*= false")
-        self.assertEqual(len(changed), 11, changed)
+        self.assertRegex(toml.split("\n[dev]")[1].split("\n[")[0], r"(?m)^pch\s*= true")
+        self.assertEqual(len(changed), 12, changed)
 
     def test_the_licence_records_credit_the_framework_and_forget_rapidcheck(self):
         licences = self.text("THIRD_PARTY_LICENSES.md")

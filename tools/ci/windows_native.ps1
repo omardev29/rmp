@@ -575,7 +575,7 @@ function rmp_launchers {
                 (Get-Content rmp.toml -Raw) -replace '(?m)^compiler *=.*$', "compiler = `"$compiler`"" | Set-Content rmp.toml -NoNewline
                 Set-Content -Path src/planted_windows.cpp -Value @('#include <windows.h>', 'int planted_windows() {',
                     '    const auto close = &CloseWindow;', '    return close != nullptr ? GetSystemMetrics(SM_CXSCREEN) : 0;', '}')
-                $dir = "build/speed-$compiler"
+                $dir = Join-Path (ci_temp) "fast-$compiler"
                 & cmake --preset memory -B $dir
                 ci_check "the game's debug build does not configure with $compiler"
                 & cmake --build $dir --target win_game
