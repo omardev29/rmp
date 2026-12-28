@@ -105,6 +105,7 @@ speed_build() {  # speed_build FOLDER [CMAKE OPTION...]: builds the game there, 
   ci_boot_check "$SCRATCH/speed_run.log"
 }
 FAST=build/memory  # inside the game, where a build is: ccache sees the paths from there
+rm -rf "$FAST"  # `rmp test render` built it above, and what is built is not put in this cache
 library_pch() { find "$1/CMakeFiles/rmp.dir" -name 'cmake_pch.hxx.[pg]ch' | wc -l; }
 speed_build "$FAST"
 [ "$(library_pch "$FAST")" = 0 ] || ci_fail "with ccache, the framework's library has a precompiled header"
