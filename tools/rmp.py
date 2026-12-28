@@ -365,8 +365,9 @@ class Ctx:
         return RELEASE_DIR if release else DEBUG_DIR
 
     def run(self, argv, cwd=None, env=None, check=True, capture=False):
-        """`capture`: True keeps all it says, in stdout. "answer" keeps its errors and warnings
-        apart, in stderr, for a program whose stdout is a value to use."""
+        """`capture`: True for a program whose stdout is a value: its warnings are kept apart, in
+        `stderr`, and never read as part of it. "log" puts the two together, in the order they
+        came, to be shown or searched and never used as a value."""
         full_env = dict(os.environ)
         if env:
             full_env.update(env)
@@ -374,8 +375,8 @@ class Ctx:
             done = subprocess.run([str(a) for a in argv], cwd=str(cwd or self.root),
                                   env=full_env, text=True,
                                   stdout=subprocess.PIPE if capture else None,
-                                  stderr=subprocess.PIPE if capture == "answer" else
-                                  subprocess.STDOUT if capture else None)
+                                  stderr=subprocess.STDOUT if capture == "log" else
+                                  subprocess.PIPE if capture else None)
         except FileNotFoundError:
             raise Refused(f"{argv[0]} is not installed, or not on PATH")
         if check and done.returncode != 0:
@@ -387,7 +388,7 @@ class Ctx:
     def name(self) -> str:
         """[project] name: the executable, and every artefact's name."""
         got = self.run([self.python, "tools/configure.py", "--print-name"],
-                       check=False, capture="answer")
+                       check=False, capture=True)
         name = (got.stdout or "").strip()
         return name if got.returncode == 0 and name else "game"
 
@@ -443,7 +444,7 @@ def retire_old_build(ctx: Ctx) -> None:
             remove_tree(entry)
 
 
-def configure(ctx: Ctx, preset: str, *extra: str, capture: bool = False) -> None:
+def configure(ctx: Ctx, preset: str, *extra: str, capture: bool | str = False) -> None:
     """`cmake --preset`, the one way rmp configures: the preset says the
     folder, and CMakePresets.json says the same ones as DEBUG_DIR,
     RELEASE_DIR and their -drm twins (ctx.preset() picks)."""
@@ -856,7 +857,7 @@ def rr_record(ctx: Ctx) -> tuple[list[str], dict[str, str]]:
              "ASAN_OPTIONS": f"{asan}:detect_leaks=0" if asan else "detect_leaks=0"})
 
 
-def start_game(ctx: Ctx, exe: Path, env=None, capture: bool = False, sudo: bool = False,
+def start_game(ctx: Ctx, exe: Path, env=None, capture: bool | str = False, sudo: bool = False,
                record: bool = False, debug: bool = True, tee: Path | None = None):
     """Start a game a build made, and hand back how it ended. On a Linux
     console, ask first whether it can reach the screen and the keyboard --
@@ -1278,15 +1279,15 @@ def run_step(ctx: Ctx, step) -> None:
         env = step[2] if len(step) > 2 else None
         ctx.run(argv, env=env)
     elif kind == "configure":
-        configure(ctx, ctx.preset(), *step[1], capture=True)
+        configure(ctx, ctx.preset(), *step[1], capture="log")
     elif kind == "build":
         ctx.run(["cmake", "--build", "--preset", ctx.preset(),
-                 *(["--target", step[1]] if step[1] else [])], capture=True)
+                 *(["--target", step[1]] if step[1] else [])], capture="log")
     elif kind == "smoke":
         name = ctx.name()
         # On a console the boot is on its screen, and asks what `rmp run` asks.
         got = start_game(ctx, ctx.exe(f"{ctx.build_dir()}/{name}"),
-                         env={"RAY_TEST_MAX_FRAMES": "10"}, capture=True)
+                         env={"RAY_TEST_MAX_FRAMES": "10"}, capture="log")
         out = got.stdout or ""
         # The report and the exit status first, and both are verdicts: the
         # markers are printed before the process ends, and LeakSanitizer
@@ -1357,7 +1358,7 @@ def boot_without_a_screen(ctx: Ctx) -> None:
     # names nothing is what a machine with neither server gives them.
     got = ctx.run([*under_valgrind(ctx), ctx.exe(f"{ctx.build_dir()}/{ctx.name()}")],
                   env={"RAY_TEST_MAX_FRAMES": "10", "DISPLAY": "", "WAYLAND_DISPLAY": ""},
-                  check=False, capture=True)
+                  check=False, capture="log")
     out = got.stdout or ""
     report = sanitizer_report(out)
     if report:
@@ -1885,7 +1886,7 @@ def upx_wanted(ctx: Ctx, target: str) -> bool:
     tools/upx_pack.sh, which is bash: FreeBSD, OpenBSD and NetBSD ship none,
     and `rmp package` there stopped on "bash: not found" to be told by the
     script that there was nothing to pack."""
-    got = ctx.run([ctx.python, "tools/configure.py", "--print-upx"], check=False, capture="answer")
+    got = ctx.run([ctx.python, "tools/configure.py", "--print-upx"], check=False, capture=True)
     if got.returncode != 0:
         raise Refused("tools/configure.py --print-upx failed, so [upx] enabled could not be "
                       "read:\n" + (got.stderr or got.stdout or "").strip())
@@ -2223,7 +2224,7 @@ def cmd_example(ctx, args):
     folder, drm = (EXAMPLES_DRM_DIR, ["-DRMP_TARGET_DRM=ON"]) if ctx.session().drm \
         else (EXAMPLES_DIR, [])
     ctx.run(["cmake", "-S", ".", "-B", folder, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Debug",
-             "-DPRODUCTION_BUILD=OFF", "-DRMP_BUILD_EXAMPLES=ON", *drm], capture=True)
+             "-DPRODUCTION_BUILD=OFF", "-DRMP_BUILD_EXAMPLES=ON", *drm], capture="log")
     ctx.run(["cmake", "--build", folder, "--target", target])
     print(f"  built  {folder}/{target}")
     return start_game(ctx, ctx.exe(f"{folder}/{target}")).returncode
@@ -2262,7 +2263,7 @@ def push_starts_a_run(ctx) -> bool:
     the push stops here. And of git: the run follows the ci.yml that is
     COMMITTED, so one rewritten for on_push = false and not committed yet still
     runs, and is checked like any other."""
-    got = ctx.run([ctx.python, "tools/configure.py", "--print-ci"], check=False, capture="answer")
+    got = ctx.run([ctx.python, "tools/configure.py", "--print-ci"], check=False, capture=True)
     if got.returncode != 0:
         sys.stdout.write((got.stdout or "") + (got.stderr or ""))
         raise Refused("tools/configure.py refused the project, and CI's first step would too")
@@ -2393,7 +2394,7 @@ def rise_on_private_warning(riscv64: str, visibility: str | None) -> str | None:
 
 
 def deploy_riscv64_note(ctx) -> None:
-    got = ctx.run([ctx.python, "tools/configure.py", "--print-ci"], check=False, capture="answer")
+    got = ctx.run([ctx.python, "tools/configure.py", "--print-ci"], check=False, capture=True)
     riscv64 = ""
     for line in (got.stdout or "").splitlines():
         if line.startswith("riscv64="):
@@ -2431,7 +2432,7 @@ def github_preflight(ctx, tag: str) -> None:
         raise Refused(f"{tag} is already on the remote. Releases are not re-cut; bump the version.")
     if remote.returncode != 2:
         raise Refused("could not ask origin whether the tag exists:\n"
-                      + (remote.stdout or "").strip())
+                      + (remote.stderr or remote.stdout or "").strip())
 
     # CI checks out the tag from the remote, so a tag on a commit that only
     # exists here builds nothing -- or the wrong thing.
@@ -2553,7 +2554,7 @@ def print_config(ctx, tag: str) -> dict:
     checks a tag."""
     strict = ["--strict-release"] if ctx.mode == "game" else []
     got = ctx.run([ctx.python, "tools/configure.py", "--print-config", *strict],
-                  env={"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": tag}, capture="answer")
+                  env={"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": tag}, capture=True)
     try:
         resolved = json.loads(got.stdout or "")
         resolved["config"]["deploy"]
@@ -4754,7 +4755,7 @@ def doctor_report(ctx: Ctx) -> int:
            "ASAN_OPTIONS": "fast_unwind_on_malloc=0:malloc_context_size=64"}
     print(f"  run      {name}, {REPORT_FRAMES} frames, its log and its sanitizers' whole stacks")
     start = monotonic()
-    got = start_game(ctx, exe, env=env, capture=True)
+    got = start_game(ctx, exe, env=env, capture="log")
     seconds = max(monotonic() - start, 1e-6)
     out = got.stdout or ""
     frames = re.search(r"RAY_TEST_DONE_FRAMES rendered=(\d+)", out)
