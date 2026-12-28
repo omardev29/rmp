@@ -43,6 +43,7 @@ PY
 )
   ci_output families "$families"
   ci_output bsd_matrix "$(python3 tools/configure.py --print-matrix bsd)"
+  ci_output apple_builds "$(python3 tools/configure.py --print-matrix apple)"
   ci_output build_image "ghcr.io/omardev29/rmp-image-build:${IMAGE_TAG:-latest}"
   # The pins the canary keeps pinned (Ninja and XcodeGen on the Mac), from the
   # frozen block verbatim.

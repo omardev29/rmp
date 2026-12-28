@@ -36,10 +36,11 @@ ci_stage "The lane"
 # `-f targets=linux-x64-glibc,windows-x64,macos`.
 if [ "${RMP_CI_REF_TYPE:-}" = "tag" ] || [ "${RMP_CI_FULL:-}" = "true" ] \
     || [ -n "${RMP_CI_ONLY:-}" ]; then
-  ci_output full true
+  FULL=true
 else
-  ci_output full false
+  FULL=false
 fi
+ci_output full "$FULL"
 ci_output version "${GITHUB_REF_NAME:-${CI_COMMIT_REF_NAME:-}}"
 
 ci_stage "The framework, or a game"
@@ -80,6 +81,13 @@ ci_output project_name "$(python3 tools/configure.py --print-name)"
 ci_output targets "$(python3 tools/configure.py --print-targets ${NARROW:+"$NARROW"})"
 ci_output families "$(python3 tools/configure.py --print-families ${NARROW:+"$NARROW"})"
 ci_output bsd_matrix "$(python3 tools/configure.py --print-matrix bsd ${NARROW:+"$NARROW"})"
+# One Mac builds and starts both macOS and iOS in the fast lane. GitHub often has
+# one to give and not two: asked for one each, seven runs of an evening lost one
+# of the two, and were red over it. A Mac each when a release waits for them, or
+# when somebody asked for one of them by name.
+TOGETHER=""
+if [ "$FULL" = false ]; then TOGETHER=--together; fi
+ci_output apple_builds "$(python3 tools/configure.py --print-matrix apple ${TOGETHER:+"$TOGETHER"} ${NARROW:+"$NARROW"})"
 ci_outputs_of --print-deploy
 # on_push=... and riscv64=...; only the second is read downstream.
 ci_outputs_of --print-ci

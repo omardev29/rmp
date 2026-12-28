@@ -1790,7 +1790,7 @@ class TomlCheckTest(unittest.TestCase):
             with self.subTest(workflow=workflow.name):
                 # iOS ships no binary a budget holds; its .app is read all the same.
                 self.assertEqual(sorted(set(sized) - {"--check-file"}), sorted(set(checked) - {"ios"}))
-        ios = job_code(REPO / ".github" / "workflows" / "_apple.yml", "ios")
+        ios = job_code(REPO / ".github" / "workflows" / "_apple.yml", "build")
         self.assertTrue('tools/toml_check.py ios "$app"' in ios)
 
     def test_main_says_which_line_was_not_kept(self):
@@ -1838,7 +1838,7 @@ class WarningsZipTest(unittest.TestCase):
         ("_linux.yml", "drm-arm64", "linux-arm64-glibc-drm"),
         ("_windows.yml", "x64", "windows-x64"),
         ("_windows.yml", "arm64", "windows-arm64"),
-        ("_apple.yml", "macos", "macos"),
+        ("_apple.yml", "build", "macos"),
         ("_web.yml", "build", "web"),
         ("_bsd.yml", "build", "${{ matrix.target }}"),
     )
@@ -2166,7 +2166,7 @@ SIZE_STEPS = {
     ("_linux.yml", "drm-arm64"): "linux-arm64-glibc-drm",
     ("_windows.yml", "x64"): "windows-x64",
     ("_windows.yml", "arm64"): "windows-arm64",
-    ("_apple.yml", "macos"): "macos",
+    ("_apple.yml", "build"): "macos",
     # tools/ci/bsd.sh's finish, handed ${{ matrix.target }} (BsdJobTest).
     ("_bsd.yml", "build"): "$target",
     ("_web.yml", "build"): "web",
@@ -5644,7 +5644,7 @@ class ReleaseStartsFromAnyFolderTest(unittest.TestCase):
 
     def test_macos_and_the_bsds_run_the_shipped_check(self):
         self.assertIn('sh tools/shipped_check.sh Ninja "" "$name"',
-                      job_code(self.WORKFLOWS / "_apple.yml", "macos"))
+                      job_code(self.WORKFLOWS / "_apple.yml", "build"))
         bsd = job_code(self.WORKFLOWS / "_bsd.yml", "build")
         self.assertIn('sh tools/shipped_check.sh "$GENERATOR" "$EXTRA_CMAKE"', bsd)
         self.assertLess(bsd.index("tools/shipped_check.sh"), bsd.index("tools/render_check.sh"))
@@ -9690,6 +9690,20 @@ class ConfigureOnlyListTest(unittest.TestCase):
         both = set(cfgmod.GROUPS["desktop"]) | set(cfgmod.GROUPS["linux"])
         self.assertEqual(got, [t for t in cfgmod.TARGETS if t in both])
 
+    def test_the_apple_jobs_are_a_mac_each_or_one_for_both(self):
+        for asked, together, jobs in (("macos,ios", False, ["macos", "ios"]), ("all", True, ["macos and ios"]),
+                                      ("ios", True, ["ios"]), ("macos,web", True, ["macos"]),
+                                      ("web", False, []), ("web", True, [])):
+            with self.subTest(asked=asked, together=together):
+                out, exc = run_cli("--print-matrix", "apple", *(["--together"] if together else []),
+                                   "--only", asked)
+                self.assertIsNone(exc)
+                self.assertEqual(json.loads(out), jobs)
+        for family, more, said in (("linux", [], "only 'bsd' and 'apple' have a matrix (got 'linux')"),
+                                   ("bsd", ["--together"], "--together is for --print-matrix apple")):
+            _, exc = run_cli("--print-matrix", family, *more)
+            self.assertIn(said, str(exc))
+
     def test_a_list_reaches_the_bsd_matrix(self):
         got, exc = self.only("openbsd-x64,netbsd-x64,web", what="--print-matrix")
         self.assertIsNone(exc)
@@ -9823,12 +9837,13 @@ class OnlyInTheConfigJobTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "github_output"
             out.write_text("")
-            for only, full, targets in (
+            for only, full, targets, macs in (
                     ("linux-x64-glibc,windows", "true",
-                     ["linux-x64-glibc", "windows-x64", "windows-arm64"]),
+                     ["linux-x64-glibc", "windows-x64", "windows-arm64"], []),
+                    ("macos,ios", "true", ["macos", "ios"], ["macos", "ios"]),
                     ("", "false", cfgmod.expand_targets(
                         cfgmod.load_config()["targets"]["enabled"],
-                        cfgmod.load_config()["targets"]["disabled"]))):
+                        cfgmod.load_config()["targets"]["disabled"]), ["macos and ios"])):
                 with self.subTest(only=only):
                     out.write_text("")
                     got = subprocess.run(
@@ -9841,6 +9856,7 @@ class OnlyInTheConfigJobTest(unittest.TestCase):
                     said = dict(line.split("=", 1) for line in out.read_text().splitlines())
                     self.assertEqual(said["full"], full)
                     self.assertEqual(json.loads(said["targets"]), targets)
+                    self.assertEqual(json.loads(said["apple_builds"]), macs)
 
 
 class ConfigureDrmTargetTest(unittest.TestCase):
@@ -11377,7 +11393,7 @@ last  thirdparty/last      zlib            -          no      all  file
             cfgmod.gen_licenses(cfg, ["ios"], require_notices=True)
         self.assertEqual(str(caught.exception), f"{what}, or take ios out of [targets].")
         # And the iOS job is the one that asks for that.
-        apple = job_code(REPO / ".github" / "workflows" / "_apple.yml", "ios")
+        apple = job_code(REPO / ".github" / "workflows" / "_apple.yml", "build")
         self.assertIn("configure.py --require-notices", apple)
 
     def test_off_means_no_files_at_all(self):
@@ -13958,6 +13974,15 @@ class AskAgainTest(unittest.TestCase):
                 self.assertIn("Asked again: GitHub had no machine for apple / ios, apple / macos", said)
                 self.assertEqual(self.asked, [f"repos/{self.REPO}/actions/runs/7/rerun-failed-jobs"])
 
+    def test_the_one_mac_of_the_fast_lane_is_a_job_like_any_other(self):
+        name = "apple / macos and ios"
+        said = self.run_of(("lint", "success", 9, ""), (name, "cancelled", 0, self.LOST))
+        self.assertIn(f"Asked again: GitHub had no machine for {name}", said)
+        # It came, macOS passed and iOS did not: that is the change's, and it stays red.
+        said = self.run_of((name, "failure", 14, "Process completed with exit code 1."))
+        self.assertIn(f"Left alone: these did not pass, and not for want of a machine: {name}", said)
+        self.assertEqual(self.asked, [])
+
     def test_nothing_else_is(self):
         lost = ("apple / ios", "cancelled", 0, self.LOST)
         for why, jobs, what in (
@@ -15990,6 +16015,81 @@ class Sdl3Test(unittest.TestCase):
         for name, words in (("LICENSE", "Sam Lantinga"), ("LICENSE-hidapi.txt", "Signal 11"),
                             ("LICENSE-x11.txt", "Red Hat")):
             self.assertIn(words, (REPO / "thirdparty" / "sdl3" / name).read_text(encoding="utf-8"))
+
+
+class OneMacTest(unittest.TestCase):
+    """_apple.yml's one job, walked step by step as GitHub would: macOS and iOS on a Mac each, and
+    both on the same one."""
+
+    def setUp(self):
+        self.job = require_yaml(self).safe_load(
+            (REPO / ".github" / "workflows" / "_apple.yml").read_text())["jobs"]["build"]
+
+    def ran(self, what: str, red: tuple = (), job: dict | None = None) -> list[str]:
+        """The steps that run when the job is `what` and the steps named in `red` fail, by the name of
+        each: `checkout`, `rmp ci apple ios`, or the artifact it keeps."""
+        out, failed, ios = [], False, "skipped"
+        for step in (job or self.job)["steps"]:
+            name = step.get("name") or (step.get("with") or {}).get("name") or "checkout"
+            text = str(step.get("if", "")).replace("${{", "").replace("}}", "").strip()
+            # With no word on the job's state in it, a step wants every one before it to have passed.
+            state = bool(re.search(r"\b(always|cancelled|failure|success)\(", text))
+            said = {"contains": lambda one, other: other in one, "always": lambda: True, "cancelled": lambda: False,
+                    "hashFiles": lambda path: "a hash" if ios != "skipped" else ""}
+            for old, new in (("matrix.what", repr(what)), ("steps.ios.outcome", repr(ios)), ("&&", " and "),
+                             ("||", " or ")):
+                text = text.replace(old, new)
+            text = re.sub(r"!(?!=)", " not ", text).strip()
+            if (text and not eval(text, said)) or (failed and not state):  # noqa: S307
+                continue
+            out.append(name)
+            failed = failed or name in red
+            if step.get("id") == "ios":
+                ios = "failure" if name in red else "success"
+        return out
+
+    MACOS = ["checkout", "rmp ci apple macos", "macos-build", "warnings-macos"]
+    IOS = ["checkout", "rmp ci apple ios", "ios-simulator", "ios-raylib-xcframework", "ios-app-simulator"]
+
+    def test_each_does_the_same_alone_and_together(self):
+        self.assertEqual(self.ran("macos"), self.MACOS)
+        self.assertEqual(self.ran("ios"), self.IOS)
+        self.assertEqual(self.ran("macos and ios"), self.MACOS + self.IOS)
+
+    def test_a_red_macos_does_not_hide_ios(self):
+        said = self.ran("macos and ios", red=("rmp ci apple macos",))
+        # What it shipped is not kept, and what it left out is.
+        self.assertEqual(said, ["checkout", "rmp ci apple macos", "warnings-macos", *self.IOS])
+
+    def test_a_red_ios_keeps_what_the_simulator_showed(self):
+        for what, before in (("ios", []), ("macos and ios", self.MACOS)):
+            said = self.ran(what, red=("rmp ci apple ios",))
+            self.assertEqual(said, [*before, "checkout", "rmp ci apple ios", "ios-simulator", "ios-app-simulator"])
+
+    def test_ios_starts_from_a_tree_macos_was_never_in(self):
+        """macOS leaves resources/resources.rres, encrypted, where the app's resources are copied from."""
+        checkouts = [step.get("with") for step in self.job["steps"]
+                     if str(step.get("uses", "")).startswith("actions/checkout@")]
+        self.assertEqual(checkouts, [None, {"clean": True, "submodules": "recursive"}])
+        packs = (REPO / "tools" / "ci" / "apple.sh").read_text()
+        self.assertIn("--target pack_resources", packs)
+        self.assertIn("resources/resources.rres", (REPO / ".gitignore").read_text())
+
+    def test_nobody_waits_for_the_other_and_no_half_has_no_end(self):
+        self.assertIs(self.job["strategy"]["fail-fast"], False)
+        self.assertEqual(self.job["strategy"]["matrix"], {"what": "${{ fromJSON(inputs.builds) }}"})
+        limits = [step["timeout-minutes"] for step in self.job["steps"] if "rmp ci" in str(step.get("run"))]
+        self.assertEqual(limits, [40, 60])
+        self.assertEqual(self.job["timeout-minutes"], sum(limits))
+
+    def test_the_canary_and_ci_say_which(self):
+        yaml = require_yaml(self)
+        for name in ("ci.yml", "canary.yml"):
+            jobs = yaml.safe_load((REPO / ".github" / "workflows" / name).read_text())["jobs"]
+            self.assertEqual(jobs["apple"]["with"]["builds"], "${{ needs.config.outputs.apple_builds }}", name)
+            self.assertEqual(jobs["config"]["outputs"]["apple_builds"], "${{ steps.o.outputs.apple_builds }}", name)
+        self.assertIn('apple_builds "$(python3 tools/configure.py --print-matrix apple)"',
+                      (REPO / "tools" / "ci" / "canary.sh").read_text())
 
 
 class FastLaneTest(unittest.TestCase):

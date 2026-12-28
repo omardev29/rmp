@@ -990,7 +990,7 @@ class PackageTest(unittest.TestCase):
                          [["cmake", "--preset", "release"]])
 
     def test_the_macos_job_is_handed_the_same_architectures(self):
-        steps = load_workflow(self, "_apple.yml")["jobs"]["macos"]["steps"]
+        steps = load_workflow(self, "_apple.yml")["jobs"]["build"]["steps"]
         self.assertIn("./rmp ci apple macos", [str(s.get("run", "")).strip() for s in steps])
         workflow = (REPO / "tools/ci/apple.sh").read_text()
         said = re.search(r'cmake --preset release (-DCMAKE_OSX_ARCHITECTURES="[^"]+")', workflow)
@@ -5696,7 +5696,7 @@ class CiModeTest(unittest.TestCase):
              "",
              "_windows.yml: x64 / rmp ci windows_native x64 uses examples/", 1),
             ("tools/ci/apple.sh", "  is_framework || return 0\n", "",
-             "_apple.yml: macos / rmp ci apple macos uses tools/install.sh, "
+             "_apple.yml: build / rmp ci apple macos uses tools/install.sh, "
              "which a game does not get", 1),
             ("tools/ci/lint.sh", "if ! compgen -G 'tests/prove/*.cpp' > /dev/null; then",
              "if false; then",
@@ -9508,9 +9508,9 @@ class InstallerCiTest(unittest.TestCase):
         self.assertIs(canary, True)
 
     def test_the_mac_runs_install_sh_under_sh_and_zsh_from_stdin(self):
-        steps = load_workflow(self, "_apple.yml")["jobs"]["macos"]["steps"]
+        steps = load_workflow(self, "_apple.yml")["jobs"]["build"]["steps"]
         self.assertEqual([s["run"].strip() for s in steps if "rmp ci" in str(s.get("run"))],
-                         ["./rmp ci apple macos"])
+                         ["./rmp ci apple macos", "./rmp ci apple ios"])
         code = (REPO / "tools" / "ci" / "apple.sh").read_text()
         body = re.search(r"(?ms)^install_sh\(\) \{\n.*?^\}\n", code).group(0)
         run = code_lines(body)
