@@ -72,6 +72,7 @@ RELEASE_DIR = "build/release"
 # presets of their own, debug-drm and release-drm. session_of() says which.
 DEBUG_DRM_DIR = "build/debug-drm"
 RELEASE_DRM_DIR = "build/release-drm"
+RELEASE_DEPLOY_DIR = "build/release-deploy"  # rmp deploy --local, on Linux: built as CI does
 EXAMPLES_DIR = "build/examples"
 EXAMPLES_DRM_DIR = "build/examples-drm"
 REPORT_DIR = "build/report"
@@ -1952,13 +1953,13 @@ def build_as_ci(ctx: Ctx, target: str) -> str:
         raise Refused(f"{target} is built here as CI builds it (tools/linux_build.sh), and that "
                       f"needs {', '.join(missing)}, not installed here")
     name = ctx.name()
-    folder = ctx.root / BUILD_ROOT / "release-deploy"
+    folder = ctx.root / RELEASE_DEPLOY_DIR
     remove_tree(folder)
-    ctx.run([bash, "tools/linux_build.sh", folder.relative_to(ctx.root).as_posix()],
+    ctx.run([bash, "tools/linux_build.sh", RELEASE_DEPLOY_DIR],
             env={"RMP_LIBC": BY_ZIG[target], "RMP_BUILD_TARGETS": name})
     if BY_ZIG[target] == "glibc":
-        ctx.run([bash, "tools/glibc_check.sh", (folder / name).relative_to(ctx.root).as_posix()])
-    return f"{BUILD_ROOT}/release-deploy/{name}"
+        ctx.run([bash, "tools/glibc_check.sh", f"{RELEASE_DEPLOY_DIR}/{name}"])
+    return f"{RELEASE_DEPLOY_DIR}/{name}"
 
 
 def package_desktop(ctx: Ctx, as_ci: bool = False) -> None:

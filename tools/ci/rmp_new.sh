@@ -182,8 +182,9 @@ ci_stage "rmp deploy --local, and the glibc its binary asks for"
 git init -q --bare "$SCRATCH/ci_origin.git"
 (
   cd "$SCRATCH/ci_shipped"
-  sed -i -e 's/com\.example\./com.rmptest./' -e 's/^local_targets = .*/local_targets = ["machine"]/' \
-    -e 's/^destinations = .*/destinations = ["local"]/' rmp.toml
+  sed -e 's/com\.example\./com.rmptest./' -e 's/^local_targets = .*/local_targets = ["machine"]/' \
+    -e 's/^destinations = .*/destinations = ["local"]/' rmp.toml > rmp.toml.new
+  mv rmp.toml.new rmp.toml
   export GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci@localhost GIT_COMMITTER_NAME=ci GIT_COMMITTER_EMAIL=ci@localhost
   git add -A && git commit -qm "A game to ship" && git branch -M main
   git remote remove origin 2> /dev/null || true
@@ -200,12 +201,14 @@ SHIPPED=$(find "$SCRATCH/shipped" -type f -name ci_shipped)
 UNPACKED="$SCRATCH/ci_shipped/build/release-deploy/ci_shipped"
 bash tools/glibc_check.sh "$UNPACKED" "$(python3 tools/configure.py --print-glibc)"
 chmod +x "$SHIPPED"
+export SRC_RMP=$PWD/src/rmp  # asked before the cd
 (
   cd "$(dirname "$SHIPPED")"
   RAY_TEST_MAX_FRAMES=10 xvfb-run -a -s "-screen 0 1280x720x24" ./ci_shipped \
     < /dev/null > "$SCRATCH/shipped.log" 2>&1 || { cat "$SCRATCH/shipped.log"; ci_fail "it did not run"; }
 )
-SRC_RMP=$PWD/src/rmp ci_boot_check "$SCRATCH/shipped.log"
+ci_boot_check "$SCRATCH/shipped.log"
+unset SRC_RMP
 rm -rf "$SCRATCH/ci_shipped" "$SCRATCH/ci_origin.git" "$SCRATCH/shipped"
 echo "PASS: a release made here asks for the glibc CI's does, and starts"
 
