@@ -124,13 +124,14 @@ git checkout -q rmp.toml
 rm -rf "$FAST" "$FAST-alone" "$FAST-off"
 "$FRAMEWORK/rmp" new "$SCRATCH/ci_game_two" > /dev/null
 ccache --zero-stats > /dev/null
-(cd "$SCRATCH/ci_game_two" && speed_build "$FAST")
+# In a folder of its own too, as `rmp build` has it: the name of neither may count.
+(cd "$SCRATCH/ci_game_two" && speed_build "$FAST-two")
 ccache --print-stats > "$SCRATCH/ccache.txt"
 HITS=$(awk '$1 == "direct_cache_hit" || $1 == "preprocessed_cache_hit" {n += $2} END {print n + 0}' "$SCRATCH/ccache.txt")
 MISSES=$(awk '$1 == "cache_miss" {print $2}' "$SCRATCH/ccache.txt")
 echo "  the second game: $HITS files from the first, $MISSES compiled"
 if [ "$HITS" -lt 60 ] || [ "$MISSES" -gt 12 ]; then ci_fail "the second game compiled the framework again"; fi
-rm -rf "$SCRATCH/ci_game_two" "$CCACHE_DIR"
+rm -rf "$SCRATCH/ci_game_two" "$FAST-two" "$CCACHE_DIR"
 unset CCACHE_DIR
 echo "PASS: a game's builds are short, and what they make starts"
 
