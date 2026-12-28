@@ -1756,7 +1756,10 @@ one back.
   because GitHub gives them for nothing to a public repository; in a private one a minute of
   theirs is charged as ten, so there they build on a tag or when they are asked for. When
   GitHub has no Mac to give, it cancels the job after a quarter of an hour in the queue ("The
-  job was not acquired by Runner"): that is not the change's fault, and the job is run again.
+  job was not acquired by Runner"): that is not the change's fault, and `again.yml` asks for the
+  job again, four tries in all, when nothing else of the run failed and its commit is still the
+  newest (`tools/ask_again.py`). It is the one workflow with `actions: write`: it runs `main`'s
+  code, takes a number from the run it looks at and nothing else, and no fork starts it.
 - **A merge starts the game on a real phone, and a day has five of those.** The Firebase job
   runs on a push to `main`, on a tag and when Android is asked for (`-f targets=android`),
   and **never on a push to a pull request**: that would spend the day's runs before noon, and

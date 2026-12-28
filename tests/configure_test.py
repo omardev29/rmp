@@ -13909,6 +13909,130 @@ class ActionsArePinnedByShaTest(unittest.TestCase):
                           "probe.yml:3 does not say which version"])
 
 
+class AskAgainTest(unittest.TestCase):
+    """again.yml and tools/ask_again.py: a run that GitHub had no machine for is asked again, and
+    nothing else ever is. The answers below are GitHub's own, of runs of this repository."""
+
+    LOST = "The job was not acquired by Runner of type hosted even after multiple attempts"
+    PUSHED = "Canceling since a higher priority waiting request for CI-refs/pull/236/merge exists"
+    REPO = "omardev29/rmp"
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("tools.ask_again", REPO / "tools" / "ask_again.py")
+        self.tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.tool)
+        self.asked: list[str] = []
+
+    def answers(self, *jobs, event="pull_request", attempt=1, status="completed", newest="abc", branch="a/topic"):
+        """GitHub, with a run of these jobs: (name, conclusion, steps, what it wrote on the job)."""
+        at, run = f"repos/{self.REPO}", f"repos/{self.REPO}/actions/runs/7"
+        said = {run: {"status": status, "event": event, "run_attempt": attempt, "head_branch": branch, "head_sha": "abc"},
+                f"{at}/pulls?state=open&head=omardev29%3Aa%2Ftopic": [{"head": {"sha": newest}}] if newest else [],
+                f"{at}/commits/{branch.replace('/', '%2F')}": {"sha": newest}}
+        every = [{"id": i, "name": name, "conclusion": conclusion, "steps": [{}] * steps}
+                 for i, (name, conclusion, steps, _) in enumerate(jobs)]
+        for page in range(len(every) // 100 + 1):
+            said[f"{run}/jobs?per_page=100&page={page + 1}"] = {"jobs": every[page * 100:page * 100 + 100]}
+        for i, (*_, note) in enumerate(jobs):
+            said[f"{at}/check-runs/{i}/annotations"] = [{"message": note}] if note else []
+
+        def api(path, method="GET"):
+            if method == "POST":
+                self.asked.append(path)
+                return None
+            return said[path]
+        return api
+
+    def run_of(self, *jobs, args=("7",), **what) -> str:
+        self.asked.clear()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(self.tool.main([*args, "--repo", self.REPO], self.answers(*jobs, **what)), 0)
+        return out.getvalue()
+
+    def test_a_run_whose_macs_never_came_is_asked_again(self):
+        for event in ("pull_request", "push", "workflow_dispatch"):
+            for attempt in (1, 2, 3):
+                said = self.run_of(("lint", "success", 9, ""), ("bsd", "skipped", 0, ""),
+                                   ("apple / ios", "cancelled", 0, self.LOST),
+                                   ("apple / macos", "cancelled", 0, self.LOST), event=event, attempt=attempt)
+                self.assertIn("Asked again: GitHub had no machine for apple / ios, apple / macos", said)
+                self.assertEqual(self.asked, [f"repos/{self.REPO}/actions/runs/7/rerun-failed-jobs"])
+
+    def test_nothing_else_is(self):
+        lost = ("apple / ios", "cancelled", 0, self.LOST)
+        for why, jobs, what in (
+                ("lint", [lost, ("lint", "failure", 9, "Process completed with exit code 1.")], {}),
+                ("deep", [lost, ("deep", "timed_out", 9, "")], {}),
+                # A newer push: one job was at work, and one had not started.
+                ("tidy", [("tidy", "cancelled", 6, self.PUSHED)], {}),
+                ("e2e", [("e2e", "cancelled", 0, self.PUSHED)], {}),
+                ("perf", [lost, ("perf", "cancelled", 0, "")], {}),
+                # What a job says of itself is not GitHub saying that there was none.
+                ("odd", [("odd", "cancelled", 3, self.LOST)], {}),
+                ("odd", [("odd", "failure", 0, self.LOST)], {}),
+                ("tried 4 times", [lost], {"attempt": 4}),
+                ("has moved on", [lost], {"newest": "def"}),
+                ("has moved on", [lost], {"newest": ""}),  # merged or closed: no open pull request
+                ("has moved on", [lost], {"newest": "def", "event": "push", "branch": "main"}),
+                ("has not ended", [lost], {"status": "in_progress"}),
+                ("no job of it is missing", [("lint", "success", 9, ""), ("warnings", "neutral", 1, "")], {})):
+            with self.subTest(why=why, what=what):
+                said = self.run_of(*jobs, **what)
+                self.assertTrue(said.startswith("Left alone: "), said)
+                self.assertIn(why, said)
+                self.assertEqual(self.asked, [])
+
+    def test_a_failure_past_the_first_hundred_jobs_is_seen(self):
+        jobs = [("apple / ios", "cancelled", 0, self.LOST), *[("fine", "success", 1, "")] * 120]
+        self.assertIn("Asked again", self.run_of(*jobs))
+        self.assertIn("Left alone", self.run_of(*jobs, ("late", "failure", 2, "")))
+
+    def test_look_asks_for_nothing(self):
+        said = self.run_of(("apple / ios", "cancelled", 0, self.LOST), args=("7", "--look"))
+        self.assertTrue(said.startswith("It would be asked again: GitHub had no machine for apple / ios"), said)
+        self.assertEqual(self.asked, [])
+        self.assertTrue(self.run_of(("lint", "failure", 9, ""), args=("7", "--look")).startswith("Left alone: "))
+
+    def test_a_no_from_github_is_red_and_says_which(self):
+        def api(path, method="GET"):
+            raise self.tool.NoAnswer(f"{method} {path}: HTTP 403")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.tool.main(["7", "--repo", self.REPO], api), 1)
+        self.assertIn("HTTP 403", err.getvalue())
+
+    def test_the_workflow_holds_the_one_write_it_needs_and_runs_nothing_of_the_run(self):
+        yaml = require_yaml(self)
+        folder = REPO / ".github" / "workflows"
+        every = {path.name: yaml.safe_load(path.read_text()) for path in folder.glob("*.yml")}
+        ours = every["again.yml"]
+        self.assertEqual(ours["permissions"], {})
+        self.assertEqual(list(ours["jobs"]), ["again"])
+        job = ours["jobs"]["again"]
+        self.assertEqual({name for name, how in job["permissions"].items() if how == "write"}, {"actions"})
+        for name, flow in every.items():
+            for other in flow["jobs"].values():
+                if name != "again.yml":
+                    self.assertNotEqual((other.get("permissions") or {}).get("actions"), "write", name)
+        # main's code and never the run's: no ref, no artifact, and a number is all that is taken.
+        self.assertEqual([step.get("uses", "").split("@")[0] for step in job["steps"]], ["actions/checkout", ""])
+        self.assertEqual(job["steps"][0]["with"], {"persist-credentials": False})
+        text = (folder / "again.yml").read_text()
+        self.assertEqual(set(re.findall(r"\$\{\{ *([^ }]+)", text)), {"github.token", "github.event.workflow_run.id"})
+        self.assertNotIn("${{", job["steps"][1]["run"])
+        for part in ("github.repository == 'omardev29/rmp'",
+                     "github.event.workflow_run.head_repository.full_name == github.repository"):
+            self.assertIn(part, job["if"])
+
+    def test_it_follows_every_workflow_that_asks_for_a_mac(self):
+        yaml = require_yaml(self)
+        folder = REPO / ".github" / "workflows"
+        # `on` is a word YAML reads as true.
+        follows = yaml.safe_load((folder / "again.yml").read_text())[True]["workflow_run"]["workflows"]
+        asks = {yaml.safe_load(path.read_text())["name"] for path in folder.glob("[!_]*.yml")
+                if re.search(r"^ +(runs-on: macos|uses: \./\.github/workflows/_apple\.yml)", path.read_text(), re.M)}
+        self.assertEqual(set(follows), asks)
+
+
 class ScorecardWorkflowTest(unittest.TestCase):
     """OpenSSF publishes a score only out of a workflow file it can trust to have done nothing else:
     api.scorecard.dev reads the file and refuses the result otherwise. It says so once the change is

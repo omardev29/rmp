@@ -1,0 +1,41 @@
+# A run that GitHub had no machine for, asked again. When it has no Mac to give, it cancels the job
+# after a quarter of an hour in the queue, and the run is red over a change nobody tried.
+#
+# tools/ask_again.py decides, and only that is asked again: never a job that failed, never the run of
+# a commit that is no longer the newest, and four tries at most, the first one counted.
+#
+# It holds `actions: write`, the one workflow that does. So it runs what is on main and nothing of
+# the run it looks at, takes only a number from it, and is not started by a fork's pull request
+# (AskAgainTest).
+
+name: Ask again
+
+on:
+  workflow_run:
+    workflows: [CI, canary]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  again:
+    if: github.repository == 'omardev29/rmp' &&
+        github.event.workflow_run.conclusion != 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write       # asks for the lost jobs again
+      checks: read         # why GitHub cancelled each one
+      contents: read
+      pull-requests: read  # whether the pull request is still open, and its newest commit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ask again for what GitHub had no machine for
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: python3 tools/ask_again.py "$RUN"
