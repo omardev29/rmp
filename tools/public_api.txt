@@ -1,0 +1,1695 @@
+# Everything a game can name of the framework: `header: kind name: declaration`, and
+# every key of rmp.toml with its default. Written by `rmp test api-update`, never by hand.
+# Adding a line is free. One that changes or goes breaks games: tools/api_change.py
+# says so on the pull request, which has to give a very good reason.
+rmp/ads.h: function rmp::ads::request_interstitial: void request_interstitial()
+rmp/ads.h: function rmp::ads::is_interstitial_loaded: bool is_interstitial_loaded()
+rmp/ads.h: function rmp::ads::show_interstitial: void show_interstitial()
+rmp/ads.h: function rmp::ads::request_rewarded: void request_rewarded()
+rmp/ads.h: function rmp::ads::is_rewarded_loaded: bool is_rewarded_loaded()
+rmp/ads.h: function rmp::ads::show_rewarded: void show_rewarded()
+rmp/ads.h: function rmp::ads::take_reward_earned: bool take_reward_earned()
+rmp/ads.h: function rmp::ads::reward_amount: int reward_amount()
+rmp/app.h: function rmp::app::quit: void quit()
+rmp/app.h: function rmp::app::quit_requested: bool quit_requested()
+rmp/app.h: type rmp::app::Stretch: enum class Stretch
+rmp/app.h: value rmp::app::Stretch::NONE: NONE
+rmp/app.h: value rmp::app::Stretch::LETTERBOX: LETTERBOX
+rmp/app.h: value rmp::app::Stretch::EXPAND: EXPAND
+rmp/app.h: function rmp::app::stretch: Stretch stretch()
+rmp/app.h: function rmp::app::set_stretch: void set_stretch(Stretch mode)
+rmp/app.h: function rmp::global: template <class T> T &global()
+rmp/app.h: macro RMP_ENTRY_POINT: RMP_ENTRY_POINT(READY, FRAME, STOP)
+rmp/app.h: macro RMP_GAME: RMP_GAME(SceneType)
+rmp/assets.h: type rmp::detail::Resource: template <class T, ResourceKind K> class Resource
+rmp/assets.h: function rmp::detail::Resource::Resource: Resource() = default
+rmp/assets.h: function rmp::detail::Resource::Resource: explicit Resource(Slot *slot RMP_LIFETIMEBOUND)
+rmp/assets.h: function rmp::detail::Resource::Resource: Resource(const Resource &other)
+rmp/assets.h: function rmp::detail::Resource::Resource: Resource(Resource &&other) noexcept
+rmp/assets.h: function rmp::detail::Resource::operator=: Resource &operator=(const Resource &other)
+rmp/assets.h: function rmp::detail::Resource::operator=: Resource &operator=(Resource &&other) noexcept
+rmp/assets.h: function rmp::detail::Resource::~Resource: ~Resource()
+rmp/assets.h: function rmp::detail::Resource::valid: bool valid() const
+rmp/assets.h: function rmp::detail::Resource::operator bool: explicit operator bool() const
+rmp/assets.h: function rmp::detail::Resource::name: [[nodiscard]] std::string_view name() const RMP_LIFETIMEBOUND
+rmp/assets.h: function rmp::detail::Resource::changed: [[nodiscard]] bool changed() const requires(K == ResourceKind::TEXTURE)
+rmp/assets.h: function rmp::detail::Resource::reload: bool reload() requires(K == ResourceKind::TEXTURE)
+rmp/assets.h: function rmp::detail::Resource::raw: const T &raw() const RMP_LIFETIMEBOUND
+rmp/assets.h: function rmp::detail::Resource::operator const T &: operator const T &() const &RMP_LIFETIMEBOUND
+rmp/assets.h: function rmp::detail::Resource::operator const T &: operator const T &() const && = delete
+rmp/assets.h: type rmp::SheetFrame: struct SheetFrame
+rmp/assets.h: field rmp::SheetFrame::source: Rectangle source{}
+rmp/assets.h: field rmp::SheetFrame::seconds: float seconds = 0
+rmp/assets.h: type rmp::SheetTag: struct SheetTag
+rmp/assets.h: field rmp::SheetTag::name: std::string name
+rmp/assets.h: field rmp::SheetTag::from: int from = 0
+rmp/assets.h: field rmp::SheetTag::to: int to = 0
+rmp/assets.h: field rmp::SheetTag::ping_pong: bool ping_pong = false
+rmp/assets.h: field rmp::SheetTag::reverse: bool reverse = false
+rmp/assets.h: type rmp::SheetSlice: struct SheetSlice
+rmp/assets.h: field rmp::SheetSlice::name: std::string name
+rmp/assets.h: field rmp::SheetSlice::bounds: Rectangle bounds{}
+rmp/assets.h: field rmp::SheetSlice::nine: bool nine = false
+rmp/assets.h: field rmp::SheetSlice::center: Rectangle center{}
+rmp/assets.h: type rmp::SheetData: struct SheetData
+rmp/assets.h: field rmp::SheetData::texture: Texture2D texture{}
+rmp/assets.h: field rmp::SheetData::width: int width = 0
+rmp/assets.h: field rmp::SheetData::height: int height = 0
+rmp/assets.h: field rmp::SheetData::frames: std::vector<SheetFrame> frames
+rmp/assets.h: field rmp::SheetData::tags: std::vector<SheetTag> tags
+rmp/assets.h: field rmp::SheetData::slices: std::vector<SheetSlice> slices
+rmp/assets.h: function rmp::SheetData::frame_count: [[nodiscard]] int frame_count() const
+rmp/assets.h: function rmp::SheetData::tag_count: [[nodiscard]] int tag_count() const
+rmp/assets.h: function rmp::SheetData::frame: [[nodiscard]] const SheetFrame &frame(int index) const RMP_LIFETIMEBOUND
+rmp/assets.h: function rmp::SheetData::slice_count: [[nodiscard]] int slice_count() const
+rmp/assets.h: function rmp::SheetData::slice: [[nodiscard]] const SheetSlice &slice(std::string_view name) const RMP_LIFETIMEBOUND
+rmp/assets.h: function rmp::SheetData::tag: [[nodiscard]] const SheetTag &tag(int index) const RMP_LIFETIMEBOUND
+rmp/assets.h: alias rmp::SpriteSheet: using SpriteSheet = detail::Resource<SheetData, detail::ResourceKind::SHEET>
+rmp/assets.h: alias rmp::Texture: using Texture = detail::Resource<Texture2D, detail::ResourceKind::TEXTURE>
+rmp/assets.h: alias rmp::Image: using Image = detail::Resource<::Image, detail::ResourceKind::IMAGE>
+rmp/assets.h: alias rmp::Font: using Font = detail::Resource<::Font, detail::ResourceKind::FONT>
+rmp/assets.h: alias rmp::Sound: using Sound = detail::Resource<::Sound, detail::ResourceKind::SOUND>
+rmp/assets.h: alias rmp::Music: using Music = detail::Resource<::Music, detail::ResourceKind::MUSIC>
+rmp/assets.h: alias rmp::Shader: using Shader = detail::Resource<::Shader, detail::ResourceKind::SHADER>
+rmp/assets.h: alias rmp::RenderTexture: using RenderTexture = detail::Resource<RenderTexture2D, detail::ResourceKind::RENDER_TEXTURE>
+rmp/assets.h: function rmp::assets::init: void init()
+rmp/assets.h: function rmp::assets::shutdown: void shutdown()
+rmp/assets.h: function rmp::assets::using_pack: bool using_pack()
+rmp/assets.h: function rmp::assets::load_image: rmp::Image load_image(std::string_view name)
+rmp/assets.h: function rmp::assets::load_texture: rmp::Texture load_texture(std::string_view name)
+rmp/assets.h: function rmp::assets::load_sound: rmp::Sound load_sound(std::string_view name)
+rmp/assets.h: function rmp::assets::load_font: rmp::Font load_font(std::string_view name, int font_size)
+rmp/assets.h: function rmp::assets::load_sheet: rmp::SpriteSheet load_sheet(std::string_view name)
+rmp/assets.h: function rmp::assets::load_map: rmp::Tilemap load_map(std::string_view name)
+rmp/assets.h: function rmp::assets::load_map: rmp::Tilemap load_map(std::string_view name, std::string_view level)
+rmp/assets.h: function rmp::assets::load_data: std::vector<unsigned char> load_data(std::string_view name)
+rmp/assets.h: function rmp::assets::load_value: rmp::Value load_value(std::string_view name)
+rmp/assets.h: function rmp::assets::requested_loads: int requested_loads()
+rmp/assets.h: function rmp::assets::failed_loads: int failed_loads()
+rmp/audio.h: type rmp::audio::Bus: enum class Bus
+rmp/audio.h: value rmp::audio::Bus::MASTER: MASTER
+rmp/audio.h: value rmp::audio::Bus::MUSIC: MUSIC
+rmp/audio.h: value rmp::audio::Bus::SFX: SFX
+rmp/audio.h: type rmp::audio::PlayOptions: struct PlayOptions
+rmp/audio.h: field rmp::audio::PlayOptions::volume: float volume = 1.0f
+rmp/audio.h: field rmp::audio::PlayOptions::pitch: float pitch = 1.0f
+rmp/audio.h: field rmp::audio::PlayOptions::pan: float pan = 0.0f
+rmp/audio.h: function rmp::audio::play: void play(std::string_view name, const PlayOptions &options = {})
+rmp/audio.h: function rmp::audio::music: void music(std::string_view name, bool loop = true)
+rmp/audio.h: function rmp::audio::stop_music: void stop_music()
+rmp/audio.h: function rmp::audio::music_playing: [[nodiscard]] bool music_playing()
+rmp/audio.h: function rmp::audio::set_volume: void set_volume(Bus bus, float volume)
+rmp/audio.h: function rmp::audio::volume: [[nodiscard]] float volume(Bus bus)
+rmp/audio.h: function rmp::audio::available: [[nodiscard]] bool available()
+rmp/behavior.h: type rmp::PathOptions: struct PathOptions
+rmp/behavior.h: field rmp::PathOptions::diagonal: bool diagonal = true
+rmp/behavior.h: field rmp::PathOptions::clearance: float clearance = 0
+rmp/behavior.h: function rmp::find_path: [[nodiscard]] std::vector<Vector2> find_path(const Tilemap &map, Vector2 from, Vector2 to, const PathOptions &options = {})
+rmp/behavior.h: type rmp::behavior::TopDown: struct TopDown
+rmp/behavior.h: field rmp::behavior::TopDown::speed: float speed = 220
+rmp/behavior.h: field rmp::behavior::TopDown::eight_way: bool eight_way = true
+rmp/behavior.h: field rmp::behavior::TopDown::acceleration: float acceleration = 0
+rmp/behavior.h: field rmp::behavior::TopDown::idle: std::string idle = "idle"
+rmp/behavior.h: field rmp::behavior::TopDown::walk: std::string walk = "walk"
+rmp/behavior.h: field rmp::behavior::TopDown::suffixes: std::array<std::string, 8> suffixes = { "e", "ne", "n", "nw", "w", "sw", "s", "se" }
+rmp/behavior.h: field rmp::behavior::TopDown::left: std::string left
+rmp/behavior.h: field rmp::behavior::TopDown::right: std::string right
+rmp/behavior.h: field rmp::behavior::TopDown::up: std::string up
+rmp/behavior.h: field rmp::behavior::TopDown::down: std::string down
+rmp/behavior.h: function rmp::behavior::TopDown::direction: [[nodiscard]] Vector2 direction() const
+rmp/behavior.h: function rmp::behavior::TopDown::sector: [[nodiscard]] int sector() const
+rmp/behavior.h: function rmp::behavior::TopDown::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Platformer: struct Platformer
+rmp/behavior.h: field rmp::behavior::Platformer::speed: float speed = 260
+rmp/behavior.h: field rmp::behavior::Platformer::acceleration: float acceleration = 0
+rmp/behavior.h: field rmp::behavior::Platformer::gravity: float gravity = 2000
+rmp/behavior.h: field rmp::behavior::Platformer::jump: float jump = 700
+rmp/behavior.h: field rmp::behavior::Platformer::air_jumps: int air_jumps = 0
+rmp/behavior.h: field rmp::behavior::Platformer::coyote_time: float coyote_time = 0.1f
+rmp/behavior.h: field rmp::behavior::Platformer::jump_buffer: float jump_buffer = 0.12f
+rmp/behavior.h: field rmp::behavior::Platformer::left: std::string left
+rmp/behavior.h: field rmp::behavior::Platformer::right: std::string right
+rmp/behavior.h: field rmp::behavior::Platformer::jump_action: std::string jump_action
+rmp/behavior.h: function rmp::behavior::Platformer::grounded: [[nodiscard]] bool grounded() const
+rmp/behavior.h: function rmp::behavior::Platformer::_ready: void _ready(Object &self)
+rmp/behavior.h: function rmp::behavior::Platformer::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Runner: struct Runner
+rmp/behavior.h: field rmp::behavior::Runner::speed: float speed = 320
+rmp/behavior.h: field rmp::behavior::Runner::accelerate: float accelerate = 6
+rmp/behavior.h: field rmp::behavior::Runner::max_speed: float max_speed = 900
+rmp/behavior.h: field rmp::behavior::Runner::gravity: float gravity = 2200
+rmp/behavior.h: field rmp::behavior::Runner::jump: float jump = 720
+rmp/behavior.h: field rmp::behavior::Runner::air_jumps: int air_jumps = 0
+rmp/behavior.h: field rmp::behavior::Runner::jump_action: std::string jump_action
+rmp/behavior.h: field rmp::behavior::Runner::duck_action: std::string duck_action
+rmp/behavior.h: function rmp::behavior::Runner::distance: [[nodiscard]] float distance() const
+rmp/behavior.h: function rmp::behavior::Runner::ducking: [[nodiscard]] bool ducking() const
+rmp/behavior.h: function rmp::behavior::Runner::_ready: void _ready(Object &self)
+rmp/behavior.h: function rmp::behavior::Runner::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Ball: struct Ball
+rmp/behavior.h: field rmp::behavior::Ball::speed: float speed = 300
+rmp/behavior.h: field rmp::behavior::Ball::max_bounce_deg: float max_bounce_deg = 60
+rmp/behavior.h: field rmp::behavior::Ball::speed_up: float speed_up = 1.02f
+rmp/behavior.h: function rmp::behavior::Ball::_ready: void _ready(Object &self)
+rmp/behavior.h: function rmp::behavior::Ball::_collision: void _collision(Object &self, Object &other)
+rmp/behavior.h: function rmp::behavior::Ball::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Projectile: struct Projectile
+rmp/behavior.h: field rmp::behavior::Projectile::speed: float speed = 0
+rmp/behavior.h: field rmp::behavior::Projectile::destroy_on_hit: bool destroy_on_hit = true
+rmp/behavior.h: field rmp::behavior::Projectile::destroy_on_wall: bool destroy_on_wall = false
+rmp/behavior.h: function rmp::behavior::Projectile::_ready: void _ready(Object &self)
+rmp/behavior.h: function rmp::behavior::Projectile::_collision: void _collision(Object &self, Object &other)
+rmp/behavior.h: function rmp::behavior::Projectile::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Follow: struct Follow
+rmp/behavior.h: field rmp::behavior::Follow::target: Handle<Object> target
+rmp/behavior.h: field rmp::behavior::Follow::speed: float speed = 150
+rmp/behavior.h: field rmp::behavior::Follow::stop_distance: float stop_distance = 0
+rmp/behavior.h: field rmp::behavior::Follow::acceleration: float acceleration = 0
+rmp/behavior.h: function rmp::behavior::Follow::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Ease: enum class Ease
+rmp/behavior.h: value rmp::behavior::Ease::LINEAR: LINEAR
+rmp/behavior.h: value rmp::behavior::Ease::IN: IN
+rmp/behavior.h: value rmp::behavior::Ease::OUT: OUT
+rmp/behavior.h: value rmp::behavior::Ease::IN_OUT: IN_OUT
+rmp/behavior.h: type rmp::behavior::Property: enum class Property
+rmp/behavior.h: value rmp::behavior::Property::POSITION_X: POSITION_X
+rmp/behavior.h: value rmp::behavior::Property::POSITION_Y: POSITION_Y
+rmp/behavior.h: value rmp::behavior::Property::SCALE_X: SCALE_X
+rmp/behavior.h: value rmp::behavior::Property::SCALE_Y: SCALE_Y
+rmp/behavior.h: value rmp::behavior::Property::ROTATION: ROTATION
+rmp/behavior.h: value rmp::behavior::Property::ALPHA: ALPHA
+rmp/behavior.h: type rmp::behavior::Tween: struct Tween
+rmp/behavior.h: field rmp::behavior::Tween::property: Property property = Property::POSITION_Y
+rmp/behavior.h: field rmp::behavior::Tween::from: float from = 0
+rmp/behavior.h: field rmp::behavior::Tween::to: float to = 0
+rmp/behavior.h: field rmp::behavior::Tween::seconds: float seconds = 1
+rmp/behavior.h: field rmp::behavior::Tween::ease: Ease ease = Ease::IN_OUT
+rmp/behavior.h: field rmp::behavior::Tween::loop: bool loop = false
+rmp/behavior.h: field rmp::behavior::Tween::ping_pong: bool ping_pong = false
+rmp/behavior.h: function rmp::behavior::Tween::finished: [[nodiscard]] bool finished() const
+rmp/behavior.h: function rmp::behavior::Tween::restart: void restart()
+rmp/behavior.h: function rmp::behavior::Tween::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::GridSnap: struct GridSnap
+rmp/behavior.h: field rmp::behavior::GridSnap::cell: Vector2 cell{ 32, 32 }
+rmp/behavior.h: field rmp::behavior::GridSnap::offset: Vector2 offset{}
+rmp/behavior.h: function rmp::behavior::GridSnap::_late_update: void _late_update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Parallax: struct Parallax
+rmp/behavior.h: field rmp::behavior::Parallax::texture: std::string texture
+rmp/behavior.h: field rmp::behavior::Parallax::factor: float factor = 0.5f
+rmp/behavior.h: field rmp::behavior::Parallax::speed: float speed = 0
+rmp/behavior.h: field rmp::behavior::Parallax::y: float y = 0
+rmp/behavior.h: field rmp::behavior::Parallax::tint: Color tint = WHITE
+rmp/behavior.h: function rmp::behavior::Parallax::_ready: void _ready(Object &self)
+rmp/behavior.h: function rmp::behavior::Parallax::_draw: void _draw(Object &self)
+rmp/behavior.h: function rmp::behavior::Parallax::_update: void _update(Object &self, float delta)
+rmp/behavior.h: variable rmp::behavior::MAX_SPAWNED: inline constexpr int MAX_SPAWNED = 64
+rmp/behavior.h: type rmp::behavior::Spawner: struct Spawner
+rmp/behavior.h: field rmp::behavior::Spawner::every_seconds: float every_seconds = 0
+rmp/behavior.h: field rmp::behavior::Spawner::every_distance: float every_distance = 0
+rmp/behavior.h: field rmp::behavior::Spawner::jitter: float jitter = 0
+rmp/behavior.h: field rmp::behavior::Spawner::max_alive: int max_alive = 0
+rmp/behavior.h: field rmp::behavior::Spawner::track: Handle<Object> track
+rmp/behavior.h: field rmp::behavior::Spawner::on_spawn: Callback<Scene &, Vector2> on_spawn
+rmp/behavior.h: function rmp::behavior::Spawner::alive: [[nodiscard]] int alive() const
+rmp/behavior.h: function rmp::behavior::Spawner::_update: void _update(Object &self, float delta)
+rmp/behavior.h: function rmp::behavior::Spawner::jitter_amount: [[nodiscard]] float jitter_amount() const
+rmp/behavior.h: type rmp::behavior::Timer: struct Timer
+rmp/behavior.h: field rmp::behavior::Timer::seconds: float seconds = 1
+rmp/behavior.h: field rmp::behavior::Timer::repeat: bool repeat = true
+rmp/behavior.h: field rmp::behavior::Timer::on_timeout: Callback<Object &> on_timeout
+rmp/behavior.h: function rmp::behavior::Timer::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Lifespan: struct Lifespan
+rmp/behavior.h: field rmp::behavior::Lifespan::seconds: float seconds = 1
+rmp/behavior.h: function rmp::behavior::Lifespan::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Health: struct Health
+rmp/behavior.h: field rmp::behavior::Health::hp: int hp = 3
+rmp/behavior.h: field rmp::behavior::Health::max_hp: int max_hp = 0
+rmp/behavior.h: field rmp::behavior::Health::invulnerable_for: float invulnerable_for = 0.6f
+rmp/behavior.h: field rmp::behavior::Health::blink_hz: float blink_hz = 12
+rmp/behavior.h: field rmp::behavior::Health::destroy_on_death: bool destroy_on_death = true
+rmp/behavior.h: field rmp::behavior::Health::on_death: Callback<Object &> on_death
+rmp/behavior.h: field rmp::behavior::Health::on_damage: Callback<Object &, int> on_damage
+rmp/behavior.h: field rmp::behavior::Health::hurt_by: unsigned hurt_by = 0
+rmp/behavior.h: field rmp::behavior::Health::damage_on_hit: int damage_on_hit = 1
+rmp/behavior.h: function rmp::behavior::Health::damage: bool damage(Object &self, int amount = 1)
+rmp/behavior.h: function rmp::behavior::Health::heal: void heal(int amount = 1)
+rmp/behavior.h: function rmp::behavior::Health::invulnerable: [[nodiscard]] bool invulnerable() const
+rmp/behavior.h: function rmp::behavior::Health::dead: [[nodiscard]] bool dead() const
+rmp/behavior.h: function rmp::behavior::Health::_ready: void _ready(Object &self)
+rmp/behavior.h: function rmp::behavior::Health::_update: void _update(Object &self, float delta)
+rmp/behavior.h: function rmp::behavior::Health::_collision: void _collision(Object &self, Object &other)
+rmp/behavior.h: function rmp::behavior::Health::_end: void _end(Object &self)
+rmp/behavior.h: type rmp::behavior::Area: struct Area
+rmp/behavior.h: field rmp::behavior::Area::on_enter: Callback<Object &, Object &> on_enter
+rmp/behavior.h: field rmp::behavior::Area::on_stay: Callback<Object &, Object &> on_stay
+rmp/behavior.h: field rmp::behavior::Area::on_exit: Callback<Object &, Object &> on_exit
+rmp/behavior.h: field rmp::behavior::Area::on_inside: Callback<Object &, Object &> on_inside
+rmp/behavior.h: field rmp::behavior::Area::on_outside: Callback<Object &, Object &> on_outside
+rmp/behavior.h: function rmp::behavior::Area::overlapping: [[nodiscard]] std::span<const Handle<Object>> overlapping() const RMP_LIFETIMEBOUND
+rmp/behavior.h: function rmp::behavior::Area::contains: [[nodiscard]] bool contains(const Object &other) const
+rmp/behavior.h: function rmp::behavior::Area::_update: void _update(Object &self, float delta)
+rmp/behavior.h: function rmp::behavior::Area::_collision: void _collision(Object &self, Object &other)
+rmp/behavior.h: type rmp::behavior::Hitbox: struct Hitbox
+rmp/behavior.h: field rmp::behavior::Hitbox::damage: int damage = 1
+rmp/behavior.h: field rmp::behavior::Hitbox::hits: unsigned hits = 0xFFFFFFFFu
+rmp/behavior.h: field rmp::behavior::Hitbox::knockback: float knockback = 0
+rmp/behavior.h: field rmp::behavior::Hitbox::destroy_on_hit: bool destroy_on_hit = false
+rmp/behavior.h: field rmp::behavior::Hitbox::once_per_target: bool once_per_target = false
+rmp/behavior.h: field rmp::behavior::Hitbox::on_hit: Callback<Object &, Object &> on_hit
+rmp/behavior.h: function rmp::behavior::Hitbox::from: [[nodiscard]] static Hitbox from(const MapObject &object)
+rmp/behavior.h: function rmp::behavior::Hitbox::_update: void _update(Object &self, float delta)
+rmp/behavior.h: function rmp::behavior::Hitbox::_collision: void _collision(Object &self, Object &other)
+rmp/behavior.h: type rmp::behavior::Talker: struct Talker
+rmp/behavior.h: field rmp::behavior::Talker::dialogue: std::string dialogue
+rmp/behavior.h: field rmp::behavior::Talker::node: std::string node = "Start"
+rmp/behavior.h: field rmp::behavior::Talker::range: float range = 40
+rmp/behavior.h: field rmp::behavior::Talker::player: Handle<Object> player{}
+rmp/behavior.h: field rmp::behavior::Talker::action: std::string action = "interact"
+rmp/behavior.h: field rmp::behavior::Talker::once: bool once = false
+rmp/behavior.h: field rmp::behavior::Talker::on_load: Callback<Dialogue &> on_load
+rmp/behavior.h: field rmp::behavior::Talker::on_talk: Callback<Dialogue &> on_talk
+rmp/behavior.h: field rmp::behavior::Talker::on_done: Callback<> on_done
+rmp/behavior.h: function rmp::behavior::Talker::in_range: [[nodiscard]] bool in_range() const
+rmp/behavior.h: function rmp::behavior::Talker::talking: [[nodiscard]] bool talking() const
+rmp/behavior.h: function rmp::behavior::Talker::conversation: [[nodiscard]] Dialogue &conversation() RMP_LIFETIMEBOUND
+rmp/behavior.h: function rmp::behavior::Talker::from: [[nodiscard]] static Talker from(const MapObject &object)
+rmp/behavior.h: function rmp::behavior::Talker::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Collectible: struct Collectible
+rmp/behavior.h: field rmp::behavior::Collectible::collected_by: unsigned collected_by = 0xFFFFFFFFu
+rmp/behavior.h: field rmp::behavior::Collectible::sound: std::string sound
+rmp/behavior.h: field rmp::behavior::Collectible::magnet: float magnet = 0
+rmp/behavior.h: field rmp::behavior::Collectible::magnet_speed: float magnet_speed = 360
+rmp/behavior.h: field rmp::behavior::Collectible::vanish_seconds: float vanish_seconds = 0.25f
+rmp/behavior.h: field rmp::behavior::Collectible::on_collect: Callback<Object &, Object &> on_collect
+rmp/behavior.h: function rmp::behavior::Collectible::collected: [[nodiscard]] bool collected() const
+rmp/behavior.h: function rmp::behavior::Collectible::from: [[nodiscard]] static Collectible from(const MapObject &object)
+rmp/behavior.h: function rmp::behavior::Collectible::_update: void _update(Object &self, float delta)
+rmp/behavior.h: function rmp::behavior::Collectible::_collision: void _collision(Object &self, Object &other)
+rmp/behavior.h: type rmp::behavior::Shooter: struct Shooter
+rmp/behavior.h: field rmp::behavior::Shooter::action: std::string action
+rmp/behavior.h: field rmp::behavior::Shooter::automatic: bool automatic = false
+rmp/behavior.h: field rmp::behavior::Shooter::every: float every = 0.25f
+rmp/behavior.h: field rmp::behavior::Shooter::target: Handle<Object> target
+rmp/behavior.h: field rmp::behavior::Shooter::range: float range = 0
+rmp/behavior.h: field rmp::behavior::Shooter::direction: Vector2 direction{}
+rmp/behavior.h: field rmp::behavior::Shooter::speed: float speed = 360
+rmp/behavior.h: field rmp::behavior::Shooter::count: int count = 1
+rmp/behavior.h: field rmp::behavior::Shooter::spread: float spread = 0
+rmp/behavior.h: field rmp::behavior::Shooter::rotate_per_shot: float rotate_per_shot = 0
+rmp/behavior.h: field rmp::behavior::Shooter::offset: Vector2 offset{}
+rmp/behavior.h: field rmp::behavior::Shooter::sound: std::string sound
+rmp/behavior.h: field rmp::behavior::Shooter::bullet_radius: float bullet_radius = 4
+rmp/behavior.h: field rmp::behavior::Shooter::bullet_color: Color bullet_color = WHITE
+rmp/behavior.h: field rmp::behavior::Shooter::bullet_life: float bullet_life = 2
+rmp/behavior.h: field rmp::behavior::Shooter::damage: int damage = 1
+rmp/behavior.h: field rmp::behavior::Shooter::hits: unsigned hits = 0
+rmp/behavior.h: field rmp::behavior::Shooter::on_shoot: Callback<Scene &, Vector2, Vector2> on_shoot
+rmp/behavior.h: function rmp::behavior::Shooter::fire: bool fire(Object &self)
+rmp/behavior.h: function rmp::behavior::Shooter::shots: [[nodiscard]] int shots() const
+rmp/behavior.h: function rmp::behavior::Shooter::from: [[nodiscard]] static Shooter from(const MapObject &object)
+rmp/behavior.h: function rmp::behavior::Shooter::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Patrol: struct Patrol
+rmp/behavior.h: field rmp::behavior::Patrol::waypoints: std::vector<Vector2> waypoints
+rmp/behavior.h: field rmp::behavior::Patrol::speed: float speed = 60
+rmp/behavior.h: field rmp::behavior::Patrol::wait: float wait = 0
+rmp/behavior.h: field rmp::behavior::Patrol::ping_pong: bool ping_pong = false
+rmp/behavior.h: field rmp::behavior::Patrol::turn_at_ledges: bool turn_at_ledges = true
+rmp/behavior.h: field rmp::behavior::Patrol::walk: std::string walk = "walk"
+rmp/behavior.h: field rmp::behavior::Patrol::idle: std::string idle = "idle"
+rmp/behavior.h: function rmp::behavior::Patrol::heading_for: [[nodiscard]] int heading_for() const
+rmp/behavior.h: function rmp::behavior::Patrol::from: [[nodiscard]] static Patrol from(const MapObject &object)
+rmp/behavior.h: function rmp::behavior::Patrol::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Pathfind: struct Pathfind
+rmp/behavior.h: field rmp::behavior::Pathfind::target: Handle<Object> target
+rmp/behavior.h: field rmp::behavior::Pathfind::goal: std::optional<Vector2> goal
+rmp/behavior.h: field rmp::behavior::Pathfind::speed: float speed = 100
+rmp/behavior.h: field rmp::behavior::Pathfind::diagonal: bool diagonal = true
+rmp/behavior.h: field rmp::behavior::Pathfind::clearance: float clearance = 0
+rmp/behavior.h: field rmp::behavior::Pathfind::repath_every: float repath_every = 0.5f
+rmp/behavior.h: function rmp::behavior::Pathfind::path: [[nodiscard]] std::span<const Vector2> path() const RMP_LIFETIMEBOUND
+rmp/behavior.h: function rmp::behavior::Pathfind::arrived: [[nodiscard]] bool arrived() const
+rmp/behavior.h: function rmp::behavior::Pathfind::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Chase: struct Chase
+rmp/behavior.h: field rmp::behavior::Chase::target: Handle<Object> target
+rmp/behavior.h: field rmp::behavior::Chase::speed: float speed = 120
+rmp/behavior.h: field rmp::behavior::Chase::sight: float sight = 160
+rmp/behavior.h: field rmp::behavior::Chase::fov: float fov = 360
+rmp/behavior.h: field rmp::behavior::Chase::line_of_sight: bool line_of_sight = true
+rmp/behavior.h: field rmp::behavior::Chase::lose_after: float lose_after = 2
+rmp/behavior.h: field rmp::behavior::Chase::return_home: bool return_home = true
+rmp/behavior.h: field rmp::behavior::Chase::stop_distance: float stop_distance = 0
+rmp/behavior.h: field rmp::behavior::Chase::on_spot: Callback<Object &, Object &> on_spot
+rmp/behavior.h: field rmp::behavior::Chase::on_lose: Callback<Object &> on_lose
+rmp/behavior.h: function rmp::behavior::Chase::chasing: [[nodiscard]] bool chasing() const
+rmp/behavior.h: function rmp::behavior::Chase::sees: [[nodiscard]] bool sees() const
+rmp/behavior.h: function rmp::behavior::Chase::from: [[nodiscard]] static Chase from(const MapObject &object)
+rmp/behavior.h: function rmp::behavior::Chase::_ready: void _ready(Object &self)
+rmp/behavior.h: function rmp::behavior::Chase::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Face: enum class Face
+rmp/behavior.h: value rmp::behavior::Face::NONE: NONE
+rmp/behavior.h: value rmp::behavior::Face::CENTRE: CENTRE
+rmp/behavior.h: value rmp::behavior::Face::OUTWARD: OUTWARD
+rmp/behavior.h: type rmp::behavior::Orbit: struct Orbit
+rmp/behavior.h: field rmp::behavior::Orbit::centre: Handle<Object> centre
+rmp/behavior.h: field rmp::behavior::Orbit::point: Vector2 point{}
+rmp/behavior.h: field rmp::behavior::Orbit::radius: float radius = 48
+rmp/behavior.h: field rmp::behavior::Orbit::degrees_per_second: float degrees_per_second = 90
+rmp/behavior.h: field rmp::behavior::Orbit::angle: float angle = 0
+rmp/behavior.h: field rmp::behavior::Orbit::face: Face face = Face::NONE
+rmp/behavior.h: field rmp::behavior::Orbit::index: int index = 0
+rmp/behavior.h: field rmp::behavior::Orbit::of: int of = 1
+rmp/behavior.h: function rmp::behavior::Orbit::from: [[nodiscard]] static Orbit from(const MapObject &object)
+rmp/behavior.h: function rmp::behavior::Orbit::_late_update: void _late_update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::AnimationRule: struct AnimationRule
+rmp/behavior.h: field rmp::behavior::AnimationRule::tag: std::string tag
+rmp/behavior.h: field rmp::behavior::AnimationRule::when: Condition<Object &> when
+rmp/behavior.h: type rmp::behavior::Animator: struct Animator
+rmp/behavior.h: field rmp::behavior::Animator::idle: std::string idle = "idle"
+rmp/behavior.h: field rmp::behavior::Animator::run: std::string run = "run"
+rmp/behavior.h: field rmp::behavior::Animator::jump: std::string jump = "jump"
+rmp/behavior.h: field rmp::behavior::Animator::fall: std::string fall = "fall"
+rmp/behavior.h: field rmp::behavior::Animator::hurt: std::string hurt = "hurt"
+rmp/behavior.h: field rmp::behavior::Animator::die: std::string die = "die"
+rmp/behavior.h: field rmp::behavior::Animator::moving_at: float moving_at = 10
+rmp/behavior.h: field rmp::behavior::Animator::flip: bool flip = true
+rmp/behavior.h: field rmp::behavior::Animator::rules: std::vector<AnimationRule> rules
+rmp/behavior.h: function rmp::behavior::Animator::playing: [[nodiscard]] std::string_view playing() const RMP_LIFETIMEBOUND
+rmp/behavior.h: function rmp::behavior::Animator::_late_update: void _late_update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::Draggable: struct Draggable
+rmp/behavior.h: field rmp::behavior::Draggable::snap: Vector2 snap{}
+rmp/behavior.h: field rmp::behavior::Draggable::throwable: bool throwable = false
+rmp/behavior.h: field rmp::behavior::Draggable::friction: float friction = 6
+rmp/behavior.h: field rmp::behavior::Draggable::bounds: Rectangle bounds{}
+rmp/behavior.h: field rmp::behavior::Draggable::drop_on: unsigned drop_on = 0xFFFFFFFFu
+rmp/behavior.h: field rmp::behavior::Draggable::return_if_rejected: bool return_if_rejected = true
+rmp/behavior.h: field rmp::behavior::Draggable::centre_on_drop: bool centre_on_drop = true
+rmp/behavior.h: field rmp::behavior::Draggable::accepts: Condition<Object &, Object &> accepts
+rmp/behavior.h: field rmp::behavior::Draggable::on_pick: Callback<Object &> on_pick
+rmp/behavior.h: field rmp::behavior::Draggable::on_drop: Callback<Object &, Object &> on_drop
+rmp/behavior.h: field rmp::behavior::Draggable::on_reject: Callback<Object &> on_reject
+rmp/behavior.h: function rmp::behavior::Draggable::held: [[nodiscard]] bool held() const
+rmp/behavior.h: function rmp::behavior::Draggable::drop: void drop(Object &self)
+rmp/behavior.h: function rmp::behavior::Draggable::_ready: void _ready(Object &self)
+rmp/behavior.h: function rmp::behavior::Draggable::_update: void _update(Object &self, float delta)
+rmp/behavior.h: type rmp::behavior::State: struct State
+rmp/behavior.h: field rmp::behavior::State::name: std::string name
+rmp/behavior.h: field rmp::behavior::State::on_enter: Callback<Object &> on_enter
+rmp/behavior.h: field rmp::behavior::State::on_update: Callback<Object &, float> on_update
+rmp/behavior.h: field rmp::behavior::State::on_exit: Callback<Object &> on_exit
+rmp/behavior.h: field rmp::behavior::State::enables: std::vector<int> enables
+rmp/behavior.h: type rmp::behavior::Transition: struct Transition
+rmp/behavior.h: field rmp::behavior::Transition::from: std::string from
+rmp/behavior.h: field rmp::behavior::Transition::to: std::string to
+rmp/behavior.h: field rmp::behavior::Transition::when: Condition<Object &> when
+rmp/behavior.h: function rmp::behavior::kinds: template <class... B> [[nodiscard]] std::vector<int> kinds()
+rmp/behavior.h: type rmp::behavior::StateMachine: struct StateMachine
+rmp/behavior.h: field rmp::behavior::StateMachine::states: std::vector<State> states
+rmp/behavior.h: field rmp::behavior::StateMachine::initial: std::string initial
+rmp/behavior.h: field rmp::behavior::StateMachine::transitions: std::vector<Transition> transitions
+rmp/behavior.h: function rmp::behavior::StateMachine::go: void go(std::string_view name)
+rmp/behavior.h: function rmp::behavior::StateMachine::state: [[nodiscard]] std::string_view state() const RMP_LIFETIMEBOUND
+rmp/behavior.h: function rmp::behavior::StateMachine::seconds_in_state: [[nodiscard]] float seconds_in_state() const
+rmp/behavior.h: function rmp::behavior::StateMachine::_update: void _update(Object &self, float delta)
+rmp/config.h: macro RMP_LIFETIMEBOUND: RMP_LIFETIMEBOUND
+rmp/config.h: macro RMP_LIFETIMEBOUND_VIEW: RMP_LIFETIMEBOUND_VIEW
+rmp/config.h: macro RMP_LIFETIME_CAPTURED: RMP_LIFETIME_CAPTURED
+rmp/config.h: macro RMP_POINTER: RMP_POINTER
+rmp/dialogue.h: type rmp::DialogueValue: class DialogueValue
+rmp/dialogue.h: type rmp::DialogueValue::Kind: enum class Kind : std::uint8_t
+rmp/dialogue.h: value rmp::DialogueValue::Kind::NUMBER: NUMBER
+rmp/dialogue.h: value rmp::DialogueValue::Kind::STRING: STRING
+rmp/dialogue.h: value rmp::DialogueValue::Kind::BOOL: BOOL
+rmp/dialogue.h: function rmp::DialogueValue::DialogueValue: DialogueValue() = default
+rmp/dialogue.h: function rmp::DialogueValue::DialogueValue: DialogueValue(float number)
+rmp/dialogue.h: function rmp::DialogueValue::DialogueValue: DialogueValue(int number)
+rmp/dialogue.h: function rmp::DialogueValue::DialogueValue: DialogueValue(double number)
+rmp/dialogue.h: function rmp::DialogueValue::DialogueValue: DialogueValue(bool value)
+rmp/dialogue.h: function rmp::DialogueValue::DialogueValue: DialogueValue(std::string text)
+rmp/dialogue.h: function rmp::DialogueValue::DialogueValue: template <std::size_t N> DialogueValue(const char (&text)[N])
+rmp/dialogue.h: function rmp::DialogueValue::kind: [[nodiscard]] Kind kind() const
+rmp/dialogue.h: function rmp::DialogueValue::as_number: [[nodiscard]] float as_number() const
+rmp/dialogue.h: function rmp::DialogueValue::as_bool: [[nodiscard]] bool as_bool() const
+rmp/dialogue.h: function rmp::DialogueValue::as_string: [[nodiscard]] std::string as_string() const
+rmp/dialogue.h: type rmp::DialogueMarkup: struct DialogueMarkup
+rmp/dialogue.h: field rmp::DialogueMarkup::name: std::string name
+rmp/dialogue.h: field rmp::DialogueMarkup::position: int position = 0
+rmp/dialogue.h: field rmp::DialogueMarkup::length: int length = 0
+rmp/dialogue.h: field rmp::DialogueMarkup::properties: std::vector<std::pair<std::string, std::string>> properties
+rmp/dialogue.h: function rmp::DialogueMarkup::property: [[nodiscard]] std::string property(std::string_view key) const
+rmp/dialogue.h: type rmp::DialogueLine: struct DialogueLine
+rmp/dialogue.h: field rmp::DialogueLine::id: std::string id
+rmp/dialogue.h: field rmp::DialogueLine::speaker: std::string speaker
+rmp/dialogue.h: field rmp::DialogueLine::text: std::string text
+rmp/dialogue.h: field rmp::DialogueLine::markup: std::vector<DialogueMarkup> markup
+rmp/dialogue.h: field rmp::DialogueLine::tags: std::vector<std::string> tags
+rmp/dialogue.h: type rmp::DialogueOption: struct DialogueOption
+rmp/dialogue.h: field rmp::DialogueOption::id: std::string id
+rmp/dialogue.h: field rmp::DialogueOption::text: std::string text
+rmp/dialogue.h: field rmp::DialogueOption::available: bool available = true
+rmp/dialogue.h: field rmp::DialogueOption::markup: std::vector<DialogueMarkup> markup
+rmp/dialogue.h: field rmp::DialogueOption::tags: std::vector<std::string> tags
+rmp/dialogue.h: type rmp::DialogueSaliency: enum class DialogueSaliency : std::uint8_t
+rmp/dialogue.h: value rmp::DialogueSaliency::FIRST: FIRST
+rmp/dialogue.h: value rmp::DialogueSaliency::BEST: BEST
+rmp/dialogue.h: value rmp::DialogueSaliency::LEAST_SEEN: LEAST_SEEN
+rmp/dialogue.h: value rmp::DialogueSaliency::RANDOM_LEAST_SEEN: RANDOM_LEAST_SEEN
+rmp/dialogue.h: type rmp::Dialogue: class Dialogue
+rmp/dialogue.h: function rmp::Dialogue::Dialogue: Dialogue()
+rmp/dialogue.h: function rmp::Dialogue::~Dialogue: ~Dialogue()
+rmp/dialogue.h: function rmp::Dialogue::Dialogue: Dialogue(Dialogue &&other) noexcept
+rmp/dialogue.h: function rmp::Dialogue::operator=: Dialogue &operator=(Dialogue &&other) noexcept
+rmp/dialogue.h: function rmp::Dialogue::Dialogue: Dialogue(const Dialogue &) = delete
+rmp/dialogue.h: function rmp::Dialogue::operator=: Dialogue &operator=(const Dialogue &) = delete
+rmp/dialogue.h: function rmp::Dialogue::loaded: [[nodiscard]] bool loaded() const
+rmp/dialogue.h: function rmp::Dialogue::errors: [[nodiscard]] std::span<const std::string> errors() const RMP_LIFETIMEBOUND
+rmp/dialogue.h: function rmp::Dialogue::has_node: [[nodiscard]] bool has_node(std::string_view node) const
+rmp/dialogue.h: function rmp::Dialogue::start: bool start(std::string_view node = "Start")
+rmp/dialogue.h: function rmp::Dialogue::stop: void stop()
+rmp/dialogue.h: function rmp::Dialogue::running: [[nodiscard]] bool running() const
+rmp/dialogue.h: function rmp::Dialogue::node: [[nodiscard]] std::string node() const
+rmp/dialogue.h: function rmp::Dialogue::has_line: [[nodiscard]] bool has_line() const
+rmp/dialogue.h: function rmp::Dialogue::line: [[nodiscard]] const DialogueLine &line() const RMP_LIFETIMEBOUND
+rmp/dialogue.h: function rmp::Dialogue::has_options: [[nodiscard]] bool has_options() const
+rmp/dialogue.h: function rmp::Dialogue::options: [[nodiscard]] std::span<const DialogueOption> options() const RMP_LIFETIMEBOUND
+rmp/dialogue.h: function rmp::Dialogue::has_command: [[nodiscard]] bool has_command() const
+rmp/dialogue.h: function rmp::Dialogue::command: [[nodiscard]] std::string_view command() const RMP_LIFETIMEBOUND
+rmp/dialogue.h: function rmp::Dialogue::advance: void advance()
+rmp/dialogue.h: function rmp::Dialogue::choose: void choose(int index)
+rmp/dialogue.h: function rmp::Dialogue::on_command: template <class F> void on_command(std::string_view name, F &&handler)
+rmp/dialogue.h: function rmp::Dialogue::on_function: template <class F> void on_function(std::string_view name, F &&function)
+rmp/dialogue.h: function rmp::Dialogue::wait: void wait(float seconds)
+rmp/dialogue.h: function rmp::Dialogue::wait_until: template <class F> void wait_until(F &&done)
+rmp/dialogue.h: function rmp::Dialogue::waiting: bool waiting()
+rmp/dialogue.h: function rmp::Dialogue::variable: [[nodiscard]] DialogueValue variable(std::string_view name) const
+rmp/dialogue.h: function rmp::Dialogue::set_variable: void set_variable(std::string_view name, const DialogueValue &value)
+rmp/dialogue.h: function rmp::Dialogue::bind: void bind(std::string_view name, int &variable RMP_LIFETIME_CAPTURED)
+rmp/dialogue.h: function rmp::Dialogue::bind: void bind(std::string_view name, float &variable RMP_LIFETIME_CAPTURED)
+rmp/dialogue.h: function rmp::Dialogue::bind: void bind(std::string_view name, bool &variable RMP_LIFETIME_CAPTURED)
+rmp/dialogue.h: function rmp::Dialogue::bind: void bind(std::string_view name, std::string &variable RMP_LIFETIME_CAPTURED)
+rmp/dialogue.h: function rmp::Dialogue::bind: void bind(std::string_view name, rmp::Callback<DialogueValue &> get, rmp::Callback<const DialogueValue &> set)
+rmp/dialogue.h: function rmp::Dialogue::visits: [[nodiscard]] int visits(std::string_view node) const
+rmp/dialogue.h: function rmp::Dialogue::save: void save(rmp::Value &out) const
+rmp/dialogue.h: function rmp::Dialogue::load: void load(const rmp::Value &in)
+rmp/dialogue.h: function rmp::Dialogue::set_saliency: void set_saliency(DialogueSaliency saliency)
+rmp/dialogue.h: function rmp::Dialogue::Dialogue: explicit Dialogue(std::unique_ptr<detail::DialogueState> state)
+rmp/dialogue.h: function rmp::assets::load_dialogue: [[nodiscard]] Dialogue load_dialogue(std::string_view file)
+rmp/dialogue.h: function rmp::assets::load_dialogue: [[nodiscard]] Dialogue load_dialogue(std::span<const std::string_view> files)
+rmp/ecs.h: type rmp::ecs::SpriteInstance: struct SpriteInstance
+rmp/ecs.h: field rmp::ecs::SpriteInstance::position: Vector2 position{}
+rmp/ecs.h: field rmp::ecs::SpriteInstance::size: Vector2 size{}
+rmp/ecs.h: field rmp::ecs::SpriteInstance::origin: Vector2 origin{}
+rmp/ecs.h: field rmp::ecs::SpriteInstance::rotation: float rotation = 0
+rmp/ecs.h: field rmp::ecs::SpriteInstance::source: Rectangle source{}
+rmp/ecs.h: field rmp::ecs::SpriteInstance::tint: Color tint = WHITE
+rmp/ecs.h: type rmp::ecs::SpriteBatch: class SpriteBatch
+rmp/ecs.h: function rmp::ecs::SpriteBatch::SpriteBatch: SpriteBatch()
+rmp/ecs.h: function rmp::ecs::SpriteBatch::~SpriteBatch: ~SpriteBatch()
+rmp/ecs.h: function rmp::ecs::SpriteBatch::SpriteBatch: SpriteBatch(SpriteBatch &&other) noexcept
+rmp/ecs.h: function rmp::ecs::SpriteBatch::operator=: SpriteBatch &operator=(SpriteBatch &&other) noexcept
+rmp/ecs.h: function rmp::ecs::SpriteBatch::SpriteBatch: SpriteBatch(const SpriteBatch &) = delete
+rmp/ecs.h: function rmp::ecs::SpriteBatch::operator=: SpriteBatch &operator=(const SpriteBatch &) = delete
+rmp/ecs.h: function rmp::ecs::SpriteBatch::clear: void clear()
+rmp/ecs.h: function rmp::ecs::SpriteBatch::reserve: void reserve(std::size_t count)
+rmp/ecs.h: function rmp::ecs::SpriteBatch::add: void add(const SpriteInstance &sprite)
+rmp/ecs.h: function rmp::ecs::SpriteBatch::append: std::span<SpriteInstance> append(std::size_t count)
+rmp/ecs.h: function rmp::ecs::SpriteBatch::sprites: [[nodiscard]] std::span<SpriteInstance> sprites() RMP_LIFETIMEBOUND
+rmp/ecs.h: function rmp::ecs::SpriteBatch::sprites: [[nodiscard]] std::span<const SpriteInstance> sprites() const RMP_LIFETIMEBOUND
+rmp/ecs.h: function rmp::ecs::SpriteBatch::size: [[nodiscard]] std::size_t size() const
+rmp/ecs.h: function rmp::ecs::SpriteBatch::draw: void draw(const Texture2D &texture)
+rmp/ecs.h: function rmp::ecs::SpriteBatch::draw: void draw()
+rmp/ecs.h: function rmp::ecs::draw_sprites: void draw_sprites(const Texture2D &texture, std::span<const SpriteInstance> sprites)
+rmp/ecs.h: function rmp::ecs::draw_rects: void draw_rects(std::span<const SpriteInstance> rects)
+rmp/ecs.h: type rmp::ecs::Pair: struct Pair
+rmp/ecs.h: field rmp::ecs::Pair::a: std::uint32_t a = 0
+rmp/ecs.h: field rmp::ecs::Pair::b: std::uint32_t b = 0
+rmp/ecs.h: type rmp::ecs::Grid: class Grid
+rmp/ecs.h: function rmp::ecs::Grid::Grid: Grid()
+rmp/ecs.h: function rmp::ecs::Grid::~Grid: ~Grid()
+rmp/ecs.h: function rmp::ecs::Grid::Grid: Grid(Grid &&other) noexcept
+rmp/ecs.h: function rmp::ecs::Grid::operator=: Grid &operator=(Grid &&other) noexcept
+rmp/ecs.h: function rmp::ecs::Grid::Grid: Grid(const Grid &) = delete
+rmp/ecs.h: function rmp::ecs::Grid::operator=: Grid &operator=(const Grid &) = delete
+rmp/ecs.h: function rmp::ecs::Grid::build: void build(std::span<const Rectangle> boxes)
+rmp/ecs.h: function rmp::ecs::Grid::build: void build(std::span<const Rectangle> boxes, std::span<const unsigned> layers, std::span<const unsigned> masks)
+rmp/ecs.h: function rmp::ecs::Grid::pairs: [[nodiscard]] std::span<const Pair> pairs() RMP_LIFETIMEBOUND
+rmp/ecs.h: function rmp::ecs::Grid::query: void query(Rectangle area, std::vector<std::uint32_t> &out) const
+rmp/ecs.h: function rmp::ecs::Grid::query: void query(Vector2 point, std::vector<std::uint32_t> &out) const
+rmp/ecs.h: type rmp::ecs::Moved: struct Moved
+rmp/ecs.h: field rmp::ecs::Moved::box: Rectangle box{}
+rmp/ecs.h: field rmp::ecs::Moved::left: bool left = false
+rmp/ecs.h: field rmp::ecs::Moved::right: bool right = false
+rmp/ecs.h: field rmp::ecs::Moved::floor: bool floor = false
+rmp/ecs.h: field rmp::ecs::Moved::ceiling: bool ceiling = false
+rmp/ecs.h: field rmp::ecs::Moved::buried: bool buried = false
+rmp/ecs.h: function rmp::ecs::move_box: Moved move_box(const Tilemap &map, Rectangle box, Vector2 delta)
+rmp/input.h: type rmp::input::Device: enum class Device : uint8_t
+rmp/input.h: value rmp::input::Device::KEY: KEY
+rmp/input.h: value rmp::input::Device::MOUSE: MOUSE
+rmp/input.h: value rmp::input::Device::PAD_BUTTON: PAD_BUTTON
+rmp/input.h: value rmp::input::Device::PAD_AXIS: PAD_AXIS
+rmp/input.h: type rmp::input::Binding: struct Binding
+rmp/input.h: field rmp::input::Binding::device: Device device = Device::KEY
+rmp/input.h: field rmp::input::Binding::code: int16_t code = 0
+rmp/input.h: field rmp::input::Binding::sign: int8_t sign = 0
+rmp/input.h: function rmp::input::operator==: friend bool operator==(const Binding &, const Binding &) = default
+rmp/input.h: function rmp::input::stick: constexpr Binding stick(::GamepadAxis axis, int sign)
+rmp/input.h: function rmp::input::action: template <class First, class... Rest> void action(std::string_view name, First first, Rest... rest)
+rmp/input.h: function rmp::input::pressed: bool pressed(std::string_view name)
+rmp/input.h: function rmp::input::just_pressed: bool just_pressed(std::string_view name)
+rmp/input.h: function rmp::input::just_released: bool just_released(std::string_view name)
+rmp/input.h: function rmp::input::pressed: bool pressed(::KeyboardKey key)
+rmp/input.h: function rmp::input::pressed: bool pressed(::MouseButton button)
+rmp/input.h: function rmp::input::pressed: bool pressed(::GamepadButton button)
+rmp/input.h: function rmp::input::just_pressed: bool just_pressed(::KeyboardKey key)
+rmp/input.h: function rmp::input::just_pressed: bool just_pressed(::MouseButton button)
+rmp/input.h: function rmp::input::just_pressed: bool just_pressed(::GamepadButton button)
+rmp/input.h: function rmp::input::just_released: bool just_released(::KeyboardKey key)
+rmp/input.h: function rmp::input::just_released: bool just_released(::MouseButton button)
+rmp/input.h: function rmp::input::just_released: bool just_released(::GamepadButton button)
+rmp/input.h: function rmp::input::just_pressed: std::optional<Binding> just_pressed()
+rmp/input.h: function rmp::input::using_gamepad: bool using_gamepad()
+rmp/input.h: function rmp::input::axis_value: float axis_value(::GamepadAxis which)
+rmp/input.h: function rmp::input::axis: float axis(std::string_view negative, std::string_view positive)
+rmp/input.h: function rmp::input::vector: Vector2 vector(std::string_view left, std::string_view right, std::string_view up, std::string_view down)
+rmp/input.h: function rmp::input::axis: float axis()
+rmp/input.h: function rmp::input::vector: Vector2 vector()
+rmp/input.h: function rmp::input::pointer_screen: Vector2 pointer_screen()
+rmp/input.h: function rmp::input::pointer: Vector2 pointer()
+rmp/input.h: function rmp::input::pointer_delta: Vector2 pointer_delta()
+rmp/input.h: function rmp::input::pointer_down: bool pointer_down()
+rmp/input.h: function rmp::input::pointer_pressed: bool pointer_pressed()
+rmp/input.h: function rmp::input::pointer_released: bool pointer_released()
+rmp/input.h: function rmp::input::wheel: float wheel()
+rmp/input.h: type rmp::input::Event: class Event
+rmp/input.h: function rmp::input::Event::~Event: ~Event() = default
+rmp/input.h: function rmp::input::Event::Event: Event(const Event &) = delete
+rmp/input.h: function rmp::input::Event::operator=: Event &operator=(const Event &) = delete
+rmp/input.h: function rmp::input::Event::just_pressed: [[nodiscard]] bool just_pressed(std::string_view name) const
+rmp/input.h: function rmp::input::Event::just_released: [[nodiscard]] bool just_released(std::string_view name) const
+rmp/input.h: function rmp::input::Event::just_pressed: [[nodiscard]] bool just_pressed(::KeyboardKey key) const
+rmp/input.h: function rmp::input::Event::just_pressed: [[nodiscard]] bool just_pressed(::MouseButton button) const
+rmp/input.h: function rmp::input::Event::just_pressed: [[nodiscard]] bool just_pressed(::GamepadButton button) const
+rmp/input.h: function rmp::input::Event::just_released: [[nodiscard]] bool just_released(::KeyboardKey key) const
+rmp/input.h: function rmp::input::Event::just_released: [[nodiscard]] bool just_released(::MouseButton button) const
+rmp/input.h: function rmp::input::Event::just_released: [[nodiscard]] bool just_released(::GamepadButton button) const
+rmp/input.h: function rmp::input::Event::just_pressed: [[nodiscard]] std::optional<Binding> just_pressed() const
+rmp/input.h: function rmp::input::Event::wheel: [[nodiscard]] float wheel() const
+rmp/input.h: function rmp::input::Event::consume: void consume() const
+rmp/input.h: function rmp::input::deadzone: float deadzone()
+rmp/input.h: function rmp::input::set_deadzone: void set_deadzone(float value)
+rmp/input.h: function rmp::input::consumed_pointer: bool consumed_pointer()
+rmp/input.h: function rmp::input::consumed_keyboard: bool consumed_keyboard()
+rmp/object.h: type rmp::ShapeKind: enum class ShapeKind
+rmp/object.h: value rmp::ShapeKind::NONE: NONE
+rmp/object.h: value rmp::ShapeKind::RECTANGLE: RECTANGLE
+rmp/object.h: value rmp::ShapeKind::CIRCLE: CIRCLE
+rmp/object.h: type rmp::Shape: struct Shape
+rmp/object.h: field rmp::Shape::kind: ShapeKind kind = ShapeKind::NONE
+rmp/object.h: field rmp::Shape::size: Vector2 size{}
+rmp/object.h: field rmp::Shape::radius: float radius = 0
+rmp/object.h: field rmp::Shape::offset: Vector2 offset{}
+rmp/object.h: field rmp::Shape::color: Color color = WHITE
+rmp/object.h: field rmp::Shape::filled: bool filled = true
+rmp/object.h: field rmp::Shape::thickness: float thickness = 1
+rmp/object.h: function rmp::rect: Shape rect(Vector2 size)
+rmp/object.h: function rmp::circle: Shape circle(float radius)
+rmp/object.h: type rmp::Sprite: struct Sprite
+rmp/object.h: field rmp::Sprite::texture: rmp::Texture texture
+rmp/object.h: field rmp::Sprite::sheet: rmp::SpriteSheet sheet
+rmp/object.h: field rmp::Sprite::source: Rectangle source{}
+rmp/object.h: field rmp::Sprite::origin: Vector2 origin{ 0.5f, 0.5f }
+rmp/object.h: field rmp::Sprite::size: Vector2 size{}
+rmp/object.h: field rmp::Sprite::tint: Color tint = WHITE
+rmp/object.h: field rmp::Sprite::speed: float speed = 1.0f
+rmp/object.h: function rmp::Sprite::play: void play(std::string_view tag, bool loop = true)
+rmp/object.h: function rmp::Sprite::stop: void stop()
+rmp/object.h: function rmp::Sprite::finished: [[nodiscard]] bool finished() const
+rmp/object.h: function rmp::Sprite::playing: [[nodiscard]] std::string_view playing() const RMP_LIFETIMEBOUND
+rmp/object.h: function rmp::Sprite::frame_index: [[nodiscard]] int frame_index() const
+rmp/object.h: function rmp::Sprite::set_frame: void set_frame(int index)
+rmp/object.h: type rmp::Edge: enum class Edge
+rmp/object.h: value rmp::Edge::NONE: NONE
+rmp/object.h: value rmp::Edge::CLAMP: CLAMP
+rmp/object.h: value rmp::Edge::BOUNCE: BOUNCE
+rmp/object.h: value rmp::Edge::WRAP: WRAP
+rmp/object.h: value rmp::Edge::DESTROY: DESTROY
+rmp/object.h: type rmp::Callback: template <class... A> class Callback
+rmp/object.h: function rmp::Callback::Callback: Callback() = default
+rmp/object.h: function rmp::Callback::~Callback: ~Callback()
+rmp/object.h: function rmp::Callback::Callback: Callback(const Callback &) = delete
+rmp/object.h: function rmp::Callback::operator=: Callback &operator=(const Callback &) = delete
+rmp/object.h: function rmp::Callback::Callback: Callback(Callback &&other) noexcept
+rmp/object.h: function rmp::Callback::operator=: Callback &operator=(Callback &&other) noexcept
+rmp/object.h: function rmp::Callback::Callback: template <class F> requires(!std::is_same_v<std::decay_t<F>, Callback>) Callback(F &&fn)
+rmp/object.h: function rmp::Callback::set: template <class F> void set(F &&fn)
+rmp/object.h: function rmp::Callback::clear: void clear()
+rmp/object.h: function rmp::Callback::operator bool: explicit operator bool() const
+rmp/object.h: function rmp::Callback::operator(): void operator()(A... args) const
+rmp/object.h: type rmp::Condition: template <class... A> class Condition
+rmp/object.h: function rmp::Condition::Condition: Condition() = default
+rmp/object.h: function rmp::Condition::~Condition: ~Condition() = default
+rmp/object.h: function rmp::Condition::Condition: Condition(const Condition &) = delete
+rmp/object.h: function rmp::Condition::operator=: Condition &operator=(const Condition &) = delete
+rmp/object.h: function rmp::Condition::Condition: Condition(Condition &&) noexcept = default
+rmp/object.h: function rmp::Condition::operator=: Condition &operator=(Condition &&) noexcept = default
+rmp/object.h: function rmp::Condition::Condition: template <class F> requires(!std::is_same_v<std::decay_t<F>, Condition>) Condition(F &&fn)
+rmp/object.h: function rmp::Condition::operator bool: explicit operator bool() const
+rmp/object.h: function rmp::Condition::operator(): bool operator()(A... args) const
+rmp/object.h: type rmp::Ref: template <class T> class RMP_POINTER Ref
+rmp/object.h: function rmp::Ref::Ref: Ref() = default
+rmp/object.h: function rmp::Ref::Ref: explicit Ref(T &target RMP_LIFETIMEBOUND)
+rmp/object.h: function rmp::Ref::operator bool: explicit operator bool() const
+rmp/object.h: function rmp::Ref::operator*: T &operator*() const
+rmp/object.h: function rmp::Ref::operator->: T *operator->() const
+rmp/object.h: function rmp::operator==: friend bool operator==(const Ref &, const Ref &) = default
+rmp/object.h: function rmp::operator==: friend bool operator==(const Ref &ref, std::nullptr_t)
+rmp/object.h: type rmp::Handle: template <class T = Object> class Handle
+rmp/object.h: function rmp::Handle::Handle: Handle() = default
+rmp/object.h: function rmp::Handle::get: [[nodiscard]] Ref<T> get() const
+rmp/object.h: function rmp::Handle::operator bool: explicit operator bool() const
+rmp/object.h: function rmp::Handle::operator->: T *operator->() const
+rmp/object.h: function rmp::Handle::operator*: T &operator*() const
+rmp/object.h: function rmp::operator==: friend bool operator==(const Handle &, const Handle &) = default
+rmp/object.h: function rmp::Handle::Handle: Handle(unsigned index, unsigned generation)
+rmp/object.h: type rmp::ObjectOptions: struct ObjectOptions
+rmp/object.h: field rmp::ObjectOptions::position: Vector2 position{}
+rmp/object.h: field rmp::ObjectOptions::size: Vector2 size{}
+rmp/object.h: field rmp::ObjectOptions::shape: Shape shape{}
+rmp/object.h: field rmp::ObjectOptions::velocity: Vector2 velocity{}
+rmp/object.h: field rmp::ObjectOptions::scale: Vector2 scale{ 1, 1 }
+rmp/object.h: field rmp::ObjectOptions::rotation: float rotation = 0
+rmp/object.h: field rmp::ObjectOptions::layer: int layer = 0
+rmp/object.h: field rmp::ObjectOptions::visible: bool visible = true
+rmp/object.h: field rmp::ObjectOptions::edges: Edge edges = Edge::NONE
+rmp/object.h: field rmp::ObjectOptions::bounds: Rectangle bounds{}
+rmp/object.h: type rmp::Object: class Object
+rmp/object.h: function rmp::Object::Object: Object() = default
+rmp/object.h: function rmp::Object::~Object: virtual ~Object()
+rmp/object.h: function rmp::Object::Object: Object(const Object &) = delete
+rmp/object.h: function rmp::Object::operator=: Object &operator=(const Object &) = delete
+rmp/object.h: field rmp::Object::position: Vector2 position{}
+rmp/object.h: field rmp::Object::scale: Vector2 scale{ 1, 1 }
+rmp/object.h: field rmp::Object::rotation: float rotation = 0
+rmp/object.h: field rmp::Object::velocity: Vector2 velocity{}
+rmp/object.h: field rmp::Object::mass: float mass = 1.0f
+rmp/object.h: field rmp::Object::sprite: Sprite sprite
+rmp/object.h: field rmp::Object::shape: Shape shape
+rmp/object.h: field rmp::Object::flip_x: bool flip_x = false
+rmp/object.h: field rmp::Object::flip_y: bool flip_y = false
+rmp/object.h: field rmp::Object::visible: bool visible = true
+rmp/object.h: field rmp::Object::layer: int layer = 0
+rmp/object.h: field rmp::Object::gravity_scale: float gravity_scale = 0
+rmp/object.h: field rmp::Object::edges: Edge edges = Edge::NONE
+rmp/object.h: field rmp::Object::bounds: Rectangle bounds{}
+rmp/object.h: field rmp::Object::collider: Shape collider
+rmp/object.h: field rmp::Object::solid: bool solid = false
+rmp/object.h: field rmp::Object::immovable: bool immovable = false
+rmp/object.h: field rmp::Object::collision_layer: unsigned collision_layer = 1
+rmp/object.h: field rmp::Object::collision_mask: unsigned collision_mask = 1
+rmp/object.h: function rmp::Object::_ready: virtual void _ready()
+rmp/object.h: function rmp::Object::_update: virtual void _update(float delta)
+rmp/object.h: function rmp::Object::_input: virtual void _input(const input::Event &event)
+rmp/object.h: function rmp::Object::_draw: virtual void _draw()
+rmp/object.h: function rmp::Object::_end: virtual void _end()
+rmp/object.h: function rmp::Object::_collision: virtual void _collision(Object &other)
+rmp/object.h: function rmp::Object::apply_force: void apply_force(Vector2 force)
+rmp/object.h: function rmp::Object::apply_impulse: void apply_impulse(Vector2 impulse)
+rmp/object.h: function rmp::Object::add: template <class B> B &add(B value = {})
+rmp/object.h: function rmp::Object::get: template <class B> [[nodiscard]] Ref<B> get() const
+rmp/object.h: function rmp::Object::has: template <class B> [[nodiscard]] bool has() const
+rmp/object.h: function rmp::Object::remove: template <class B> void remove()
+rmp/object.h: function rmp::Object::enable: template <class B> void enable(bool on = true)
+rmp/object.h: function rmp::Object::enabled: template <class B> [[nodiscard]] bool enabled() const
+rmp/object.h: function rmp::Object::on_click: template <class F> void on_click(F &&fn)
+rmp/object.h: function rmp::Object::on_drag: template <class F> void on_drag(F &&fn)
+rmp/object.h: function rmp::Object::on_collision: template <class F> void on_collision(F &&fn)
+rmp/object.h: function rmp::Object::handle: template <class T = Object> [[nodiscard]] Handle<T> handle() const
+rmp/object.h: function rmp::Object::scene: [[nodiscard]] Scene &scene() const
+rmp/object.h: function rmp::Object::world_bounds: [[nodiscard]] Rectangle world_bounds() const
+rmp/object.h: function rmp::Object::world_collider: [[nodiscard]] Rectangle world_collider() const
+rmp/object.h: function rmp::Object::destroy: void destroy()
+rmp/object.h: function rmp::Object::alive: [[nodiscard]] bool alive() const
+rmp/object.h: type rmp::RayQuery: struct RayQuery
+rmp/object.h: field rmp::RayQuery::from: Vector2 from{}
+rmp/object.h: field rmp::RayQuery::to: Vector2 to{}
+rmp/object.h: field rmp::RayQuery::mask: unsigned mask = 0xFFFFFFFFu
+rmp/object.h: field rmp::RayQuery::ignore: Handle<Object> ignore{}
+rmp/object.h: field rmp::RayQuery::solid_only: bool solid_only = false
+rmp/object.h: type rmp::RayHit: struct RayHit
+rmp/object.h: field rmp::RayHit::object: Handle<Object> object
+rmp/object.h: field rmp::RayHit::point: Vector2 point{}
+rmp/object.h: field rmp::RayHit::normal: Vector2 normal{}
+rmp/object.h: field rmp::RayHit::distance: float distance = 0
+rmp/object.h: function rmp::RayHit::operator bool: explicit operator bool() const
+rmp/random.h: function rmp::random::seed: void seed(uint64_t value)
+rmp/random.h: function rmp::random::current_seed: uint64_t current_seed()
+rmp/random.h: function rmp::random::value: float value()
+rmp/random.h: function rmp::random::range: float range(float min, float max)
+rmp/random.h: function rmp::random::range: int range(int min, int max)
+rmp/random.h: function rmp::random::chance: bool chance(float probability)
+rmp/random.h: function rmp::random::in_circle: Vector2 in_circle(float radius)
+rmp/random.h: function rmp::random::direction: Vector2 direction()
+rmp/random.h: function rmp::random::index: int index(int count)
+rmp/save.h: type rmp::Value: class Value
+rmp/save.h: type rmp::Value::Type: enum class Type
+rmp/save.h: value rmp::Value::Type::NONE: NONE
+rmp/save.h: value rmp::Value::Type::BOOL: BOOL
+rmp/save.h: value rmp::Value::Type::NUMBER: NUMBER
+rmp/save.h: value rmp::Value::Type::STRING: STRING
+rmp/save.h: value rmp::Value::Type::LIST: LIST
+rmp/save.h: value rmp::Value::Type::OBJECT: OBJECT
+rmp/save.h: function rmp::Value::Value: Value() = default
+rmp/save.h: function rmp::Value::Value: template <class B> requires std::is_same_v<B, bool> Value(B b)
+rmp/save.h: function rmp::Value::Value: template <class N> requires(std::is_arithmetic_v<N> && !std::is_same_v<N, bool>) Value(N n)
+rmp/save.h: function rmp::Value::Value: template <class S> requires(std::is_convertible_v<const S &, std::string_view> && !std::is_pointer_v<S> && !std::is_null_pointer_v<S>) Value(const S &text)
+rmp/save.h: function rmp::Value::list: [[nodiscard]] static Value list()
+rmp/save.h: function rmp::Value::object: [[nodiscard]] static Value object()
+rmp/save.h: function rmp::Value::as_bool: [[nodiscard]] bool as_bool(bool fallback = false) const
+rmp/save.h: function rmp::Value::as_int: [[nodiscard]] int as_int(int fallback = 0) const
+rmp/save.h: function rmp::Value::as_float: [[nodiscard]] float as_float(float fallback = 0) const
+rmp/save.h: function rmp::Value::as_string: [[nodiscard]] std::string_view as_string(std::string_view fallback RMP_LIFETIMEBOUND_VIEW = "") const RMP_LIFETIMEBOUND
+rmp/save.h: function rmp::Value::type: [[nodiscard]] Type type() const
+rmp/save.h: function rmp::Value::size: [[nodiscard]] int size() const
+rmp/save.h: function rmp::Value::contains: [[nodiscard]] bool contains(std::string_view key) const
+rmp/save.h: function rmp::Value::key: [[nodiscard]] std::string_view key(int index) const RMP_LIFETIMEBOUND
+rmp/save.h: function rmp::Value::operator[]: const Value &operator[](std::string_view key) const &RMP_LIFETIMEBOUND
+rmp/save.h: function rmp::Value::operator[]: const Value &operator[](int index) const &RMP_LIFETIMEBOUND
+rmp/save.h: function rmp::Value::operator[]: Ref operator[](std::string_view key) & RMP_LIFETIMEBOUND
+rmp/save.h: function rmp::Value::operator[]: Ref operator[](int index) & RMP_LIFETIMEBOUND
+rmp/save.h: function rmp::Value::operator[]: Value operator[](std::string_view key) &&
+rmp/save.h: function rmp::Value::operator[]: Value operator[](int index) &&
+rmp/save.h: function rmp::Value::push: void push(Value value)
+rmp/save.h: function rmp::Value::erase: bool erase(std::string_view key)
+rmp/save.h: function rmp::Value::version: [[nodiscard]] int version() const
+rmp/save.h: function rmp::Value::changed: [[nodiscard]] bool changed() const
+rmp/save.h: function rmp::Value::reload: bool reload()
+rmp/save.h: function rmp::operator==: friend bool operator==(const Value &a, const Value &b)
+rmp/save.h: type rmp::Value::Ref: class Value::Ref
+rmp/save.h: function rmp::Value::Ref::get: [[nodiscard]] const Value &get() const
+rmp/save.h: function rmp::Value::Ref::operator const Value &: operator const Value &() const
+rmp/save.h: function rmp::Value::Ref::as_bool: [[nodiscard]] bool as_bool(bool fallback = false) const
+rmp/save.h: function rmp::Value::Ref::as_int: [[nodiscard]] int as_int(int fallback = 0) const
+rmp/save.h: function rmp::Value::Ref::as_float: [[nodiscard]] float as_float(float fallback = 0) const
+rmp/save.h: function rmp::Value::Ref::as_string: [[nodiscard]] std::string_view as_string(std::string_view fallback RMP_LIFETIMEBOUND_VIEW = "") const
+rmp/save.h: function rmp::Value::Ref::type: [[nodiscard]] Type type() const
+rmp/save.h: function rmp::Value::Ref::size: [[nodiscard]] int size() const
+rmp/save.h: function rmp::Value::Ref::contains: [[nodiscard]] bool contains(std::string_view key) const
+rmp/save.h: function rmp::Value::Ref::key: [[nodiscard]] std::string_view key(int index) const
+rmp/save.h: function rmp::Value::Ref::operator[]: [[nodiscard]] Ref operator[](std::string_view key) const
+rmp/save.h: function rmp::Value::Ref::operator[]: [[nodiscard]] Ref operator[](int index) const
+rmp/save.h: function rmp::Value::Ref::operator=: Ref &operator=(Value value)
+rmp/save.h: function rmp::Value::Ref::operator=: Ref &operator=(const Ref &other)
+rmp/save.h: function rmp::Value::Ref::operator=: Ref &operator=(Ref &&other) noexcept(false)
+rmp/save.h: function rmp::Value::Ref::Ref: Ref(const Ref &) = default
+rmp/save.h: function rmp::Value::Ref::Ref: Ref(Ref &&) = default
+rmp/save.h: function rmp::Value::Ref::~Ref: ~Ref() = default
+rmp/save.h: function rmp::Value::Ref::push: void push(Value value)
+rmp/save.h: function rmp::Value::Ref::erase: bool erase(std::string_view key)
+rmp/save.h: type rmp::save::Status: enum class Status
+rmp/save.h: value rmp::save::Status::OK: OK
+rmp/save.h: value rmp::save::Status::MISSING: MISSING
+rmp/save.h: value rmp::save::Status::TRUNCATED: TRUNCATED
+rmp/save.h: value rmp::save::Status::MODIFIED: MODIFIED
+rmp/save.h: value rmp::save::Status::UNREADABLE: UNREADABLE
+rmp/save.h: type rmp::save::Result: struct Result
+rmp/save.h: field rmp::save::Result::status: Status status = Status::MISSING
+rmp/save.h: function rmp::save::Result::operator bool: explicit operator bool() const
+rmp/save.h: type rmp::save::WriteOptions: struct WriteOptions
+rmp/save.h: field rmp::save::WriteOptions::encrypted: bool encrypted = RMP_SAVE_ENCRYPT != 0
+rmp/save.h: type rmp::save::ReadOptions: struct ReadOptions
+rmp/save.h: field rmp::save::ReadOptions::sealed_only: bool sealed_only = RMP_SAVE_ENCRYPT != 0
+rmp/save.h: function rmp::save::write: bool write(std::string_view slot, const Value &value, const WriteOptions &options = {})
+rmp/save.h: function rmp::save::read: Result read(std::string_view slot, Value &out, const ReadOptions &options = {})
+rmp/save.h: function rmp::save::exists: [[nodiscard]] bool exists(std::string_view slot)
+rmp/save.h: function rmp::save::remove: bool remove(std::string_view slot)
+rmp/save.h: function rmp::save::directory: [[nodiscard]] std::string directory()
+rmp/scene.h: type rmp::Camera: class Camera
+rmp/scene.h: field rmp::Camera::position: Vector2 position{ RMP_WINDOW_WIDTH / 2.0f, RMP_WINDOW_HEIGHT / 2.0f }
+rmp/scene.h: field rmp::Camera::zoom: float zoom = 1.0f
+rmp/scene.h: field rmp::Camera::rotation: float rotation = 0
+rmp/scene.h: field rmp::Camera::follow: Handle<Object> follow
+rmp/scene.h: field rmp::Camera::smoothing: float smoothing = 0
+rmp/scene.h: field rmp::Camera::limits: Rectangle limits{}
+rmp/scene.h: function rmp::Camera::shake: void shake(float strength, float seconds = 0.3f)
+rmp/scene.h: function rmp::Camera::shake_offset: [[nodiscard]] Vector2 shake_offset() const
+rmp/scene.h: function rmp::Camera::view: [[nodiscard]] Rectangle view() const
+rmp/scene.h: function rmp::Camera::to_screen: [[nodiscard]] Vector2 to_screen(Vector2 world) const
+rmp/scene.h: function rmp::Camera::to_world: [[nodiscard]] Vector2 to_world(Vector2 screen) const
+rmp/scene.h: function rmp::Camera::raylib: [[nodiscard]] Camera2D raylib() const
+rmp/scene.h: function rmp::Camera::detail_settle: void detail_settle(float delta)
+rmp/scene.h: type rmp::Scene: class Scene
+rmp/scene.h: function rmp::Scene::Scene: Scene() = default
+rmp/scene.h: function rmp::Scene::~Scene: virtual ~Scene() = default
+rmp/scene.h: function rmp::Scene::Scene: Scene(const Scene &) = delete
+rmp/scene.h: function rmp::Scene::operator=: Scene &operator=(const Scene &) = delete
+rmp/scene.h: function rmp::Scene::_ready: virtual void _ready()
+rmp/scene.h: function rmp::Scene::_end: virtual void _end()
+rmp/scene.h: function rmp::Scene::_suspend: virtual void _suspend()
+rmp/scene.h: function rmp::Scene::_resume: virtual void _resume()
+rmp/scene.h: function rmp::Scene::_update: virtual void _update(float delta)
+rmp/scene.h: function rmp::Scene::_input: virtual void _input(const input::Event &event)
+rmp/scene.h: function rmp::Scene::_draw: virtual void _draw()
+rmp/scene.h: field rmp::Scene::updates_below: bool updates_below = false
+rmp/scene.h: field rmp::Scene::draws_below: bool draws_below = true
+rmp/scene.h: field rmp::Scene::input_below: bool input_below = false
+rmp/scene.h: field rmp::Scene::background: Color background = BLANK
+rmp/scene.h: field rmp::Scene::gravity: Vector2 gravity{ 0, 980 }
+rmp/scene.h: field rmp::Scene::map: Tilemap map
+rmp/scene.h: field rmp::Scene::camera: Camera camera{}
+rmp/scene.h: function rmp::Scene::spawn: template <class T = Object> T &spawn(const ObjectOptions &options = {})
+rmp/scene.h: function rmp::Scene::destroy: void destroy(Object &object)
+rmp/scene.h: function rmp::Scene::object_count: [[nodiscard]] int object_count() const
+rmp/scene.h: function rmp::Scene::raycast: [[nodiscard]] RayHit raycast(Vector2 from, Vector2 to) const
+rmp/scene.h: function rmp::Scene::raycast: [[nodiscard]] RayHit raycast(const RayQuery &query) const
+rmp/scene.h: function rmp::Scene::raycast_all: int raycast_all(const RayQuery &query, std::span<RayHit> out) const
+rmp/scene.h: function rmp::Scene::change: template <class T, class... A> static void change(A &&...args)
+rmp/scene.h: function rmp::Scene::push: template <class T, class... A> static void push(A &&...args)
+rmp/scene.h: function rmp::Scene::replace: template <class T, class... A> static void replace(A &&...args)
+rmp/scene.h: function rmp::Scene::pop: static void pop()
+rmp/scene.h: function rmp::Scene::current: static Scene &current()
+rmp/scene.h: function rmp::Scene::depth: static int depth()
+rmp/text.h: type rmp::TextOptions: struct TextOptions
+rmp/text.h: field rmp::TextOptions::context: std::string_view context{}
+rmp/text.h: type rmp::TextArg: class TextArg
+rmp/text.h: function rmp::TextArg::TextArg: template <class N> requires(std::is_arithmetic_v<N> && !std::is_same_v<N, bool> && !std::is_same_v<N, char>) TextArg(std::string_view name, N value)
+rmp/text.h: function rmp::TextArg::TextArg: TextArg(std::string_view name, std::string_view value)
+rmp/text.h: function rmp::TextArg::name: [[nodiscard]] std::string_view name() const RMP_LIFETIMEBOUND
+rmp/text.h: function rmp::TextArg::numeric: [[nodiscard]] bool numeric() const
+rmp/text.h: function rmp::TextArg::number: [[nodiscard]] double number() const
+rmp/text.h: function rmp::TextArg::text: [[nodiscard]] std::string text() const
+rmp/text.h: type rmp::Text: class Text
+rmp/text.h: function rmp::Text::Text: Text() = default
+rmp/text.h: function rmp::Text::Text: template <std::size_t N> Text(const char (&literal)[N])
+rmp/text.h: function rmp::Text::Text: template <class S> requires(std::convertible_to<const S &, std::string_view> && !std::is_array_v<S>) Text(const S &runtime)
+rmp/text.h: function rmp::Text::Text: Text(std::string_view key, const TextOptions &options)
+rmp/text.h: function rmp::Text::Text: Text(std::string_view key, std::initializer_list<TextArg> args, const TextOptions &options = {})
+rmp/text.h: function rmp::Text::key: [[nodiscard]] std::string_view key() const RMP_LIFETIMEBOUND
+rmp/text.h: function rmp::Text::context: [[nodiscard]] std::string_view context() const RMP_LIFETIMEBOUND
+rmp/text.h: function rmp::Text::translated: [[nodiscard]] bool translated() const
+rmp/text.h: function rmp::Text::args: [[nodiscard]] std::span<const TextArg> args() const RMP_LIFETIMEBOUND
+rmp/text.h: function rmp::Text::str: [[nodiscard]] std::string str() const
+rmp/text.h: function rmp::Text::id: [[nodiscard]] std::string id() const
+rmp/text.h: function rmp::lang::set: void set(std::string_view code)
+rmp/text.h: function rmp::lang::current: [[nodiscard]] std::string current()
+rmp/text.h: function rmp::lang::available: [[nodiscard]] std::vector<std::string> available()
+rmp/text.h: function rmp::lang::name: [[nodiscard]] std::string name(std::string_view code)
+rmp/text.h: function rmp::lang::translate: [[nodiscard]] std::string translate(std::string_view key, std::string_view context = {})
+rmp/tilemap.h: type rmp::MapObject: struct MapObject
+rmp/tilemap.h: field rmp::MapObject::name: std::string_view name
+rmp/tilemap.h: field rmp::MapObject::type: std::string_view type
+rmp/tilemap.h: field rmp::MapObject::iid: std::string_view iid
+rmp/tilemap.h: field rmp::MapObject::position: Vector2 position{}
+rmp/tilemap.h: field rmp::MapObject::size: Vector2 size{}
+rmp/tilemap.h: field rmp::MapObject::rotation: float rotation = 0
+rmp/tilemap.h: field rmp::MapObject::gid: int gid = 0
+rmp/tilemap.h: function rmp::MapObject::property_bool: [[nodiscard]] bool property_bool(std::string_view key, bool fallback = false) const
+rmp/tilemap.h: function rmp::MapObject::property_int: [[nodiscard]] int property_int(std::string_view key, int fallback = 0) const
+rmp/tilemap.h: function rmp::MapObject::property_float: [[nodiscard]] float property_float(std::string_view key, float fallback = 0) const
+rmp/tilemap.h: function rmp::MapObject::property_string: [[nodiscard]] std::string_view property_string(std::string_view key, std::string_view fallback RMP_LIFETIMEBOUND_VIEW = "") const
+rmp/tilemap.h: function rmp::MapObject::property_point: [[nodiscard]] Vector2 property_point(std::string_view key, Vector2 fallback = {}) const
+rmp/tilemap.h: function rmp::MapObject::property_point: [[nodiscard]] Vector2 property_point(std::string_view key, int index, Vector2 fallback = {}) const
+rmp/tilemap.h: function rmp::MapObject::property_count: [[nodiscard]] int property_count(std::string_view key) const
+rmp/tilemap.h: type rmp::Tilemap: class Tilemap
+rmp/tilemap.h: function rmp::Tilemap::Tilemap: Tilemap()
+rmp/tilemap.h: function rmp::Tilemap::~Tilemap: ~Tilemap()
+rmp/tilemap.h: function rmp::Tilemap::Tilemap: Tilemap(const Tilemap &) = delete
+rmp/tilemap.h: function rmp::Tilemap::operator=: Tilemap &operator=(const Tilemap &) = delete
+rmp/tilemap.h: function rmp::Tilemap::Tilemap: Tilemap(Tilemap &&other) noexcept
+rmp/tilemap.h: function rmp::Tilemap::operator=: Tilemap &operator=(Tilemap &&other) noexcept
+rmp/tilemap.h: function rmp::Tilemap::valid: [[nodiscard]] bool valid() const
+rmp/tilemap.h: function rmp::Tilemap::operator bool: explicit operator bool() const
+rmp/tilemap.h: function rmp::Tilemap::bounds: [[nodiscard]] Rectangle bounds() const
+rmp/tilemap.h: function rmp::Tilemap::tile_size: [[nodiscard]] Vector2 tile_size() const
+rmp/tilemap.h: function rmp::Tilemap::layer_count: [[nodiscard]] int layer_count() const
+rmp/tilemap.h: function rmp::Tilemap::object_count: [[nodiscard]] int object_count() const
+rmp/tilemap.h: function rmp::Tilemap::level: [[nodiscard]] std::string_view level() const RMP_LIFETIMEBOUND
+rmp/tilemap.h: function rmp::Tilemap::neighbour_at: [[nodiscard]] std::string_view neighbour_at(Vector2 world_position) const RMP_LIFETIMEBOUND
+rmp/tilemap.h: function rmp::Tilemap::on_object: void on_object(std::string_view type, Callback<Scene &, const MapObject &> factory)
+rmp/tilemap.h: function rmp::Tilemap::spawn_objects: void spawn_objects(Scene &into)
+rmp/tilemap.h: function rmp::Tilemap::tile_at: [[nodiscard]] int tile_at(int layer, int column, int row) const
+rmp/tilemap.h: function rmp::Tilemap::solid_at: [[nodiscard]] bool solid_at(Vector2 world_position) const
+rmp/tilemap.h: function rmp::Tilemap::solid_in: [[nodiscard]] bool solid_in(Rectangle world_rect) const
+rmp/tilemap.h: function rmp::Tilemap::draw: void draw() const
+rmp/tilemap.h: function rmp::Tilemap::draw: void draw(Rectangle area) const
+rmp/ui.h: type rmp::ui::Align: enum class Align
+rmp/ui.h: value rmp::ui::Align::TOP_LEFT: TOP_LEFT
+rmp/ui.h: value rmp::ui::Align::TOP_CENTER: TOP_CENTER
+rmp/ui.h: value rmp::ui::Align::TOP_RIGHT: TOP_RIGHT
+rmp/ui.h: value rmp::ui::Align::CENTER_LEFT: CENTER_LEFT
+rmp/ui.h: value rmp::ui::Align::CENTER: CENTER
+rmp/ui.h: value rmp::ui::Align::CENTER_RIGHT: CENTER_RIGHT
+rmp/ui.h: value rmp::ui::Align::BOTTOM_LEFT: BOTTOM_LEFT
+rmp/ui.h: value rmp::ui::Align::BOTTOM_CENTER: BOTTOM_CENTER
+rmp/ui.h: value rmp::ui::Align::BOTTOM_RIGHT: BOTTOM_RIGHT
+rmp/ui.h: type rmp::ui::Variant: enum class Variant
+rmp/ui.h: value rmp::ui::Variant::NORMAL: NORMAL
+rmp/ui.h: value rmp::ui::Variant::PRIMARY: PRIMARY
+rmp/ui.h: value rmp::ui::Variant::DANGER: DANGER
+rmp/ui.h: value rmp::ui::Variant::OUTLINE: OUTLINE
+rmp/ui.h: value rmp::ui::Variant::GHOST: GHOST
+rmp/ui.h: type rmp::ui::ColorRole: enum class ColorRole
+rmp/ui.h: value rmp::ui::ColorRole::TEXT: TEXT
+rmp/ui.h: value rmp::ui::ColorRole::MUTED: MUTED
+rmp/ui.h: value rmp::ui::ColorRole::PRIMARY: PRIMARY
+rmp/ui.h: value rmp::ui::ColorRole::DANGER: DANGER
+rmp/ui.h: type rmp::ui::Size: enum class Size
+rmp/ui.h: value rmp::ui::Size::SMALL: SMALL
+rmp/ui.h: value rmp::ui::Size::MEDIUM: MEDIUM
+rmp/ui.h: value rmp::ui::Size::LARGE: LARGE
+rmp/ui.h: type rmp::ui::detail::Sizing: struct Sizing
+rmp/ui.h: field rmp::ui::detail::Sizing::units: float units = -1
+rmp/ui.h: field rmp::ui::detail::Sizing::step: ui::Size step = ui::Size::MEDIUM
+rmp/ui.h: field rmp::ui::detail::Sizing::named: bool named = false
+rmp/ui.h: function rmp::ui::detail::Sizing::Sizing: constexpr Sizing() = default
+rmp/ui.h: function rmp::ui::detail::Sizing::Sizing: constexpr Sizing(float u)
+rmp/ui.h: function rmp::ui::detail::Sizing::Sizing: constexpr Sizing(ui::Size s)
+rmp/ui.h: type rmp::ui::NineSlice: struct NineSlice
+rmp/ui.h: field rmp::ui::NineSlice::texture: rmp::Texture texture
+rmp/ui.h: field rmp::ui::NineSlice::sheet: rmp::SpriteSheet sheet
+rmp/ui.h: field rmp::ui::NineSlice::source: Rectangle source{}
+rmp/ui.h: field rmp::ui::NineSlice::left: float left = 0
+rmp/ui.h: field rmp::ui::NineSlice::top: float top = 0
+rmp/ui.h: field rmp::ui::NineSlice::right: float right = 0
+rmp/ui.h: field rmp::ui::NineSlice::bottom: float bottom = 0
+rmp/ui.h: field rmp::ui::NineSlice::scale: float scale = 0
+rmp/ui.h: type rmp::ui::Picture: struct Picture
+rmp/ui.h: field rmp::ui::Picture::texture: rmp::Texture texture
+rmp/ui.h: field rmp::ui::Picture::sheet: rmp::SpriteSheet sheet
+rmp/ui.h: field rmp::ui::Picture::source: Rectangle source{}
+rmp/ui.h: field rmp::ui::Picture::left: float left = 0
+rmp/ui.h: field rmp::ui::Picture::top: float top = 0
+rmp/ui.h: field rmp::ui::Picture::right: float right = 0
+rmp/ui.h: field rmp::ui::Picture::bottom: float bottom = 0
+rmp/ui.h: field rmp::ui::Picture::slice_scale: float slice_scale = 0
+rmp/ui.h: function rmp::ui::Picture::Picture: Picture() = default
+rmp/ui.h: function rmp::ui::Picture::Picture: Picture(rmp::Texture whole)
+rmp/ui.h: function rmp::ui::Picture::Picture: Picture(rmp::Texture atlas, Rectangle part)
+rmp/ui.h: function rmp::ui::Picture::Picture: Picture(const rmp::Sprite &sprite)
+rmp/ui.h: function rmp::ui::Picture::Picture: Picture(const NineSlice &nine)
+rmp/ui.h: function rmp::ui::Picture::empty: [[nodiscard]] bool empty() const
+rmp/ui.h: function rmp::ui::Picture::size: [[nodiscard]] Vector2 size() const
+rmp/ui.h: function rmp::ui::Picture::sliced: [[nodiscard]] bool sliced() const
+rmp/ui.h: function rmp::ui::slice: Picture slice(const rmp::SpriteSheet &sheet, std::string_view name)
+rmp/ui.h: function rmp::ui::nine_slice: NineSlice nine_slice(const rmp::SpriteSheet &sheet, std::string_view name)
+rmp/ui.h: type rmp::ui::Shadow: struct Shadow
+rmp/ui.h: field rmp::ui::Shadow::offset: Vector2 offset{ 0, 4 }
+rmp/ui.h: field rmp::ui::Shadow::blur: float blur = 8
+rmp/ui.h: field rmp::ui::Shadow::spread: float spread = 0
+rmp/ui.h: field rmp::ui::Shadow::color: Color color = CLITERAL(Color){ 0, 0, 0, 90 }
+rmp/ui.h: type rmp::ui::TextOutline: struct TextOutline
+rmp/ui.h: field rmp::ui::TextOutline::width: float width = 1
+rmp/ui.h: field rmp::ui::TextOutline::color: Color color = CLITERAL(Color){ 0, 0, 0, 255 }
+rmp/ui.h: type rmp::ui::TextShadow: struct TextShadow
+rmp/ui.h: field rmp::ui::TextShadow::offset: Vector2 offset{ 1, 2 }
+rmp/ui.h: field rmp::ui::TextShadow::color: Color color = CLITERAL(Color){ 0, 0, 0, 160 }
+rmp/ui.h: type rmp::ui::Skin: struct Skin
+rmp/ui.h: field rmp::ui::Skin::normal: Picture normal
+rmp/ui.h: field rmp::ui::Skin::hover: Picture hover
+rmp/ui.h: field rmp::ui::Skin::press: Picture press
+rmp/ui.h: field rmp::ui::Skin::disabled: Picture disabled
+rmp/ui.h: field rmp::ui::Skin::focus: Picture focus
+rmp/ui.h: type rmp::ui::SoundName: class SoundName
+rmp/ui.h: function rmp::ui::SoundName::SoundName: SoundName() = default
+rmp/ui.h: function rmp::ui::SoundName::SoundName: template <std::size_t N> SoundName(const char (&name)[N])
+rmp/ui.h: function rmp::ui::SoundName::SoundName: SoundName(std::string_view name)
+rmp/ui.h: function rmp::ui::SoundName::SoundName: SoundName(const std::string &name)
+rmp/ui.h: function rmp::ui::SoundName::view: [[nodiscard]] std::string_view view() const RMP_LIFETIMEBOUND
+rmp/ui.h: function rmp::ui::SoundName::empty: [[nodiscard]] bool empty() const
+rmp/ui.h: function rmp::ui::operator==: friend bool operator==(const SoundName &a, std::string_view b)
+rmp/ui.h: type rmp::ui::Sounds: struct Sounds
+rmp/ui.h: field rmp::ui::Sounds::hover: std::optional<SoundName> hover
+rmp/ui.h: field rmp::ui::Sounds::press: std::optional<SoundName> press
+rmp/ui.h: field rmp::ui::Sounds::release: std::optional<SoundName> release
+rmp/ui.h: field rmp::ui::Sounds::click: std::optional<SoundName> click
+rmp/ui.h: field rmp::ui::Sounds::focus: std::optional<SoundName> focus
+rmp/ui.h: field rmp::ui::Sounds::change: std::optional<SoundName> change
+rmp/ui.h: field rmp::ui::Sounds::open: std::optional<SoundName> open
+rmp/ui.h: field rmp::ui::Sounds::close: std::optional<SoundName> close
+rmp/ui.h: field rmp::ui::Sounds::shake: std::optional<SoundName> shake
+rmp/ui.h: field rmp::ui::Sounds::volume: std::optional<float> volume
+rmp/ui.h: type rmp::ui::Motion: struct Motion
+rmp/ui.h: field rmp::ui::Motion::hover_scale: float hover_scale = 1
+rmp/ui.h: field rmp::ui::Motion::press_scale: float press_scale = 1
+rmp/ui.h: field rmp::ui::Motion::hover_lift: float hover_lift = 0
+rmp/ui.h: field rmp::ui::Motion::speed: float speed = 0.12f
+rmp/ui.h: field rmp::ui::Motion::appear: float appear = 0
+rmp/ui.h: field rmp::ui::Motion::appear_offset: float appear_offset = 0
+rmp/ui.h: field rmp::ui::Motion::appear_scale: float appear_scale = 1
+rmp/ui.h: field rmp::ui::Motion::shake: float shake = 0.4f
+rmp/ui.h: field rmp::ui::Motion::shake_strength: float shake_strength = 8
+rmp/ui.h: type rmp::ui::Style: struct Style
+rmp/ui.h: field rmp::ui::Style::background: std::optional<Color> background
+rmp/ui.h: field rmp::ui::Style::background_hover: std::optional<Color> background_hover
+rmp/ui.h: field rmp::ui::Style::background_press: std::optional<Color> background_press
+rmp/ui.h: field rmp::ui::Style::background_disabled: std::optional<Color> background_disabled
+rmp/ui.h: field rmp::ui::Style::skin: std::optional<Skin> skin
+rmp/ui.h: field rmp::ui::Style::tint: std::optional<Color> tint
+rmp/ui.h: field rmp::ui::Style::border: std::optional<Color> border
+rmp/ui.h: field rmp::ui::Style::border_width: std::optional<float> border_width
+rmp/ui.h: field rmp::ui::Style::radius: std::optional<float> radius
+rmp/ui.h: field rmp::ui::Style::shadow: std::optional<Shadow> shadow
+rmp/ui.h: field rmp::ui::Style::padding_x: std::optional<float> padding_x
+rmp/ui.h: field rmp::ui::Style::padding_y: std::optional<float> padding_y
+rmp/ui.h: field rmp::ui::Style::gap: std::optional<float> gap
+rmp/ui.h: field rmp::ui::Style::text: std::optional<Color> text
+rmp/ui.h: field rmp::ui::Style::text_disabled: std::optional<Color> text_disabled
+rmp/ui.h: field rmp::ui::Style::font: rmp::Font font
+rmp/ui.h: field rmp::ui::Style::font_size: std::optional<float> font_size
+rmp/ui.h: field rmp::ui::Style::text_outline: std::optional<TextOutline> text_outline
+rmp/ui.h: field rmp::ui::Style::text_shadow: std::optional<TextShadow> text_shadow
+rmp/ui.h: field rmp::ui::Style::motion: std::optional<Motion> motion
+rmp/ui.h: field rmp::ui::Style::sounds: Sounds sounds
+rmp/ui.h: type rmp::ui::Theme: struct Theme
+rmp/ui.h: field rmp::ui::Theme::background: Color background = CLITERAL(Color){ 18, 18, 22, 255 }
+rmp/ui.h: field rmp::ui::Theme::panel: Color panel = CLITERAL(Color){ 30, 30, 38, 255 }
+rmp/ui.h: field rmp::ui::Theme::surface: Color surface = CLITERAL(Color){ 44, 44, 56, 255 }
+rmp/ui.h: field rmp::ui::Theme::surface_hover: Color surface_hover = CLITERAL(Color){ 60, 60, 76, 255 }
+rmp/ui.h: field rmp::ui::Theme::surface_press: Color surface_press = CLITERAL(Color){ 26, 26, 34, 255 }
+rmp/ui.h: field rmp::ui::Theme::border: Color border = CLITERAL(Color){ 70, 70, 88, 255 }
+rmp/ui.h: field rmp::ui::Theme::text: Color text = CLITERAL(Color){ 235, 235, 242, 255 }
+rmp/ui.h: field rmp::ui::Theme::text_muted: Color text_muted = CLITERAL(Color){ 150, 150, 168, 255 }
+rmp/ui.h: field rmp::ui::Theme::text_on_accent: Color text_on_accent = CLITERAL(Color){ 255, 255, 255, 255 }
+rmp/ui.h: field rmp::ui::Theme::primary: Color primary = CLITERAL(Color){ 88, 120, 245, 255 }
+rmp/ui.h: field rmp::ui::Theme::primary_hover: Color primary_hover = CLITERAL(Color){ 110, 140, 255, 255 }
+rmp/ui.h: field rmp::ui::Theme::primary_press: Color primary_press = CLITERAL(Color){ 70, 98, 210, 255 }
+rmp/ui.h: field rmp::ui::Theme::danger: Color danger = CLITERAL(Color){ 220, 72, 80, 255 }
+rmp/ui.h: field rmp::ui::Theme::danger_hover: Color danger_hover = CLITERAL(Color){ 236, 96, 104, 255 }
+rmp/ui.h: field rmp::ui::Theme::danger_press: Color danger_press = CLITERAL(Color){ 184, 56, 64, 255 }
+rmp/ui.h: field rmp::ui::Theme::disabled: Color disabled = CLITERAL(Color){ 60, 60, 70, 255 }
+rmp/ui.h: field rmp::ui::Theme::disabled_text: Color disabled_text = CLITERAL(Color){ 110, 110, 124, 255 }
+rmp/ui.h: field rmp::ui::Theme::focus: Color focus = CLITERAL(Color){ 130, 170, 255, 255 }
+rmp/ui.h: field rmp::ui::Theme::font_size: float font_size = RMP_UI_FONT_SIZE
+rmp/ui.h: field rmp::ui::Theme::font_size_small: float font_size_small = RMP_UI_FONT_SIZE * 0.8f
+rmp/ui.h: field rmp::ui::Theme::font_size_large: float font_size_large = RMP_UI_FONT_SIZE * 1.4f
+rmp/ui.h: field rmp::ui::Theme::padding_x: float padding_x = 20
+rmp/ui.h: field rmp::ui::Theme::padding_y: float padding_y = 12
+rmp/ui.h: field rmp::ui::Theme::gap: float gap = 12
+rmp/ui.h: field rmp::ui::Theme::panel_padding: float panel_padding = 20
+rmp/ui.h: field rmp::ui::Theme::corner_radius: float corner_radius = 8
+rmp/ui.h: field rmp::ui::Theme::border_width: float border_width = 0
+rmp/ui.h: field rmp::ui::Theme::control_size: float control_size = 22
+rmp/ui.h: field rmp::ui::Theme::track_thickness: float track_thickness = 6
+rmp/ui.h: field rmp::ui::Theme::focus_ring: float focus_ring = 2
+rmp/ui.h: field rmp::ui::Theme::transition: float transition = 0.12f
+rmp/ui.h: field rmp::ui::Theme::min_touch_size: float min_touch_size = 44
+rmp/ui.h: field rmp::ui::Theme::sounds: Sounds sounds{}
+rmp/ui.h: field rmp::ui::Theme::motion: Motion motion{}
+rmp/ui.h: type rmp::ui::Theme::Styles: struct Styles
+rmp/ui.h: field rmp::ui::Theme::Styles::button: Style button{ .shadow = Shadow{ .offset = { 0, 2 }, .blur = 6, .color = { 0, 0, 0, 70 } }, .motion = Motion{ .hover_scale = 1.03f, .press_scale = 0.97f }, }
+rmp/ui.h: field rmp::ui::Theme::Styles::label: Style label{}
+rmp/ui.h: field rmp::ui::Theme::Styles::image: Style image{}
+rmp/ui.h: field rmp::ui::Theme::Styles::panel: Style panel{ .shadow = Shadow{ .offset = { 0, 8 }, .blur = 18, .color = { 0, 0, 0, 100 } }, .motion = Motion{ .appear = 0.18f, .appear_offset = 10 }, }
+rmp/ui.h: field rmp::ui::Theme::Styles::checkbox: Style checkbox{}
+rmp/ui.h: field rmp::ui::Theme::Styles::slider: Style slider{}
+rmp/ui.h: field rmp::ui::Theme::Styles::dropdown: Style dropdown{}
+rmp/ui.h: field rmp::ui::Theme::Styles::text_input: Style text_input{}
+rmp/ui.h: field rmp::ui::Theme::Styles::progress: Style progress{}
+rmp/ui.h: field rmp::ui::Theme::styles: struct Styles { Style button{ .shadow = Shadow{ .offset = { 0, 2 }, .blur = 6, .color = { 0, 0, 0, 70 } }, .motion = Motion{ .hover_scale = 1.03f, .press_scale = 0.97f }, }; Style label{}; Style image{}; Style panel{ .shadow = Shadow{ .offset = { 0, 8 }, .blur = 18, .color = { 0, 0, 0, 100 } }, .motion = Motion{ .appear = 0.18f, .appear_offset = 10 }, }; Style checkbox{}; Style slider{}; Style dropdown{}; Style text_input{}; Style progress{}; } styles{}
+rmp/ui.h: function rmp::ui::current_theme: const Theme &current_theme()
+rmp/ui.h: function rmp::ui::set_theme: void set_theme(const Theme &t)
+rmp/ui.h: function rmp::ui::theme_dark: Theme theme_dark()
+rmp/ui.h: function rmp::ui::theme_light: Theme theme_light()
+rmp/ui.h: function rmp::ui::set_font: void set_font(std::string_view name)
+rmp/ui.h: function rmp::ui::set_font: void set_font(const rmp::Font &font)
+rmp/ui.h: function rmp::ui::font_name: std::string_view font_name()
+rmp/ui.h: function rmp::ui::scale: float scale()
+rmp/ui.h: function rmp::ui::set_scale: void set_scale(float s)
+rmp/ui.h: type rmp::ui::Breakpoint: enum class Breakpoint
+rmp/ui.h: value rmp::ui::Breakpoint::COMPACT: COMPACT
+rmp/ui.h: value rmp::ui::Breakpoint::MEDIUM: MEDIUM
+rmp/ui.h: value rmp::ui::Breakpoint::EXPANDED: EXPANDED
+rmp/ui.h: function rmp::ui::current_breakpoint: Breakpoint current_breakpoint()
+rmp/ui.h: function rmp::ui::compact: bool compact()
+rmp/ui.h: type rmp::ui::FrameOptions: struct FrameOptions
+rmp/ui.h: field rmp::ui::FrameOptions::placement: Align placement = Align::CENTER
+rmp/ui.h: field rmp::ui::FrameOptions::gap: float gap = -1
+rmp/ui.h: field rmp::ui::FrameOptions::padding: float padding = -1
+rmp/ui.h: field rmp::ui::FrameOptions::grow: bool grow = false
+rmp/ui.h: field rmp::ui::FrameOptions::focus_first: std::optional<bool> focus_first{}
+rmp/ui.h: function rmp::ui::begin: void begin()
+rmp/ui.h: function rmp::ui::begin: void begin(const FrameOptions &o)
+rmp/ui.h: function rmp::ui::end: void end()
+rmp/ui.h: type rmp::ui::OverlayOptions: struct OverlayOptions
+rmp/ui.h: field rmp::ui::OverlayOptions::placement: Align placement = Align::CENTER
+rmp/ui.h: field rmp::ui::OverlayOptions::blur: float blur = 0
+rmp/ui.h: field rmp::ui::OverlayOptions::dim: float dim = 0.45f
+rmp/ui.h: field rmp::ui::OverlayOptions::veil: Color veil = CLITERAL(Color){ 0, 0, 0, 255 }
+rmp/ui.h: function rmp::ui::overlay: template <class Body> void overlay(const OverlayOptions &o, Body &&body)
+rmp/ui.h: function rmp::ui::overlay: template <class Body> void overlay(Body &&body)
+rmp/ui.h: type rmp::ui::ButtonOptions: struct ButtonOptions
+rmp/ui.h: field rmp::ui::ButtonOptions::style: Variant style = Variant::NORMAL
+rmp/ui.h: field rmp::ui::ButtonOptions::size: detail::Sizing size{}
+rmp/ui.h: field rmp::ui::ButtonOptions::enabled: bool enabled = true
+rmp/ui.h: field rmp::ui::ButtonOptions::id: std::string_view id{}
+rmp/ui.h: type rmp::ui::TextOptions: struct TextOptions
+rmp/ui.h: field rmp::ui::TextOptions::color: ColorRole color = ColorRole::TEXT
+rmp/ui.h: field rmp::ui::TextOptions::size: detail::Sizing size{}
+rmp/ui.h: field rmp::ui::TextOptions::wrap: bool wrap = true
+rmp/ui.h: type rmp::ui::RichTextOptions: struct RichTextOptions
+rmp/ui.h: field rmp::ui::RichTextOptions::width: float width = 0
+rmp/ui.h: field rmp::ui::RichTextOptions::size: detail::Sizing size{}
+rmp/ui.h: field rmp::ui::RichTextOptions::color: ColorRole color = ColorRole::TEXT
+rmp/ui.h: field rmp::ui::RichTextOptions::visible: int visible = -1
+rmp/ui.h: field rmp::ui::RichTextOptions::id: std::string_view id{}
+rmp/ui.h: function rmp::ui::rich_text: void rich_text(const rmp::Text &text)
+rmp/ui.h: function rmp::ui::rich_text: void rich_text(const rmp::Text &text, const RichTextOptions &o)
+rmp/ui.h: function rmp::ui::rich_text_length: [[nodiscard]] int rich_text_length(const rmp::Text &text)
+rmp/ui.h: function rmp::ui::button: bool button(const rmp::Text &label)
+rmp/ui.h: function rmp::ui::button: bool button(const rmp::Text &label, const ButtonOptions &o)
+rmp/ui.h: type rmp::ui::ImageButtonOptions: struct ImageButtonOptions
+rmp/ui.h: field rmp::ui::ImageButtonOptions::width: float width = 0
+rmp/ui.h: field rmp::ui::ImageButtonOptions::height: float height = 0
+rmp/ui.h: field rmp::ui::ImageButtonOptions::enabled: bool enabled = true
+rmp/ui.h: field rmp::ui::ImageButtonOptions::id: std::string_view id{}
+rmp/ui.h: function rmp::ui::image_button: bool image_button(const Picture &picture)
+rmp/ui.h: function rmp::ui::image_button: bool image_button(const Picture &picture, const ImageButtonOptions &o)
+rmp/ui.h: function rmp::ui::text: void text(const rmp::Text &s)
+rmp/ui.h: function rmp::ui::text: void text(const rmp::Text &s, const TextOptions &o)
+rmp/ui.h: type rmp::ui::BoxOptions: struct BoxOptions
+rmp/ui.h: field rmp::ui::BoxOptions::gap: float gap = -1
+rmp/ui.h: field rmp::ui::BoxOptions::padding: float padding = -1
+rmp/ui.h: field rmp::ui::BoxOptions::items: Align items = Align::CENTER
+rmp/ui.h: field rmp::ui::BoxOptions::grow_x: bool grow_x = false
+rmp/ui.h: field rmp::ui::BoxOptions::width: float width = 0
+rmp/ui.h: field rmp::ui::BoxOptions::grow_y: bool grow_y = false
+rmp/ui.h: field rmp::ui::BoxOptions::height: float height = 0
+rmp/ui.h: field rmp::ui::BoxOptions::id: std::string_view id{}
+rmp/ui.h: type rmp::ui::PanelOptions: struct PanelOptions
+rmp/ui.h: field rmp::ui::PanelOptions::box: BoxOptions box{}
+rmp/ui.h: field rmp::ui::PanelOptions::background: Color background = CLITERAL(Color){ 0, 0, 0, 0 }
+rmp/ui.h: field rmp::ui::PanelOptions::radius: float radius = -1
+rmp/ui.h: field rmp::ui::PanelOptions::border: Color border = CLITERAL(Color){ 0, 0, 0, 0 }
+rmp/ui.h: field rmp::ui::PanelOptions::border_width: float border_width = -1
+rmp/ui.h: type rmp::ui::ImageOptions: struct ImageOptions
+rmp/ui.h: field rmp::ui::ImageOptions::grow: bool grow = false
+rmp/ui.h: field rmp::ui::ImageOptions::width: float width = 0
+rmp/ui.h: field rmp::ui::ImageOptions::height: float height = 0
+rmp/ui.h: field rmp::ui::ImageOptions::tint: Color tint = WHITE
+rmp/ui.h: type rmp::ui::ProgressOptions: struct ProgressOptions
+rmp/ui.h: field rmp::ui::ProgressOptions::width: float width = 0
+rmp/ui.h: field rmp::ui::ProgressOptions::height: float height = -1
+rmp/ui.h: field rmp::ui::ProgressOptions::radius: float radius = -1
+rmp/ui.h: field rmp::ui::ProgressOptions::fill: Color fill = CLITERAL(Color){ 0, 0, 0, 0 }
+rmp/ui.h: field rmp::ui::ProgressOptions::track: Color track = CLITERAL(Color){ 0, 0, 0, 0 }
+rmp/ui.h: field rmp::ui::ProgressOptions::id: std::string_view id{}
+rmp/ui.h: function rmp::ui::row: template <class Body> void row(const BoxOptions &o, Body &&body)
+rmp/ui.h: function rmp::ui::row: template <class Body> void row(Body &&body)
+rmp/ui.h: function rmp::ui::column: template <class Body> void column(const BoxOptions &o, Body &&body)
+rmp/ui.h: function rmp::ui::column: template <class Body> void column(Body &&body)
+rmp/ui.h: function rmp::ui::panel: template <class Body> void panel(const PanelOptions &o, Body &&body)
+rmp/ui.h: function rmp::ui::panel: template <class Body> void panel(Body &&body)
+rmp/ui.h: function rmp::ui::center: template <class Body> void center(Body &&body)
+rmp/ui.h: function rmp::ui::stack: template <class Body> void stack(Body &&body)
+rmp/ui.h: function rmp::ui::layer: template <class Body> void layer(Body &&body)
+rmp/ui.h: function rmp::ui::spacer: void spacer()
+rmp/ui.h: function rmp::ui::spacer: void spacer(float fixed)
+rmp/ui.h: function rmp::ui::image: void image(const Texture2D &texture)
+rmp/ui.h: function rmp::ui::image: void image(const Texture2D &texture, const ImageOptions &o)
+rmp/ui.h: function rmp::ui::image: void image(const Picture &picture)
+rmp/ui.h: function rmp::ui::image: void image(const Picture &picture, const ImageOptions &o)
+rmp/ui.h: function rmp::ui::image: void image(const rmp::Texture &texture)
+rmp/ui.h: function rmp::ui::image: void image(const rmp::Texture &texture, const ImageOptions &o)
+rmp/ui.h: function rmp::ui::progress: void progress(float fraction)
+rmp/ui.h: function rmp::ui::progress: void progress(float fraction, const ProgressOptions &o)
+rmp/ui.h: type rmp::ui::GridOptions: struct GridOptions
+rmp/ui.h: field rmp::ui::GridOptions::columns: int columns = 0
+rmp/ui.h: field rmp::ui::GridOptions::min_cell: float min_cell = 96
+rmp/ui.h: field rmp::ui::GridOptions::gap: float gap = -1
+rmp/ui.h: field rmp::ui::GridOptions::padding: float padding = -1
+rmp/ui.h: field rmp::ui::GridOptions::grow_x: bool grow_x = true
+rmp/ui.h: field rmp::ui::GridOptions::grow_y: bool grow_y = false
+rmp/ui.h: field rmp::ui::GridOptions::id: std::string_view id{}
+rmp/ui.h: type rmp::ui::ScrollOptions: struct ScrollOptions
+rmp/ui.h: field rmp::ui::ScrollOptions::horizontal: bool horizontal = false
+rmp/ui.h: field rmp::ui::ScrollOptions::vertical: bool vertical = true
+rmp/ui.h: field rmp::ui::ScrollOptions::gap: float gap = -1
+rmp/ui.h: field rmp::ui::ScrollOptions::padding: float padding = -1
+rmp/ui.h: field rmp::ui::ScrollOptions::grow_x: bool grow_x = true
+rmp/ui.h: field rmp::ui::ScrollOptions::width: float width = 0
+rmp/ui.h: field rmp::ui::ScrollOptions::grow_y: bool grow_y = true
+rmp/ui.h: field rmp::ui::ScrollOptions::height: float height = 0
+rmp/ui.h: field rmp::ui::ScrollOptions::id: std::string_view id{}
+rmp/ui.h: function rmp::ui::grid: template <class Body> void grid(const GridOptions &o, Body &&body)
+rmp/ui.h: function rmp::ui::cell: template <class Body> void cell(Body &&body)
+rmp/ui.h: function rmp::ui::grid: template <class Body> void grid(int columns, Body &&body)
+rmp/ui.h: function rmp::ui::grid: template <class Body> void grid(Body &&body)
+rmp/ui.h: function rmp::ui::scroll: template <class Body> void scroll(const ScrollOptions &o, Body &&body)
+rmp/ui.h: function rmp::ui::scroll: template <class Body> void scroll(Body &&body)
+rmp/ui.h: type rmp::ui::CheckboxOptions: struct CheckboxOptions
+rmp/ui.h: field rmp::ui::CheckboxOptions::enabled: bool enabled = true
+rmp/ui.h: field rmp::ui::CheckboxOptions::id: std::string_view id{}
+rmp/ui.h: type rmp::ui::SliderOptions: struct SliderOptions
+rmp/ui.h: field rmp::ui::SliderOptions::width: float width = 0
+rmp/ui.h: field rmp::ui::SliderOptions::step: float step = 0
+rmp/ui.h: field rmp::ui::SliderOptions::enabled: bool enabled = true
+rmp/ui.h: field rmp::ui::SliderOptions::show_value: bool show_value = true
+rmp/ui.h: field rmp::ui::SliderOptions::id: std::string_view id{}
+rmp/ui.h: type rmp::ui::DropdownOptions: struct DropdownOptions
+rmp/ui.h: field rmp::ui::DropdownOptions::width: float width = 0
+rmp/ui.h: field rmp::ui::DropdownOptions::enabled: bool enabled = true
+rmp/ui.h: field rmp::ui::DropdownOptions::id: std::string_view id{}
+rmp/ui.h: type rmp::ui::TextInputOptions: struct TextInputOptions
+rmp/ui.h: field rmp::ui::TextInputOptions::width: float width = 0
+rmp/ui.h: field rmp::ui::TextInputOptions::enabled: bool enabled = true
+rmp/ui.h: field rmp::ui::TextInputOptions::placeholder: rmp::Text placeholder{}
+rmp/ui.h: field rmp::ui::TextInputOptions::id: std::string_view id{}
+rmp/ui.h: field rmp::ui::TextInputOptions::max_length: int max_length = 0
+rmp/ui.h: function rmp::ui::checkbox: bool checkbox(const rmp::Text &label, bool &value)
+rmp/ui.h: function rmp::ui::checkbox: bool checkbox(const rmp::Text &label, bool &value, const CheckboxOptions &o)
+rmp/ui.h: function rmp::ui::slider: bool slider(const rmp::Text &label, float &value, float min, float max)
+rmp/ui.h: function rmp::ui::slider: bool slider(const rmp::Text &label, float &value, float min, float max, const SliderOptions &o)
+rmp/ui.h: function rmp::ui::dropdown: bool dropdown(const rmp::Text &label, int &selected, std::span<const std::string_view> items)
+rmp/ui.h: function rmp::ui::dropdown: bool dropdown(const rmp::Text &label, int &selected, std::span<const std::string_view> items, const DropdownOptions &o)
+rmp/ui.h: function rmp::ui::dropdown: bool dropdown(const rmp::Text &label, int &selected, std::initializer_list<rmp::Text> items)
+rmp/ui.h: function rmp::ui::dropdown: bool dropdown(const rmp::Text &label, int &selected, std::initializer_list<rmp::Text> items, const DropdownOptions &o)
+rmp/ui.h: function rmp::ui::text_input: bool text_input(const rmp::Text &label, std::string &value)
+rmp/ui.h: function rmp::ui::text_input: bool text_input(const rmp::Text &label, std::string &value, const TextInputOptions &o)
+rmp/ui.h: type rmp::ui::AtOptions: struct AtOptions
+rmp/ui.h: field rmp::ui::AtOptions::anchor: Align anchor = Align::BOTTOM_CENTER
+rmp/ui.h: field rmp::ui::AtOptions::offset: Vector2 offset{ 0, 0 }
+rmp/ui.h: field rmp::ui::AtOptions::id: std::string_view id{}
+rmp/ui.h: function rmp::ui::at: template <class Body> void at(Vector2 world, const AtOptions &o, Body &&body)
+rmp/ui.h: function rmp::ui::at: template <class Body> void at(Vector2 world, Body &&body)
+rmp/ui.h: type rmp::ui::Portrait: struct Portrait
+rmp/ui.h: field rmp::ui::Portrait::speaker: std::string speaker
+rmp/ui.h: field rmp::ui::Portrait::mood: std::string mood{}
+rmp/ui.h: field rmp::ui::Portrait::picture: Picture picture{}
+rmp/ui.h: type rmp::ui::Speaker: struct Speaker
+rmp/ui.h: field rmp::ui::Speaker::name: std::string name
+rmp/ui.h: field rmp::ui::Speaker::blip: SoundName blip{}
+rmp/ui.h: field rmp::ui::Speaker::pitch: float pitch = 1
+rmp/ui.h: field rmp::ui::Speaker::style: Style style{}
+rmp/ui.h: field rmp::ui::Speaker::name_style: Style name_style{}
+rmp/ui.h: type rmp::ui::DialogueSide: enum class DialogueSide
+rmp/ui.h: value rmp::ui::DialogueSide::LEFT: LEFT
+rmp/ui.h: value rmp::ui::DialogueSide::RIGHT: RIGHT
+rmp/ui.h: type rmp::ui::DialogueChoices: enum class DialogueChoices
+rmp/ui.h: value rmp::ui::DialogueChoices::IN_BOX: IN_BOX
+rmp/ui.h: value rmp::ui::DialogueChoices::ABOVE: ABOVE
+rmp/ui.h: value rmp::ui::DialogueChoices::CENTER: CENTER
+rmp/ui.h: type rmp::ui::DialogueFlow: struct DialogueFlow
+rmp/ui.h: field rmp::ui::DialogueFlow::letters_per_second: float letters_per_second = 45
+rmp/ui.h: field rmp::ui::DialogueFlow::blip: SoundName blip{}
+rmp/ui.h: field rmp::ui::DialogueFlow::blip_every: int blip_every = 2
+rmp/ui.h: field rmp::ui::DialogueFlow::blip_jitter: float blip_jitter = 0
+rmp/ui.h: field rmp::ui::DialogueFlow::auto_advance: float auto_advance = 0
+rmp/ui.h: field rmp::ui::DialogueFlow::skip_seen: bool skip_seen = false
+rmp/ui.h: field rmp::ui::DialogueFlow::voices: std::string voices{}
+rmp/ui.h: field rmp::ui::DialogueFlow::choice_seconds: float choice_seconds = 0
+rmp/ui.h: field rmp::ui::DialogueFlow::default_choice: int default_choice = 0
+rmp/ui.h: type rmp::ui::DialogueMemory: struct DialogueMemory
+rmp/ui.h: field rmp::ui::DialogueMemory::line_id: std::string line_id
+rmp/ui.h: field rmp::ui::DialogueMemory::shown: float shown = 0
+rmp/ui.h: field rmp::ui::DialogueMemory::length: int length = 0
+rmp/ui.h: field rmp::ui::DialogueMemory::waited: float waited = 0
+rmp/ui.h: field rmp::ui::DialogueMemory::choice_left: float choice_left = 0
+rmp/ui.h: field rmp::ui::DialogueMemory::blips: int blips = 0
+rmp/ui.h: field rmp::ui::DialogueMemory::history: std::vector<std::pair<std::string, std::string>> history
+rmp/ui.h: field rmp::ui::DialogueMemory::seen: std::vector<std::string> seen
+rmp/ui.h: field rmp::ui::DialogueMemory::stage: std::vector<std::string> stage
+rmp/ui.h: field rmp::ui::DialogueMemory::entered: std::vector<float> entered
+rmp/ui.h: field rmp::ui::DialogueMemory::focus: std::vector<float> focus
+rmp/ui.h: field rmp::ui::DialogueMemory::shaking: float shaking = -1
+rmp/ui.h: field rmp::ui::DialogueMemory::shake_strength: float shake_strength = 0
+rmp/ui.h: field rmp::ui::DialogueMemory::shake_seconds: float shake_seconds = 0
+rmp/ui.h: field rmp::ui::DialogueMemory::flashing: float flashing = -1
+rmp/ui.h: field rmp::ui::DialogueMemory::flash_seconds: float flash_seconds = 0
+rmp/ui.h: field rmp::ui::DialogueMemory::flash_color: Color flash_color = WHITE
+rmp/ui.h: field rmp::ui::DialogueMemory::showing_history: bool showing_history = false
+rmp/ui.h: function rmp::ui::dialogue_line: bool dialogue_line(rmp::Dialogue &dialogue, DialogueMemory &memory, const DialogueFlow &flow, const RichTextOptions &text = {})
+rmp/ui.h: function rmp::ui::dialogue_choices: bool dialogue_choices(rmp::Dialogue &dialogue, DialogueMemory &memory, const DialogueFlow &flow, const Style &choice_style = {})
+rmp/ui.h: type rmp::ui::DialogueBox: struct DialogueBox
+rmp/ui.h: field rmp::ui::DialogueBox::portraits: std::vector<Portrait> portraits{}
+rmp/ui.h: field rmp::ui::DialogueBox::speakers: std::vector<Speaker> speakers{}
+rmp/ui.h: field rmp::ui::DialogueBox::flow: DialogueFlow flow{}
+rmp/ui.h: field rmp::ui::DialogueBox::height: float height = 0
+rmp/ui.h: field rmp::ui::DialogueBox::width: float width = 0
+rmp/ui.h: field rmp::ui::DialogueBox::portrait_size: float portrait_size = 96
+rmp/ui.h: field rmp::ui::DialogueBox::portrait_side: DialogueSide portrait_side = DialogueSide::LEFT
+rmp/ui.h: field rmp::ui::DialogueBox::name_offset: Vector2 name_offset{ 0, 0 }
+rmp/ui.h: field rmp::ui::DialogueBox::choices: DialogueChoices choices = DialogueChoices::IN_BOX
+rmp/ui.h: field rmp::ui::DialogueBox::pauses_world: bool pauses_world = true
+rmp/ui.h: field rmp::ui::DialogueBox::style: Style style{}
+rmp/ui.h: field rmp::ui::DialogueBox::name_style: Style name_style{}
+rmp/ui.h: field rmp::ui::DialogueBox::choice_style: Style choice_style{}
+rmp/ui.h: function rmp::ui::DialogueBox::show: bool show(rmp::Dialogue &dialogue)
+rmp/ui.h: function rmp::ui::DialogueBox::toggle_history: void toggle_history()
+rmp/ui.h: type rmp::ui::BubbleSpeaker: struct BubbleSpeaker
+rmp/ui.h: field rmp::ui::BubbleSpeaker::name: std::string name
+rmp/ui.h: field rmp::ui::BubbleSpeaker::object: rmp::Handle<rmp::Object> object{}
+rmp/ui.h: field rmp::ui::BubbleSpeaker::offset: Vector2 offset{ 0, -18 }
+rmp/ui.h: field rmp::ui::BubbleSpeaker::blip: SoundName blip{}
+rmp/ui.h: field rmp::ui::BubbleSpeaker::pitch: float pitch = 1
+rmp/ui.h: field rmp::ui::BubbleSpeaker::style: Style style{}
+rmp/ui.h: type rmp::ui::DialogueBubble: struct DialogueBubble
+rmp/ui.h: field rmp::ui::DialogueBubble::speakers: std::vector<BubbleSpeaker> speakers{}
+rmp/ui.h: field rmp::ui::DialogueBubble::flow: DialogueFlow flow{}
+rmp/ui.h: field rmp::ui::DialogueBubble::width: float width = 220
+rmp/ui.h: field rmp::ui::DialogueBubble::tail: float tail = 10
+rmp/ui.h: field rmp::ui::DialogueBubble::tail_color: Color tail_color = CLITERAL(Color){ 0, 0, 0, 0 }
+rmp/ui.h: field rmp::ui::DialogueBubble::tail_picture: Picture tail_picture{}
+rmp/ui.h: field rmp::ui::DialogueBubble::pauses_world: bool pauses_world = false
+rmp/ui.h: field rmp::ui::DialogueBubble::style: Style style{}
+rmp/ui.h: field rmp::ui::DialogueBubble::choice_style: Style choice_style{}
+rmp/ui.h: function rmp::ui::DialogueBubble::show: bool show(rmp::Dialogue &dialogue)
+rmp/ui.h: type rmp::ui::DialogueStage: struct DialogueStage
+rmp/ui.h: field rmp::ui::DialogueStage::portraits: std::vector<Portrait> portraits{}
+rmp/ui.h: field rmp::ui::DialogueStage::speakers: std::vector<Speaker> speakers{}
+rmp/ui.h: field rmp::ui::DialogueStage::flow: DialogueFlow flow{}
+rmp/ui.h: field rmp::ui::DialogueStage::portrait_height: float portrait_height = 300
+rmp/ui.h: field rmp::ui::DialogueStage::enter_seconds: float enter_seconds = 0.3f
+rmp/ui.h: field rmp::ui::DialogueStage::enter_offset: float enter_offset = 80
+rmp/ui.h: field rmp::ui::DialogueStage::focus_seconds: float focus_seconds = 0.15f
+rmp/ui.h: field rmp::ui::DialogueStage::focus_lift: float focus_lift = 10
+rmp/ui.h: field rmp::ui::DialogueStage::focus_scale: float focus_scale = 1.04f
+rmp/ui.h: field rmp::ui::DialogueStage::pauses_world: bool pauses_world = true
+rmp/ui.h: field rmp::ui::DialogueStage::style: Style style{}
+rmp/ui.h: field rmp::ui::DialogueStage::name_style: Style name_style{}
+rmp/ui.h: field rmp::ui::DialogueStage::choice_style: Style choice_style{}
+rmp/ui.h: field rmp::ui::DialogueStage::dimmed: Color dimmed = CLITERAL(Color){ 120, 120, 130, 255 }
+rmp/ui.h: function rmp::ui::DialogueStage::show: bool show(rmp::Dialogue &dialogue)
+rmp/ui.h: function rmp::ui::DialogueStage::shake: void shake(float strength = 12, float seconds = 0.4f)
+rmp/ui.h: function rmp::ui::DialogueStage::flash: void flash(Color color = WHITE, float seconds = 0.3f)
+rmp/ui.h: type rmp::ui::TooltipOptions: struct TooltipOptions
+rmp/ui.h: field rmp::ui::TooltipOptions::side: Align side = Align::TOP_CENTER
+rmp/ui.h: field rmp::ui::TooltipOptions::delay: float delay = 0.5f
+rmp/ui.h: function rmp::ui::tooltip: void tooltip(const rmp::Text &text)
+rmp/ui.h: function rmp::ui::tooltip: void tooltip(const rmp::Text &text, const TooltipOptions &o)
+rmp/ui.h: type rmp::ui::NotifyOptions: struct NotifyOptions
+rmp/ui.h: field rmp::ui::NotifyOptions::seconds: float seconds = 3
+rmp/ui.h: field rmp::ui::NotifyOptions::color: ColorRole color = ColorRole::TEXT
+rmp/ui.h: function rmp::ui::notify: void notify(const rmp::Text &text)
+rmp/ui.h: function rmp::ui::notify: void notify(const rmp::Text &text, const NotifyOptions &o)
+rmp/ui.h: function rmp::ui::wants_pointer: bool wants_pointer()
+rmp/ui.h: function rmp::ui::wants_keyboard: bool wants_keyboard()
+rmp/ui.h: function rmp::ui::focus: void focus(std::string_view id)
+rmp/ui.h: function rmp::ui::focused: std::string_view focused()
+rmp/ui.h: function rmp::ui::set_navigation_enabled: void set_navigation_enabled(bool on)
+rmp/ui.h: function rmp::ui::navigation_enabled: bool navigation_enabled()
+rmp/ui.h: type rmp::ui::EventKind: enum class EventKind
+rmp/ui.h: value rmp::ui::EventKind::HOVER: HOVER
+rmp/ui.h: value rmp::ui::EventKind::UNHOVER: UNHOVER
+rmp/ui.h: value rmp::ui::EventKind::PRESS: PRESS
+rmp/ui.h: value rmp::ui::EventKind::RELEASE: RELEASE
+rmp/ui.h: value rmp::ui::EventKind::CLICK: CLICK
+rmp/ui.h: value rmp::ui::EventKind::FOCUS: FOCUS
+rmp/ui.h: value rmp::ui::EventKind::BLUR: BLUR
+rmp/ui.h: value rmp::ui::EventKind::CHANGE: CHANGE
+rmp/ui.h: value rmp::ui::EventKind::OPEN: OPEN
+rmp/ui.h: value rmp::ui::EventKind::CLOSE: CLOSE
+rmp/ui.h: value rmp::ui::EventKind::SHAKE: SHAKE
+rmp/ui.h: type rmp::ui::WidgetKind: enum class WidgetKind
+rmp/ui.h: value rmp::ui::WidgetKind::BUTTON: BUTTON
+rmp/ui.h: value rmp::ui::WidgetKind::LABEL: LABEL
+rmp/ui.h: value rmp::ui::WidgetKind::IMAGE: IMAGE
+rmp/ui.h: value rmp::ui::WidgetKind::PANEL: PANEL
+rmp/ui.h: value rmp::ui::WidgetKind::CHECKBOX: CHECKBOX
+rmp/ui.h: value rmp::ui::WidgetKind::SLIDER: SLIDER
+rmp/ui.h: value rmp::ui::WidgetKind::DROPDOWN: DROPDOWN
+rmp/ui.h: value rmp::ui::WidgetKind::TEXT_INPUT: TEXT_INPUT
+rmp/ui.h: value rmp::ui::WidgetKind::PROGRESS: PROGRESS
+rmp/ui.h: type rmp::ui::Event: struct Event
+rmp/ui.h: field rmp::ui::Event::kind: EventKind kind = EventKind::CLICK
+rmp/ui.h: field rmp::ui::Event::widget: WidgetKind widget = WidgetKind::BUTTON
+rmp/ui.h: field rmp::ui::Event::name: std::string_view name{}
+rmp/ui.h: function rmp::ui::on_event: void on_event(rmp::Callback<const Event &> hook)
+rmp/ui.h: type rmp::ui::KeptState: struct KeptState
+rmp/ui.h: field rmp::ui::KeptState::hovered: bool hovered = false
+rmp/ui.h: field rmp::ui::KeptState::pressed: bool pressed = false
+rmp/ui.h: field rmp::ui::KeptState::focused: bool focused = false
+rmp/ui.h: field rmp::ui::KeptState::shakes: int shakes = 0
+rmp/ui.h: type rmp::ui::Button: struct Button
+rmp/ui.h: field rmp::ui::Button::text: rmp::Text text
+rmp/ui.h: field rmp::ui::Button::icon: Picture icon{}
+rmp/ui.h: field rmp::ui::Button::icon_size: float icon_size = 0
+rmp/ui.h: field rmp::ui::Button::icon_above: bool icon_above = false
+rmp/ui.h: field rmp::ui::Button::variant: Variant variant = Variant::NORMAL
+rmp/ui.h: field rmp::ui::Button::size: detail::Sizing size{}
+rmp/ui.h: field rmp::ui::Button::width: float width = 0
+rmp/ui.h: field rmp::ui::Button::height: float height = 0
+rmp/ui.h: field rmp::ui::Button::enabled: bool enabled = true
+rmp/ui.h: field rmp::ui::Button::id: std::string id{}
+rmp/ui.h: field rmp::ui::Button::style: Style style{}
+rmp/ui.h: field rmp::ui::Button::on_click: rmp::Callback<> on_click
+rmp/ui.h: field rmp::ui::Button::on_hover: rmp::Callback<> on_hover
+rmp/ui.h: field rmp::ui::Button::on_unhover: rmp::Callback<> on_unhover
+rmp/ui.h: field rmp::ui::Button::on_press: rmp::Callback<> on_press
+rmp/ui.h: field rmp::ui::Button::on_release: rmp::Callback<> on_release
+rmp/ui.h: field rmp::ui::Button::on_focus: rmp::Callback<> on_focus
+rmp/ui.h: field rmp::ui::Button::on_blur: rmp::Callback<> on_blur
+rmp/ui.h: function rmp::ui::Button::show: bool show()
+rmp/ui.h: function rmp::ui::Button::shake: void shake()
+rmp/ui.h: function rmp::ui::Button::hovered: [[nodiscard]] bool hovered() const
+rmp/ui.h: function rmp::ui::Button::pressed: [[nodiscard]] bool pressed() const
+rmp/ui.h: function rmp::ui::Button::focused: [[nodiscard]] bool focused() const
+rmp/ui.h: type rmp::ui::Label: struct Label
+rmp/ui.h: field rmp::ui::Label::text: rmp::Text text
+rmp/ui.h: field rmp::ui::Label::color: ColorRole color = ColorRole::TEXT
+rmp/ui.h: field rmp::ui::Label::size: detail::Sizing size{}
+rmp/ui.h: field rmp::ui::Label::wrap: bool wrap = true
+rmp/ui.h: field rmp::ui::Label::id: std::string id{}
+rmp/ui.h: field rmp::ui::Label::style: Style style{}
+rmp/ui.h: field rmp::ui::Label::on_click: rmp::Callback<> on_click
+rmp/ui.h: field rmp::ui::Label::on_hover: rmp::Callback<> on_hover
+rmp/ui.h: field rmp::ui::Label::on_unhover: rmp::Callback<> on_unhover
+rmp/ui.h: function rmp::ui::Label::show: bool show()
+rmp/ui.h: function rmp::ui::Label::shake: void shake()
+rmp/ui.h: function rmp::ui::Label::hovered: [[nodiscard]] bool hovered() const
+rmp/ui.h: type rmp::ui::Image: struct Image
+rmp/ui.h: field rmp::ui::Image::picture: Picture picture{}
+rmp/ui.h: field rmp::ui::Image::sprite: rmp::Sprite sprite{}
+rmp/ui.h: field rmp::ui::Image::grow: bool grow = false
+rmp/ui.h: field rmp::ui::Image::width: float width = 0
+rmp/ui.h: field rmp::ui::Image::height: float height = 0
+rmp/ui.h: field rmp::ui::Image::enabled: bool enabled = true
+rmp/ui.h: field rmp::ui::Image::id: std::string id{}
+rmp/ui.h: field rmp::ui::Image::style: Style style{}
+rmp/ui.h: field rmp::ui::Image::on_click: rmp::Callback<> on_click
+rmp/ui.h: field rmp::ui::Image::on_hover: rmp::Callback<> on_hover
+rmp/ui.h: field rmp::ui::Image::on_unhover: rmp::Callback<> on_unhover
+rmp/ui.h: field rmp::ui::Image::on_press: rmp::Callback<> on_press
+rmp/ui.h: field rmp::ui::Image::on_release: rmp::Callback<> on_release
+rmp/ui.h: function rmp::ui::Image::show: bool show()
+rmp/ui.h: function rmp::ui::Image::shake: void shake()
+rmp/ui.h: function rmp::ui::Image::hovered: [[nodiscard]] bool hovered() const
+rmp/ui.h: function rmp::ui::Image::pressed: [[nodiscard]] bool pressed() const
+rmp/ui.h: type rmp::ui::Panel: struct Panel
+rmp/ui.h: field rmp::ui::Panel::row: bool row = false
+rmp/ui.h: field rmp::ui::Panel::box: BoxOptions box{}
+rmp/ui.h: field rmp::ui::Panel::background: bool background = true
+rmp/ui.h: field rmp::ui::Panel::id: std::string id{}
+rmp/ui.h: field rmp::ui::Panel::style: Style style{}
+rmp/ui.h: field rmp::ui::Panel::children: Style children{}
+rmp/ui.h: field rmp::ui::Panel::on_click: rmp::Callback<> on_click
+rmp/ui.h: field rmp::ui::Panel::on_hover: rmp::Callback<> on_hover
+rmp/ui.h: field rmp::ui::Panel::on_unhover: rmp::Callback<> on_unhover
+rmp/ui.h: field rmp::ui::Panel::on_press: rmp::Callback<> on_press
+rmp/ui.h: field rmp::ui::Panel::on_release: rmp::Callback<> on_release
+rmp/ui.h: function rmp::ui::Panel::show: template <class Body> bool show(Body &&body)
+rmp/ui.h: function rmp::ui::Panel::shake: void shake()
+rmp/ui.h: function rmp::ui::Panel::hovered: [[nodiscard]] bool hovered() const
+rmp/ui.h: function rmp::ui::Panel::pressed: [[nodiscard]] bool pressed() const
+rmp/ui.h: type rmp::ui::Checkbox: struct Checkbox
+rmp/ui.h: field rmp::ui::Checkbox::text: rmp::Text text
+rmp/ui.h: field rmp::ui::Checkbox::checked: bool checked = false
+rmp/ui.h: field rmp::ui::Checkbox::enabled: bool enabled = true
+rmp/ui.h: field rmp::ui::Checkbox::id: std::string id{}
+rmp/ui.h: field rmp::ui::Checkbox::style: Style style{}
+rmp/ui.h: field rmp::ui::Checkbox::on_change: rmp::Callback<bool> on_change
+rmp/ui.h: field rmp::ui::Checkbox::on_hover: rmp::Callback<> on_hover
+rmp/ui.h: field rmp::ui::Checkbox::on_unhover: rmp::Callback<> on_unhover
+rmp/ui.h: field rmp::ui::Checkbox::on_focus: rmp::Callback<> on_focus
+rmp/ui.h: field rmp::ui::Checkbox::on_blur: rmp::Callback<> on_blur
+rmp/ui.h: function rmp::ui::Checkbox::show: bool show()
+rmp/ui.h: function rmp::ui::Checkbox::shake: void shake()
+rmp/ui.h: function rmp::ui::Checkbox::hovered: [[nodiscard]] bool hovered() const
+rmp/ui.h: function rmp::ui::Checkbox::focused: [[nodiscard]] bool focused() const
+rmp/ui.h: type rmp::ui::Slider: struct Slider
+rmp/ui.h: field rmp::ui::Slider::text: rmp::Text text
+rmp/ui.h: field rmp::ui::Slider::value: float value = 0
+rmp/ui.h: field rmp::ui::Slider::min: float min = 0
+rmp/ui.h: field rmp::ui::Slider::max: float max = 1
+rmp/ui.h: field rmp::ui::Slider::step: float step = 0
+rmp/ui.h: field rmp::ui::Slider::width: float width = 0
+rmp/ui.h: field rmp::ui::Slider::show_value: bool show_value = true
+rmp/ui.h: field rmp::ui::Slider::enabled: bool enabled = true
+rmp/ui.h: field rmp::ui::Slider::id: std::string id{}
+rmp/ui.h: field rmp::ui::Slider::style: Style style{}
+rmp/ui.h: field rmp::ui::Slider::on_change: rmp::Callback<float> on_change
+rmp/ui.h: field rmp::ui::Slider::on_hover: rmp::Callback<> on_hover
+rmp/ui.h: field rmp::ui::Slider::on_unhover: rmp::Callback<> on_unhover
+rmp/ui.h: field rmp::ui::Slider::on_focus: rmp::Callback<> on_focus
+rmp/ui.h: field rmp::ui::Slider::on_blur: rmp::Callback<> on_blur
+rmp/ui.h: function rmp::ui::Slider::show: bool show()
+rmp/ui.h: function rmp::ui::Slider::shake: void shake()
+rmp/ui.h: function rmp::ui::Slider::hovered: [[nodiscard]] bool hovered() const
+rmp/ui.h: function rmp::ui::Slider::focused: [[nodiscard]] bool focused() const
+rmp/ui.h: type rmp::ui::Dropdown: struct Dropdown
+rmp/ui.h: field rmp::ui::Dropdown::text: rmp::Text text
+rmp/ui.h: field rmp::ui::Dropdown::items: std::vector<rmp::Text> items
+rmp/ui.h: field rmp::ui::Dropdown::selected: int selected = 0
+rmp/ui.h: field rmp::ui::Dropdown::width: float width = 0
+rmp/ui.h: field rmp::ui::Dropdown::enabled: bool enabled = true
+rmp/ui.h: field rmp::ui::Dropdown::id: std::string id{}
+rmp/ui.h: field rmp::ui::Dropdown::style: Style style{}
+rmp/ui.h: field rmp::ui::Dropdown::on_change: rmp::Callback<int> on_change
+rmp/ui.h: field rmp::ui::Dropdown::on_hover: rmp::Callback<> on_hover
+rmp/ui.h: field rmp::ui::Dropdown::on_unhover: rmp::Callback<> on_unhover
+rmp/ui.h: field rmp::ui::Dropdown::on_focus: rmp::Callback<> on_focus
+rmp/ui.h: field rmp::ui::Dropdown::on_blur: rmp::Callback<> on_blur
+rmp/ui.h: function rmp::ui::Dropdown::show: bool show()
+rmp/ui.h: function rmp::ui::Dropdown::shake: void shake()
+rmp/ui.h: function rmp::ui::Dropdown::hovered: [[nodiscard]] bool hovered() const
+rmp/ui.h: function rmp::ui::Dropdown::focused: [[nodiscard]] bool focused() const
+rmp/ui.h: type rmp::ui::TextInput: struct TextInput
+rmp/ui.h: field rmp::ui::TextInput::text: rmp::Text text
+rmp/ui.h: field rmp::ui::TextInput::value: std::string value
+rmp/ui.h: field rmp::ui::TextInput::placeholder: rmp::Text placeholder{}
+rmp/ui.h: field rmp::ui::TextInput::max_length: int max_length = 0
+rmp/ui.h: field rmp::ui::TextInput::width: float width = 0
+rmp/ui.h: field rmp::ui::TextInput::enabled: bool enabled = true
+rmp/ui.h: field rmp::ui::TextInput::id: std::string id{}
+rmp/ui.h: field rmp::ui::TextInput::style: Style style{}
+rmp/ui.h: field rmp::ui::TextInput::on_change: rmp::Callback<std::string_view> on_change
+rmp/ui.h: field rmp::ui::TextInput::on_hover: rmp::Callback<> on_hover
+rmp/ui.h: field rmp::ui::TextInput::on_unhover: rmp::Callback<> on_unhover
+rmp/ui.h: field rmp::ui::TextInput::on_focus: rmp::Callback<> on_focus
+rmp/ui.h: field rmp::ui::TextInput::on_blur: rmp::Callback<> on_blur
+rmp/ui.h: function rmp::ui::TextInput::show: bool show()
+rmp/ui.h: function rmp::ui::TextInput::shake: void shake()
+rmp/ui.h: function rmp::ui::TextInput::hovered: [[nodiscard]] bool hovered() const
+rmp/ui.h: function rmp::ui::TextInput::focused: [[nodiscard]] bool focused() const
+rmp/ui.h: type rmp::ui::ProgressBar: struct ProgressBar
+rmp/ui.h: field rmp::ui::ProgressBar::value: float value = 0
+rmp/ui.h: field rmp::ui::ProgressBar::width: float width = 0
+rmp/ui.h: field rmp::ui::ProgressBar::height: float height = -1
+rmp/ui.h: field rmp::ui::ProgressBar::radius: float radius = -1
+rmp/ui.h: field rmp::ui::ProgressBar::fill: Color fill = CLITERAL(Color){ 0, 0, 0, 0 }
+rmp/ui.h: field rmp::ui::ProgressBar::fill_picture: Picture fill_picture{}
+rmp/ui.h: field rmp::ui::ProgressBar::id: std::string id{}
+rmp/ui.h: field rmp::ui::ProgressBar::style: Style style{}
+rmp/ui.h: field rmp::ui::ProgressBar::on_hover: rmp::Callback<> on_hover
+rmp/ui.h: field rmp::ui::ProgressBar::on_unhover: rmp::Callback<> on_unhover
+rmp/ui.h: function rmp::ui::ProgressBar::show: void show()
+rmp/ui.h: function rmp::ui::ProgressBar::shake: void shake()
+rmp/ui.h: function rmp::ui::ProgressBar::hovered: [[nodiscard]] bool hovered() const
+rmp/ui.h: function rmp::ui::shutdown: void shutdown()
+rmp/utils.h: function rmp::utils::format: template <class... A> std::string format(detail::Format<A...> text, const A &...args)
+rmp/utils.h: function rmp::utils::print: template <class... A> void print(detail::Format<A...> text, const A &...args)
+rmp/utils.h: function rmp::utils::print: template <detail::Value T> void print(T &&value)
+rmp/utils.h: function rmp::utils::print: template <class... A> void print(TraceLogLevel level, detail::Format<A...> text, const A &...args)
+rmp/utils.h: function rmp::utils::print: template <detail::Value T> void print(TraceLogLevel level, T &&value)
+rmp/utils.h: function rmp::utils::println: inline void println()
+rmp/utils.h: function rmp::utils::println: template <class... A> void println(detail::Format<A...> text, const A &...args)
+rmp/utils.h: function rmp::utils::println: template <detail::Value T> void println(T &&value)
+rmp/utils.h: function rmp::utils::println: template <class... A> void println(TraceLogLevel level, detail::Format<A...> text, const A &...args)
+rmp/utils.h: function rmp::utils::println: template <detail::Value T> void println(TraceLogLevel level, T &&value)
+rmp/utils.h: function rmp::utils::printerr: inline void printerr()
+rmp/utils.h: function rmp::utils::printerr: template <class... A> void printerr(detail::Format<A...> text, const A &...args)
+rmp/utils.h: function rmp::utils::printerr: template <detail::Value T> void printerr(T &&value)
+rmp/utils.h: function rmp::utils::printerr: template <class... A> void printerr(TraceLogLevel level, detail::Format<A...> text, const A &...args)
+rmp/utils.h: function rmp::utils::printerr: template <detail::Value T> void printerr(TraceLogLevel level, T &&value)
+rmp.toml: key [android.admob.app_id]: "ca-app-pub-3940256099942544~3347511713"
+rmp.toml: key [android.admob.enabled]: false
+rmp.toml: key [android.admob.interstitial_id]: "ca-app-pub-3940256099942544/1033173712"
+rmp.toml: key [android.admob.rewarded_id]: "ca-app-pub-3940256099942544/5224354917"
+rmp.toml: key [android.application_id]: "com.example.raytest"
+rmp.toml: key [android.category]: "game"
+rmp.toml: key [android.display.immersive]: true
+rmp.toml: key [android.display.into_cutout]: true
+rmp.toml: key [android.display.keep_on]: true
+rmp.toml: key [android.features.accelerometer]: false
+rmp.toml: key [android.features.gyroscope]: false
+rmp.toml: key [android.gl_version]: "ES20"
+rmp.toml: key [android.gradle_offline]: true
+rmp.toml: key [android.min_sdk]: 24
+rmp.toml: key [android.permissions.internet]: false
+rmp.toml: key [android.permissions.vibration]: false
+rmp.toml: key [app.max_delta]: 0.05
+rmp.toml: key [audio.latency_ms]: 0
+rmp.toml: key [audio.master]: 1.0
+rmp.toml: key [audio.music]: 0.8
+rmp.toml: key [audio.sfx]: 1.0
+rmp.toml: key [ci.gitlab_paid_runners]: false
+rmp.toml: key [ci.on_push]: true
+rmp.toml: key [ci.riscv64]: "rise"
+rmp.toml: key [deploy.credits_note]: ""
+rmp.toml: key [deploy.destinations]: ["github"]
+rmp.toml: key [deploy.firebase.device]: "model=pa1q,version=36,locale=en,orientation=portrait"
+rmp.toml: key [deploy.firebase.project_id]: ""
+rmp.toml: key [deploy.itch.game]: ""
+rmp.toml: key [deploy.itch.user]: ""
+rmp.toml: key [deploy.licenses]: true
+rmp.toml: key [deploy.local_targets]: ["machine", "windows", "web", "android"]
+rmp.toml: key [deploy.ssh.host]: ""
+rmp.toml: key [deploy.ssh.host_key]: ""
+rmp.toml: key [deploy.ssh.method]: "rsync"
+rmp.toml: key [deploy.ssh.path]: ""
+rmp.toml: key [deploy.ssh.port]: 22
+rmp.toml: key [deploy.ssh.user]: "deploy"
+rmp.toml: key [dev.c_compiler]: "same"
+rmp.toml: key [dev.check_raylib]: false
+rmp.toml: key [dev.compiler]: "clang"
+rmp.toml: key [dev.linker]: "auto"
+rmp.toml: key [dev.pch]: false
+rmp.toml: key [dev.sanitize]: []
+rmp.toml: key [dev.strict]: false
+rmp.toml: key [dialogue.build]: "auto"
+rmp.toml: key [ecs.flecs]: false
+rmp.toml: key [icon.adaptive_background]: "#3DDC84"
+rmp.toml: key [icon.source]: "branding/icon.png"
+rmp.toml: key [input.deadzone]: 0.2
+rmp.toml: key [ios.bundle_id]: "com.example.raytest"
+rmp.toml: key [ios.deployment_target]: "15.6"
+rmp.toml: key [ios.settings]: {}
+rmp.toml: key [lang.collect]: true
+rmp.toml: key [lang.default]: "en"
+rmp.toml: key [lang.file]: "lang.tsv"
+rmp.toml: key [lang.folder]: "lang"
+rmp.toml: key [lang.fonts]: {}
+rmp.toml: key [lang.languages]: []
+rmp.toml: key [linux.backend]: "glfw"
+rmp.toml: key [linux.glibc]: "2.28"
+rmp.toml: key [linux.protocol]: ["x11"]
+rmp.toml: key [macos.backend]: "glfw"
+rmp.toml: key [project.name]: "ray_test"
+rmp.toml: key [raylib.batch.buffers]: 1
+rmp.toml: key [raylib.batch.draw_calls]: 256
+rmp.toml: key [raylib.batch.quads]: 0
+rmp.toml: key [raylib.disabled_modules]: []
+rmp.toml: key [raylib.formats.audio]: ["wav", "ogg"]
+rmp.toml: key [raylib.formats.fonts]: ["ttf"]
+rmp.toml: key [raylib.formats.images]: ["png"]
+rmp.toml: key [raylib.formats.models]: ["obj", "mtl", "iqm", "gltf", "vox", "m3d"]
+rmp.toml: key [raylib.gestures]: true
+rmp.toml: key [raylib.screenshot_key]: true
+rmp.toml: key [raylib.shaders.locations]: 32
+rmp.toml: key [raylib.shaders.textures]: 4
+rmp.toml: key [resources.rres_password]: "raylib-template"
+rmp.toml: key [save.encrypt]: false
+rmp.toml: key [save.portable]: false
+rmp.toml: key [save.version]: 1
+rmp.toml: key [targets.disabled]: []
+rmp.toml: key [targets.enabled]: ["all"]
+rmp.toml: key [ui.font]: ""
+rmp.toml: key [ui.font_size]: 20
+rmp.toml: key [ui.max_elements]: 512
+rmp.toml: key [ui.scale]: 0
+rmp.toml: key [ui.theme]: "dark"
+rmp.toml: key [upx.disabled]: []
+rmp.toml: key [upx.enabled]: ["linux-x64-glibc", "linux-arm64-glibc", "linux-x64-musl", "linux-x64-glibc-drm"]
+rmp.toml: key [upx.max_size_mb]: 600
+rmp.toml: key [web.backend]: "glfw"
+rmp.toml: key [web.grow]: false
+rmp.toml: key [web.memory]: 64
+rmp.toml: key [web.threads]: false
+rmp.toml: key [window.fps]: 0
+rmp.toml: key [window.height]: 450
+rmp.toml: key [window.orientation]: "landscape"
+rmp.toml: key [window.pause_unfocused]: false
+rmp.toml: key [window.stretch]: "none"
+rmp.toml: key [window.title]: "Raylib is Multiplatform!"
+rmp.toml: key [window.vsync]: true
+rmp.toml: key [window.wait]: "mixed"
+rmp.toml: key [window.width]: 800
+rmp.toml: key [windows.backend]: "glfw"

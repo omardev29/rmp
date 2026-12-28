@@ -624,7 +624,7 @@ def deep_merge(base: dict, over: dict, path: str = "") -> dict:
         if isinstance(base[k], dict) and isinstance(v, dict):
             # [ios.settings] is a free-form passthrough and [lang.fonts] is keyed
             # by language code: neither has a fixed set of keys to hold the file
-            # to. tools/api_change.py's FREE_FORM names the same two.
+            # to. tools/public_api.py's FREE_FORM names the same two.
             out[k] = v if here in ("ios.settings", "lang.fonts") else deep_merge(base[k], v, here)
         else:
             out[k] = v

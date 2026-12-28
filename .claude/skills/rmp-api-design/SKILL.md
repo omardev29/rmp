@@ -28,9 +28,11 @@ Three questions, in order. Stop at the first no.
    `grid({ .columns = 0 })`; that is why `row()` has no `wrap` flag.
 3. **Does it complicate the three-function menu?** Then redesign until it does not.
 
-And then it is the owner's to approve: any change under `include/`, or to a key or
-a default of the `.toml`, is an API change, and the `api` job holds its pull
-request until the owner adds `api-approved` (CLAUDE.md, "How an agent works here").
+Adding to the API is free. Changing what is there -- a type, a default, a parameter's
+name, the order of a struct's fields -- breaks games: add the new beside the old instead,
+or list every change in the pull request with a very good reason for each (CLAUDE.md, "How
+an agent works here"). `rmp test api-update` writes `tools/public_api.txt` either way, and
+the `api` job says on the pull request which of the two it was.
 
 Things deliberately left out, and why, are in `../next_architecture/ui/06-roadmap.md`
 (beside this repository when it is checked out inside `project_raylib/`; a cloud

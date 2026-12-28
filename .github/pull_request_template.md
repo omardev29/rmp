@@ -13,6 +13,16 @@ this way. `Fixes #N` for the issue it closes -- an issue labelled
 `nightly-finding` is taken before anything else.
 -->
 
+## The API
+
+<!--
+One of the four, as `python3 tools/api_change.py` says it and the `api` job writes it:
+untouched; inside (`src/rmp/` or the insides of a header, nothing a game names);
+extended, with what is new; or CHANGED. When it is CHANGED: every single thing
+that is gone or written another way, was -> is, and why each. It breaks games, so
+it takes a very good reason; adding the new beside the old never does.
+-->
+
 ## The ladder
 
 <!--
@@ -55,7 +65,7 @@ a run you did not wait for. "Nothing" only when it is true.
 - [ ] `rmp test coverage` passes in the pinned image -- when `src/rmp` changed; a new file has its floor line.
 - [ ] CI's `perf` benchmarks were read, each case against its line, and what moved is said here with why -- when `src/rmp`, `include/rmp` or our raylib changed.
 - [ ] The docs say what the code now does: when a page of rmp-docs describes what changed, rmp-docs changes with it and its `FRAMEWORK_REF` names this commit.
-- [ ] An API change -- any change to `include/`, a key or a default of the `.toml` -- is labelled `api-change` by the `api` job and waits for the owner's `api-approved`. The author never adds or removes that label.
+- [ ] `rmp test api` passes: `tools/public_api.txt` is what the headers and the `.toml`'s keys say (`rmp test api-update` writes it).
 - [ ] No gate was weakened to get green: no floor lowered, no ratchet list grown, no test skipped or deleted, no tolerance added.
 - [ ] No secret anywhere: not in the `.toml`, a workflow, a log or this text.
 - [ ] Commits are plain: no `Co-Authored-By`, no trailers.

@@ -218,11 +218,12 @@ lint_rmp_tests() {
   unit 'rmp_test.py'
 }
 
-# tools/api_change.py, the `api` job's judge, against scratch
-# repositories and a stand-in gh -- and that job's own step, played on
-# a merge commit as GitHub checks a pull request out.
+# tools/public_api.txt against the headers and the .toml's keys, and tools/api_change.py,
+# which the `api` job runs, against scratch repositories and a stand-in GitHub.
 lint_api_change_tests() {
-  ci_stage "The API-change gate"
+  ci_stage "The list of the API"
+  local -x RMP_REQUIRE_CLANG=1
+  python3 tools/public_api.py
   unit 'api_change_test.py'
 }
 

@@ -4990,7 +4990,8 @@ class FutureCanaryTest(unittest.TestCase):
         builds = {"perf": "perf_check.py builds a release and measures it under "
                           "valgrind: the framework's speed, not Python's",
                   "prove": "prove.py runs ESBMC over the framework, minutes of it",
-                  "ikos": "prove_ikos.py runs IKOS over it, minutes too"}
+                  "ikos": "prove_ikos.py runs IKOS over it, minutes too",
+                  "api-update": "it writes the API's list, and tests nothing"}
         pythonic = {s.name for s in rmp.STAGES
                     if s.steps and s.name not in builds
                     and all(step[0] == "run" and step[1][0] == "{python}"
@@ -5240,6 +5241,7 @@ class StagesAgreeWithLintTest(unittest.TestCase):
     # The stages no CI job runs, each with why.
     NOT_A_CHECK = {"render-update": "a recording of the golden hash, not a check",
                    "e2e-update": "a recording of the e2e goldens, not a check",
+                   "api-update": "a writing of the API's list, not a check",
                    # This machine's frame times, on its GPU
                    # when it has one -- a report, not a check. The budget is
                    # the perf job's, `rmp ci perf GROUP` (tools/ci/perf.sh),

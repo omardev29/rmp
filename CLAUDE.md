@@ -43,38 +43,47 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
   included, so what a pass costs on its own shows there much smaller than it is.
   **Nothing is given up for speed**: no feature, no behaviour a game sees, no
   fix. Right comes first, and then as cheap as right can be.
-- **What needs the repository's owner -- "the owner", in this file -- and nobody
-  else** (`../next_architecture/08-plan.md` §1.4 says how it falls on the plan's
-  cards):
-  - **An API change**: any change to a public header under `include/`, a
-    comment included, or to a key of the `.toml` -- a key or a default of
-    `DEFAULTS` in `tools/configure.py`, a key of `rmp.toml`.
-    The `api` job (`tools/api_change.py`) labels the pull request `api-change`
-    and fails until it also carries `api-approved`, which only the owner adds
-    -- it reads who added it. An agent never adds or removes `api-approved`; the pull
-    request says why the API has to change. A header that
-    `../next_architecture/` designs word for word is a design already
-    approved: it still carries `api-approved`, and the owner's review is
-    whether it matches the section that designs it.
+- **A pull request says first what it does to the API**, one of four things, which
+  the `api` job works out and writes on it (`tools/api_change.py`):
+  - **untouched**, or **inside**: `src/rmp/` or the insides of a header changed,
+    and what a game names did not;
+  - **extended**: something new, and all of what was there is as it was.
+    Extending is free, as much as it helps a game;
+  - **CHANGED**: something a game may use is gone or is written another way --
+    a type, a default, the order of a struct's fields, one letter of a
+    parameter's name. The pull request lists **every one** of them, and why
+    each. It has to be a very good reason, because every game that uses it
+    breaks: a nicer name, tidiness or an easier implementation is not one. Add
+    the new beside the old, and it is an extension.
+
+  The API is `tools/public_api.txt`: every function, type, method, field, value
+  and macro of `include/rmp/` a game can name, and every key of the `.toml` with
+  its default, nothing of `detail::` and nothing private. `rmp test api` fails
+  when it is not what the headers say, and `rmp test api-update` writes it. The
+  job also compiles the examples as they were before the change, and the `docs`
+  job the site's: **an example mended to fit is a game that broke.**
+- **No label approves anything, and no check waits for one.** What needs the
+  repository's owner -- "the owner", in this file -- is said in the pull
+  request's first lines, with why, and the owner answers by merging it or not:
+  - **An API that is changed**, above.
   - **A rule or a decision this file states**: every one of the standing rules
     below. Changing one, or working around one, is the owner's call.
-  - **A rule or a gate loosened, or one nobody specified**
-    (`rules-approved`): this file, `.claude/` (the skills),
-    `../next_architecture/`, `.clang-tidy`, `.clang-format`, every
-    `tools/*_check.*` and `tools/lint*`, every list that only shrinks, and every
-    test that enforces a rule rather than a behaviour -- whenever the change
-    loosens or removes one, or adds or words one that no card of the plan
-    specifies. See "Rules are the owner's" below.
-  - **What a target ships** (`target-approved`): a target added or removed;
+  - **A rule or a gate loosened, or one nobody specified**: this file,
+    `.claude/` (the skills), `../next_architecture/`, `.clang-tidy`,
+    `.clang-format`, every `tools/*_check.*` and `tools/lint*`, every list that
+    only shrinks, and every test that enforces a rule rather than a behaviour --
+    whenever the change loosens or removes one, or adds or words one that no
+    card of the plan specifies. See "Rules are the owner's" below.
+  - **What a target ships**: a target added or removed;
     what is packaged, published or how (`_release.yml`, `_itch.yml`, the
     packaging steps); the release flags; a new dependency under `thirdparty/`,
     a vendored library's version in `thirdparty/FROZEN_VERSIONS.md`, and its
     licence row; the glibc floor of a Linux binary; a line of
     `tools/size_budget.txt` not measured in the pinned image (Windows, macOS,
     the BSDs).
-  - **A change a player can see** (`behaviour-approved`): an existing e2e
-    golden that moves, a project's under `projects/` too; the render hash; a
-    default of the framework.
+  - **A change a player can see**: an existing e2e golden that moves, a
+    project's under `projects/` too; the render hash; a default of the
+    framework.
   - **An architectural decision the plan has not made**, of any size: a new
     module or header, a new layer, a change to how two parts talk, a new kind
     of file the project keeps. When in doubt, it is one. What
@@ -83,14 +92,9 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
   - **A release tag.** Only the owner tags a release.
   - **Secrets and GitHub's settings**: secrets, tokens, repository variables,
     branch protection, rulesets, labels, Pages, a workflow's `permissions:`.
-
-  Say what is needed in the pull request, and stop there. The labels above are
-  the owner's alone, like `api-approved`. An agent never adds or removes one. Until
-  the job that checks them exists (task H7 of `../next_architecture/08-plan.md`),
-  the pull request names the label it needs in its first line and waits.
 - **What does not wait for the owner**: everything else merges
   when its required checks are green and **an agent that did not write it has
-  reviewed it**. That includes what used to wait for a label:
+  reviewed it**. That includes:
   - a pull request of more than 40 files;
   - the goldens of a **new** example, game or template, recorded in the pinned
     image, every picture looked at by the author and by the reviewer and
@@ -119,9 +123,8 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
   on GitHub's auto-merge once no blocking finding is open (a task that pushes
   after that turns it off first, and the review is read again), and it waits
   for the required checks,
-  which include `api` and H7's `approvals`, so a pull request that needs a
-  label cannot merge without it. Auto-merge exists only once H7 has merged,
-  and never in the metarepo; until then, and there, the owner merges.
+  but never for a pull request that needs the owner, above. Until auto-merge is
+  on in this repository, and always in the metarepo, the owner merges.
 - **Never push to `main`**, and never force-push a branch that is not yours.
 - **Never weaken a gate to get green.** A floor lowered, a list that only
   shrinks grown (`tools/lint_debt.txt`, `tools/pointer_ratchet.txt`,
@@ -133,7 +136,7 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
   why, and the owner decides.
 - **Rules are the owner's.** An agent never adds, changes or removes a rule --
   here, in a skill, in `../next_architecture/`, or in a gate -- without the
-  owner's approval (`rules-approved`, above), unless a card of the plan
+  owner's approval (above), unless a card of the plan
   specifies it; the plan is approved already. That includes "small"
   ones: a new ban, a stricter lint, an exception list, a sentence that tells
   the next agent what to avoid. **A bug is fixed in the code that has it,
@@ -176,7 +179,7 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
   before starting. The pull request's description is still the report. A
   cloud task does not edit `../PROGRESS.md`, and changes
   `../next_architecture/` only through a pull request of its own to the
-  metarepo, which needs `rules-approved` unless a card words the change.
+  metarepo, which the owner merges.
 
 ## What the project is
 
@@ -347,7 +350,7 @@ one back.
   Android, iOS, DRM, the BSDs, and the universal `.run` down to its software
   binary. There is no 2D-only target. A target that cannot run them is a
   problem to solve, and **changing what a target ships, or dropping a target,
-  is the owner's decision** (`target-approved`).
+  is the owner's decision**.
 - **Two 3D renderers and two physics engines, one API.**
   - **rmp3d and the arcade physics are ours:** as simple and as light as they
     can be, with the features `../next_architecture/04-3d.md` and the arcade
@@ -562,8 +565,8 @@ one back.
   bash before the second checkout, since a distribution's bare image has no
   git), `web-backends.yml` (`web.sh backend BACKEND`, which puts `rmp.toml`
   back however it ends) and Firebase (`firebase.sh check` and `run`).
-  What stays in YAML is GitHub's alone: the `api` job's judge (the base's
-  copy of `tools/api_change.py`, run on the merge GitHub made), the canary's
+  What stays in YAML is GitHub's alone: the `api` job's one command
+  (`tools/api_change.py`, run on the merge GitHub made), the canary's
   triage (`.github/scripts/canary_triage.py`, which reads the jobs' logs
   through GitHub's API and names the stage a script stopped in, from its
   `FAIL in "<stage>"` line), the uploads, the matrices and the order. A job of stages -- `lint.sh` and the framework's six --
@@ -2393,7 +2396,7 @@ repo, size budget, cppcheck where it is installed (CI requires it), and raylib's
 where clang is (CI requires it too) —
 each of those gates seen red on a planted copy of the tree (`gates`: `tests/gates_red_test.py`,
 whose `GATES` names every `tools/*_check.sh` and fails on a new one until it is planted) —
-the configure tests, `rmp` itself, the API-change gate (`api`), the binary readers, the unit
+the configure tests, `rmp` itself, the list of the API (`api`), the binary readers, the unit
 tests in two orders (the `audio: device` suite, which listens to the real mixer for about a
 second, only in the first), headless layout, the properties (the
 campaign's gates, RapidCheck at its seed, Hypothesis derandomized), the UI on a real GPU

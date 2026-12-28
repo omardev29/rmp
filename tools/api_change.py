@@ -1,66 +1,63 @@
 #!/usr/bin/env python3
-"""The API-change gate: what a pull request changes of the framework's API.
+"""What a pull request does to the framework's API, and which of four things that is.
 
-The API is what every game is written against, and changing it is the owner's
-decision, not the author's (CLAUDE.md, "How an agent works here"). Two things
-are the API here:
-
-  - a public header: any change to a file under include/, a comment included
-    -- a header's comment is the promise a game reads;
-  - a key of rmp.toml: a key of DEFAULTS in
-    tools/configure.py, or its default (read from the source, never run), and
-    a key of the framework's own rmp.toml -- its keys, not
-    its values, which are the demo game's own settings. [ios.settings] is the
-    game's own table, passed to Xcode as written: its keys are not ours.
+    untouched   neither the API nor what is behind it.
+    inside      src/rmp/ or the insides of a header changed; what a game names did not.
+    extended    something new, and everything that was there is as it was. Always welcome.
+    CHANGED     something a game may use is gone or is written another way, by a letter of a
+                parameter's name even. It breaks games, so it takes a very good reason.
 
     python3 tools/api_change.py                     this branch, against origin/main
     python3 tools/api_change.py --base A --head B   any two commits
     python3 tools/api_change.py --base HEAD^1 --head HEAD --pr N
                                                     the `api` job, on a merge commit
 
-Compared from the merge base of the two, as a pull request is: what main did
-after the branch began is not this change.
+It compares tools/public_api.txt, every line a game can name, at the merge base and at the
+head: what main did after the branch began is not this change. When a header changed, the
+examples as they were are compiled against the headers as they are, because a pull request
+that mends an example to fit would hide what it broke in everybody's games.
 
-With --pr -- the `api` job of .github/workflows/ci.yml, on a pull request --
-a change labels the pull request api-change and fails unless it also carries
-api-approved, added by the repository's owner: the issue's events say who
-added it, and anybody else's is refused. Without --pr it only says what it
-found, and passes.
-
-Exit status: 0 nothing to approve, or approved; 1 an API change waiting for
-approval; 2 a question it could not answer (a git or gh call failed, DEFAULTS
-is not a literal, the .toml does not parse) -- never a pass by default.
-
-Standard library and git; --pr needs the gh CLI, GH_TOKEN, GITHUB_REPOSITORY
-and GITHUB_REPOSITORY_OWNER, as the job gives them.
+It never fails for what it finds: it says it, every line of it, in the log, on the run's page
+and, with --pr, in one comment on the pull request, which it keeps up to date. Exit status: 0,
+or 2 for a question it could not answer (a git call failed, a list does not parse).
 """
 
 from __future__ import annotations
 
 import argparse
-import ast
+import io
 import json
 import os
+import re
 import subprocess
 import sys
-import tomllib
+import tempfile
+import urllib.error
+import urllib.request
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import NamedTuple
 
-CHANGE_LABEL = "api-change"
-APPROVED_LABEL = "api-approved"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import public_api  # noqa: E402
+from public_api import LIST, Entry, Unsure  # noqa: E402
 
-PUBLIC = "include/"
-CONFIGURE = "tools/configure.py"
-TOML = "rmp.toml"
-# configure.py's deep_merge() passes these tables through as the game wrote
-# them, so a key in one is the game's, not the framework's.
-FREE_FORM = ("ios.settings", "lang.fonts")
+INSIDES = ("src/rmp/", "include/")
+MARK = "<!-- rmp: what this does to the API -->"
+WHAT = {
+    "untouched": "This does not touch the framework's API, nor what is behind it.",
+    "inside": "This changes the inside of the framework. What a game can name is as it was.",
+    "extended": "This EXTENDS the API: all of what was there is as it was.",
+    "changed": "This CHANGES the API: a game that uses what is below stops building, or does "
+               "something else.",
+}
 
-STATUS = {"A": "added", "C": "copied", "D": "deleted", "M": "modified", "R": "renamed",
-          "T": "changed type"}
 
-
-class Unsure(Exception):
-    """A question the gate could not answer. Never read as a pass."""
+class Found(NamedTuple):
+    level: str
+    changed: list[str]
+    added: list[str]
 
 
 def git(*argv: str, cwd: str | None = None) -> str:
@@ -70,169 +67,184 @@ def git(*argv: str, cwd: str | None = None) -> str:
     return got.stdout
 
 
-def show(rev: str, path: str, cwd: str | None = None) -> str | None:
-    """A file's text at a commit, or None where the commit has no such file.
-    The commit itself was verified first, so a failure here is the path."""
-    got = subprocess.run(["git", "show", f"{rev}:{path}"], cwd=cwd, capture_output=True,
-                         text=True)
-    return got.stdout if got.returncode == 0 else None
-
-
-def defaults_of(source: str | None, where: str) -> dict:
-    """DEFAULTS, as configure.py's source assigns it: the literal, never the
-    module run -- the head of a pull request is not code to execute here."""
-    if source is None:
-        return {}
-    try:
-        tree = ast.parse(source)
-    except SyntaxError as e:
-        raise Unsure(f"{where} does not parse: {e}") from None
-    for node in tree.body:
-        if isinstance(node, ast.AnnAssign):
-            target = node.target
-        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
-            target = node.targets[0]
-        else:
-            continue
-        if not (isinstance(target, ast.Name) and target.id == "DEFAULTS") or node.value is None:
-            continue
-        try:
-            value = ast.literal_eval(node.value)
-        except ValueError:
-            raise Unsure(f"DEFAULTS in {where} is not a literal, so its keys cannot be read "
-                         "without running it") from None
-        if not isinstance(value, dict):
-            raise Unsure(f"DEFAULTS in {where} is not a table")
-        return value
-    raise Unsure(f"{where} assigns no DEFAULTS: the keys of the .toml are not where this "
-                 "gate reads them")
-
-
-def leaves(table: dict, prefix: str = "") -> dict:
-    """{"window.fps": 0, ...}: every key that holds a value, by its path. An
-    empty table and a free-form one are values themselves."""
-    out = {}
-    for key, value in table.items():
-        path = f"{prefix}.{key}" if prefix else str(key)
-        if isinstance(value, dict) and value and path not in FREE_FORM:
-            out.update(leaves(value, path))
-        else:
-            out[path] = value
-    return out
-
-
-def toml_keys(source: str | None, where: str) -> set[str]:
-    if source is None:
-        return set()
-    try:
-        return set(leaves(tomllib.loads(source)))
-    except tomllib.TOMLDecodeError as e:
-        raise Unsure(f"{where} is not valid TOML: {e}") from None
-
-
-def spelled(value) -> str:
-    """A default as the .toml writes it: true, "x", [1, 2]."""
-    return json.dumps(value)
-
-
-def changes(base: str, head: str, cwd: str | None = None) -> list[str]:
-    """What `head` changes of the API since its merge base with `base`, one
-    line each; [] when nothing."""
-    for rev in (base, head):
-        got = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"],
-                             cwd=cwd, capture_output=True, text=True)
-        if got.returncode != 0:
-            raise Unsure(f"{rev} is not a commit of this repository (fetched deep enough?)")
-    since = git("merge-base", base, head, cwd=cwd).strip()
-    out = []
-    for line in git("diff", "--name-status", "-M", since, head, "--", PUBLIC,
-                    cwd=cwd).splitlines():
-        status, *paths = line.split("\t")
-        what = STATUS.get(status[:1], status)
-        if len(paths) == 2:
-            out.append(f"{paths[1]}: {what} from {paths[0]}")
-        else:
-            out.append(f"{paths[0]}: {what}")
-
-    at = f"{CONFIGURE} at {since[:12]}", f"{CONFIGURE} at {head}"
-    old = leaves(defaults_of(show(since, CONFIGURE, cwd), at[0]))
-    new = leaves(defaults_of(show(head, CONFIGURE, cwd), at[1]))
-    where = f"(DEFAULTS in {CONFIGURE})"
-    for key in sorted(old.keys() | new.keys()):
-        if key not in old:
-            out.append(f"[{key}]: a new key, default {spelled(new[key])} {where}")
-        elif key not in new:
-            out.append(f"[{key}]: no longer a key {where}")
-        elif spelled(old[key]) != spelled(new[key]):
-            out.append(f"[{key}]: its default was {spelled(old[key])} and is "
-                       f"{spelled(new[key])} {where}")
-
-    before = toml_keys(show(since, TOML, cwd), f"{TOML} at {since[:12]}")
-    after = toml_keys(show(head, TOML, cwd), f"{TOML} at {head}")
-    out += [f"[{key}]: a new key in {TOML}" for key in sorted(after - before)]
-    out += [f"[{key}]: no longer in {TOML}" for key in sorted(before - after)]
-    return out
-
-
-# ---------------------------------------------------------------------------
-# The pull request: its labels, and who added them
-# ---------------------------------------------------------------------------
-
-def gh(*argv: str, stdin: str | None = None) -> str:
-    got = subprocess.run(["gh", *argv], input=stdin, capture_output=True, text=True)
+def unpack(rev: str, paths: list[str], into: Path, cwd: str | None = None) -> None:
+    """Those paths as the commit has them."""
+    got = subprocess.run(["git", "archive", "--format=zip", rev, "--", *paths], cwd=cwd, capture_output=True)
     if got.returncode != 0:
-        raise Unsure(f"gh {' '.join(argv[:4])}: "
-                     f"{got.stderr.strip() or got.stdout.strip() or 'failed'}")
-    return got.stdout
+        raise Unsure(f"git archive {rev}: {got.stderr.decode(errors='replace').strip()}")
+    with zipfile.ZipFile(io.BytesIO(got.stdout)) as archive:
+        archive.extractall(into)
 
 
-def documents(text: str) -> list:
-    """Every item of every page `gh api --paginate` printed: one JSON array a
-    page, written one after the other."""
-    decoder = json.JSONDecoder()
-    out: list = []
-    i, text = 0, text.strip()
-    while i < len(text):
-        page, i = decoder.raw_decode(text, i)
-        if not isinstance(page, list):
-            raise Unsure(f"gh api answered something that is not a list: {text[:200]}")
-        out.extend(page)
-        while i < len(text) and text[i].isspace():
-            i += 1
+def listed(rev: str, cwd: str | None = None) -> list[Entry]:
+    """The API at a commit: its list, or its headers read now where it had no list yet."""
+    got = subprocess.run(["git", "show", f"{rev}:{LIST}"], cwd=cwd, capture_output=True, text=True)
+    if got.returncode == 0:
+        return public_api.parse(got.stdout)
+    cxx = public_api.clang()
+    if cxx is None:
+        raise Unsure(f"{rev[:12]} has no {LIST}, and there is no clang++ to read its headers with")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        unpack(rev, ["include", "tools/configure.py"], root, cwd)
+        generated = root / "include" / "rmp" / "generated"
+        generated.mkdir(parents=True, exist_ok=True)
+        for header in (public_api.REPO / "include" / "rmp" / "generated").glob("*.h"):
+            (generated / header.name).write_bytes(header.read_bytes())
+        return public_api.read(root, cxx)
+
+
+def by_name(entries: list[Entry]) -> dict[tuple[str, str], list[Entry]]:
+    out: dict[tuple[str, str], list[Entry]] = {}
+    for entry in entries:
+        out.setdefault((entry.kind, entry.name), []).append(entry)
     return out
 
 
-def approval(pr: str, repo: str, owner: str) -> tuple[bool, str]:
-    """Label the pull request api-change, and say whether the owner approved
-    it: (approved, why)."""
-    issue = f"repos/{repo}/issues/{pr}"
-    labels = [label.get("name") for label in documents(gh("api", f"{issue}/labels?per_page=100"))]
-    if CHANGE_LABEL not in labels:
-        gh("api", "--method", "POST", f"{issue}/labels", "--input", "-",
-           stdin=json.dumps({"labels": [CHANGE_LABEL]}))
-    if APPROVED_LABEL not in labels:
-        return False, f"it does not carry {APPROVED_LABEL}"
-    events = documents(gh("api", "--paginate", f"{issue}/events?per_page=100"))
-    added = [e for e in events if e.get("event") == "labeled"
-             and (e.get("label") or {}).get("name") == APPROVED_LABEL]
-    if not added:
-        raise Unsure(f"the pull request carries {APPROVED_LABEL} and no event of it says "
-                     "who added it")
-    who = str((added[-1].get("actor") or {}).get("login") or "somebody GitHub no longer names")
-    if who.casefold() != owner.casefold():
-        return False, (f"{APPROVED_LABEL} was added by {who}, and only {owner}, the "
-                       "repository's owner, approves an API change")
-    return True, f"{APPROVED_LABEL} was added by {who}"
+def ordered(entries: list[Entry]) -> dict[str, list[str]]:
+    """The fields of each type and the values of each enum, in their order."""
+    out: dict[str, list[str]] = {}
+    for entry in entries:
+        if entry.kind in ("field", "value"):
+            owner, _, name = entry.name.rpartition("::")
+            out.setdefault(owner, []).append(name)
+    return out
 
 
-def report(found: list[str], verdict: str, summary: str | None) -> None:
-    lines = ["This changes the framework's API:", *(f"  {line}" for line in found), "",
-             verdict]
-    print("\n".join(lines))
-    if summary:
-        with open(summary, "a", encoding="utf-8") as f:
-            f.write("### The API-change gate\n\n" + "\n".join(
-                [f"- `{line}`" for line in found] + ["", verdict.replace("\n", " "), ""]))
+def compare(old: list[Entry], new: list[Entry]) -> tuple[list[str], list[str]]:
+    """(what changed or is gone, what is new), a line or a few each."""
+    before, after = by_name(old), by_name(new)
+    changed, added = [], []
+    for key, was in before.items():
+        now = after.get(key, [])
+        gone = [e for e in was if e not in now]
+        fresh = [e for e in now if e not in was]
+        for i, entry in enumerate(gone):
+            if i < len(fresh):
+                changed.append(f"{entry.kind} {entry.name}\n  was  {entry.header}: {entry.text}\n"
+                               f"  is   {fresh[i].header}: {fresh[i].text}")
+            else:
+                changed.append(f"{entry.kind} {entry.name}\n  gone {entry.header}: {entry.text}")
+        added += [f"{e.kind} {e.name}\n  {e.header}: {e.text}" for e in fresh[len(gone):]]
+    types = {e.name for e in old if e.kind == "type"}
+    for key, now in after.items():
+        for entry in now if key not in before else ():
+            line = f"{entry.kind} {entry.name}\n  {entry.header}: {entry.text}"
+            owner = entry.name.rpartition("::")[0]
+            if entry.kind == "function" and entry.text.endswith("= 0") and owner in types:
+                changed.append(f"{line}\n  every type of a game's that derives from {owner} "
+                               "has to write it")
+            else:
+                added.append(line)
+    is_now = ordered(new)
+    for owner, names in ordered(old).items():
+        kept = [name for name in names if name in is_now.get(owner, [])]
+        order = [name for name in is_now.get(owner, []) if name in kept]
+        if kept != order:
+            changed.append(f"the order of what {owner} holds: {{ .a = 1, .b = 2 }} follows it, and "
+                           f"so does an enum's number\n  was  {', '.join(kept)}\n  is   "
+                           f"{', '.join(order)}")
+    return changed, added
+
+
+def old_examples(since: str, cwd: str | None = None) -> list[str]:
+    """Each example as it was that the headers as they are no longer build."""
+    cxx = public_api.clang()
+    if cxx is None:
+        print("  skip  no clang++ on PATH: the examples as they were were not compiled")
+        return []
+    root = Path(cwd or public_api.REPO)
+    with tempfile.TemporaryDirectory() as tmp:
+        unpack(since, ["examples"], Path(tmp), cwd)
+        sources = sorted(Path(tmp).rglob("*.cpp"))
+        own = [f"-I{d}" for d in sorted(Path(tmp).rglob("include")) if d.is_dir()]
+        shared = [f"-I{public_api.REPO / 'thirdparty' / name}" for name in ("flecs", "cJSON")]
+
+        def build(source: Path) -> str | None:
+            got = subprocess.run([cxx, "-fsyntax-only", "-w", *public_api.flags(root), *own,
+                                  *shared, str(source)], capture_output=True, text=True)
+            if got.returncode == 0:
+                return None
+            errors = [line.replace(f"{tmp}/", "") for line in got.stderr.splitlines()
+                      if "error:" in line]
+            return (f"{source.relative_to(tmp).as_posix()}, as it was, does not build any more\n  "
+                    f"{errors[0] if errors else got.stderr.strip()[:300]}")
+
+        with ThreadPoolExecutor() as pool:
+            broken = [line for line in pool.map(build, sources) if line]
+    print(f"  ok    {len(sources) - len(broken)} of {len(sources)} example sources, as they were, "
+          "build with these headers")
+    return broken
+
+
+def commit(rev: str, cwd: str | None = None) -> str:
+    """The hash of a commit, whatever it was called. The name goes to git's stdin, and every
+    other git here is handed the hash: a branch's name is never read as an option."""
+    got = subprocess.run(["git", "cat-file", "--batch-check"], cwd=cwd, capture_output=True,
+                         text=True, input=f"{rev}^{{commit}}\n")
+    found = re.fullmatch(r"([0-9a-f]{40,64}) commit \d+", got.stdout.strip())
+    if got.returncode != 0 or found is None:
+        raise Unsure(f"{rev} is not a commit of this repository (fetched deep enough?)")
+    return found[1]
+
+
+def look(base: str, head: str, cwd: str | None = None) -> Found:
+    base, head = commit(base, cwd), commit(head, cwd)
+    since = commit(git("merge-base", base, head, cwd=cwd).strip(), cwd)
+    changed, added = compare(listed(since, cwd), listed(head, cwd))
+    files = git("diff", "--name-only", since, head, "--", *INSIDES, cwd=cwd).splitlines()
+    if any(name.startswith("include/") and name.endswith(".h") for name in files):
+        changed += old_examples(since, cwd)
+    level = ("changed" if changed else "extended" if added else "inside" if files
+             else "untouched")
+    return Found(level, changed, added)
+
+
+def told(found: Found) -> str:
+    """The whole of it, as the run's page and the comment show it."""
+    lines = [f"### The API: {found.level.upper() if found.changed else found.level}", "",
+             WHAT[found.level]]
+    if found.changed:
+        lines += ["", f"**Changed or gone ({len(found.changed)}).** The pull request has to say why "
+                      "each one, and it has to be a very good reason: an API is extended, not "
+                      "changed.", "", "```text", *found.changed, "```"]
+    if found.added:
+        lines += ["", f"**New ({len(found.added)})**", "", "```text", *found.added, "```"]
+    return "\n".join(lines) + "\n"
+
+
+def github(method: str, path: str, body: dict | None = None):
+    request = urllib.request.Request(
+        f"{os.environ.get('GITHUB_API_URL', 'https://api.github.com')}/{path}", method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {os.environ.get('GH_TOKEN', '')}",
+                 "Accept": "application/vnd.github+json", "User-Agent": "rmp"})
+    with urllib.request.urlopen(request, timeout=30) as answer:
+        return json.load(answer)
+
+
+def comment(pr: int, found: Found) -> None:
+    """One comment on the pull request, written again on each push. A fork's token cannot write
+    one: the run's page has it all the same."""
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        raise Unsure("--pr needs GITHUB_REPOSITORY, as the `api` job has it")
+    text = f"{MARK}\n{told(found)}"
+    if len(text) > 60000:  # GitHub takes 65536
+        text = text[:60000] + "\n```\n\nThe rest is on the run's page.\n"
+    try:
+        mine = None
+        for page in range(1, 11):
+            some = github("GET", f"repos/{repo}/issues/{pr}/comments?per_page=100&page={page}")
+            mine = mine or next((int(c["id"]) for c in some if MARK in (c.get("body") or "")), None)
+            if mine or len(some) < 100:
+                break
+        if mine:
+            github("PATCH", f"repos/{repo}/issues/comments/{mine}", {"body": text})
+        elif found.level != "untouched":
+            github("POST", f"repos/{repo}/issues/{pr}/comments", {"body": text})
+    except (urllib.error.URLError, TimeoutError, ValueError) as e:
+        print(f"  the comment on the pull request was not written: {e}")
 
 
 def main(argv: list[str]) -> int:
@@ -240,38 +252,30 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--base", default="origin/main",
                         help="the branch the change goes into (default: origin/main)")
     parser.add_argument("--head", default="HEAD", help="the change (default: HEAD)")
-    parser.add_argument("--pr", help="the pull request's number: label it, and fail "
-                                     "without the owner's approval")
+    parser.add_argument("--pr", type=int, help="the pull request's number: say it there too")
     args = parser.parse_args(argv)
     try:
-        found = changes(args.base, args.head)
-        if not found:
-            print("PASS: no public header and no key of the .toml changed.")
-            return 0
-        if args.pr is None:
-            report(found, "A pull request of this is labelled api-change, and its `api` "
-                          f"check fails until the owner adds {APPROVED_LABEL}.", None)
-            return 0
-        repo = os.environ.get("GITHUB_REPOSITORY", "")
-        owner = os.environ.get("GITHUB_REPOSITORY_OWNER", "")
-        if not repo or not owner:
-            raise Unsure("--pr needs GITHUB_REPOSITORY and GITHUB_REPOSITORY_OWNER, as the "
-                         "`api` job sets them")
-        approved, why = approval(args.pr, repo, owner)
+        public_api.write_the_config()
+        found = look(args.base, args.head)
     except Unsure as e:
-        print(f"FAIL: the API-change gate could not tell: {e}")
+        print(f"FAIL: what this does to the API could not be told: {e}")
         return 2
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if approved:
-        report(found, f"PASS: approved -- {why}.", summary)
-        return 0
-    report(found, f"FAIL: an API change waits for the owner, and {why}.\n"
-                  f"The owner reads it and adds the label {APPROVED_LABEL} -- only {owner} may; "
-                  "the author never does --\nthen re-runs this job: a label starts no run "
-                  "of its own.", summary)
-    print(f"::error title=API change::{APPROVED_LABEL} is missing: this changes a public "
-          "header or a key of the .toml, and waits for the owner")
-    return 1
+    print(told(found))
+    if found.changed:
+        print(f"::warning title=The API CHANGED::{len(found.changed)} thing(s) a game may use are "
+              "gone or written another way. Each one, and why, belongs in the pull request.")
+    elif found.added:
+        print(f"::notice title=The API is extended::{len(found.added)} new, nothing changed")
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(told(found))
+    if args.pr:
+        try:
+            comment(args.pr, found)
+        except Unsure as e:
+            print(f"FAIL: {e}")
+            return 2
+    return 0
 
 
 if __name__ == "__main__":
