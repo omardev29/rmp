@@ -314,6 +314,9 @@ class LookTest(Fixture):
     def test_a_commit_that_is_not_there_is_never_a_pass(self):
         with self.assertRaisesRegex(api.Unsure, "nowhere is not a commit"):
             api.look("nowhere", "pr", str(self.root))
+        with self.assertRaisesRegex(api.Unsure, "is not a commit"):
+            api.look("--output=stolen", "pr", str(self.root))
+        self.assertFalse((self.root / "stolen").exists())
 
     def test_a_base_with_no_list_is_read_from_its_headers(self):
         self.needs_clang()
@@ -384,24 +387,30 @@ class CommentTest(unittest.TestCase):
 
     def test_one_comment_written_again_on_each_push(self):
         Github.comments = [{"id": i + 1, "body": "somebody else's"} for i in range(120)]
-        api.comment("7", self.CHANGED)
+        api.comment(7, self.CHANGED)
         self.assertEqual(len(Github.comments), 121)
         self.assertIn("### The API: CHANGED", Github.comments[-1]["body"])
         self.assertIn("gone rmp/a.h: void play()", Github.comments[-1]["body"])
-        api.comment("7", api.Found("untouched", [], []))
+        api.comment(7, api.Found("untouched", [], []))
         self.assertEqual(len(Github.comments), 121)
         self.assertIn("### The API: untouched", Github.comments[-1]["body"])
 
     def test_nothing_is_said_of_a_change_elsewhere(self):
-        api.comment("7", api.Found("untouched", [], []))
+        api.comment(7, api.Found("untouched", [], []))
         self.assertEqual(Github.comments, [])
 
     def test_a_token_that_may_not_write_fails_nothing(self):
         Github.refuses = True
-        self.assertIn("was not written", said(api.comment, "7", self.CHANGED)[1])
+        self.assertIn("was not written", said(api.comment, 7, self.CHANGED)[1])
+
+    def test_it_writes_to_a_repository_and_to_nothing_else(self):
+        for name in ("", "o/r/../../users", "o"):
+            with unittest.mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": name}), \
+                    self.assertRaisesRegex(api.Unsure, "needs GITHUB_REPOSITORY"):
+                api.comment(7, self.CHANGED)
 
     def test_more_than_github_takes_is_cut_and_says_so(self):
-        api.comment("7", api.Found("extended", [], ["x" * 70000]))
+        api.comment(7, api.Found("extended", [], ["x" * 70000]))
         self.assertLess(len(Github.comments[0]["body"]), 65536)
         self.assertIn("on the run's page", Github.comments[0]["body"])
 

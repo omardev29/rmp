@@ -28,6 +28,7 @@ import argparse
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -176,13 +177,20 @@ def old_examples(since: str, cwd: str | None = None) -> list[str]:
     return broken
 
 
+def commit(rev: str, cwd: str | None = None) -> str:
+    """The hash of a commit, whatever it was called: what every other git here is handed, so
+    that no name of a branch is read as an option."""
+    got = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options",
+                          f"{rev}^{{commit}}"], cwd=cwd, capture_output=True, text=True)
+    found = re.fullmatch(r"[0-9a-f]{40,64}", got.stdout.strip())
+    if got.returncode != 0 or found is None:
+        raise Unsure(f"{rev} is not a commit of this repository (fetched deep enough?)")
+    return found[0]
+
+
 def look(base: str, head: str, cwd: str | None = None) -> Found:
-    for rev in (base, head):
-        got = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"],
-                             cwd=cwd, capture_output=True, text=True)
-        if got.returncode != 0:
-            raise Unsure(f"{rev} is not a commit of this repository (fetched deep enough?)")
-    since = git("merge-base", base, head, cwd=cwd).strip()
+    base, head = commit(base, cwd), commit(head, cwd)
+    since = commit(git("merge-base", base, head, cwd=cwd).strip(), cwd)
     changed, added = compare(listed(since, cwd), listed(head, cwd))
     files = git("diff", "--name-only", since, head, "--", *INSIDES, cwd=cwd).splitlines()
     if any(name.startswith("include/") and name.endswith(".h") for name in files):
@@ -215,10 +223,12 @@ def github(method: str, path: str, body: dict | None = None):
         return json.load(answer)
 
 
-def comment(pr: str, found: Found) -> None:
+def comment(pr: int, found: Found) -> None:
     """One comment on the pull request, written again on each push. A fork's token cannot write
     one: the run's page has it all the same."""
     repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        raise Unsure("--pr needs GITHUB_REPOSITORY, as the `api` job has it")
     text = f"{MARK}\n{told(found)}"
     if len(text) > 60000:  # GitHub takes 65536
         text = text[:60000] + "\n```\n\nThe rest is on the run's page.\n"
@@ -226,7 +236,7 @@ def comment(pr: str, found: Found) -> None:
         mine = None
         for page in range(1, 11):
             some = github("GET", f"repos/{repo}/issues/{pr}/comments?per_page=100&page={page}")
-            mine = mine or next((c["id"] for c in some if MARK in (c.get("body") or "")), None)
+            mine = mine or next((int(c["id"]) for c in some if MARK in (c.get("body") or "")), None)
             if mine or len(some) < 100:
                 break
         if mine:
@@ -242,7 +252,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--base", default="origin/main",
                         help="the branch the change goes into (default: origin/main)")
     parser.add_argument("--head", default="HEAD", help="the change (default: HEAD)")
-    parser.add_argument("--pr", help="the pull request's number: say it there too")
+    parser.add_argument("--pr", type=int, help="the pull request's number: say it there too")
     args = parser.parse_args(argv)
     try:
         public_api.write_the_config()
@@ -260,7 +270,11 @@ def main(argv: list[str]) -> int:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(told(found))
     if args.pr:
-        comment(args.pr, found)
+        try:
+            comment(args.pr, found)
+        except Unsure as e:
+            print(f"FAIL: {e}")
+            return 2
     return 0
 
 

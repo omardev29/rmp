@@ -74,10 +74,12 @@ def parse(text: str) -> list[Entry]:
     for number, line in enumerate(text.splitlines(), 1):
         if not line or line.startswith("#"):
             continue
-        parts = re.fullmatch(r"(\S+): (\w+) (.+?): (.*)", line)
-        if parts is None:
+        header, _, rest = line.partition(": ")
+        kind, _, rest = rest.partition(" ")
+        name, colon, text = rest.partition(": ")
+        if not (header and kind and name and colon):
             raise Unsure(f"{LIST}:{number} is not `header: kind name: declaration`: {line}")
-        out.append(Entry(*parts.groups()))
+        out.append(Entry(header, kind, name, text))
     return out
 
 
@@ -135,10 +137,12 @@ TOKEN = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\s
 def declaration(source: str, begin: int, kind: str, constructor: bool = False) -> str:
     """The text of the declaration that starts there, on one line: no comment, no body of a
     function, no member of a type. `source` is the file's bytes, one character each."""
-    before = re.search(r"(?:\[\[[^\]]*\]\]\s*)+$", source[:begin])
+    # clang starts a declaration after its attributes: [[nodiscard]] is a game's to know.
+    while (before := source[:begin].rstrip()).endswith("]]"):
+        begin = before.rindex("[[")
     out: list[str] = []
     depth = 0
-    for match in TOKEN.finditer(source, before.start() if before else begin):
+    for match in TOKEN.finditer(source, begin):
         token = match.group()
         if token.startswith(("//", "/*")) or token.isspace():
             if out and out[-1] != " ":
