@@ -12,7 +12,7 @@ is in it, because a game's own scene can use it.
 
 clang reads which declarations there are, and the text is the header's own. The list is
 what tools/api_change.py compares, so a pull request shows each line it moves. One that no
-longer says what the headers say fails, and `rmp test api update` writes it again.
+longer says what the headers say fails, and `rmp test api-update` writes it again.
 """
 
 from __future__ import annotations
@@ -42,14 +42,14 @@ FREE_FORM = ("ios.settings", "lang.fonts")
 # What RMP_ENTRY_POINT and RMP_GAME are made of, and a value of the .toml's with a fallback.
 INSIDE = ("RMP_DECLARE_ENTRY_POINT_ONCE", "RMP_IOS_FUNCS", "RMP_WEB_FUNCS", "RMP_DESKTOP_FUNCS",
           "RMP_UI_FONT_SIZE")
-# Named by an alias a game uses -- rmp::Texture, rmp::Sound -- so what it can do is the API.
-EXPOSED = ("rmp::detail::Resource",)
+# Used by a game under another name -- rmp::Texture, a widget's `.size` -- so it is the API.
+EXPOSED = ("rmp::detail::Resource", "rmp::ui::detail::Sizing")
 # A behavior keeps what only the framework touches in an unnamed struct of this name.
 STATE = "ours"
 KINDS = {"FieldDecl": "field", "VarDecl": "variable", "TypeAliasDecl": "alias",
          "TypedefDecl": "alias", "ConceptDecl": "concept"}
 HEAD = """# Everything a game can name of the framework: `header: kind name: declaration`, and
-# every key of rmp.toml with its default. Written by `rmp test api update`, never by hand.
+# every key of rmp.toml with its default. Written by `rmp test api-update`, never by hand.
 # Adding a line is free. One that changes or goes breaks games: tools/api_change.py
 # says so on the pull request, which has to give a very good reason.
 """
@@ -192,6 +192,9 @@ class Reader(Walker):
         if shown not in self.sources:
             self.sources[shown] = path.read_bytes().decode("latin-1")
         text = declaration(self.sources[shown], begin, kind, constructor)
+        if "::operator " in name and (spelled := re.search(r"\boperator ([^(]+)\(", text)):
+            # `operator const T &`: clang's own word for T differs from one release to another.
+            name = f"{name.partition('::operator ')[0]}::operator {spelled[1].strip()}"
         self.found.setdefault((kind, name, text), Entry(shown, kind, name, text))
 
     def visit(self, node, scope: list[str], public: bool, head: tuple[str, int] | None = None):
@@ -345,7 +348,7 @@ def main(argv: list[str]) -> int:
                 f"+ {line}" for line in now.splitlines() if line not in old]:
             print(f"  {line}")
         print(f"FAIL: {LIST} is not what the headers and the .toml's keys say (- it says, + they "
-              "say). Write it with: rmp test api update")
+              "say). Write it with: rmp test api-update")
         return 1
     print(f"  ok    {LIST}: {len(now.splitlines()) - HEAD.count(chr(10))} things a game can name")
     return 0

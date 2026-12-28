@@ -5240,6 +5240,7 @@ class StagesAgreeWithLintTest(unittest.TestCase):
     # The stages no CI job runs, each with why.
     NOT_A_CHECK = {"render-update": "a recording of the golden hash, not a check",
                    "e2e-update": "a recording of the e2e goldens, not a check",
+                   "api-update": "a writing of the API's list, not a check",
                    # This machine's frame times, on its GPU
                    # when it has one -- a report, not a check. The budget is
                    # the perf job's, `rmp ci perf GROUP` (tools/ci/perf.sh),

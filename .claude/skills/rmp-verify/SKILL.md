@@ -83,8 +83,8 @@ Things that are easy to get wrong here, each learnt the hard way:
   --init -v "$PWD":/work -w /work ghcr.io/omardev29/rmp-image-build@<digest> python3
   tools/header_cost.py`; the `lines` column), a row in README's namespace table
   and an entry in TECHNICAL's tree. The configure tests fail on the last two;
-  the budget gate fails on a missing line everywhere now. And it is an API
-  change: its pull request waits for the owner's `api-approved`.
+  the budget gate fails on a missing line everywhere now. Then
+  `rmp test api-update` adds what it declares to `tools/public_api.txt`.
 - **The audio device suite** (`tests/audio_device_test.cpp`) runs once per
   `rmp test`, not in the random-order pass, and skips with a MESSAGE where there
   is no device. CI sets `RMP_REQUIRE_AUDIO_DEVICE=1` and runs it on miniaudio's
@@ -175,10 +175,9 @@ unit tests, the properties at fixed seeds, every committed fuzz input), `docs`,
 and `rmp_new`, which makes a game from the commit with `rmp new` and runs that
 game's own checks on it. In a
 game, the same `ci.yml` skips the framework's jobs and steps
-(`needs.config.outputs.framework`). A pull request also runs `api`, the
-API-change gate (`tools/api_change.py`): a change under `include/` or to a key
-of the `.toml` is labelled `api-change` and waits for the owner's
-`api-approved`.
+(`needs.config.outputs.framework`). A pull request also runs `api`, which
+says on the pull request what it does to the API: untouched, inside, extended or CHANGED, with
+every line of it (`tools/api_change.py`). It fails for none of them.
 `deep.yml` runs the long half every night and every Sunday.
 
 **The `perf` job is read, not only waited for**, on every pull request that

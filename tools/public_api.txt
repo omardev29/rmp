@@ -1,5 +1,5 @@
 # Everything a game can name of the framework: `header: kind name: declaration`, and
-# every key of rmp.toml with its default. Written by `rmp test api update`, never by hand.
+# every key of rmp.toml with its default. Written by `rmp test api-update`, never by hand.
 # Adding a line is free. One that changes or goes breaks games: tools/api_change.py
 # says so on the pull request, which has to give a very good reason.
 rmp/ads.h: function rmp::ads::request_interstitial: void request_interstitial()
@@ -35,8 +35,8 @@ rmp/assets.h: function rmp::detail::Resource::name: [[nodiscard]] std::string_vi
 rmp/assets.h: function rmp::detail::Resource::changed: [[nodiscard]] bool changed() const requires(K == ResourceKind::TEXTURE)
 rmp/assets.h: function rmp::detail::Resource::reload: bool reload() requires(K == ResourceKind::TEXTURE)
 rmp/assets.h: function rmp::detail::Resource::raw: const T &raw() const RMP_LIFETIMEBOUND
-rmp/assets.h: function rmp::detail::Resource::operator const type-parameter-0-0 &: operator const T &() const &RMP_LIFETIMEBOUND
-rmp/assets.h: function rmp::detail::Resource::operator const type-parameter-0-0 &: operator const T &() const && = delete
+rmp/assets.h: function rmp::detail::Resource::operator const T &: operator const T &() const &RMP_LIFETIMEBOUND
+rmp/assets.h: function rmp::detail::Resource::operator const T &: operator const T &() const && = delete
 rmp/assets.h: type rmp::SheetFrame: struct SheetFrame
 rmp/assets.h: field rmp::SheetFrame::source: Rectangle source{}
 rmp/assets.h: field rmp::SheetFrame::seconds: float seconds = 0
@@ -786,7 +786,7 @@ rmp/save.h: function rmp::Value::reload: bool reload()
 rmp/save.h: function rmp::operator==: friend bool operator==(const Value &a, const Value &b)
 rmp/save.h: type rmp::Value::Ref: class Value::Ref
 rmp/save.h: function rmp::Value::Ref::get: [[nodiscard]] const Value &get() const
-rmp/save.h: function rmp::Value::Ref::operator const rmp::Value &: operator const Value &() const
+rmp/save.h: function rmp::Value::Ref::operator const Value &: operator const Value &() const
 rmp/save.h: function rmp::Value::Ref::as_bool: [[nodiscard]] bool as_bool(bool fallback = false) const
 rmp/save.h: function rmp::Value::Ref::as_int: [[nodiscard]] int as_int(int fallback = 0) const
 rmp/save.h: function rmp::Value::Ref::as_float: [[nodiscard]] float as_float(float fallback = 0) const
@@ -956,6 +956,13 @@ rmp/ui.h: type rmp::ui::Size: enum class Size
 rmp/ui.h: value rmp::ui::Size::SMALL: SMALL
 rmp/ui.h: value rmp::ui::Size::MEDIUM: MEDIUM
 rmp/ui.h: value rmp::ui::Size::LARGE: LARGE
+rmp/ui.h: type rmp::ui::detail::Sizing: struct Sizing
+rmp/ui.h: field rmp::ui::detail::Sizing::units: float units = -1
+rmp/ui.h: field rmp::ui::detail::Sizing::step: ui::Size step = ui::Size::MEDIUM
+rmp/ui.h: field rmp::ui::detail::Sizing::named: bool named = false
+rmp/ui.h: function rmp::ui::detail::Sizing::Sizing: constexpr Sizing() = default
+rmp/ui.h: function rmp::ui::detail::Sizing::Sizing: constexpr Sizing(float u)
+rmp/ui.h: function rmp::ui::detail::Sizing::Sizing: constexpr Sizing(ui::Size s)
 rmp/ui.h: type rmp::ui::NineSlice: struct NineSlice
 rmp/ui.h: field rmp::ui::NineSlice::texture: rmp::Texture texture
 rmp/ui.h: field rmp::ui::NineSlice::sheet: rmp::SpriteSheet sheet

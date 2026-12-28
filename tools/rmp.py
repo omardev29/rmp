@@ -1456,9 +1456,11 @@ STAGES = [
     Stage("rmp", "this command itself",
           [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "rmp_test.py"])]),
-    # tools/api_change.py, the judge of the `api` job of ci.yml.
-    Stage("api", "the API-change gate: what a pull request changes of the API",
-          [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
+    # tools/public_api.txt, and tools/api_change.py, which says in the `api` job of ci.yml
+    # what a pull request does to it.
+    Stage("api", "the list of everything a game can name is what the headers say",
+          [("run", ["{python}", "tools/public_api.py"]),
+           ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "api_change_test.py"])]),
     Stage("binaries", "the readers of a shipped .exe, Mac binary and phone's log",
           [("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
@@ -1587,6 +1589,9 @@ STAGES = [
           [("run", ["{python}", "tools/configure.py"]),
            ("run", ["bash", "tools/examples_build.sh", "e2e"], {"RMP_E2E_UPDATE": "1"})],
           in_all=False),
+    Stage("api-update", "write tools/public_api.txt again, after a change to the API",
+          [("run", ["{python}", "tools/configure.py"]),
+           ("run", ["{python}", "tools/public_api.py", "update"])], in_all=False),
 ]
 
 
