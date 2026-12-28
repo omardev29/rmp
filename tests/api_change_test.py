@@ -88,8 +88,8 @@ using Kind = Align;
 """
 
 LISTED = """rmp/a.h: type rmp::Align: enum class Align
-rmp/a.h: value rmp::Align::LEFT: LEFT
-rmp/a.h: value rmp::Align::RIGHT: RIGHT = 4
+rmp/a.h: value rmp::Align::LEFT: LEFT -> 0
+rmp/a.h: value rmp::Align::RIGHT: RIGHT = 4 -> 4
 rmp/a.h: type rmp::Options: struct Options
 rmp/a.h: field rmp::Options::width: float width = 0, height = 1.5f
 rmp/a.h: field rmp::Options::height: float width = 0, height = 1.5f
@@ -275,6 +275,130 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(self.compare(self.PLAY, self.PLAY + line.replace(" = 0", ""))[0], "")
 
 
+class EnumNumbersTest(Fixture):
+    """The number of each value of an enum, which a save or a packet may hold: a value put in
+    front of others moved theirs, not a letter of them had changed, and it was "extended"."""
+
+    STRETCH = "NONE, LETTERBOX, EXPAND"
+
+    def setUp(self):
+        super().setUp()
+        self.needs_clang()
+
+    def read(self, values: str, before: str = "", kind: str = "enum class Stretch") -> list:
+        path = self.root / "include/rmp/a.h"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"#pragma once\nnamespace rmp {{\n{before}\n{kind} {{ {values} }};\n}}\n")
+        (self.root / "tools").mkdir(exist_ok=True)
+        (self.root / "tools/configure.py").write_text(CONFIGURE)
+        return public_api.read(self.root, public_api.clang())
+
+    def numbers(self, values: str, *more) -> dict[str, int]:
+        return {e.name.rpartition("::")[2]: int(e.text.rpartition(" -> ")[2])
+                for e in self.read(values, *more) if e.kind == "value"}
+
+    def compare(self, old: str, new: str, was: str = "", now: str = "") -> tuple[list, list]:
+        return api.compare(self.read(old, was), self.read(new, now))
+
+    def test_one_put_between_two_changes_every_one_after_it(self):
+        changed, added = self.compare(self.STRETCH, "NONE, FIT, LETTERBOX, EXPAND")
+        self.assertEqual(changed, [
+            f"value rmp::Stretch::{name}\n  was  rmp/a.h: {name} -> {was}\n  is   rmp/a.h: {name} -> {was + 1}"
+            for name, was in (("LETTERBOX", 1), ("EXPAND", 2))])
+        self.assertEqual(added, ["value rmp::Stretch::FIT\n  rmp/a.h: FIT -> 1"])
+
+    def test_where_a_new_one_goes(self):
+        for new, moved in ((f"FIT, {self.STRETCH}", ["NONE", "LETTERBOX", "EXPAND"]),
+                           ("NONE, LETTERBOX, FIT, EXPAND", ["EXPAND"]),
+                           (f"{self.STRETCH}, FIT", []),
+                           ("NONE, FIT = 9, LETTERBOX = 1, EXPAND", ["LETTERBOX"]),
+                           ("NONE, FIT = 0, LETTERBOX, EXPAND", [])):
+            with self.subTest(new=new):
+                changed, added = self.compare(self.STRETCH, new)
+                self.assertEqual([c.splitlines()[0].rpartition("::")[2] for c in changed], moved)
+                self.assertEqual(len(added), 1)
+
+    def test_one_taken_out_moves_the_rest_too(self):
+        changed, added = self.compare(self.STRETCH, "NONE, EXPAND")
+        self.assertEqual(added, [])
+        self.assertEqual([c.splitlines()[0] for c in changed],
+                         ["value rmp::Stretch::LETTERBOX", "value rmp::Stretch::EXPAND"])
+        self.assertIn("  gone rmp/a.h: LETTERBOX -> 1", changed[0])
+        self.assertIn("  is   rmp/a.h: EXPAND -> 1", changed[1])
+
+    def test_two_that_change_places(self):
+        changed, added = self.compare(self.STRETCH, "NONE, EXPAND, LETTERBOX")
+        self.assertEqual((len(changed), added), (2, []))
+        # With their numbers written, the order says nothing to anybody.
+        self.assertEqual(self.compare("A = 1, B = 2", "B = 2, A = 1"), ([], []))
+
+    def test_a_number_that_comes_from_somewhere_else(self):
+        """Not a letter of the enum moves, and its numbers do."""
+        for was, now in (("constexpr int FIRST = 1;", "constexpr int FIRST = 2;"),
+                         ("namespace detail { enum Kind { X, Y }; }\nconstexpr int FIRST = detail::Y;",
+                          "namespace detail { enum Kind { X, Z, Y }; }\nconstexpr int FIRST = detail::Y;")):
+            with self.subTest(now=now):
+                changed, _ = self.compare("A = FIRST, B", "A = FIRST, B", was, now)
+                values = [c.splitlines()[0] for c in changed if c.startswith("value")]
+                self.assertEqual(values, ["value rmp::Stretch::A", "value rmp::Stretch::B"])
+
+    def test_every_way_of_writing_a_number(self):
+        for values, more, numbers in (
+                ("A, B = 7, C, D = B + 1, E = -5, F", (), {"A": 0, "B": 7, "C": 8, "D": 8, "E": -5, "F": -4}),
+                ("A = 'a', B", ("", "enum class C : char"), {"A": 97, "B": 98}),
+                ("NO = false, YES = true", ("", "enum class Y : bool"), {"NO": 0, "YES": 1}),
+                ("BIG = 1u << 31, MORE", ("", "enum Old : unsigned"), {"BIG": 2147483648, "MORE": 2147483649}),
+                ("ALL = ~0ull", ("", "enum class U : unsigned long long"), {"ALL": 2**64 - 1}),
+                ("A = static_cast<int>(Other::X), B = (3), /* = 9 */ C", ("enum class Other { X = 40 };",),
+                 {"X": 40, "A": 40, "B": 3, "C": 4}),
+                ("A = 2, B", ("", "enum"), {"A": 2, "B": 3}),
+                ("A [[deprecated]], B [[deprecated]] = 5, C", (), {"A": 0, "B": 5, "C": 6}),
+                ("A, ///< the first\n B", (), {"A": 0, "B": 1})):
+            with self.subTest(values=values):
+                self.assertEqual(self.numbers(values, *more), numbers)
+
+    def test_what_the_compiler_says_is_what_is_written(self):
+        """Every value of the framework's own list, asserted by clang against its headers."""
+        entries = public_api.parse((REPO / "tools/public_api.txt").read_text())
+        values = [e for e in entries if e.kind == "value"]
+        self.assertGreater(len(values), 90)
+        self.assertTrue(public_api.numbered(entries))
+        public_api.write_the_config()
+        unit = self.root / "numbers.cpp"
+        unit.write_text("".join(f"#include <{h}>\n" for h in sorted({e.header for e in values})) + "".join(
+            f'static_assert(static_cast<long long>({e.name}) == {e.text.rpartition(" -> ")[2]});\n' for e in values))
+        got = subprocess.run([public_api.clang(), "-fsyntax-only", "-w", *public_api.flags(REPO), str(unit)],
+                             capture_output=True, text=True)
+        self.assertEqual(got.returncode, 0, got.stderr[:2000])
+
+    def test_a_number_clang_does_not_say_is_never_a_guess(self):
+        for inner in ([{"kind": "ConstantExpr"}], [{"kind": "ConstantExpr", "value": "x"}],
+                      [{"kind": "IntegerLiteral", "value": "3"}]):
+            with self.subTest(inner=inner), self.assertRaisesRegex(api.Unsure, "what number A is"):
+                public_api.number_of({"name": "A", "inner": inner}, 0)
+
+    def test_a_list_written_before_the_numbers_is_read_again_from_its_headers(self):
+        """Or the first pull request after this would have said that every value changed."""
+        self.git("init", "-q", "-b", "main")
+        old = re.sub(r" -> -?\d+$", "", LISTED, flags=re.M)
+        self.assertNotEqual(old, LISTED)
+        self.assertFalse(public_api.numbered(public_api.parse(old)))
+        self.commit({"tools/public_api.txt": old, "tools/configure.py": CONFIGURE,
+                     "include/rmp/a.h": HEADER})
+        self.git("switch", "-q", "-c", "pr")
+        with unittest.mock.patch.object(api, "old_examples", lambda since, cwd=None: []):
+            self.commit({"tools/public_api.txt": LISTED})
+            self.assertEqual(api.look("main", "pr", str(self.root)).level, "untouched")
+            self.commit({"tools/public_api.txt": LISTED.replace(
+                "RIGHT = 4 -> 4\n", "RIGHT = 4 -> 4\nrmp/a.h: value rmp::Align::MORE: MORE -> 5\n")})
+            self.assertEqual(api.look("main", "pr", str(self.root)).level, "extended")
+            self.commit({"tools/public_api.txt": LISTED.replace("LEFT -> 0", "LEFT -> 1")})
+            self.assertEqual(api.look("main", "pr", str(self.root)).level, "changed")
+            with unittest.mock.patch.object(public_api, "clang", lambda: None), \
+                    self.assertRaisesRegex(api.Unsure, "with the numbers of its enums"):
+                api.look("main", "pr", str(self.root))
+
+
 class LookTest(Fixture):
     """The four words, in a scratch repository whose lists are written by hand."""
 
@@ -297,7 +421,7 @@ class LookTest(Fixture):
         self.assertEqual(self.look({"README.md": "y\n"}).level, "untouched")
         self.assertEqual(self.look({"src/rmp/a.cpp": "int b;\n"}).level, "inside")
         self.assertEqual(self.look({"tools/public_api.txt": LISTED + "rmp/a.h: function rmp::more: void more()\n"}).level, "extended")
-        self.assertEqual(self.look({"tools/public_api.txt": LISTED.replace("LEFT", "LEFT_")}).level, "changed")
+        self.assertEqual(self.look({"tools/public_api.txt": LISTED.replace("LEFT ", "LEFT_ ")}).level, "changed")
 
     def test_an_example_that_no_longer_builds_is_a_change(self):
         self.broken = ["examples/one/src/main.cpp, as it was, does not build any more"]
