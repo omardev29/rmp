@@ -1761,8 +1761,12 @@ one back.
   proof: nothing here may start a DRM binary on a developer's display -- the
   tests use a fake `/dev`, a stand-in for the master probe and
   pseudo-terminals.
-- **The fast lane builds and starts the game on every kind of machine but the BSDs**: Linux x64,
-  Web, Android, Windows x64, macOS and iOS, on every pull request and every merge. iOS is
+- **The fast lane builds and starts the game on every kind of machine but the BSDs**: every Linux
+  (x64, arm64, musl, DRM, and RISC-V under QEMU), Web, Android, Windows x64, macOS and iOS, on
+  every pull request and every merge. A private repository's has Linux x64 alone of the Linuxes.
+  **A real RISC-V board builds and starts it on every merge**, in a workflow of its own
+  (`riscv64.yml`) that nothing waits for: a board usually comes in a minute, and once none came
+  in a day. iOS is
   started in the simulator, always, with no variable that turns it off. The Macs are there
   because GitHub gives them for nothing to a public repository; in a private one a minute of
   theirs is charged as ten, so there they build on a tag or when they are asked for. **One Mac

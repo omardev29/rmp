@@ -1,0 +1,4 @@
+# Machines GitHub does not have, which actionlint would take for a misspelt name.
+self-hosted-runner:
+  labels:
+    - ubuntu-24.04-riscv  # RISE's RISC-V boards: riscv64.yml

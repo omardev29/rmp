@@ -224,6 +224,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── workflows/codeql.yml  # CodeQL over our C++, our Python and the workflows
 │   ├── workflows/pvs-studio.yml # PVS-Studio over our C++, its report in the Security tab
 │   ├── workflows/sonarqube.yml # the code, sent to SonarQube Cloud
+│   ├── workflows/riscv64.yml   # linux-riscv64-glibc on a real board, on every merge; nothing waits for it
 │   ├── workflows/scorecard.yml # the OpenSSF Scorecard of this repository, published: the README's badge
 │   ├── workflows/deep.yml    # nightly fuzzing and random-seed properties, weekly mutation
 │   ├── workflows/again.yml   # a run GitHub had no machine for, asked again (tools/ask_again.py)
@@ -1303,7 +1304,7 @@ OpenBSD's `ksh` in its BSD job.
 
 | Trigger | What builds |
 |---|---|
-| push to `main`, pull request | **Fast lane** — Linux x64, Web, Android, Windows x64, macOS and iOS (the last two when the repository is public: a private one is charged ten minutes for each of theirs), plus the framework's own jobs: `lint`, `tidy` (clang-tidy), `examples` (build and boot), `e2e` (the scripts played), `coverage`, `deep` (the deep campaign's deterministic half), `docs` and `rmp_new` (~8 min, every job side by side); a pull request also runs `api`, below, and a push to `main` starts the game on a phone, in [Firebase Test Lab](#firebase-test-lab) |
+| push to `main`, pull request | **Fast lane** — Linux x64, Web, Android, Windows x64 and, when the repository is public, macOS, iOS and every other Linux: arm64, musl, DRM x64 and arm64, and RISC-V under QEMU, plus the framework's own jobs: `lint`, `tidy` (clang-tidy), `examples` (build and boot), `e2e` (the scripts played), `coverage`, `deep` (the deep campaign's deterministic half), `docs` and `rmp_new` (~8 min, every job side by side); a pull request also runs `api`, below, and a push to `main` starts the game on a phone, in [Firebase Test Lab](#firebase-test-lab), and on a RISC-V board, in `riscv64.yml`, which nothing waits for |
 | tag `v*` | All 17 targets, then Release, then itch.io |
 | `workflow_dispatch` | Fast lane, or everything with the `full` input, or the **debug lane**: `-f targets=linux-x64-glibc,windows-x64,macos`, a comma-separated list of targets and groups, builds exactly those (and the framework's own jobs) |
 

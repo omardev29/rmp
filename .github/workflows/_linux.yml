@@ -13,8 +13,8 @@
 # musl on Alpine (musl-x64-run), x64 DRM on a vkms virtual display
 # (drm-x64-run), and RISC-V under QEMU user-mode emulation in the image, there
 # being no riscv64 runner. ARM64 DRM is for hardware vkms does not resemble, so
-# that one is built and checked statically. Only x64 is in the fast lane; the
-# rest run with `full`.
+# that one is built and checked statically. A public repository's fast lane has them
+# all, with RISC-V under QEMU alone; a private one's has x64, and the rest run with `full`.
 
 name: Linux
 
@@ -29,7 +29,7 @@ on:
         required: true
         type: string
       full:
-        description: 'false = fast lane (x64 only)'
+        description: 'false = x64 alone, the fast lane of a private repository'
         required: false
         default: true
         type: boolean
