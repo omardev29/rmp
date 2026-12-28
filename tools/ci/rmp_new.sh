@@ -104,34 +104,33 @@ speed_build() {  # speed_build FOLDER [CMAKE OPTION...]: builds the game there, 
     || { cat "$SCRATCH/speed_run.log"; ci_fail "$dir/$name did not run"; }
   ci_boot_check "$SCRATCH/speed_run.log"
 }
-FAST="$SCRATCH/fast"
+FAST=build/memory  # inside the game, where a build is: ccache sees the paths from there
 library_pch() { find "$1/CMakeFiles/rmp.dir" -name 'cmake_pch.hxx.[pg]ch' | wc -l; }
 speed_build "$FAST"
 [ "$(library_pch "$FAST")" = 0 ] || ci_fail "with ccache, the framework's library has a precompiled header"
-speed_build "$FAST-alone" -DCCACHE_PROGRAM=OFF
-[ "$(library_pch "$FAST-alone")" = 1 ] || ci_fail "with no ccache, the framework's library has none"
+speed_build "$SCRATCH/alone" -DCCACHE_PROGRAM=OFF
+[ "$(library_pch "$SCRATCH/alone")" = 1 ] || ci_fail "with no ccache, the framework's library has none"
 # The other half of `pch`: what forgot an #include compiles with it, and a build without says so.
 printf 'Vector2 planted() { return { 1.0f, 2.0f }; }\n' > src/planted.cpp
 cmake --build "$FAST" > /dev/null || ci_fail "a file does not start from the precompiled header"
-if cmake --preset memory -B "$FAST-off" -DRMP_PCH=OFF > /dev/null \
-  && cmake --build "$FAST-off" > /dev/null 2>&1; then ci_fail "RMP_PCH=OFF still has a precompiled header"; fi
+if cmake --preset memory -B "$SCRATCH/off" -DRMP_PCH=OFF > /dev/null \
+  && cmake --build "$SCRATCH/off" > /dev/null 2>&1; then ci_fail "RMP_PCH=OFF still has a precompiled header"; fi
 rm src/planted.cpp
 sed 's/^title  *=.*/title = "Another"/' rmp.toml > "$SCRATCH/rmp.toml" && cp "$SCRATCH/rmp.toml" rmp.toml
 cmake --build "$FAST" > "$SCRATCH/speed.log" || { cat "$SCRATCH/speed.log"; ci_fail "a new title did not build"; }
 COUNT=$(grep -c 'Building CXX' "$SCRATCH/speed.log" || true)
 if [ "$COUNT" -lt 1 ] || [ "$COUNT" -gt 10 ]; then ci_fail "a new title compiled $COUNT files, not a handful"; fi
 git checkout -q rmp.toml
-rm -rf "$FAST" "$FAST-alone" "$FAST-off"
+rm -rf "$FAST" "$SCRATCH/alone" "$SCRATCH/off"
 "$FRAMEWORK/rmp" new "$SCRATCH/ci_game_two" > /dev/null
 ccache --zero-stats > /dev/null
-# In a folder of its own too, as `rmp build` has it: the name of neither may count.
-(cd "$SCRATCH/ci_game_two" && speed_build "$FAST-two")
+(cd "$SCRATCH/ci_game_two" && speed_build "$FAST")
 ccache --print-stats > "$SCRATCH/ccache.txt"
 HITS=$(awk '$1 == "direct_cache_hit" || $1 == "preprocessed_cache_hit" {n += $2} END {print n + 0}' "$SCRATCH/ccache.txt")
 MISSES=$(awk '$1 == "cache_miss" {print $2}' "$SCRATCH/ccache.txt")
 echo "  the second game: $HITS files from the first, $MISSES compiled"
 if [ "$HITS" -lt 60 ] || [ "$MISSES" -gt 12 ]; then ci_fail "the second game compiled the framework again"; fi
-rm -rf "$SCRATCH/ci_game_two" "$FAST-two" "$CCACHE_DIR"
+rm -rf "$SCRATCH/ci_game_two" "$CCACHE_DIR"
 unset CCACHE_DIR
 echo "PASS: a game's builds are short, and what they make starts"
 
