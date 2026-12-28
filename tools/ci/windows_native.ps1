@@ -560,8 +560,8 @@ function rmp_launchers {
 
     # Its Debug build as rmp new leaves it, with precompiled headers: /Yu under cl, and
     # -include-pch under clang for Microsoft's ABI. PLATFORM=Memory needs no GPU, so what
-    # was built is started too. The planted file includes <windows.h>, whose Rectangle and
-    # CloseWindow are raylib's: it must not start from the header that has raylib's.
+    # was built is started too. The planted file includes <windows.h>, whose Rectangle is
+    # a function and raylib's a type: it must not start from the header that has raylib's.
     foreach ($compiler in "clang", "msvc") {
         ci_stage "The game's debug build, with its precompiled headers: $compiler"
         ci_with_env {
@@ -574,7 +574,7 @@ function rmp_launchers {
             try {
                 (Get-Content rmp.toml -Raw) -replace '(?m)^compiler *=.*$', "compiler = `"$compiler`"" | Set-Content rmp.toml -NoNewline
                 Set-Content -Path src/planted_windows.cpp -Value @('#include <windows.h>', 'int planted_windows() {',
-                    '    const auto close = &CloseWindow;', '    return close != nullptr ? GetSystemMetrics(SM_CXSCREEN) : 0;', '}')
+                    '    using Drawer = decltype(&Rectangle);', '    return sizeof(Drawer) > 0 ? GetSystemMetrics(SM_CXSCREEN) : 0;', '}')
                 $dir = Join-Path (ci_temp) "fast-$compiler"
                 & cmake --preset memory -B $dir
                 ci_check "the game's debug build does not configure with $compiler"
