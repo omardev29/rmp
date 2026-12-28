@@ -1,0 +1,46 @@
+# linux-riscv64-glibc on a real RISC-V machine, on every merge.
+#
+# RISE lends its boards to open source, and one usually comes in a minute. Once it was a day and
+# none came. So this is a workflow of its own, that no pull request and no other job waits for:
+# ci.yml builds the same target and starts it under QEMU on every pull request and every merge,
+# and a tag builds it here, on a board, with QEMU as what is left if none comes (_linux.yml).
+#
+# A merge takes the place of the one before it that still waits, so they never pile up.
+
+name: RISC-V
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'LICENSE']
+  # A change to this file is tried before it is in main.
+  pull_request:
+    paths: ['.github/workflows/riscv64.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: riscv64-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  board:
+    if: github.repository == 'omardev29/rmp'
+    runs-on: ubuntu-24.04-riscv
+    timeout-minutes: 60  # it takes about eight
+    permissions:
+      contents: read
+      packages: read
+    env:
+      RMP_RISCV64: rise
+      RMP_REQUIRE_PROTOCOLS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # bash and not ./rmp: the board needs Docker and nothing else. The image is ci.yml's, and
+      # versions_check.sh holds the two to one digest.
+      - name: Build, check, start and pack linux-riscv64-glibc on RISC-V
+        run: bash tools/ci/linux.sh board ghcr.io/omardev29/rmp-image-build-riscv64@sha256:274040a40eaa7053872150bfda229181c0831b9e194f526d2aff507ee4e69804

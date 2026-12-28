@@ -16347,6 +16347,50 @@ class FastLaneTest(unittest.TestCase):
             self.assertFalse(self.starts("apple", event, families="linux"), event)
         self.assertTrue(self.starts("apple", "push", full=True, private=True))
 
+    def linux(self, target: str, private: bool = False, full: bool = False, shipped: str = "") -> set[str]:
+        """The jobs of _linux.yml that start for one target, given what ci.yml hands it."""
+        def ask(text: str, said: dict):
+            text = " ".join(text.split()).replace("&&", " and ").replace("||", " or ")
+            text = re.sub(r"!(?!=)", " not ", text)
+            for name in sorted(said, key=len, reverse=True):
+                text = text.replace(name, repr(said[name]))
+            return eval(text, {"contains": lambda all_, one: one in all_, "fromJSON": json.loads})  # noqa: S307
+
+        handed = self.jobs["linux"]["with"]
+        config = {"needs.config.outputs.full": str(full).lower(), "needs.config.outputs.riscv64": "rise",
+                  "github.event.repository.private": private}
+        given = {f"inputs.{key}": ask(handed[key][3:-2], config) for key in ("full", "riscv64")}
+        given |= {"inputs.targets": json.dumps([target]), "cancelled()": False,
+                  "needs.riscv64-native.outputs.shipped": shipped}
+        jobs = require_yaml(self).safe_load((REPO / ".github/workflows/_linux.yml").read_text())["jobs"]
+        return {name for name, job in jobs.items() if ask(job["if"], given)}
+
+    def test_every_linux_is_in_the_fast_lane_of_a_public_repository(self):
+        every = {"linux-x64-glibc": {"x64"}, "linux-arm64-glibc": {"arm64"},
+                 "linux-x64-musl": {"musl-x64", "musl-x64-run"}, "linux-arm64-glibc-drm": {"drm-arm64"},
+                 "linux-x64-glibc-drm": {"drm-x64", "drm-x64-run"}, "linux-riscv64-glibc": {"riscv64"}}
+        self.assertEqual(set(every), {name for name, (family, _) in cfgmod.TARGETS.items()
+                                      if family == "linux"})
+        for target, jobs in every.items():
+            with self.subTest(target=target):
+                self.assertEqual(self.linux(target), jobs)
+                self.assertEqual(self.linux(target, private=True), jobs & {"x64"})
+        # A tag asks a board, and QEMU is what is left when none ships it.
+        self.assertEqual(self.linux("linux-riscv64-glibc", full=True), {"riscv64-native", "riscv64"})
+        self.assertEqual(self.linux("linux-riscv64-glibc", full=True, shipped="true"), {"riscv64-native"})
+
+    def test_a_board_is_asked_on_a_merge_and_nothing_waits_for_it(self):
+        yaml = require_yaml(self)
+        board = yaml.safe_load((REPO / ".github/workflows/riscv64.yml").read_text())
+        on = board[True]  # YAML reads `on` as true
+        self.assertEqual(on["push"]["branches"], ["main"])
+        self.assertEqual(on["pull_request"], {"paths": [".github/workflows/riscv64.yml"]})
+        self.assertIs(board["concurrency"]["cancel-in-progress"], True)
+        self.assertNotIn("CI", board["concurrency"]["group"])
+        job, = board["jobs"].values()
+        self.assertEqual(job["runs-on"], "ubuntu-24.04-riscv")
+        self.assertIn("tools/ci/linux.sh board ghcr.io/", job["steps"][-1]["run"])
+
     def test_a_phone_is_spent_on_a_merge_and_never_on_a_push_to_a_pull_request(self):
         for named in ({"project": "p"}, {"variable": "p"}):
             self.assertTrue(self.starts("firebase", "push", **named))

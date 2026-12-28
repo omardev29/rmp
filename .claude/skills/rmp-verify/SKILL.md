@@ -166,8 +166,8 @@ Two things that will waste your time:
 
 ## CI
 
-A push to `main` and a pull request run the fast set: Linux, Windows, Web,
-Android, and the framework's own jobs side by side -- `lint`, `tidy`
+A push to `main` and a pull request run the fast set: every Linux, Windows, Web,
+Android, macOS and iOS, and the framework's own jobs side by side -- `lint`, `tidy`
 (clang-tidy, `rmp lint`), `examples` (every example built and booted, the
 platformer's bot, the input), `e2e` (the scripts played and compared exactly),
 `coverage`, `deep` (the deep campaign's deterministic half: the gcc sanitized
