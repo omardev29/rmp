@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import http.server
+import importlib
 import importlib.util
 import io
 import json
@@ -473,12 +474,10 @@ class ApiJobTest(unittest.TestCase):
     """The `api` job of ci.yml, as it is written."""
 
     def setUp(self):
-        try:
-            import yaml
-        except ImportError:
+        if importlib.util.find_spec("yaml") is None:
             self.assertFalse(IN_BUILD_IMAGE, "PyYAML is missing inside the build image")
             self.skipTest("PyYAML not installed (it ships in the build image)")
-        self.job = yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]["api"]
+        self.job = importlib.import_module("yaml").safe_load(CI.read_text(encoding="utf-8"))["jobs"]["api"]
 
     def test_it_runs_on_a_pull_request_in_the_image_and_in_the_framework(self):
         self.assertEqual(self.job["if"], "github.event_name == 'pull_request'")
