@@ -136,6 +136,41 @@ unset CCACHE_DIR
 echo "PASS: a game's builds are short, and what they make starts"
 
 # ---------------------------------------------------------------------------
+# A warning is not a mistake: a game whose .toml sets off every one it can is built for release,
+# under its own name, and starts. The name was read together with the warnings once, and then
+# `rmp build release` built nothing.
+ci_stage "A game whose .toml warns, built for release"
+"$FRAMEWORK/rmp" new "$SCRATCH/ci_warned" > /dev/null
+(
+  cd "$SCRATCH/ci_warned"
+  python3 - <<'PY'
+import re
+text = open("rmp.toml", encoding="utf-8").read()
+for section, key, value in (("window", "wait", '"sleep"'), ("raylib", "gestures", "false"),
+                            ("raylib.formats", "audio", '["wav", "ogg", "flac"]'),
+                            ("raylib.batch", "quads", "4096"), ("raylib.shaders", "textures", "12"),
+                            ("ci", "gitlab_paid_runners", "true"),
+                            ("upx", "enabled", '["linux-riscv64-glibc"]')):
+    head, rest = re.split(rf"(?m)^(?=\[{re.escape(section)}\]$)", text, maxsplit=1)
+    rest, times = re.subn(rf"(?m)^{key}\s*=.*$", lambda _: f"{key} = {value}", rest, count=1)
+    assert times == 1, (section, key)
+    text = head + rest
+open("rmp.toml", "w", encoding="utf-8").write(text)
+PY
+  echo 'message(STATUS "a line of the game'"'"'s own")' > game.cmake
+  WARNED=$(python3 tools/configure.py --print-config 2>&1 > /dev/null | grep -c "configure: warning:" || true)
+  echo "  its .toml sets off $WARNED warnings"
+  if [ "$WARNED" -lt 7 ]; then ci_fail "the .toml that warns set off $WARNED warnings, not 7 or more"; fi
+  ./rmp build release
+  [ -x build/release/ci_warned ] || ci_fail "rmp build release made no build/release/ci_warned"
+  RAY_TEST_MAX_FRAMES=10 xvfb-run -a -s "-screen 0 1280x720x24" build/release/ci_warned \
+    < /dev/null > "$SCRATCH/warned.log" 2>&1 || { cat "$SCRATCH/warned.log"; ci_fail "it did not run"; }
+  ci_boot_check "$SCRATCH/warned.log"
+)
+rm -rf "$SCRATCH/ci_warned"
+echo "PASS: a game whose .toml warns is built and starts"
+
+# ---------------------------------------------------------------------------
 # The game's own tests, both ways. The one rmp new writes builds with the
 # game's src/ and passes -- under `rmp test unit` and under the stage of the
 # game's own CI that runs it, the game's copy of tools/ci/lint.sh. With
