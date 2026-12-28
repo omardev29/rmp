@@ -558,6 +558,47 @@ function rmp_launchers {
     }
     Write-Host "PASS: a game made on Windows passes its own rmp test config"
 
+    # Its Debug build as rmp new leaves it, with precompiled headers: /Yu under cl, and
+    # -include-pch under clang for Microsoft's ABI. PLATFORM=Memory needs no GPU, so what
+    # was built is started too. The planted file includes <windows.h>, whose Rectangle is
+    # a function and raylib's a type: it must not start from the header that has raylib's.
+    foreach ($compiler in "clang", "msvc") {
+        ci_stage "The game's debug build, with its precompiled headers: $compiler"
+        ci_with_env {
+            import_vcvars "x64"
+            if ($compiler -eq "clang") {
+                # Visual Studio's own, which its STL is tested with (clang_build says why).
+                $env:PATH = "$(Join-Path $env:VCINSTALLDIR 'Tools\Llvm\x64\bin');$env:PATH"
+            }
+            Push-Location $game
+            try {
+                (Get-Content rmp.toml -Raw) -replace '(?m)^compiler *=.*$', "compiler = `"$compiler`"" | Set-Content rmp.toml -NoNewline
+                Set-Content -Path src/planted_windows.cpp -Value @('#include <windows.h>', 'int planted_windows() {',
+                    '    using Drawer = decltype(&Rectangle);', '    return sizeof(Drawer) > 0 ? GetSystemMetrics(SM_CXSCREEN) : 0;', '}')
+                $dir = Join-Path (ci_temp) "fast-$compiler"
+                & cmake --preset memory -B $dir
+                ci_check "the game's debug build does not configure with $compiler"
+                & cmake --build $dir --target win_game
+                ci_check "the game's debug build with $compiler"
+                foreach ($target in "win_game", "rmp") {
+                    $made = @(Get-ChildItem "$dir/CMakeFiles/$target.dir" -Recurse -Filter "cmake_pch*.pch")
+                    $want = if ($target -eq "rmp" -and (Get-Command ccache -ErrorAction SilentlyContinue)) { 0 } else { 1 }
+                    if ($made.Count -ne $want) { ci_fail "$target has $($made.Count) precompiled header(s) with $compiler, not $want" }
+                    Write-Host "  ok    $target`: $want"
+                }
+                $env:RAY_TEST_MAX_FRAMES = "5"
+                $said = (& "$dir/win_game.exe" 2>&1) -join "`n"
+                Write-Host $said
+                if ($LASTEXITCODE -ne 0 -or $said -notmatch 'RAY_TEST_BOOT_OK') { ci_fail "the game built with $compiler did not start" }
+            } finally {
+                Remove-Item src/planted_windows.cpp -ErrorAction SilentlyContinue
+                & git checkout -q rmp.toml
+                Pop-Location
+            }
+        }
+    }
+    Write-Host "PASS: precompiled headers under cl and clang, and what they build starts"
+
     # The game's code read with the clang-tidy of the runner's LLVM and the
     # commands of a build by cl: nothing said of what `rmp new` wrote, and a
     # mistake planted in it found at its line. (cppcheck is not on the runner;

@@ -2923,7 +2923,7 @@ INCLUDE = (
     ".github/workflows/_linux.yml", ".github/workflows/_release.yml",
     ".github/workflows/_web.yml", ".github/workflows/_windows.yml",
     "CMakeLists.txt", "CMakePresets.json", "THIRD_PARTY_LICENSES.md", TOML,
-    "branding/", "cmake/configure_hook.cmake", "cmake/degraded.cmake", "cmake/find_python.cmake",
+    "branding/", "cmake/build_speed.cmake", "cmake/configure_hook.cmake", "cmake/degraded.cmake", "cmake/find_python.cmake",
     "cmake/flecs.cmake", "cmake/game_resources.cmake", "cmake/game_tests.cmake",
     "cmake/linux_protocols.cmake", "cmake/raylib_check.cmake", "cmake/raylib_check_rules.h",
     "cmake/sanitize.cmake",
@@ -3360,6 +3360,9 @@ def make_game(framework: Path, target: Path, name: str, app_id: str, bundle_id: 
         # raylib's rules, asked of every call: the framework keeps it on, so every
         # example and every e2e script runs under it; a game turns it on.
         (setting_in("dev", "check_raylib"), assign_raw("false")),
+        # The headers of a Debug build compiled once: a person changes little and
+        # compiles often. The framework's repository keeps it off, for its ccache.
+        (setting_in("dev", "pch"), assign_raw("true")),
         # tcc for the C of a Debug build, where it is installed and can work:
         # raylib and GLFW in a second instead of ten. The framework keeps
         # "same", so its Debug builds sanitize raylib too.

@@ -24,6 +24,8 @@
 #include <rmp/config.h>
 #include <rmp/object.h> // rmp::Callback
 #include <rmp/scene.h> // Scene::depth(), the frame record's scenes
+#include <rmp/generated/app.h>
+#include <rmp/generated/window.h>
 
 #include <raylib.h>
 #include <rlgl.h> // rlGetRenderStats(), the frame record's draw calls

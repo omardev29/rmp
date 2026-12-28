@@ -31,6 +31,7 @@
 #include <rmp/config.h>
 #include <rmp/object.h> // rmp::Object and rmp::ObjectOptions, for spawn()
 #include <rmp/tilemap.h> // rmp::Tilemap -- `map` is a field of every scene
+#include <rmp/generated/size.h>
 
 // <memory> for std::unique_ptr: spawn() and the three navigation functions
 // make what they hand over with std::make_unique and move it into the

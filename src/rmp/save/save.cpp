@@ -19,6 +19,8 @@
 // ---------------------------------------------------------------------------
 
 #include <rmp/save.h>
+#include <rmp/generated/project.h>
+#include <rmp/generated/save.h>
 
 #include "../internal.h"
 #include "json_internal.h" // Json, JsonText, CNumbers

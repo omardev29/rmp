@@ -29,6 +29,7 @@
 
 #include <rmp/object.h>
 #include <rmp/scene.h>
+#include <rmp/generated/size.h>
 
 #include "../assets/animation_internal.h"
 #include "../input/input_internal.h"

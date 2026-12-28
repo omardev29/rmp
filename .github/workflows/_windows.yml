@@ -145,13 +145,13 @@ jobs:
     defaults:
       run:
         shell: pwsh
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # tools/ci/windows_native.ps1 rmp: rmp.ps1 and rmp.cmd, one help page and
       # a typo refused with 2; and in the framework, a game made here passing
-      # its own rmp test config, and install.ps1 under iex, from the User PATH.
+      # its own rmp test config, its debug build with precompiled headers, and install.ps1 under iex, from the User PATH.
       - name: rmp ci windows_native rmp
         run: ./rmp.ps1 ci windows_native rmp
 

@@ -86,6 +86,56 @@ grep -q "no golden hash" <<< "$OUT" \
 xvfb-run -a -s "-screen 0 1280x720x24" ./rmp test smoke
 
 # ---------------------------------------------------------------------------
+# What makes the next build short (cmake/build_speed.cmake), in games as rmp new
+# leaves them: the precompiled headers are there and used, a second game takes
+# the framework from the first through ccache, and a new title compiles a handful
+# of files. PLATFORM=Memory, which needs no display.
+ci_stage "Precompiled headers, and ccache shared by two games"
+CCACHE_DIR=$(mktemp -d "$SCRATCH/ccache.XXXXXX")
+export CCACHE_DIR
+speed_build() {  # speed_build FOLDER [CMAKE OPTION...]: builds the game there, and starts it
+  local dir=$1 name; shift
+  name=$(python3 tools/configure.py --print-name)
+  cmake --preset memory -B "$dir" "$@" > /dev/null
+  cmake --build "$dir" --target "$name" > "$SCRATCH/speed.log" || { cat "$SCRATCH/speed.log"; ci_fail "$dir did not build"; }
+  [ "$(find "$dir/CMakeFiles/$name.dir" -name 'cmake_pch.hxx.[pg]ch' | wc -l)" = 1 ] \
+    || ci_fail "the game has no precompiled header in $dir"
+  RAY_TEST_MAX_FRAMES=10 "$dir/$name" < /dev/null > "$SCRATCH/speed_run.log" 2>&1 \
+    || { cat "$SCRATCH/speed_run.log"; ci_fail "$dir/$name did not run"; }
+  ci_boot_check "$SCRATCH/speed_run.log"
+}
+FAST=build/memory  # inside the game, where a build is: ccache sees the paths from there
+rm -rf "$FAST"  # `rmp test render` built it above, and what is built is not put in this cache
+library_pch() { find "$1/CMakeFiles/rmp.dir" -name 'cmake_pch.hxx.[pg]ch' | wc -l; }
+speed_build "$FAST"
+[ "$(library_pch "$FAST")" = 0 ] || ci_fail "with ccache, the framework's library has a precompiled header"
+speed_build "$SCRATCH/alone" -DCCACHE_PROGRAM=OFF
+[ "$(library_pch "$SCRATCH/alone")" = 1 ] || ci_fail "with no ccache, the framework's library has none"
+# The other half of `pch`: what forgot an #include compiles with it, and a build without says so.
+printf 'Vector2 planted() { return { 1.0f, 2.0f }; }\n' > src/planted.cpp
+cmake --build "$FAST" > /dev/null || ci_fail "a file does not start from the precompiled header"
+if cmake --preset memory -B "$SCRATCH/off" -DRMP_PCH=OFF > /dev/null \
+  && cmake --build "$SCRATCH/off" > /dev/null 2>&1; then ci_fail "RMP_PCH=OFF still has a precompiled header"; fi
+rm src/planted.cpp
+sed 's/^title  *=.*/title = "Another"/' rmp.toml > "$SCRATCH/rmp.toml" && cp "$SCRATCH/rmp.toml" rmp.toml
+cmake --build "$FAST" > "$SCRATCH/speed.log" || { cat "$SCRATCH/speed.log"; ci_fail "a new title did not build"; }
+COUNT=$(grep -c 'Building CXX' "$SCRATCH/speed.log" || true)
+if [ "$COUNT" -lt 1 ] || [ "$COUNT" -gt 10 ]; then ci_fail "a new title compiled $COUNT files, not a handful"; fi
+git checkout -q rmp.toml
+rm -rf "$FAST" "$SCRATCH/alone" "$SCRATCH/off"
+"$FRAMEWORK/rmp" new "$SCRATCH/ci_game_two" > /dev/null
+ccache --zero-stats > /dev/null
+(cd "$SCRATCH/ci_game_two" && speed_build "$FAST")
+ccache --print-stats > "$SCRATCH/ccache.txt"
+HITS=$(awk '$1 == "direct_cache_hit" || $1 == "preprocessed_cache_hit" {n += $2} END {print n + 0}' "$SCRATCH/ccache.txt")
+MISSES=$(awk '$1 == "cache_miss" {print $2}' "$SCRATCH/ccache.txt")
+echo "  the second game: $HITS files from the first, $MISSES compiled"
+if [ "$HITS" -lt 60 ] || [ "$MISSES" -gt 12 ]; then ci_fail "the second game compiled the framework again"; fi
+rm -rf "$SCRATCH/ci_game_two" "$CCACHE_DIR"
+unset CCACHE_DIR
+echo "PASS: a game's builds are short, and what they make starts"
+
+# ---------------------------------------------------------------------------
 # The game's own tests, both ways. The one rmp new writes builds with the
 # game's src/ and passes -- under `rmp test unit` and under the stage of the
 # game's own CI that runs it, the game's copy of tools/ci/lint.sh. With
