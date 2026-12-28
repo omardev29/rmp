@@ -473,7 +473,11 @@ class ApiJobTest(unittest.TestCase):
     """The `api` job of ci.yml, as it is written."""
 
     def setUp(self):
-        import yaml
+        try:
+            import yaml
+        except ImportError:
+            self.assertFalse(IN_BUILD_IMAGE, "PyYAML is missing inside the build image")
+            self.skipTest("PyYAML not installed (it ships in the build image)")
         self.job = yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]["api"]
 
     def test_it_runs_on_a_pull_request_in_the_image_and_in_the_framework(self):
