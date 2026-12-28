@@ -2,7 +2,7 @@
 #
 # Reusable (`workflow_call`) — called from ci.yml.
 #
-# Both jobs pin the runner image AND select Xcode explicitly. `macos-latest`
+# Both builds pin the runner image AND select Xcode explicitly. `macos-latest`
 # moved from macOS 15 to macOS 26 within a few months, taking the default Xcode
 # with it, which is exactly the kind of drift an iOS build trips over first.
 
@@ -14,8 +14,8 @@ on:
       project_name:
         required: true
         type: string
-      targets:
-        description: 'JSON array of enabled target ids (from [targets] in the config)'
+      builds:
+        description: 'JSON array, a job each: ["macos","ios"], or ["macos and ios"] for one Mac that does both'
         required: true
         type: string
       # True in the framework's own repository, false in a game made with
@@ -69,21 +69,37 @@ env:
   XCODEGEN_SHA256: ${{ inputs.xcodegen_sha256 }}
 
 jobs:
-  # The universal release (arm64 and x86_64): what it is, the macOS it
-  # declares, a start with no GPU from another folder, rmp under zsh and its
-  # scripts under bash 3.2, install.sh (the framework's), and the archive it
-  # ships, held to its size budget and to rmp.toml.
-  macos:
-    if: contains(fromJSON(inputs.targets), 'macos')
+  # What `builds` says: macOS, iOS, or one after the other on the same Mac, which
+  # is what the fast lane asks for (tools/ci/config.sh says why). The steps are the
+  # same ones either way, and each half starts from a checkout of its own.
+  #
+  # On one Mac, a macOS that fails does not hide iOS: it is built and started all
+  # the same, and the job says which of the two steps was red.
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: ${{ fromJSON(inputs.builds) }}
+    name: ${{ matrix.what }}
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 100
     steps:
+      # --- macOS ------------------------------------------------------------
+      #
+      # The universal release (arm64 and x86_64): what it is, the macOS it
+      # declares, a start with no GPU from another folder, rmp under zsh and its
+      # scripts under bash 3.2, install.sh (the framework's), and the archive it
+      # ships, held to its size budget and to rmp.toml.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: contains(matrix.what, 'macos')
 
       - name: rmp ci apple macos
+        if: contains(matrix.what, 'macos')
+        timeout-minutes: 40
         run: ./rmp ci apple macos
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        if: contains(matrix.what, 'macos')
         with:
           name: macos-build
           path: macos-build.zip
@@ -95,7 +111,7 @@ jobs:
       # happened: a job that failed after its configure still says what it
       # degraded.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        if: always()
+        if: always() && contains(matrix.what, 'macos')
         with:
           name: warnings-macos
           path: |
@@ -109,24 +125,29 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # raylib's xcframework and the game's app for the simulator, unsigned: what
-  # is in the bundle, what rmp.toml says of it, and a start in the simulator,
-  # which has to boot, load its files and draw.
-  ios:
-    if: contains(fromJSON(inputs.targets), 'ios')
-    runs-on: ${{ inputs.runner }}
-    timeout-minutes: 60
-    steps:
+      # --- iOS --------------------------------------------------------------
+      #
+      # raylib's xcframework and the game's app for the simulator, unsigned: what
+      # is in the bundle, what rmp.toml says of it, and a start in the simulator,
+      # which has to boot, load its files and draw.
+      #
+      # `clean` takes away what macOS left, when it was here before: its packed
+      # resources/resources.rres, which would go into the app, first of all.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: ${{ !cancelled() && contains(matrix.what, 'ios') }}
         with:
+          clean: true
           submodules: recursive
 
       - name: rmp ci apple ios
+        id: ios
+        if: ${{ !cancelled() && contains(matrix.what, 'ios') }}
+        timeout-minutes: 60
         run: ./rmp ci apple ios
 
       # What the simulator showed: picture.png, and game.log, what the game said.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        if: always()
+        if: always() && contains(matrix.what, 'ios')
         with:
           name: ios-simulator
           path: build/ci/ios
@@ -134,6 +155,7 @@ jobs:
           retention-days: 7
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        if: ${{ !cancelled() && steps.ios.outcome == 'success' }}
         with:
           name: ios-raylib-xcframework
           path: thirdparty/raylib-ios/raylib.xcframework
@@ -143,7 +165,7 @@ jobs:
       # This is the simulator build of the app itself; it is unsigned and NOT
       # installable on a device (that needs an Apple developer account).
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        if: always() && hashFiles('ios-app-simulator.zip') != ''
+        if: always() && contains(matrix.what, 'ios') && hashFiles('ios-app-simulator.zip') != ''
         with:
           name: ios-app-simulator
           path: ios-app-simulator.zip
