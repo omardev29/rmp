@@ -178,14 +178,14 @@ def old_examples(since: str, cwd: str | None = None) -> list[str]:
 
 
 def commit(rev: str, cwd: str | None = None) -> str:
-    """The hash of a commit, whatever it was called: what every other git here is handed, so
-    that no name of a branch is read as an option."""
-    got = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options",
-                          f"{rev}^{{commit}}"], cwd=cwd, capture_output=True, text=True)
-    found = re.fullmatch(r"[0-9a-f]{40,64}", got.stdout.strip())
+    """The hash of a commit, whatever it was called. The name goes to git's stdin, and every
+    other git here is handed the hash: a branch's name is never read as an option."""
+    got = subprocess.run(["git", "cat-file", "--batch-check"], cwd=cwd, capture_output=True,
+                         text=True, input=f"{rev}^{{commit}}\n")
+    found = re.fullmatch(r"([0-9a-f]{40,64}) commit \d+", got.stdout.strip())
     if got.returncode != 0 or found is None:
         raise Unsure(f"{rev} is not a commit of this repository (fetched deep enough?)")
-    return found[0]
+    return found[1]
 
 
 def look(base: str, head: str, cwd: str | None = None) -> Found:
