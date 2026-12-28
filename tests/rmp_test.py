@@ -6465,6 +6465,9 @@ class NewTest(unittest.TestCase):
         # tcc for a game's Debug C where it can work; the framework keeps its own.
         self.assertEqual(base["dev"]["c_compiler"], "same")
         self.assertEqual(mine["dev"]["c_compiler"], "auto")
+        # The headers of a game's Debug build are precompiled; the framework keeps to ccache.
+        self.assertIs(base["dev"]["pch"], False)
+        self.assertIs(mine["dev"]["pch"], True)
         # raylib's rules, asked of every call: on in the framework, a game's choice.
         self.assertIs(base["dev"]["check_raylib"], True)
         self.assertIs(mine["dev"]["check_raylib"], False)
