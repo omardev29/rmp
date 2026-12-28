@@ -24,6 +24,7 @@
 //     eased, seconds_of, spawner_cap
 
 #include <rmp/behavior.h>
+#include <rmp/generated/size.h>
 
 #include <rmp/assets.h>
 #include <rmp/input.h>

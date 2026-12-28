@@ -34,6 +34,7 @@
 // ===========================================================================
 
 #include <raylib.h>
+#include <rmp/generated/pack.h>
 #include "rres.h" // the format's enums and its password; nothing that reads a file
 
 #include <external/aes.h>

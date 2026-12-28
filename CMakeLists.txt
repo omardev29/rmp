@@ -42,13 +42,10 @@ set(CMAKE_CXX_STANDARD 20)
 # i bet you don't want modules here, but if you want, turn this on
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
-find_program(CCACHE_PROGRAM ccache)
-if(CCACHE_PROGRAM)
-  set(CMAKE_C_COMPILER_LAUNCHER   ${CCACHE_PROGRAM})
-  set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
-endif()
-
 option(PRODUCTION_BUILD "Make this a production build" OFF)
+
+# ccache, and [dev] pch.
+include(cmake/build_speed.cmake)
 
 # DRM/KMS. The debug-drm and release-drm presets turn it on, in folders of
 # their own -- `rmp` picks them on a Linux console with no desktop (session_of()
@@ -1165,7 +1162,15 @@ target_include_directories(rmp SYSTEM PUBLIC
 # The CMake variables keep their names (RESOURCES_PATH, PRODUCTION_BUILD): they
 # live in CMake's cache and never reach the preprocessor. What the C++ sees is
 # ours, and ours is RMP_.
-target_compile_definitions(rmp PRIVATE RMP_RESOURCES_PATH="${RESOURCES_PATH}")
+#
+# For the one file that reads it: it is the folder of the game, and a command
+# that names the folder is another command in every game (cmake/build_speed.cmake).
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/rmp/assets/assets.cpp" PROPERTIES
+  COMPILE_DEFINITIONS "RMP_RESOURCES_PATH=\"${RESOURCES_PATH}\"")
+# Each file includes the values of the .toml it reads, and not all of them: the
+# title of the window is no reason to compile the framework again (rmp/config.h).
+target_compile_definitions(rmp PRIVATE RMP_CONFIG_PARTS=1)
+rmp_library_speed()
 # What src/rmp/app/console.cpp asks: whether raylib changes the terminal the game
 # is started from, which only its DRM backend does.
 if(RMP_TARGET_DRM)
@@ -1379,6 +1384,7 @@ function(rmp_add_game NAME DIR)
     add_executable(${NAME} ${_game_sources} "${CMAKE_CURRENT_SOURCE_DIR}/src/rmp/app/app.cpp")
     set_property(TARGET ${NAME} PROPERTY CXX_STANDARD 20)
     target_link_libraries(${NAME} PRIVATE rmp)
+    rmp_game_speed(${NAME})
   endif()
 
   # A static musl program cannot open a library while it runs, which is how SDL3

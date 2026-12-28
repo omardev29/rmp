@@ -10,6 +10,7 @@
 
 #include <raylib.h>
 #include <rlgl.h> // rlGetShaderIdDefault(), rlFramebufferComplete(): what raylib does not say
+#include <rmp/generated/formats.h>
 
 #include <cstdio>
 #include <memory>

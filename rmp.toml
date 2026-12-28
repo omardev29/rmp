@@ -525,6 +525,13 @@ sanitize = ["address", "undefined"]
 # true: a Debug build asks every raylib call what raylib itself does not, and says
 # the first time one is wrong. `rmp new` writes false.
 check_raylib = true
+# true: a Debug build compiles rmp's headers once, here, and every file of the
+# game starts from them: changing one takes about half the time. `rmp new`
+# writes true. With no ccache installed the framework's own files use them too.
+#
+# A file that forgot an #include still compiles in the debug build, because the
+# headers are there already. A release has none and says it.
+pch = false
 #
 # WHAT strict DOES: the framework warns once about the mistakes it can see --
 # an action nobody defined, a pop() with nothing underneath, an animation tag

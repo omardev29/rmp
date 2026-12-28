@@ -556,7 +556,7 @@ DEFAULTS: dict = {
     "ui": {"theme": "dark", "font": "", "font_size": 20, "scale": 0,
            "max_elements": 512},
     "dev": {"compiler": "clang", "c_compiler": "same", "linker": "auto", "strict": False,
-            "sanitize": [], "check_raylib": False},
+            "sanitize": [], "check_raylib": False, "pch": False},
     "resources": {"rres_password": "raylib-template"},
     "deploy": {"licenses": True, "credits_note": "",
                "destinations": ["github"],
@@ -1098,6 +1098,11 @@ def validate_dev_compiler(cfg: dict) -> None:
             f"[dev] check_raylib = {cfg['dev']['check_raylib']!r} must be true or false.\n"
             "true asks every raylib call of a debug build what raylib does not -- a window, a "
             "frame, a texture that has not been unloaded; release builds never read it.")
+    if not isinstance(cfg["dev"]["pch"], bool):
+        raise ConfigError(
+            f"[dev] pch = {cfg['dev']['pch']!r} must be true or false.\n"
+            "true compiles the headers of a debug build once, on this machine, so that a changed "
+            "file is quick to try; release builds never read it.")
 
 
 def validate_web(cfg: dict) -> None:
@@ -2558,6 +2563,7 @@ set(TEMPLATE_LINUX_PROTOCOLS "{";".join(cfg["linux"]["protocol"])}")
 set(TEMPLATE_DIALOGUE_BUILD "{cfg["dialogue"]["build"]}")
 set(TEMPLATE_ECS_FLECS {"ON" if cfg["ecs"]["flecs"] else "OFF"})
 set(TEMPLATE_DEV_CHECK_RAYLIB {"ON" if cfg["dev"]["check_raylib"] else "OFF"})
+set(TEMPLATE_DEV_PCH {"ON" if cfg["dev"]["pch"] else "OFF"})
 set(TEMPLATE_FLECS_ADDONS "{";".join(FLECS_ADDONS)}")
 set(TEMPLATE_FLECS_DEBUG_ADDONS "{";".join(FLECS_DEBUG_ADDONS)}")
 """)
@@ -2983,7 +2989,34 @@ def app_defines(cfg: dict) -> list[dict]:
             for name, key, render in (e for e in APP_DEFINES if not isinstance(e, str))]
 
 
+# The same defines, in files small enough to be included for one of them: what
+# src/rmp/ and the public headers include when the framework's library is built
+# (RMP_CONFIG_PARTS), so that a value that changes compiles the files that read it.
+# By the start of the name, the longest that matches.
+CONFIG_PARTS = {
+    "RMP_PROJECT_": "project", "RMP_WINDOW_": "window", "RMP_WINDOW_WIDTH": "size", "RMP_WINDOW_HEIGHT": "size",
+    "RMP_RRES_": "pack", "RMP_UI_": "ui", "RMP_LANG_": "lang", "RMP_INPUT_": "input", "RMP_AUDIO_": "audio",
+    "RMP_FORMATS_": "formats", "RMP_SAVE_": "save", "RMP_MAX_DELTA": "app", "RMP_DEV_": "app",
+}
+
+
+def config_part(name: str) -> str:
+    return CONFIG_PARTS[max((start for start in CONFIG_PARTS if name.startswith(start)), key=len)]
+
+
+def gen_config_parts(cfg: dict) -> None:
+    parts: dict[str, list[str]] = {}
+    for one in app_defines(cfg):
+        parts.setdefault(config_part(one["name"]), []).append(f"#define {one['name']:<19} {one['value']}")
+    for part, defines in parts.items():
+        guard = f"RMP_GENERATED_{part.upper()}_H"
+        write(REPO / "include" / "rmp" / "generated" / f"{part}.h",
+              "\n".join([f"/* {GEN_HEADER} */", f"#ifndef {guard}", f"#define {guard}", "", *defines, "",
+                         f"#endif /* {guard} */", ""]))
+
+
 def gen_app_config(cfg: dict) -> None:
+    gen_config_parts(cfg)
     lines = [f"/* {GEN_HEADER} */", "#ifndef RMP_GENERATED_CONFIG_H",
              "#define RMP_GENERATED_CONFIG_H", ""]
     for entry in APP_DEFINES:

@@ -35,6 +35,7 @@
 // ---------------------------------------------------------------------------
 
 #include <raylib.h>
+#include <rmp/generated/ui.h>
 
 // RMP_UI_FONT_SIZE, so the theme's default type size is the one you set in
 // [ui] rather than a number baked into this header.

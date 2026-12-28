@@ -33,7 +33,12 @@
 // examples/plain_c/src/main.c — because a C file includes no rmp/ header at all.
 // ---------------------------------------------------------------------------
 
+// The framework's own library is built with RMP_CONFIG_PARTS, and then each file
+// of it includes the part it reads (rmp/generated/size.h, ui.h...): a new title
+// compiles one file again and not all of them. A game never defines it.
+#ifndef RMP_CONFIG_PARTS
 #include <rmp/generated/config.h>
+#endif
 
 // ---------------------------------------------------------------------------
 // Lifetimes, told to the compiler.
