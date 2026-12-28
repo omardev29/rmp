@@ -365,6 +365,8 @@ class Ctx:
         return RELEASE_DIR if release else DEBUG_DIR
 
     def run(self, argv, cwd=None, env=None, check=True, capture=False):
+        """`capture`: True keeps all it says, in stdout. "answer" keeps its errors and warnings
+        apart, in stderr, for a program whose stdout is a value to use."""
         full_env = dict(os.environ)
         if env:
             full_env.update(env)
@@ -372,19 +374,20 @@ class Ctx:
             done = subprocess.run([str(a) for a in argv], cwd=str(cwd or self.root),
                                   env=full_env, text=True,
                                   stdout=subprocess.PIPE if capture else None,
-                                  stderr=subprocess.STDOUT if capture else None)
+                                  stderr=subprocess.PIPE if capture == "answer" else
+                                  subprocess.STDOUT if capture else None)
         except FileNotFoundError:
             raise Refused(f"{argv[0]} is not installed, or not on PATH")
         if check and done.returncode != 0:
-            if capture and done.stdout:
-                sys.stdout.write(done.stdout)
+            if capture:
+                sys.stdout.write((done.stdout or "") + (done.stderr or ""))
             raise Refused(f"`{' '.join(str(a) for a in argv)}` failed (exit {done.returncode})")
         return done
 
     def name(self) -> str:
         """[project] name: the executable, and every artefact's name."""
         got = self.run([self.python, "tools/configure.py", "--print-name"],
-                       check=False, capture=True)
+                       check=False, capture="answer")
         name = (got.stdout or "").strip()
         return name if got.returncode == 0 and name else "game"
 
@@ -1882,7 +1885,7 @@ def upx_wanted(ctx: Ctx, target: str) -> bool:
     tools/upx_pack.sh, which is bash: FreeBSD, OpenBSD and NetBSD ship none,
     and `rmp package` there stopped on "bash: not found" to be told by the
     script that there was nothing to pack."""
-    got = ctx.run([ctx.python, "tools/configure.py", "--print-upx"], check=False, capture=True)
+    got = ctx.run([ctx.python, "tools/configure.py", "--print-upx"], check=False, capture="answer")
     if got.returncode != 0:
         raise Refused("tools/configure.py --print-upx failed, so [upx] enabled could not be "
                       "read:\n" + (got.stderr or got.stdout or "").strip())
@@ -2259,9 +2262,9 @@ def push_starts_a_run(ctx) -> bool:
     the push stops here. And of git: the run follows the ci.yml that is
     COMMITTED, so one rewritten for on_push = false and not committed yet still
     runs, and is checked like any other."""
-    got = ctx.run([ctx.python, "tools/configure.py", "--print-ci"], check=False, capture=True)
+    got = ctx.run([ctx.python, "tools/configure.py", "--print-ci"], check=False, capture="answer")
     if got.returncode != 0:
-        sys.stdout.write(got.stdout or "")
+        sys.stdout.write((got.stdout or "") + (got.stderr or ""))
         raise Refused("tools/configure.py refused the project, and CI's first step would too")
     if "on_push=false" not in (got.stdout or "").splitlines():
         return True
@@ -2390,7 +2393,7 @@ def rise_on_private_warning(riscv64: str, visibility: str | None) -> str | None:
 
 
 def deploy_riscv64_note(ctx) -> None:
-    got = ctx.run([ctx.python, "tools/configure.py", "--print-ci"], check=False, capture=True)
+    got = ctx.run([ctx.python, "tools/configure.py", "--print-ci"], check=False, capture="answer")
     riscv64 = ""
     for line in (got.stdout or "").splitlines():
         if line.startswith("riscv64="):
@@ -2550,7 +2553,7 @@ def print_config(ctx, tag: str) -> dict:
     checks a tag."""
     strict = ["--strict-release"] if ctx.mode == "game" else []
     got = ctx.run([ctx.python, "tools/configure.py", "--print-config", *strict],
-                  env={"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": tag}, capture=True)
+                  env={"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": tag}, capture="answer")
     try:
         resolved = json.loads(got.stdout or "")
         resolved["config"]["deploy"]

@@ -5001,6 +5001,42 @@ class FutureCanaryTest(unittest.TestCase):
                       "export RMP_REQUIRE_HYPOTHESIS=1", "error::DeprecationWarning"):
             with self.subTest(words=words):
                 self.assertIn(words, self.function("python_suites"))
+        # Its suites run git in a checkout of another user's, as the container's root.
+        steps = [str(step.get("run", "")) for step in job["steps"]]
+        self.assertLess(next(i for i, run in enumerate(steps) if "safe.directory" in run),
+                        next(i for i, run in enumerate(steps) if "rmp ci future python" in run))
+
+
+class WhatConfigureAnswersTest(unittest.TestCase):
+    """configure.py prints a value for rmp to use, and may warn about the .toml beside it. The
+    warning was read as part of the value, so a game that set `[window] wait` could not be built
+    for release: "ninja: unknown target 'configure: warning: ...'"."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        (self.root / "tools").mkdir()
+
+    def answers(self, code: int, said: str, warned: str) -> object:
+        (self.root / "tools" / "configure.py").write_text(
+            f"import sys\nsys.stderr.write({warned!r})\nprint({said!r})\nsys.exit({code})\n")
+        return rmp.Ctx(self.root)
+
+    def test_a_warning_is_no_part_of_the_value(self):
+        warned = "configure: warning: [window] wait: no effect on iOS\n"
+        self.assertEqual(self.answers(0, "demo", warned).name(), "demo")
+        ctx = self.answers(0, json.dumps(["linux-x64-glibc"]), warned)
+        self.assertTrue(rmp.upx_wanted(ctx, "linux-x64-glibc"))
+        self.assertFalse(rmp.upx_wanted(ctx, "web"))
+
+    def test_what_it_refuses_is_still_said(self):
+        with self.assertRaisesRegex(rmp.Refused, "line 7 is wrong"):
+            rmp.upx_wanted(self.answers(1, "", "configure: error: line 7 is wrong\n"), "web")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(rmp.Refused):
+            rmp.push_starts_a_run(self.answers(1, "", "configure: error: line 7 is wrong\n"))
+        self.assertIn("line 7 is wrong", out.getvalue())
 
 
 class FutureConfigTest(unittest.TestCase):

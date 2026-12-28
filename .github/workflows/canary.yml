@@ -385,6 +385,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
+      # Its suites make games with `rmp new`, which asks git, and git answers nothing about a
+      # checkout of the runner's user to a container's root until it is told the folder is safe.
+      - name: git trusts the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: rmp ci future python
         env:
           PYTHON: ${{ matrix.python }}
