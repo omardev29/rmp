@@ -77,13 +77,14 @@ def unpack(rev: str, paths: list[str], into: Path, cwd: str | None = None) -> No
 
 
 def listed(rev: str, cwd: str | None = None) -> list[Entry]:
-    """The API at a commit: its list, or its headers read now where it had no list yet."""
+    """The API at a commit: its list, or its headers read now where it had none yet, or one
+    that did not say the numbers of its enums."""
     got = subprocess.run(["git", "show", f"{rev}:{LIST}"], cwd=cwd, capture_output=True, text=True)
-    if got.returncode == 0:
-        return public_api.parse(got.stdout)
+    if got.returncode == 0 and public_api.numbered(entries := public_api.parse(got.stdout)):
+        return entries
     cxx = public_api.clang()
     if cxx is None:
-        raise Unsure(f"{rev[:12]} has no {LIST}, and there is no clang++ to read its headers with")
+        raise Unsure(f"{rev[:12]} has no {LIST} with the numbers of its enums, and there is no clang++ to read its headers with")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         unpack(rev, ["include", "tools/configure.py"], root, cwd)
@@ -102,10 +103,11 @@ def by_name(entries: list[Entry]) -> dict[tuple[str, str], list[Entry]]:
 
 
 def ordered(entries: list[Entry]) -> dict[str, list[str]]:
-    """The fields of each type and the values of each enum, in their order."""
+    """The fields of each type, in their order. An enum's values are not here: each says its
+    number, so one that moves is told by itself."""
     out: dict[str, list[str]] = {}
     for entry in entries:
-        if entry.kind in ("field", "value"):
+        if entry.kind == "field":
             owner, _, name = entry.name.rpartition("::")
             out.setdefault(owner, []).append(name)
     return out
@@ -141,8 +143,8 @@ def compare(old: list[Entry], new: list[Entry]) -> tuple[list[str], list[str]]:
         kept = [name for name in names if name in is_now.get(owner, [])]
         order = [name for name in is_now.get(owner, []) if name in kept]
         if kept != order:
-            changed.append(f"the order of what {owner} holds: {{ .a = 1, .b = 2 }} follows it, and "
-                           f"so does an enum's number\n  was  {', '.join(kept)}\n  is   "
+            changed.append(f"the order of what {owner} holds: {{ .a = 1, .b = 2 }} follows it"
+                           f"\n  was  {', '.join(kept)}\n  is   "
                            f"{', '.join(order)}")
     return changed, added
 

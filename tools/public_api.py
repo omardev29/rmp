@@ -6,7 +6,9 @@
 
 Every function, type, method, field, value of an enum, alias, variable and macro of
 include/rmp/, with the text of its declaration -- what it returns, its parameters, their
-names and their defaults -- and every key of rmp.toml with its default. Not in it: a
+names and their defaults -- and every key of rmp.toml with its default. A value of an enum
+has its number too (`LETTERBOX -> 1`): one put before it moves it, and a save that wrote the
+number reads another value, with not a letter of the declaration changed. Not in it: a
 `detail` namespace but what an alias shows of it, what is private, the body of a function, a comment. A protected member
 is in it, because a game's own scene can use it.
 
@@ -49,10 +51,14 @@ STATE = "ours"
 KINDS = {"FieldDecl": "field", "VarDecl": "variable", "TypeAliasDecl": "alias",
          "TypedefDecl": "alias", "ConceptDecl": "concept"}
 HEAD = """# Everything a game can name of the framework: `header: kind name: declaration`, and
-# every key of rmp.toml with its default. Written by `rmp test api-update`, never by hand.
+# every key of rmp.toml with its default. `-> 1` is the number of a value of an enum.
+# Written by `rmp test api-update`, never by hand.
 # Adding a line is free. One that changes or goes breaks games: tools/api_change.py
 # says so on the pull request, which has to give a very good reason.
 """
+
+
+NUMBER = re.compile(r" -> (-?\d+)$")
 
 
 class Unsure(Exception):
@@ -81,6 +87,28 @@ def parse(text: str) -> list[Entry]:
             raise Unsure(f"{LIST}:{number} is not `header: kind name: declaration`: {line}")
         out.append(Entry(header, kind, name, text))
     return out
+
+
+def numbered(entries: list[Entry]) -> bool:
+    """Whether every value of an enum says its number: a list written before they did cannot
+    be compared with one that does."""
+    return all(NUMBER.search(entry.text) for entry in entries if entry.kind == "value")
+
+
+def number_of(constant: dict, before: int) -> int:
+    """The number of an enum's value, as the compiler has it: what clang worked out of its
+    initialiser, whatever that is made of, or one more than the value before it."""
+    node = next((c for c in constant.get("inner", []) if not c.get("kind", "").endswith("Comment")
+                 and not c.get("kind", "").endswith("Attr")), None)
+    if node is None:
+        return before + 1
+    while node.get("kind") != "ConstantExpr" and node.get("inner"):
+        node = node["inner"][0]
+    said = str(node.get("value", "")) if node.get("kind") == "ConstantExpr" else ""
+    said = {"false": "0", "true": "1"}.get(said, said)
+    if not re.fullmatch(r"-?\d+", said):
+        raise Unsure(f"clang does not say what number {constant.get('name')} is ({said or 'nothing'})")
+    return int(said)
 
 
 # ---------------------------------------------------------------------------
@@ -184,7 +212,8 @@ class Reader(Walker):
         begin = node.get("range", {}).get("begin", {})
         return header, begin.get("expansionLoc", begin).get("offset", 0)
 
-    def add(self, at: tuple[str, int], kind: str, name: str, constructor: bool = False) -> None:
+    def add(self, at: tuple[str, int], kind: str, name: str, constructor: bool = False,
+            number: int | None = None) -> None:
         header, begin = at
         if not header:
             return
@@ -196,6 +225,8 @@ class Reader(Walker):
         if shown not in self.sources:
             self.sources[shown] = path.read_bytes().decode("latin-1")
         text = declaration(self.sources[shown], begin, kind, constructor)
+        if number is not None:
+            text += f" -> {number}"
         if "::operator " in name and (spelled := re.search(r"\boperator ([^(]+)\(", text)):
             # `operator const T &`: clang's own word for T differs from one release to another.
             name = f"{name.partition('::operator ')[0]}::operator {spelled[1].strip()}"
@@ -233,10 +264,12 @@ class Reader(Walker):
         elif kind == "EnumDecl":
             if shown and name:
                 self.add(at, "type", qualified)
+            number = -1
             for child in inner:
                 where = self.place(child)
                 if child.get("kind") == "EnumConstantDecl" and shown:
-                    self.add(where, "value", f"{qualified}::{child.get('name', '')}")
+                    number = number_of(child, number)
+                    self.add(where, "value", f"{qualified}::{child.get('name', '')}", number=number)
                 self.track(child.get("inner", []))
         elif kind in ("ClassTemplateDecl", "FunctionTemplateDecl", "TypeAliasTemplateDecl",
                       "VarTemplateDecl"):

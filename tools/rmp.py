@@ -106,6 +106,7 @@ BUILD_DIRS = {
     "windows": "the windows preset: rmp build windows, the .exe made on Linux with MinGW-w64",
     "windows-clang-cl": "the windows-clang-cl preset: rmp build windows clang-cl",
     "package": "rmp package: what a release ships, zipped, made on this machine",
+    "release-deploy": "rmp deploy VERSION --local or --ssh: Linux's release, built as CI builds it",
     "deploy": "rmp deploy VERSION --local or --ssh: a release made here, its SHA256SUMS beside it",
     "report": "rmp doctor report: one run of the game and what this machine said about it",
     "rr": "rmp run rr: the recordings rr made of the game, the newest one latest-trace",
@@ -1928,30 +1929,70 @@ def stage_and_zip(ctx: Ctx, target: str, files: list[Path], licences: Path,
     return Path(archive)
 
 
+# The Linux releases CI builds with zig (tools/ci/linux.sh), and the C library of each: they
+# start on distributions older than the machine that made them. DRM's and RISC-V's are the
+# native compiler's in CI too.
+BY_ZIG = {"linux-x64-glibc": "glibc", "linux-arm64-glibc": "glibc", "linux-x64-musl": "musl"}
+
+
+def build_as_ci(ctx: Ctx, target: str) -> str:
+    """This machine's Linux target, for players: tools/linux_build.sh, the build CI ships, in a
+    folder of its own that starts empty, and its glibc held to [linux] glibc. `rmp build
+    release` and `rmp package` use this machine's compiler and its glibc, so what they make
+    starts here and not on an older Linux."""
+    bash = ctx.bash()
+    needs = ["cmake", "ninja"]
+    # With [linux] glibc empty the script uses this machine's compiler, for glibc.
+    zig = BY_ZIG[target] == "musl" or ctx.run([ctx.python, "tools/configure.py", "--print-glibc"],
+                                              capture=True).stdout.strip()
+    if zig and shutil.which("zig") is None and not any(ctx.root.glob(".zig-*/zig")):
+        needs += ["curl", "tar", "xz", "sha256sum"]  # linux_build.sh downloads the pinned one
+    missing = [tool for tool in needs if shutil.which(tool) is None]
+    if missing:
+        raise Refused(f"{target} is built here as CI builds it (tools/linux_build.sh), and that "
+                      f"needs {', '.join(missing)}, not installed here")
+    name = ctx.name()
+    folder = ctx.root / BUILD_ROOT / "release-deploy"
+    remove_tree(folder)
+    ctx.run([bash, "tools/linux_build.sh", folder.relative_to(ctx.root).as_posix()],
+            env={"RMP_LIBC": BY_ZIG[target], "RMP_BUILD_TARGETS": name})
+    if BY_ZIG[target] == "glibc":
+        ctx.run([bash, "tools/glibc_check.sh", (folder / name).relative_to(ctx.root).as_posix()])
+    return f"{BUILD_ROOT}/release-deploy/{name}"
+
+
+def package_desktop(ctx: Ctx, as_ci: bool = False) -> None:
+    """This machine's desktop target, zipped. `as_ci`: for players, as a release of CI's."""
+    where = host_target(ctx)
+    make_pack(ctx)
+    if as_ci and where in BY_ZIG:
+        built = build_as_ci(ctx, where)
+    else:
+        universal = (MACOS_UNIVERSAL,) if system_name() == "Darwin" else ()
+        built = f"{ctx.build_dir(release=True)}/{build(ctx, release=True, extra=universal)}"
+    exe = ctx.exe(built)
+    if not exe.is_file():
+        raise Refused(f"{exe.relative_to(ctx.root)} is not there: the build wrote no such file")
+    shipped = ctx.root / "build/package" / exe.name
+    shipped.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(exe, shipped)
+    if not on_windows() and upx_wanted(ctx, where):
+        if shutil.which("bash") is None:
+            raise Refused(f"[upx] enabled names {where}, and tools/upx_pack.sh, which packs "
+                          "it, needs bash, which is not installed here.\nInstall bash, or "
+                          f"take {where} out of [upx] enabled.")
+        ctx.run([ctx.bash(), "tools/upx_pack.sh", where, shipped])
+    stage_and_zip(ctx, where, [shipped], ctx.root / "cmake/generated/LICENSES.txt")
+    shipped.unlink()
+
+
 def cmd_package(ctx, args):
     target = one_of(args[:1], ("desktop", "windows", "web", "android"), "desktop")
     rest = args[1:]
     licences = ctx.root / "cmake/generated/LICENSES.txt"
     if target == "desktop":
         no_args(rest)
-        make_pack(ctx)
-        universal = (MACOS_UNIVERSAL,) if system_name() == "Darwin" else ()
-        name = build(ctx, release=True, extra=universal)
-        exe = ctx.exe(f"{ctx.build_dir(release=True)}/{name}")
-        if not exe.is_file():
-            raise Refused(f"{exe.relative_to(ctx.root)} is not there: the build wrote no such file")
-        where = host_target(ctx)
-        shipped = ctx.root / "build/package" / exe.name
-        shipped.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(exe, shipped)
-        if not on_windows() and upx_wanted(ctx, where):
-            if shutil.which("bash") is None:
-                raise Refused(f"[upx] enabled names {where}, and tools/upx_pack.sh, which packs "
-                              "it, needs bash, which is not installed here.\nInstall bash, or "
-                              f"take {where} out of [upx] enabled.")
-            ctx.run([ctx.bash(), "tools/upx_pack.sh", where, shipped])
-        stage_and_zip(ctx, where, [shipped], licences)
-        shipped.unlink()
+        package_desktop(ctx)
     elif target == "windows":
         toolchain = windows_toolchain(rest)
         make_pack(ctx)
@@ -2640,14 +2681,19 @@ def package_files(ctx) -> dict[Path, int]:
 
 
 def make_packages(ctx, items: list[PlanItem], out: Path) -> None:
-    """Each planned package, made by `rmp package`, copied into `out`."""
+    """Each planned package, copied into `out`: made by `rmp package`, but for this machine's
+    Linux, which is built as CI builds it."""
     for item in items:
         if item.args is None:
             continue
-        print(f"== {item.target}: rmp package {' '.join(item.args)} ==")
+        as_ci = " (built as CI builds it)" if item.target in BY_ZIG else ""
+        print(f"== {item.target}: rmp package {' '.join(item.args)}{as_ci} ==")
         before = package_files(ctx)
         try:
-            cmd_package(ctx, list(item.args))
+            if item.args == ["desktop"]:
+                package_desktop(ctx, as_ci=True)
+            else:
+                cmd_package(ctx, list(item.args))
         except (Refused, Usage) as e:
             item.outcome, item.reason = "failed", str(e)
             continue
@@ -2856,15 +2902,15 @@ def glibc_note(target: str, resolved: dict) -> str:
     """What a Linux package made here asks of the player's glibc."""
     if not target.endswith(("-glibc", "-glibc-drm")):
         return ""
+    floor = resolved["config"].get("linux", {}).get("glibc", "")
+    if floor and target in BY_ZIG:
+        return f"{target} starts where glibc is {floor} or newer ([linux] glibc)"
     try:
         have = os.confstr("CS_GNU_LIBC_VERSION").split()[-1]
     except (AttributeError, ValueError, OSError, IndexError):
         return ""
-    floor = resolved["config"].get("linux", {}).get("glibc", "")
-    if not floor or have == floor:
-        return ""
     return (f"{target} was built against this machine's glibc {have}: it starts where glibc "
-            f"is {have} or newer; CI's build asks only {floor} ([linux] glibc)")
+            f"is {have} or newer")
 
 
 def make_release_here(ctx, tag: str, resolved: dict, ssh: dict | None) -> tuple[Path, bool]:

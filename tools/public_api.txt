@@ -1,5 +1,6 @@
 # Everything a game can name of the framework: `header: kind name: declaration`, and
-# every key of rmp.toml with its default. Written by `rmp test api-update`, never by hand.
+# every key of rmp.toml with its default. `-> 1` is the number of a value of an enum.
+# Written by `rmp test api-update`, never by hand.
 # Adding a line is free. One that changes or goes breaks games: tools/api_change.py
 # says so on the pull request, which has to give a very good reason.
 rmp/ads.h: function rmp::ads::request_interstitial: void request_interstitial()
@@ -13,9 +14,9 @@ rmp/ads.h: function rmp::ads::reward_amount: int reward_amount()
 rmp/app.h: function rmp::app::quit: void quit()
 rmp/app.h: function rmp::app::quit_requested: bool quit_requested()
 rmp/app.h: type rmp::app::Stretch: enum class Stretch
-rmp/app.h: value rmp::app::Stretch::NONE: NONE
-rmp/app.h: value rmp::app::Stretch::LETTERBOX: LETTERBOX
-rmp/app.h: value rmp::app::Stretch::EXPAND: EXPAND
+rmp/app.h: value rmp::app::Stretch::NONE: NONE -> 0
+rmp/app.h: value rmp::app::Stretch::LETTERBOX: LETTERBOX -> 1
+rmp/app.h: value rmp::app::Stretch::EXPAND: EXPAND -> 2
 rmp/app.h: function rmp::app::stretch: Stretch stretch()
 rmp/app.h: function rmp::app::set_stretch: void set_stretch(Stretch mode)
 rmp/app.h: function rmp::global: template <class T> T &global()
@@ -87,9 +88,9 @@ rmp/assets.h: function rmp::assets::load_value: rmp::Value load_value(std::strin
 rmp/assets.h: function rmp::assets::requested_loads: int requested_loads()
 rmp/assets.h: function rmp::assets::failed_loads: int failed_loads()
 rmp/audio.h: type rmp::audio::Bus: enum class Bus
-rmp/audio.h: value rmp::audio::Bus::MASTER: MASTER
-rmp/audio.h: value rmp::audio::Bus::MUSIC: MUSIC
-rmp/audio.h: value rmp::audio::Bus::SFX: SFX
+rmp/audio.h: value rmp::audio::Bus::MASTER: MASTER -> 0
+rmp/audio.h: value rmp::audio::Bus::MUSIC: MUSIC -> 1
+rmp/audio.h: value rmp::audio::Bus::SFX: SFX -> 2
 rmp/audio.h: type rmp::audio::PlayOptions: struct PlayOptions
 rmp/audio.h: field rmp::audio::PlayOptions::volume: float volume = 1.0f
 rmp/audio.h: field rmp::audio::PlayOptions::pitch: float pitch = 1.0f
@@ -167,17 +168,17 @@ rmp/behavior.h: field rmp::behavior::Follow::stop_distance: float stop_distance 
 rmp/behavior.h: field rmp::behavior::Follow::acceleration: float acceleration = 0
 rmp/behavior.h: function rmp::behavior::Follow::_update: void _update(Object &self, float delta)
 rmp/behavior.h: type rmp::behavior::Ease: enum class Ease
-rmp/behavior.h: value rmp::behavior::Ease::LINEAR: LINEAR
-rmp/behavior.h: value rmp::behavior::Ease::IN: IN
-rmp/behavior.h: value rmp::behavior::Ease::OUT: OUT
-rmp/behavior.h: value rmp::behavior::Ease::IN_OUT: IN_OUT
+rmp/behavior.h: value rmp::behavior::Ease::LINEAR: LINEAR -> 0
+rmp/behavior.h: value rmp::behavior::Ease::IN: IN -> 1
+rmp/behavior.h: value rmp::behavior::Ease::OUT: OUT -> 2
+rmp/behavior.h: value rmp::behavior::Ease::IN_OUT: IN_OUT -> 3
 rmp/behavior.h: type rmp::behavior::Property: enum class Property
-rmp/behavior.h: value rmp::behavior::Property::POSITION_X: POSITION_X
-rmp/behavior.h: value rmp::behavior::Property::POSITION_Y: POSITION_Y
-rmp/behavior.h: value rmp::behavior::Property::SCALE_X: SCALE_X
-rmp/behavior.h: value rmp::behavior::Property::SCALE_Y: SCALE_Y
-rmp/behavior.h: value rmp::behavior::Property::ROTATION: ROTATION
-rmp/behavior.h: value rmp::behavior::Property::ALPHA: ALPHA
+rmp/behavior.h: value rmp::behavior::Property::POSITION_X: POSITION_X -> 0
+rmp/behavior.h: value rmp::behavior::Property::POSITION_Y: POSITION_Y -> 1
+rmp/behavior.h: value rmp::behavior::Property::SCALE_X: SCALE_X -> 2
+rmp/behavior.h: value rmp::behavior::Property::SCALE_Y: SCALE_Y -> 3
+rmp/behavior.h: value rmp::behavior::Property::ROTATION: ROTATION -> 4
+rmp/behavior.h: value rmp::behavior::Property::ALPHA: ALPHA -> 5
 rmp/behavior.h: type rmp::behavior::Tween: struct Tween
 rmp/behavior.h: field rmp::behavior::Tween::property: Property property = Property::POSITION_Y
 rmp/behavior.h: field rmp::behavior::Tween::from: float from = 0
@@ -346,9 +347,9 @@ rmp/behavior.h: function rmp::behavior::Chase::from: [[nodiscard]] static Chase 
 rmp/behavior.h: function rmp::behavior::Chase::_ready: void _ready(Object &self)
 rmp/behavior.h: function rmp::behavior::Chase::_update: void _update(Object &self, float delta)
 rmp/behavior.h: type rmp::behavior::Face: enum class Face
-rmp/behavior.h: value rmp::behavior::Face::NONE: NONE
-rmp/behavior.h: value rmp::behavior::Face::CENTRE: CENTRE
-rmp/behavior.h: value rmp::behavior::Face::OUTWARD: OUTWARD
+rmp/behavior.h: value rmp::behavior::Face::NONE: NONE -> 0
+rmp/behavior.h: value rmp::behavior::Face::CENTRE: CENTRE -> 1
+rmp/behavior.h: value rmp::behavior::Face::OUTWARD: OUTWARD -> 2
 rmp/behavior.h: type rmp::behavior::Orbit: struct Orbit
 rmp/behavior.h: field rmp::behavior::Orbit::centre: Handle<Object> centre
 rmp/behavior.h: field rmp::behavior::Orbit::point: Vector2 point{}
@@ -416,9 +417,9 @@ rmp/config.h: macro RMP_LIFETIME_CAPTURED: RMP_LIFETIME_CAPTURED
 rmp/config.h: macro RMP_POINTER: RMP_POINTER
 rmp/dialogue.h: type rmp::DialogueValue: class DialogueValue
 rmp/dialogue.h: type rmp::DialogueValue::Kind: enum class Kind : std::uint8_t
-rmp/dialogue.h: value rmp::DialogueValue::Kind::NUMBER: NUMBER
-rmp/dialogue.h: value rmp::DialogueValue::Kind::STRING: STRING
-rmp/dialogue.h: value rmp::DialogueValue::Kind::BOOL: BOOL
+rmp/dialogue.h: value rmp::DialogueValue::Kind::NUMBER: NUMBER -> 0
+rmp/dialogue.h: value rmp::DialogueValue::Kind::STRING: STRING -> 1
+rmp/dialogue.h: value rmp::DialogueValue::Kind::BOOL: BOOL -> 2
 rmp/dialogue.h: function rmp::DialogueValue::DialogueValue: DialogueValue() = default
 rmp/dialogue.h: function rmp::DialogueValue::DialogueValue: DialogueValue(float number)
 rmp/dialogue.h: function rmp::DialogueValue::DialogueValue: DialogueValue(int number)
@@ -449,10 +450,10 @@ rmp/dialogue.h: field rmp::DialogueOption::available: bool available = true
 rmp/dialogue.h: field rmp::DialogueOption::markup: std::vector<DialogueMarkup> markup
 rmp/dialogue.h: field rmp::DialogueOption::tags: std::vector<std::string> tags
 rmp/dialogue.h: type rmp::DialogueSaliency: enum class DialogueSaliency : std::uint8_t
-rmp/dialogue.h: value rmp::DialogueSaliency::FIRST: FIRST
-rmp/dialogue.h: value rmp::DialogueSaliency::BEST: BEST
-rmp/dialogue.h: value rmp::DialogueSaliency::LEAST_SEEN: LEAST_SEEN
-rmp/dialogue.h: value rmp::DialogueSaliency::RANDOM_LEAST_SEEN: RANDOM_LEAST_SEEN
+rmp/dialogue.h: value rmp::DialogueSaliency::FIRST: FIRST -> 0
+rmp/dialogue.h: value rmp::DialogueSaliency::BEST: BEST -> 1
+rmp/dialogue.h: value rmp::DialogueSaliency::LEAST_SEEN: LEAST_SEEN -> 2
+rmp/dialogue.h: value rmp::DialogueSaliency::RANDOM_LEAST_SEEN: RANDOM_LEAST_SEEN -> 3
 rmp/dialogue.h: type rmp::Dialogue: class Dialogue
 rmp/dialogue.h: function rmp::Dialogue::Dialogue: Dialogue()
 rmp/dialogue.h: function rmp::Dialogue::~Dialogue: ~Dialogue()
@@ -543,10 +544,10 @@ rmp/ecs.h: field rmp::ecs::Moved::ceiling: bool ceiling = false
 rmp/ecs.h: field rmp::ecs::Moved::buried: bool buried = false
 rmp/ecs.h: function rmp::ecs::move_box: Moved move_box(const Tilemap &map, Rectangle box, Vector2 delta)
 rmp/input.h: type rmp::input::Device: enum class Device : uint8_t
-rmp/input.h: value rmp::input::Device::KEY: KEY
-rmp/input.h: value rmp::input::Device::MOUSE: MOUSE
-rmp/input.h: value rmp::input::Device::PAD_BUTTON: PAD_BUTTON
-rmp/input.h: value rmp::input::Device::PAD_AXIS: PAD_AXIS
+rmp/input.h: value rmp::input::Device::KEY: KEY -> 0
+rmp/input.h: value rmp::input::Device::MOUSE: MOUSE -> 1
+rmp/input.h: value rmp::input::Device::PAD_BUTTON: PAD_BUTTON -> 2
+rmp/input.h: value rmp::input::Device::PAD_AXIS: PAD_AXIS -> 3
 rmp/input.h: type rmp::input::Binding: struct Binding
 rmp/input.h: field rmp::input::Binding::device: Device device = Device::KEY
 rmp/input.h: field rmp::input::Binding::code: int16_t code = 0
@@ -600,9 +601,9 @@ rmp/input.h: function rmp::input::set_deadzone: void set_deadzone(float value)
 rmp/input.h: function rmp::input::consumed_pointer: bool consumed_pointer()
 rmp/input.h: function rmp::input::consumed_keyboard: bool consumed_keyboard()
 rmp/object.h: type rmp::ShapeKind: enum class ShapeKind
-rmp/object.h: value rmp::ShapeKind::NONE: NONE
-rmp/object.h: value rmp::ShapeKind::RECTANGLE: RECTANGLE
-rmp/object.h: value rmp::ShapeKind::CIRCLE: CIRCLE
+rmp/object.h: value rmp::ShapeKind::NONE: NONE -> 0
+rmp/object.h: value rmp::ShapeKind::RECTANGLE: RECTANGLE -> 1
+rmp/object.h: value rmp::ShapeKind::CIRCLE: CIRCLE -> 2
 rmp/object.h: type rmp::Shape: struct Shape
 rmp/object.h: field rmp::Shape::kind: ShapeKind kind = ShapeKind::NONE
 rmp/object.h: field rmp::Shape::size: Vector2 size{}
@@ -628,11 +629,11 @@ rmp/object.h: function rmp::Sprite::playing: [[nodiscard]] std::string_view play
 rmp/object.h: function rmp::Sprite::frame_index: [[nodiscard]] int frame_index() const
 rmp/object.h: function rmp::Sprite::set_frame: void set_frame(int index)
 rmp/object.h: type rmp::Edge: enum class Edge
-rmp/object.h: value rmp::Edge::NONE: NONE
-rmp/object.h: value rmp::Edge::CLAMP: CLAMP
-rmp/object.h: value rmp::Edge::BOUNCE: BOUNCE
-rmp/object.h: value rmp::Edge::WRAP: WRAP
-rmp/object.h: value rmp::Edge::DESTROY: DESTROY
+rmp/object.h: value rmp::Edge::NONE: NONE -> 0
+rmp/object.h: value rmp::Edge::CLAMP: CLAMP -> 1
+rmp/object.h: value rmp::Edge::BOUNCE: BOUNCE -> 2
+rmp/object.h: value rmp::Edge::WRAP: WRAP -> 3
+rmp/object.h: value rmp::Edge::DESTROY: DESTROY -> 4
 rmp/object.h: type rmp::Callback: template <class... A> class Callback
 rmp/object.h: function rmp::Callback::Callback: Callback() = default
 rmp/object.h: function rmp::Callback::~Callback: ~Callback()
@@ -752,12 +753,12 @@ rmp/random.h: function rmp::random::direction: Vector2 direction()
 rmp/random.h: function rmp::random::index: int index(int count)
 rmp/save.h: type rmp::Value: class Value
 rmp/save.h: type rmp::Value::Type: enum class Type
-rmp/save.h: value rmp::Value::Type::NONE: NONE
-rmp/save.h: value rmp::Value::Type::BOOL: BOOL
-rmp/save.h: value rmp::Value::Type::NUMBER: NUMBER
-rmp/save.h: value rmp::Value::Type::STRING: STRING
-rmp/save.h: value rmp::Value::Type::LIST: LIST
-rmp/save.h: value rmp::Value::Type::OBJECT: OBJECT
+rmp/save.h: value rmp::Value::Type::NONE: NONE -> 0
+rmp/save.h: value rmp::Value::Type::BOOL: BOOL -> 1
+rmp/save.h: value rmp::Value::Type::NUMBER: NUMBER -> 2
+rmp/save.h: value rmp::Value::Type::STRING: STRING -> 3
+rmp/save.h: value rmp::Value::Type::LIST: LIST -> 4
+rmp/save.h: value rmp::Value::Type::OBJECT: OBJECT -> 5
 rmp/save.h: function rmp::Value::Value: Value() = default
 rmp/save.h: function rmp::Value::Value: template <class B> requires std::is_same_v<B, bool> Value(B b)
 rmp/save.h: function rmp::Value::Value: template <class N> requires(std::is_arithmetic_v<N> && !std::is_same_v<N, bool>) Value(N n)
@@ -806,11 +807,11 @@ rmp/save.h: function rmp::Value::Ref::~Ref: ~Ref() = default
 rmp/save.h: function rmp::Value::Ref::push: void push(Value value)
 rmp/save.h: function rmp::Value::Ref::erase: bool erase(std::string_view key)
 rmp/save.h: type rmp::save::Status: enum class Status
-rmp/save.h: value rmp::save::Status::OK: OK
-rmp/save.h: value rmp::save::Status::MISSING: MISSING
-rmp/save.h: value rmp::save::Status::TRUNCATED: TRUNCATED
-rmp/save.h: value rmp::save::Status::MODIFIED: MODIFIED
-rmp/save.h: value rmp::save::Status::UNREADABLE: UNREADABLE
+rmp/save.h: value rmp::save::Status::OK: OK -> 0
+rmp/save.h: value rmp::save::Status::MISSING: MISSING -> 1
+rmp/save.h: value rmp::save::Status::TRUNCATED: TRUNCATED -> 2
+rmp/save.h: value rmp::save::Status::MODIFIED: MODIFIED -> 3
+rmp/save.h: value rmp::save::Status::UNREADABLE: UNREADABLE -> 4
 rmp/save.h: type rmp::save::Result: struct Result
 rmp/save.h: field rmp::save::Result::status: Status status = Status::MISSING
 rmp/save.h: function rmp::save::Result::operator bool: explicit operator bool() const
@@ -932,30 +933,30 @@ rmp/tilemap.h: function rmp::Tilemap::solid_in: [[nodiscard]] bool solid_in(Rect
 rmp/tilemap.h: function rmp::Tilemap::draw: void draw() const
 rmp/tilemap.h: function rmp::Tilemap::draw: void draw(Rectangle area) const
 rmp/ui.h: type rmp::ui::Align: enum class Align
-rmp/ui.h: value rmp::ui::Align::TOP_LEFT: TOP_LEFT
-rmp/ui.h: value rmp::ui::Align::TOP_CENTER: TOP_CENTER
-rmp/ui.h: value rmp::ui::Align::TOP_RIGHT: TOP_RIGHT
-rmp/ui.h: value rmp::ui::Align::CENTER_LEFT: CENTER_LEFT
-rmp/ui.h: value rmp::ui::Align::CENTER: CENTER
-rmp/ui.h: value rmp::ui::Align::CENTER_RIGHT: CENTER_RIGHT
-rmp/ui.h: value rmp::ui::Align::BOTTOM_LEFT: BOTTOM_LEFT
-rmp/ui.h: value rmp::ui::Align::BOTTOM_CENTER: BOTTOM_CENTER
-rmp/ui.h: value rmp::ui::Align::BOTTOM_RIGHT: BOTTOM_RIGHT
+rmp/ui.h: value rmp::ui::Align::TOP_LEFT: TOP_LEFT -> 0
+rmp/ui.h: value rmp::ui::Align::TOP_CENTER: TOP_CENTER -> 1
+rmp/ui.h: value rmp::ui::Align::TOP_RIGHT: TOP_RIGHT -> 2
+rmp/ui.h: value rmp::ui::Align::CENTER_LEFT: CENTER_LEFT -> 3
+rmp/ui.h: value rmp::ui::Align::CENTER: CENTER -> 4
+rmp/ui.h: value rmp::ui::Align::CENTER_RIGHT: CENTER_RIGHT -> 5
+rmp/ui.h: value rmp::ui::Align::BOTTOM_LEFT: BOTTOM_LEFT -> 6
+rmp/ui.h: value rmp::ui::Align::BOTTOM_CENTER: BOTTOM_CENTER -> 7
+rmp/ui.h: value rmp::ui::Align::BOTTOM_RIGHT: BOTTOM_RIGHT -> 8
 rmp/ui.h: type rmp::ui::Variant: enum class Variant
-rmp/ui.h: value rmp::ui::Variant::NORMAL: NORMAL
-rmp/ui.h: value rmp::ui::Variant::PRIMARY: PRIMARY
-rmp/ui.h: value rmp::ui::Variant::DANGER: DANGER
-rmp/ui.h: value rmp::ui::Variant::OUTLINE: OUTLINE
-rmp/ui.h: value rmp::ui::Variant::GHOST: GHOST
+rmp/ui.h: value rmp::ui::Variant::NORMAL: NORMAL -> 0
+rmp/ui.h: value rmp::ui::Variant::PRIMARY: PRIMARY -> 1
+rmp/ui.h: value rmp::ui::Variant::DANGER: DANGER -> 2
+rmp/ui.h: value rmp::ui::Variant::OUTLINE: OUTLINE -> 3
+rmp/ui.h: value rmp::ui::Variant::GHOST: GHOST -> 4
 rmp/ui.h: type rmp::ui::ColorRole: enum class ColorRole
-rmp/ui.h: value rmp::ui::ColorRole::TEXT: TEXT
-rmp/ui.h: value rmp::ui::ColorRole::MUTED: MUTED
-rmp/ui.h: value rmp::ui::ColorRole::PRIMARY: PRIMARY
-rmp/ui.h: value rmp::ui::ColorRole::DANGER: DANGER
+rmp/ui.h: value rmp::ui::ColorRole::TEXT: TEXT -> 0
+rmp/ui.h: value rmp::ui::ColorRole::MUTED: MUTED -> 1
+rmp/ui.h: value rmp::ui::ColorRole::PRIMARY: PRIMARY -> 2
+rmp/ui.h: value rmp::ui::ColorRole::DANGER: DANGER -> 3
 rmp/ui.h: type rmp::ui::Size: enum class Size
-rmp/ui.h: value rmp::ui::Size::SMALL: SMALL
-rmp/ui.h: value rmp::ui::Size::MEDIUM: MEDIUM
-rmp/ui.h: value rmp::ui::Size::LARGE: LARGE
+rmp/ui.h: value rmp::ui::Size::SMALL: SMALL -> 0
+rmp/ui.h: value rmp::ui::Size::MEDIUM: MEDIUM -> 1
+rmp/ui.h: value rmp::ui::Size::LARGE: LARGE -> 2
 rmp/ui.h: type rmp::ui::detail::Sizing: struct Sizing
 rmp/ui.h: field rmp::ui::detail::Sizing::units: float units = -1
 rmp/ui.h: field rmp::ui::detail::Sizing::step: ui::Size step = ui::Size::MEDIUM
@@ -1115,9 +1116,9 @@ rmp/ui.h: function rmp::ui::font_name: std::string_view font_name()
 rmp/ui.h: function rmp::ui::scale: float scale()
 rmp/ui.h: function rmp::ui::set_scale: void set_scale(float s)
 rmp/ui.h: type rmp::ui::Breakpoint: enum class Breakpoint
-rmp/ui.h: value rmp::ui::Breakpoint::COMPACT: COMPACT
-rmp/ui.h: value rmp::ui::Breakpoint::MEDIUM: MEDIUM
-rmp/ui.h: value rmp::ui::Breakpoint::EXPANDED: EXPANDED
+rmp/ui.h: value rmp::ui::Breakpoint::COMPACT: COMPACT -> 0
+rmp/ui.h: value rmp::ui::Breakpoint::MEDIUM: MEDIUM -> 1
+rmp/ui.h: value rmp::ui::Breakpoint::EXPANDED: EXPANDED -> 2
 rmp/ui.h: function rmp::ui::current_breakpoint: Breakpoint current_breakpoint()
 rmp/ui.h: function rmp::ui::compact: bool compact()
 rmp/ui.h: type rmp::ui::FrameOptions: struct FrameOptions
@@ -1281,12 +1282,12 @@ rmp/ui.h: field rmp::ui::Speaker::pitch: float pitch = 1
 rmp/ui.h: field rmp::ui::Speaker::style: Style style{}
 rmp/ui.h: field rmp::ui::Speaker::name_style: Style name_style{}
 rmp/ui.h: type rmp::ui::DialogueSide: enum class DialogueSide
-rmp/ui.h: value rmp::ui::DialogueSide::LEFT: LEFT
-rmp/ui.h: value rmp::ui::DialogueSide::RIGHT: RIGHT
+rmp/ui.h: value rmp::ui::DialogueSide::LEFT: LEFT -> 0
+rmp/ui.h: value rmp::ui::DialogueSide::RIGHT: RIGHT -> 1
 rmp/ui.h: type rmp::ui::DialogueChoices: enum class DialogueChoices
-rmp/ui.h: value rmp::ui::DialogueChoices::IN_BOX: IN_BOX
-rmp/ui.h: value rmp::ui::DialogueChoices::ABOVE: ABOVE
-rmp/ui.h: value rmp::ui::DialogueChoices::CENTER: CENTER
+rmp/ui.h: value rmp::ui::DialogueChoices::IN_BOX: IN_BOX -> 0
+rmp/ui.h: value rmp::ui::DialogueChoices::ABOVE: ABOVE -> 1
+rmp/ui.h: value rmp::ui::DialogueChoices::CENTER: CENTER -> 2
 rmp/ui.h: type rmp::ui::DialogueFlow: struct DialogueFlow
 rmp/ui.h: field rmp::ui::DialogueFlow::letters_per_second: float letters_per_second = 45
 rmp/ui.h: field rmp::ui::DialogueFlow::blip: SoundName blip{}
@@ -1387,27 +1388,27 @@ rmp/ui.h: function rmp::ui::focused: std::string_view focused()
 rmp/ui.h: function rmp::ui::set_navigation_enabled: void set_navigation_enabled(bool on)
 rmp/ui.h: function rmp::ui::navigation_enabled: bool navigation_enabled()
 rmp/ui.h: type rmp::ui::EventKind: enum class EventKind
-rmp/ui.h: value rmp::ui::EventKind::HOVER: HOVER
-rmp/ui.h: value rmp::ui::EventKind::UNHOVER: UNHOVER
-rmp/ui.h: value rmp::ui::EventKind::PRESS: PRESS
-rmp/ui.h: value rmp::ui::EventKind::RELEASE: RELEASE
-rmp/ui.h: value rmp::ui::EventKind::CLICK: CLICK
-rmp/ui.h: value rmp::ui::EventKind::FOCUS: FOCUS
-rmp/ui.h: value rmp::ui::EventKind::BLUR: BLUR
-rmp/ui.h: value rmp::ui::EventKind::CHANGE: CHANGE
-rmp/ui.h: value rmp::ui::EventKind::OPEN: OPEN
-rmp/ui.h: value rmp::ui::EventKind::CLOSE: CLOSE
-rmp/ui.h: value rmp::ui::EventKind::SHAKE: SHAKE
+rmp/ui.h: value rmp::ui::EventKind::HOVER: HOVER -> 0
+rmp/ui.h: value rmp::ui::EventKind::UNHOVER: UNHOVER -> 1
+rmp/ui.h: value rmp::ui::EventKind::PRESS: PRESS -> 2
+rmp/ui.h: value rmp::ui::EventKind::RELEASE: RELEASE -> 3
+rmp/ui.h: value rmp::ui::EventKind::CLICK: CLICK -> 4
+rmp/ui.h: value rmp::ui::EventKind::FOCUS: FOCUS -> 5
+rmp/ui.h: value rmp::ui::EventKind::BLUR: BLUR -> 6
+rmp/ui.h: value rmp::ui::EventKind::CHANGE: CHANGE -> 7
+rmp/ui.h: value rmp::ui::EventKind::OPEN: OPEN -> 8
+rmp/ui.h: value rmp::ui::EventKind::CLOSE: CLOSE -> 9
+rmp/ui.h: value rmp::ui::EventKind::SHAKE: SHAKE -> 10
 rmp/ui.h: type rmp::ui::WidgetKind: enum class WidgetKind
-rmp/ui.h: value rmp::ui::WidgetKind::BUTTON: BUTTON
-rmp/ui.h: value rmp::ui::WidgetKind::LABEL: LABEL
-rmp/ui.h: value rmp::ui::WidgetKind::IMAGE: IMAGE
-rmp/ui.h: value rmp::ui::WidgetKind::PANEL: PANEL
-rmp/ui.h: value rmp::ui::WidgetKind::CHECKBOX: CHECKBOX
-rmp/ui.h: value rmp::ui::WidgetKind::SLIDER: SLIDER
-rmp/ui.h: value rmp::ui::WidgetKind::DROPDOWN: DROPDOWN
-rmp/ui.h: value rmp::ui::WidgetKind::TEXT_INPUT: TEXT_INPUT
-rmp/ui.h: value rmp::ui::WidgetKind::PROGRESS: PROGRESS
+rmp/ui.h: value rmp::ui::WidgetKind::BUTTON: BUTTON -> 0
+rmp/ui.h: value rmp::ui::WidgetKind::LABEL: LABEL -> 1
+rmp/ui.h: value rmp::ui::WidgetKind::IMAGE: IMAGE -> 2
+rmp/ui.h: value rmp::ui::WidgetKind::PANEL: PANEL -> 3
+rmp/ui.h: value rmp::ui::WidgetKind::CHECKBOX: CHECKBOX -> 4
+rmp/ui.h: value rmp::ui::WidgetKind::SLIDER: SLIDER -> 5
+rmp/ui.h: value rmp::ui::WidgetKind::DROPDOWN: DROPDOWN -> 6
+rmp/ui.h: value rmp::ui::WidgetKind::TEXT_INPUT: TEXT_INPUT -> 7
+rmp/ui.h: value rmp::ui::WidgetKind::PROGRESS: PROGRESS -> 8
 rmp/ui.h: type rmp::ui::Event: struct Event
 rmp/ui.h: field rmp::ui::Event::kind: EventKind kind = EventKind::CLICK
 rmp/ui.h: field rmp::ui::Event::widget: WidgetKind widget = WidgetKind::BUTTON
