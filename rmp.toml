@@ -507,7 +507,7 @@ compiler = "clang"
 #   same  [dev] compiler's own C compiler.
 #   tcc   the Tiny C Compiler: builds raylib and GLFW in about a second, and
 #         optimises nothing. x86-64 Linux only; the C++ compiler above still
-#         compiles the C++ and links the game, with GNU ld. tcc has no
+#         compiles the C++, and links the game with `linker` below. tcc has no
 #         sanitizers, so the C it compiles is not instrumented.
 #   auto  tcc where it is installed and can work, same anywhere else.
 #

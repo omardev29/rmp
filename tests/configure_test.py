@@ -30,6 +30,7 @@ import hashlib
 import contextlib
 import copy
 import plistlib
+import platform
 import re
 import shlex
 import shutil
@@ -8461,16 +8462,97 @@ endfunction()
                     "TEMPLATE_FLECS_DEBUG_ADDONS": ";".join(cfgmod.FLECS_DEBUG_ADDONS),
                     "RAYLIB_CONFIG_DEFS": ";".join(cfgmod.raylib_defs(cfg)[0])})
 
-    def test_what_tcc_compiled_is_linked_by_gnu_ld_whatever_is_asked(self):
-        for linker in ("auto", "mold", "lld", "default"):
-            good, bad = self.outcomes(cfgmod.gen_dev_linker, {"linker": linker},
-                                      [("", "mold lld", "mold lld bfd", "TinyCC"),
-                                       ("", "mold lld", "mold lld", "TinyCC")])
+    def test_what_tcc_compiled_is_linked_by_what_is_asked(self):
+        for linker, wanted in (("auto", "mold"), ("mold", "mold"), ("lld", "lld")):
             with self.subTest(linker=linker):
-                self.assertEqual(good, ["links with -fuse-ld=bfd", "STATUS [dev] linker: bfd (GNU ld), "
-                                        "the one that links tcc's code right"])
-                self.assertEqual(bad, ["WARNING [dev] linker: GNU ld (bfd) does not link here, and "
-                                       "tcc's code links right with it only; using the platform default"])
+                said, = self.outcomes(cfgmod.gen_dev_linker, {"linker": linker},
+                                      [("", "mold lld", "mold lld bfd", "TinyCC")])
+                self.assertEqual(said, [f"links with -fuse-ld={wanted}", f"STATUS [dev] linker: {wanted}"])
+
+
+class TccObjectsLinkTest(unittest.TestCase):
+    """What cmake/tcc_fixup.c is for: an object of tcc's, linked by any linker into a game that
+    starts, that a C++ exception crosses, and that writes to no read-only memory as it loads."""
+
+    C = """typedef int (*fn)(int);
+static int twice(int x) { return x * 2; }
+static const fn table[] = { twice };
+const char *const names[] = { "one", "two" };
+void call(void (*f)(void)) { f(); }
+int run(int x) { return table[0](x) + names[1][0]; }
+"""
+    CXX = """extern "C" int run(int);
+extern "C" void call(void (*)());
+int main() {
+    int caught = 0;
+    try { call(+[] { throw 7; }); } catch (int value) { caught = value; }
+    return caught == 7 && run(2) == 4 + 't' ? 0 : 1;
+}
+"""
+
+    @classmethod
+    def setUpClass(cls):
+        if not sys.platform.startswith("linux") or platform.machine() not in ("x86_64", "AMD64"):
+            raise unittest.SkipTest("tcc builds this project on x86-64 Linux only")
+        cls.cxx = shutil.which("clang++") or shutil.which("g++")
+        missing = [name for name, there in (("tcc", shutil.which("tcc")), ("a C++ compiler", cls.cxx),
+                                            ("readelf", shutil.which("readelf"))) if not there]
+        if missing:
+            assert not IN_BUILD_IMAGE, f"no {', '.join(missing)} in the build image"
+            raise unittest.SkipTest(f"no {', '.join(missing)}")
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.root = Path(cls.tmp.name)
+        (cls.root / "code.c").write_text(cls.C)
+        (cls.root / "main.cpp").write_text(cls.CXX)
+        cls.must("tcc", "-o", "fixup", str(REPO / "cmake" / "tcc_fixup.c"))
+        cls.must("./fixup", "tcc", "-gdwarf", "-c", "code.c", "-o", "code.o")
+
+    @classmethod
+    def run_it(cls, *command):
+        return subprocess.run(command, cwd=cls.root, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"})
+
+    @classmethod
+    def must(cls, *command):
+        got = cls.run_it(*command)
+        assert got.returncode == 0, f"{command}: {got.stdout}{got.stderr}"
+        return got.stdout
+
+    def test_every_linker_makes_a_program_that_starts(self):
+        tried = []
+        for linker, command in (("bfd", "ld.bfd"), ("lld", "ld.lld"), ("mold", "mold")):
+            if shutil.which(command) is None:
+                continue
+            tried.append(linker)
+            with self.subTest(linker=linker):
+                # -z text: an address written into read-only memory is an error, not a program.
+                self.must(self.cxx, f"-fuse-ld={linker}", "-Wl,-z,text", "-Wl,-z,noexecstack",
+                          "main.cpp", "code.o", "-o", linker)
+                self.assertEqual(self.run_it(f"./{linker}").returncode, 0)
+                self.assertNotIn("TEXTREL", self.must("readelf", "-d", linker))
+        if IN_BUILD_IMAGE:
+            self.assertLessEqual({"bfd", "lld"}, set(tried))
+
+    def sections(self, *flags):
+        self.must("./fixup", "tcc", *flags, "-c", "code.c", "-o", "seen.o")
+        return {found[1]: (found[2], found[3]) for found in re.finditer(
+            r"\] (\.\S+) +(\w+) +\w+ \w+ \w+ \w+ +([A-Z]*) ", self.must("readelf", "-SW", "seen.o"))}
+
+    def test_only_the_tables_of_addresses_are_made_writable(self):
+        sections = self.sections("-gdwarf")
+        self.assertEqual(sections[".text"], ("PROGBITS", "AX"))
+        self.assertEqual(sections[".eh_frame"][1], "A")
+        if ".data.ro" in sections:  # 0.9.27 has none
+            self.assertEqual(sections[".data.ro"], ("PROGBITS", "WA"))
+        (self.root / "code.c").write_text("const int alone[] = { 1, 2, 3 };\n")
+        self.addCleanup((self.root / "code.c").write_text, self.C)
+        self.assertEqual(self.sections("-gdwarf").get(".data.ro", ("PROGBITS", "A"))[1], "A")
+
+    def test_the_text_of_stabs_is_kept_by_every_linker(self):
+        """Debian and Ubuntu's 0.9.27 writes stabs: mold and lld leave a string table out."""
+        sections = self.sections("-gstabs")
+        self.assertEqual(sections[".stabstr"][0], "PROGBITS")
 
 
 class ClangForMsvcAbiTest(unittest.TestCase):

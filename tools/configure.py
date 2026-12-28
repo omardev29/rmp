@@ -2743,27 +2743,6 @@ def gen_dev_linker(cfg: dict) -> None:
     # up as a link error about `ld` with the word mold nowhere in it.
     candidates = {"auto": ["mold", "lld"], "mold": ["mold"], "lld": ["lld"]}.get(linker, [])
 
-    # Code tcc compiled links right with GNU ld only (cmake/tcc.cmake): mold
-    # drops its debug text and writes text relocations over newer tcc's
-    # read-only tables, and lld refuses them. So with tcc it is GNU ld, decided
-    # in CMake, where the C compiler is known.
-    tcc_rule = [
-        'if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC")',
-        '  include(CheckLinkerFlag)',
-        '  check_linker_flag(CXX "-fuse-ld=bfd" _rmp_ld_works_bfd)',
-        '  if(_rmp_ld_works_bfd)',
-        '    add_link_options("-fuse-ld=bfd")',
-        '    message(STATUS "[dev] linker: bfd (GNU ld), the one that links tcc\'s code right")',
-        '  else()',
-        '    message(WARNING "[dev] linker: GNU ld (bfd) does not link here, and tcc\'s code '
-        'links right with it only; using the platform default")',
-        '  endif()',
-        '  return()',
-        'endif()',
-        '',
-    ]
-
-    lines += tcc_rule
     if not candidates:
         lines.append('message(STATUS "[dev] linker: the platform default")')
     else:

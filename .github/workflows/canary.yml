@@ -227,15 +227,15 @@ jobs:
             distro: arch
             image: archlinux:latest
             toml: linux.backend="sdl" linux.protocol=["x11","wayland"]
-          - name: arch / gcc, mold
+          - name: arch / gcc, lld
             distro: arch
             image: archlinux:latest
             # And none but the one that cannot go.
-            toml: dev.compiler="gcc" dev.linker="mold" raylib.formats.audio=[] raylib.formats.fonts=[] raylib.formats.models=[] raylib.screenshot_key=false window.wait="sleep"
-          - name: arch / clang, lld, tcc
+            toml: dev.compiler="gcc" dev.linker="lld" raylib.formats.audio=[] raylib.formats.fonts=[] raylib.formats.models=[] raylib.screenshot_key=false window.wait="sleep"
+          - name: arch / clang, mold, tcc
             distro: arch
             image: archlinux:latest
-            toml: dev.compiler="clang" dev.linker="lld" dev.c_compiler="tcc" dev.sanitize=[]
+            toml: dev.compiler="clang" dev.linker="mold" dev.c_compiler="tcc" dev.sanitize=[]
     container:
       image: ${{ matrix.image }}
       options: --init
