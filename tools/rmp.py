@@ -5096,7 +5096,8 @@ COMMANDS = {
         "destinations says, every one in one run. github (the default) pushes the "
         "tag, and CI builds every target and publishes them; local makes here every "
         "package [deploy] local_targets asks for and this machine can make, into "
-        "build/deploy/<tag>/ with a SHA256SUMS, and says what it skipped and why; ssh "
+        "build/deploy/<tag>/ with a SHA256SUMS, and says what it skipped and why, Linux's built "
+        "as CI builds it, for the glibc of [linux] glibc; ssh "
         "makes them and copies them to [deploy.ssh]. --local or --ssh is that one "
         "alone, for this run. The key is RMP_DEPLOY_SSH_KEY, RMP_DEPLOY_SSH_KEY_FILE "
         "or ssh-agent; RMP_DEPLOY_SIGNING_KEY signs the sums.",
