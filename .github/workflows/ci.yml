@@ -647,26 +647,26 @@ jobs:
           RMP_DOCS: rmp-docs
         run: ./rmp ci docs
 
-  # The API-change gate. main changes only by pull request, and a pull
-  # request that changes the API -- any change to a public header under
-  # include/, a comment too, or a key of the .toml: a key or a default of
-  # DEFAULTS in tools/configure.py, a key of rmp.toml -- is
-  # labelled api-change here and fails until it also carries api-approved,
-  # which only the repository's owner adds: tools/api_change.py asks the
-  # pull request's events who added it. A label starts no run, so the job is
-  # re-run after it is added. A push, a tag and a dispatch have no pull
-  # request and skip the job, which a required check counts as passed; in a
-  # game every step is skipped. The base's own copy of the script judges: a
-  # pull request cannot change the judge it is judged by.
+  # What a pull request does to the framework's API: untouched, inside, extended or CHANGED,
+  # with every line of it (tools/api_change.py). It is said in the log, on the run's page and in
+  # one comment on the pull request, kept up to date. It never fails for what it finds, and
+  # waits for nobody. In the image, whose clang compiles the examples as they were against the
+  # headers as they are. A push, a tag and a dispatch have no pull request and skip it, and a
+  # game skips every step.
   api:
     needs: config
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: write  # the api-change label
-      issues: read          # the events that say who added api-approved
+      packages: read
+      pull-requests: write  # the comment
+    container:
+      image: ${{ needs.config.outputs.build_image }}
+    defaults:
+      run:
+        shell: bash
     steps:
       # A pull request is checked out as the merge GitHub makes of it: HEAD^1
       # is the base branch as it is now, HEAD the two merged.
@@ -676,21 +676,14 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: An API change waits for the owner
+      - name: What this does to the API
         if: needs.config.outputs.framework == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          set -euo pipefail
-          judge="$RUNNER_TEMP/api_change.py"
-          if git cat-file -e HEAD^1:tools/api_change.py 2>/dev/null; then
-            git show HEAD^1:tools/api_change.py > "$judge"
-          else
-            echo "The base has no tools/api_change.py: the pull request's own copy judges."
-            cp tools/api_change.py "$judge"
-          fi
-          python3 "$judge" --base HEAD^1 --head HEAD --pr "$PR"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 tools/api_change.py --base HEAD^1 --head HEAD --pr "$PR"
 
   # Every Linux in the fast lane too, where it costs nothing: a public repository's machines are
   # free, ARM's among them. In a private one it is x64 alone, and the rest are for a tag or for

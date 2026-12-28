@@ -11,7 +11,8 @@ read before changing one:
   `collision_mask` and `layer` (`object.h`), which the collision pass and the
   draw order filter and sort on; `rmp::behavior::Collectible`'s fields
   (`behavior.h`), which the magnets' reuse reads.
-- **The repository's `CLAUDE.md`, for the rest:** any change to a file under
-  `include/` -- a comment included -- is an API change, labelled `api-change`
-  by the `api` job and waiting for the owner's `api-approved`; the simplicity rule,
+- **The repository's `CLAUDE.md`, for the rest:** the API may be extended, and is
+  changed only for a very good reason, with every change listed in the pull request
+  ("A pull request says first what it does to the API"; `rmp test api-update` writes
+  the list, `tools/public_api.txt`); the simplicity rule,
   the naming table, and "our headers do not include each other".

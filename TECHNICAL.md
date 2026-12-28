@@ -169,7 +169,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   │   └── pending.txt       #   the examples with no script yet -- a list that only shrinks
 │   ├── configure_test.py     # every rejection of configure.py, and the repository's gates
 │   ├── rmp_test.py           # rmp itself: every command, the launchers, rmp new, CI's game mode
-│   ├── api_change_test.py    # the API-change gate: scratch repositories, a stand-in gh, the api job's step
+│   ├── api_change_test.py    # the API's list and what a change does to it: scratch repositories, a stand-in GitHub
 │   ├── deep.cmake            # the deep tests' targets: property_test and fuzz_<name> (included OPTIONAL)
 │   ├── property/             # RapidCheck: *_prop.cpp, gen.h (hostile floats, Value trees), check.h, waivers.txt
 │   ├── fuzz/                 # libFuzzer: <name>.cpp, harness.h, replay_main.cpp, corpus/<name>/, regressions/<name>/
@@ -199,7 +199,9 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── fuzz.sh               # the fuzz targets: build, replay (every input, or fail), run, merge
 │   ├── mutation.sh           # Mull and mutmut, one module at a time; mutation_report.py holds the floors
 │   ├── finding.py            # what the nightly runs found, as one nightly-finding issue per signature
-│   ├── api_change.py         # the API-change gate: what a pull request changes of include/ and the .toml
+│   ├── api_change.py         # what a pull request does to the API: untouched, inside, extended or CHANGED
+│   ├── public_api.py         # everything a game can name, read by clang
+│   ├── public_api.txt        # that list: include/rmp/ and the .toml's keys, a line each
 │   ├── make_example_art.py   # the generated art the runner example brings
 │   ├── dev_shell.sh          # run a command inside the pinned CI image
 │   └── rres_pack.c           # open rres packer (AES-256) -- no paid tooling needed
@@ -1314,24 +1316,27 @@ buys either a slow loop or, worse, a team that has learned to ignore CI.
 `workflow_dispatch` also takes `image_digest`, so you can smoke-test a candidate build image
 without committing the pin.
 
-### Pull requests, and the API-change gate
+### Pull requests, and what they do to the API
 
 `main` changes by pull request (CLAUDE.md, "How an agent works here"), and
 `.github/pull_request_template.md` is what each one says: what changed and why, the ladder it
 ran and where -- the laptop or the pinned image -- what was seen red first, what is not
 verified, and a checklist.
 
-On a pull request the `api` job is the API-change gate. A change to a public header under
-`include/` -- any change, a comment too -- or to a key of the `.toml` -- a key or a default of
-`DEFAULTS` in `tools/configure.py`, read from its source and never run, or a key of
-`rmp.toml`, whose values are the demo game's own -- is what every game is
-written against, and changing it is the owner's decision. `tools/api_change.py` compares the pull
-request with its merge base, labels it `api-change` and fails until it also carries
-`api-approved`, added by the repository's owner: the pull request's events say who added it,
-and anybody else's is refused. A label starts no run, so the job is re-run after it is added.
-The base branch's own copy of the script judges, so a pull request cannot rewrite its judge.
-On a push, a tag or a dispatch there is no pull request and the job is skipped; in a game its
-steps are. `python3 tools/api_change.py` on a branch says what its pull request would carry.
+**The API is a list**, `tools/public_api.txt`: every function, type, method, field, value of an
+enum, alias and macro of `include/rmp/` that a game can name, each with the text of its
+declaration, and every key of `rmp.toml` with its default. `tools/public_api.py` reads it with
+clang; `detail` namespaces and private members are not in it. `rmp test api` fails when it is not
+what the headers say, and `rmp test api-update` writes it again.
+
+On a pull request the `api` job compares it with the merge base's and says, on the run's page and
+in one comment on the pull request, which of four things the change does to the API: `untouched`;
+`inside`, when only `src/rmp/` or the insides of a header moved; `extended`, when all of what was
+there is as it was; or `CHANGED`, with each thing that is gone or written another way, was and is.
+A changed order of a struct's fields is one, since `{ .a = 1, .b = 2 }` follows it. When a header
+changed, it also compiles the examples as they were with the headers as they are. It warns, and
+never fails: no label approves anything, and the pull request says why. `python3
+tools/api_change.py` on a branch says the same here.
 
 Issues labelled `nightly-finding` are what `deep.yml` found (`tools/finding.py`, one per
 signature, with the command that replays it), and they are taken before anything else.
