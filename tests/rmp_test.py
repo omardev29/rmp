@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import base64
+import concurrent.futures
 import contextlib
 import copy
 import hashlib
@@ -4141,8 +4142,8 @@ class OtherProgramsTest(unittest.TestCase):
         ctx, inside = rmp.Ctx(self.root), self.root / "in"
         inside.mkdir()
         done = ctx.run([Path(says), 1], env={"RMP_X": "set"}, capture=True)
-        self.assertEqual((done.returncode, done.stdout), (0, f"{self.root}, 1, set\nerr\n"))
-        self.assertEqual(ctx.run(["says", "a"], cwd=inside, capture=True).stdout, f"{inside}, a, \nerr\n")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, f"{self.root}, 1, set\n", "err\n"))
+        self.assertEqual(ctx.run(["says", "a"], cwd=inside, capture="log").stdout, f"{inside}, a, \nerr\n")
         self.assertIsNone(ctx.run(["mute"]).stdout)  # it went to the terminal
         # A failure is let by where somebody said so, and stops everything anywhere else.
         self.assertEqual(ctx.run(["mute", "3"], check=False).returncode, 3)
@@ -5002,6 +5003,259 @@ class FutureCanaryTest(unittest.TestCase):
                       "export RMP_REQUIRE_HYPOTHESIS=1", "error::DeprecationWarning"):
             with self.subTest(words=words):
                 self.assertIn(words, self.function("python_suites"))
+        # Its suites run git in a checkout of another user's, as the container's root.
+        steps = [str(step.get("run", "")) for step in job["steps"]]
+        self.assertLess(next(i for i, run in enumerate(steps) if "safe.directory" in run),
+                        next(i for i, run in enumerate(steps) if "rmp ci future python" in run))
+
+
+class WhatAProgramAnswersTest(unittest.TestCase):
+    """What a program prints for rmp to use is its stdout and nothing else. rmp read what it
+    warned about too, as part of the value: a game that set `[window] wait` could not be built
+    for release ("ninja: unknown target 'configure: warning: ...'"), and one line of git's or
+    gh's on stderr changed a branch's name or broke a list of runs."""
+
+    NOISE = "warning: something nobody asked for\nand a second line of it\n"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name).resolve()
+        (self.root / "tools").mkdir()
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        path = unittest.mock.patch.dict(os.environ, {
+            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@t"})
+        path.start()
+        self.addCleanup(path.stop)
+
+    def configure(self, said: str, code: int = 0, warned: str = NOISE) -> object:
+        """A project whose configure.py answers that, and warns."""
+        (self.root / "tools" / "configure.py").write_text(
+            f"import sys\nsys.stderr.write({warned!r})\nsys.stderr.flush()\n"
+            f"sys.stdout.write({said!r})\nsys.exit({code})\n")
+        return rmp.Ctx(self.root)
+
+    def noisy(self, name: str, answer: str | None = None) -> None:
+        """That program on PATH, which warns and then answers: with `answer`, or as itself."""
+        real = shutil.which(name)
+        then = f"printf '%s' {shlex.quote(answer)}" if answer is not None else f'exec {real} "$@"'
+        (self.bin / name).write_text(f"#!/bin/sh\nprintf '%s' {shlex.quote(self.NOISE)} >&2\n{then}\n")
+        (self.bin / name).chmod(0o755)
+
+    def test_the_answer_and_the_warning_come_apart(self):
+        ctx = self.configure("the answer\n")
+        asked = [sys.executable, "tools/configure.py"]
+        got = ctx.run(asked, capture=True)
+        self.assertEqual((got.stdout, got.stderr), ("the answer\n", self.NOISE))
+        got = ctx.run(asked, capture="log")
+        self.assertEqual((got.stdout, got.stderr), (self.NOISE + "the answer\n", None))
+
+    def test_a_failure_shows_both(self):
+        ctx = self.configure("half an answer\n", code=3)
+        for capture in (True, "log"):
+            out = io.StringIO()
+            with self.subTest(capture=capture), contextlib.redirect_stdout(out), \
+                    self.assertRaisesRegex(rmp.Refused, "exit 3"):
+                ctx.run([sys.executable, "tools/configure.py"], capture=capture)
+            self.assertIn("half an answer", out.getvalue())
+            self.assertIn("something nobody asked for", out.getvalue())
+
+    def test_each_thing_rmp_asks_of_configure(self):
+        self.assertEqual(self.configure("demo\n").name(), "demo")
+        ctx = self.configure(json.dumps(["linux-x64-glibc"]))
+        self.assertTrue(rmp.upx_wanted(ctx, "linux-x64-glibc"))
+        self.assertFalse(rmp.upx_wanted(ctx, "web"))
+        self.assertTrue(rmp.push_starts_a_run(self.configure("on_push=true\nriscv64=cross\n")))
+
+    def test_what_configure_refuses_is_still_said(self):
+        refused = "configure: error: line 7 is wrong\n"
+        with self.assertRaisesRegex(rmp.Refused, "line 7 is wrong"):
+            rmp.upx_wanted(self.configure("", 1, refused), "web")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(rmp.Refused):
+            rmp.push_starts_a_run(self.configure("", 1, refused))
+        self.assertIn("line 7 is wrong", out.getvalue())
+
+    @unittest.skipIf(rmp.on_windows(), "the programs that warn are shell scripts")
+    def test_git_and_gh(self):
+        ctx = self.configure("demo\n")
+        run = {"cwd": self.root, "check": True, "capture_output": True}
+        subprocess.run(["git", "init", "-q", "-b", "a-branch"], **run)
+        subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "x"], **run)
+        head = subprocess.run(["git", "rev-parse", "HEAD"], text=True, **run).stdout
+        self.noisy("git")
+        self.assertEqual(rmp.git_out(ctx, "rev-parse", "HEAD").stdout, head)
+        self.assertEqual(rmp.git_out(ctx, "symbolic-ref", "-q", "--short", "HEAD").stdout, "a-branch\n")
+        self.assertEqual(rmp.git_out(ctx, "status", "--short", "tools").stdout, "?? tools/\n")
+        self.noisy("gh", json.dumps([{"databaseId": 7, "status": "in_progress", "event": "push"},
+                                     {"databaseId": 6, "status": "completed", "event": "push"}]))
+        self.assertEqual([r["databaseId"] for r in rmp.live_runs(ctx)], [7])
+        with self.assertRaisesRegex(rmp.Refused, "something nobody asked for"):
+            rmp.github_preflight(ctx, "v1.0.0")  # no origin: git's own words are the reason
+
+    @unittest.skipIf(rmp.on_windows(), "the programs that warn are shell scripts")
+    def test_push_deploy_and_upgrade_with_a_git_that_warns(self):
+        """Their whole suites again, with a git that says something on stderr at every call: a
+        line of git's own had broken twenty-one of these tests, and so the commands."""
+        self.noisy("git")
+        suites = [f"rmp_test.{name}" for name in ("PushTest", "FirstPushTest", "GameOnPushTest", "DeployTest",
+                                                  "WithASmallFrameworkTest")]
+        # With git's own configuration, which this class hides: in CI it says that the checkout,
+        # another user's, is safe.
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_CONFIG_")}
+        got = subprocess.run([sys.executable, "-m", "unittest", *suites], cwd=REPO / "tests", env=env,
+                             capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(got.returncode, 0, got.stderr[-6000:])
+        self.assertGreater(int(re.search(r"Ran (\d+) tests", got.stderr)[1]), 35)
+
+    def test_a_log_is_asked_for_only_to_be_shown_or_searched(self):
+        """Whoever mixes the two says so, and is here with what it does with them. A new one is
+        a value read out of a log until somebody looks."""
+        logs = {"run_step": "a build's or a boot's: shown when it fails, searched for the markers",
+                "boot_without_a_screen": "a boot's, searched for the markers",
+                "cmd_example": "a configure's, shown when it fails",
+                "doctor_report": "a boot's, searched for its frames"}
+        mixed = {"run": "Ctx.run itself", "tee_run": "a game's, shown as it comes"}
+        source = ast.parse((REPO / "tools" / "rmp.py").read_text(encoding="utf-8"))
+        asks, merges = set(), set()
+        for function in ast.walk(source):
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            for node in ast.walk(function):
+                if not isinstance(node, ast.Call):
+                    continue
+                for word in node.keywords:
+                    text = ast.unparse(word.value)
+                    if word.arg == "capture" and text == "'log'":
+                        asks.add(function.name)
+                    if word.arg == "stderr" and "STDOUT" in text:
+                        merges.add(function.name)
+        self.assertEqual(asks, set(logs))
+        self.assertEqual(merges, set(mixed))
+
+    def test_no_script_reads_a_value_with_its_warnings(self):
+        """`$(... --print-name 2>&1)`, in every script and workflow there is."""
+        files = [p for folder in ("tools", ".github", "raymob", "ios") for p in (REPO / folder).rglob("*")
+                 if p.is_file() and p.suffix in (".sh", ".yml", ".ps1", ".cmd")] + [REPO / "rmp"]
+        self.assertGreater(len(files), 60)
+        for path in files:
+            for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                self.assertNotRegex(line, r"--print-[a-z-]+[^|;)]*(2>&1|&>)",
+                                    f"{path.relative_to(REPO)}:{number}")
+
+
+class EveryWarningIsApartTest(unittest.TestCase):
+    """Each warning configure.py has, set off in a game `rmp new` made, and each value it prints
+    asked for: the value is the one it gives with no warning, and rmp reads it right."""
+
+    # What its text has, and what sets it off: keys of the .toml, and files.
+    CASES = {
+        "[upx] enabled names": {"upx.enabled": '["linux-riscv64-glibc"]'},
+        "will not load: [raylib.formats]": {"/resources/a.jpg": "x"},
+        "[ci] gitlab_paid_runners = true": {"ci.gitlab_paid_runners": "true"},
+        ": no effect on iOS, which links the prebuilt": {"window.wait": '"sleep"', "raylib.gestures": "false"},
+        ": not on iOS, whose raylib.xcframework": {"raylib.formats.audio": '["wav", "ogg", "flac"]'},
+        "[raylib] disabled_modules has no effect on iOS": {"raylib.disabled_modules": '["rmodels"]'},
+        ", which promises a shader": {"raylib.shaders.textures": "12"},
+        "[raylib.batch] has no effect on iOS": {"raylib.batch.quads": "4096"},
+        "game.cmake has commands": {"/game.cmake": "message(STATUS mine)\n"},
+    }
+    # Not said while a value is asked for, each with why.
+    ELSEWHERE = {
+        "rmp.toml not found": "with no .toml rmp takes the folder for no project of its own",
+        '[dev] sanitize lists "thread"': "on a system that is none of Linux, macOS and FreeBSD",
+        '[dev] sanitize lists "valgrind"': "on a system that is neither Linux nor FreeBSD",
+        "does not start with 'v'": "on a tag that is no release",
+        "[icon] source =": "when the icons are written", "; the App Store requires exactly": "the same",
+        "1024x1024 is recommended": "the same", "Skipping": "the same, with no Pillow",
+        "No iOS notice was written": "when the licences are written",
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.game = Path(cls.tmp.name).resolve() / "a_game"
+        made = subprocess.run([sys.executable, str(RMP_PY), "new", str(cls.game)], capture_output=True, text=True)
+        assert made.returncode == 0, made.stdout + made.stderr
+        source = (REPO / "tools" / "configure.py").read_text(encoding="utf-8")
+        cls.source = source
+        cls.flags = [[flag, "linux"] if flag == "--print-matrix" else [flag]
+                     for flag in re.findall(r'add_argument\("(--print-[a-z-]+)"', source)]
+        cls.plain = cls.all_values(cls.game)
+
+    @staticmethod
+    def value(game: Path, flag: list[str]) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "tools/configure.py", *flag], cwd=game,
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
+    @classmethod
+    def all_values(cls, game: Path) -> dict[str, subprocess.CompletedProcess]:
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            return dict(zip([flag[0] for flag in cls.flags],
+                            pool.map(lambda flag: cls.value(game, flag), cls.flags)))
+
+    def edited(self, changes: dict[str, str]) -> Path:
+        game = Path(self.tmp.name).resolve() / f"case{self.id().rpartition('.')[2]}{len(os.listdir(self.tmp.name))}"
+        shutil.copytree(self.game, game, symlinks=True, ignore=shutil.ignore_patterns(".git", "build"))
+        toml = game / "rmp.toml"
+        text = toml.read_text(encoding="utf-8")
+        for where, value in changes.items():
+            if where.startswith("/"):
+                (game / where[1:]).parent.mkdir(parents=True, exist_ok=True)
+                (game / where[1:]).write_text(value, encoding="utf-8")
+                continue
+            section, _, key = where.rpartition(".")
+            head = re.search(rf"(?m)^\[{re.escape(section)}\]$", text)
+            self.assertIsNotNone(head, where)
+            rest, times = re.subn(rf"(?m)^{key}\s*=.*$", lambda _: f"{key} = {value}", text[head.end():], count=1)
+            self.assertEqual(times, 1, where)
+            text = text[:head.end()] + rest
+        toml.write_text(text, encoding="utf-8")
+        return game
+
+    def test_every_warning_there_is_has_its_case(self):
+        said = []
+        for node in ast.walk(ast.parse(self.source)):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "warn":
+                said.append("".join(part.value for part in ast.walk(node.args[0])
+                                    if isinstance(part, ast.Constant) and isinstance(part.value, str)))
+        self.assertGreaterEqual(len(said), 17)
+        known = [*self.CASES, *self.ELSEWHERE]
+        for text in said:
+            self.assertEqual(len([one for one in known if one in text]), 1,
+                             f"a warning with no case here, or with two: {text[:120]}")
+        for one in known:
+            self.assertTrue(any(one in text for text in said), f"nothing warns of this any more: {one}")
+
+    def check(self, changes: dict[str, str], warned: list[str]) -> None:
+        game = self.edited(changes)
+        for flag, got in self.all_values(game).items():
+            plain = self.plain[flag]
+            with self.subTest(flag=flag):
+                self.assertEqual(got.returncode, plain.returncode, got.stderr)
+                self.assertNotIn("configure: warning", got.stdout)
+                self.assertEqual(len(got.stdout.splitlines()) > 0, len(plain.stdout.splitlines()) > 0)
+                if plain.stdout.lstrip().startswith(("[", "{")):
+                    json.loads(got.stdout)
+        for text in warned:
+            self.assertIn(text, self.value(game, ["--print-config"]).stderr)
+        ctx = rmp.Ctx(game)
+        self.assertEqual(ctx.name(), "a_game")
+        self.assertIsInstance(rmp.upx_wanted(ctx, "linux-x64-glibc"), bool)
+        self.assertTrue(rmp.push_starts_a_run(ctx))
+
+    def test_each_warning_alone(self):
+        for text, changes in self.CASES.items():
+            with self.subTest(warning=text):
+                self.check(changes, [text])
+
+    def test_all_of_them_at_once(self):
+        together = {where: value for changes in self.CASES.values() for where, value in changes.items()}
+        self.check(together, list(self.CASES))
 
 
 class FutureConfigTest(unittest.TestCase):
@@ -8221,7 +8475,8 @@ MIT notice ships with every build, in LICENSES.txt.
         # A file git does not track, where the upgrade brings one: git refuses, in its own words.
         (copy / "news.txt").write_text("mine\n")
         said = self.call("upgrade", framework=copy, code=1)
-        self.assertTrue(said.startswith("FAIL: git merge --ff-only failed:\nerror: The following untracked"), said)
+        self.assertTrue(said.startswith("FAIL: git merge --ff-only failed:\n"), said)
+        self.assertIn("\nerror: The following untracked", said)
         self.assertEqual((copy / "news.txt").read_text(), "mine\n")
         (copy / "news.txt").unlink()
         self.git("commit", "-q", "--allow-empty", "-m", "mine", where=copy)
@@ -8230,7 +8485,8 @@ MIT notice ships with every build, in LICENSES.txt.
         self.git("reset", "-q", "--hard", "HEAD^", where=copy)
         self.fw.rename(self.tmp / "gone")
         said = self.call("upgrade", framework=copy, code=1)
-        self.assertTrue(said.startswith("FAIL: could not fetch main from origin:\nfatal: "), said)
+        self.assertTrue(said.startswith("FAIL: could not fetch main from origin:\n"), said)
+        self.assertIn("\nfatal: ", said)
         self.git("remote", "rename", "origin", "upstream", where=copy)
         says(f"{copy} has no origin to update from:\n  git -C {copy} remote add origin {rmp.FRAMEWORK_URL}")
         self.assertEqual(self.git("rev-parse", "HEAD", where=copy), here)
