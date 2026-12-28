@@ -5103,7 +5103,10 @@ class WhatAProgramAnswersTest(unittest.TestCase):
         self.noisy("git")
         suites = [f"rmp_test.{name}" for name in ("PushTest", "FirstPushTest", "GameOnPushTest", "DeployTest",
                                                   "WithASmallFrameworkTest")]
-        got = subprocess.run([sys.executable, "-m", "unittest", *suites], cwd=REPO / "tests",
+        # With git's own configuration, which this class hides: in CI it says that the checkout,
+        # another user's, is safe.
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_CONFIG_")}
+        got = subprocess.run([sys.executable, "-m", "unittest", *suites], cwd=REPO / "tests", env=env,
                              capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(got.returncode, 0, got.stderr[-6000:])
         self.assertGreater(int(re.search(r"Ran (\d+) tests", got.stderr)[1]), 35)
