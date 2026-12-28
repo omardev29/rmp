@@ -562,7 +562,7 @@ function rmp_launchers {
     # -include-pch under clang for Microsoft's ABI. PLATFORM=Memory needs no GPU, so what
     # was built is started too. The planted file includes <windows.h>, whose Rectangle and
     # CloseWindow are raylib's: it must not start from the header that has raylib's.
-    foreach ($compiler in "msvc", "clang") {
+    foreach ($compiler in "clang", "msvc") {
         ci_stage "The game's debug build, with its precompiled headers: $compiler"
         ci_with_env {
             import_vcvars "x64"

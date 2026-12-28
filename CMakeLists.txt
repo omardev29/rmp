@@ -245,6 +245,11 @@ if(RMP_MSVC_ABI)
   # refuses to compile where a literal is not UTF-8.
   add_compile_options("$<$<COMPILE_LANG_AND_ID:C,MSVC>:/utf-8>"
                       "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/utf-8>")
+  # raylib's software renderer (rlsw.h) counts a macro's arguments, which cl's traditional
+  # preprocessor hands on as one: "fatal error C1017". The standard one builds it.
+  if(PLATFORM STREQUAL "Memory")
+    add_compile_options("$<$<COMPILE_LANG_AND_ID:C,MSVC>:/Zc:preprocessor>")
+  endif()
 elseif(MINGW)
   add_link_options(-static)
 endif()
