@@ -141,6 +141,7 @@ echo "PASS: a game's builds are short, and what they make starts"
 # `rmp build release` built nothing.
 ci_stage "A game whose .toml warns, built for release"
 "$FRAMEWORK/rmp" new "$SCRATCH/ci_warned" > /dev/null
+export SRC_RMP=$PWD/src/rmp  # this game has one, and so has the next; asked before the cd
 (
   cd "$SCRATCH/ci_warned"
   python3 - <<'PY'
@@ -158,7 +159,8 @@ for section, key, value in (("window", "wait", '"sleep"'), ("raylib", "gestures"
 open("rmp.toml", "w", encoding="utf-8").write(text)
 PY
   echo 'message(STATUS "a line of the game'"'"'s own")' > game.cmake
-  WARNED=$(python3 tools/configure.py --print-config 2>&1 > /dev/null | grep -c "configure: warning:" || true)
+  python3 tools/configure.py --print-config > /dev/null 2> "$SCRATCH/warned.txt"
+  WARNED=$(grep -c "configure: warning:" "$SCRATCH/warned.txt" || true)
   echo "  its .toml sets off $WARNED warnings"
   if [ "$WARNED" -lt 7 ]; then ci_fail "the .toml that warns set off $WARNED warnings, not 7 or more"; fi
   ./rmp build release
@@ -167,6 +169,7 @@ PY
     < /dev/null > "$SCRATCH/warned.log" 2>&1 || { cat "$SCRATCH/warned.log"; ci_fail "it did not run"; }
   ci_boot_check "$SCRATCH/warned.log"
 )
+unset SRC_RMP
 rm -rf "$SCRATCH/ci_warned"
 echo "PASS: a game whose .toml warns is built and starts"
 

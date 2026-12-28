@@ -4142,8 +4142,8 @@ class OtherProgramsTest(unittest.TestCase):
         ctx, inside = rmp.Ctx(self.root), self.root / "in"
         inside.mkdir()
         done = ctx.run([Path(says), 1], env={"RMP_X": "set"}, capture=True)
-        self.assertEqual((done.returncode, done.stdout), (0, f"{self.root}, 1, set\nerr\n"))
-        self.assertEqual(ctx.run(["says", "a"], cwd=inside, capture=True).stdout, f"{inside}, a, \nerr\n")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, f"{self.root}, 1, set\n", "err\n"))
+        self.assertEqual(ctx.run(["says", "a"], cwd=inside, capture="log").stdout, f"{inside}, a, \nerr\n")
         self.assertIsNone(ctx.run(["mute"]).stdout)  # it went to the terminal
         # A failure is let by where somebody said so, and stops everything anywhere else.
         self.assertEqual(ctx.run(["mute", "3"], check=False).returncode, 3)
@@ -5094,6 +5094,18 @@ class WhatAProgramAnswersTest(unittest.TestCase):
         self.assertEqual([r["databaseId"] for r in rmp.live_runs(ctx)], [7])
         with self.assertRaisesRegex(rmp.Refused, "something nobody asked for"):
             rmp.github_preflight(ctx, "v1.0.0")  # no origin: git's own words are the reason
+
+    @unittest.skipIf(rmp.on_windows(), "the programs that warn are shell scripts")
+    def test_push_deploy_and_upgrade_with_a_git_that_warns(self):
+        """Their whole suites again, with a git that says something on stderr at every call: a
+        line of git's own had broken twenty-one of these tests, and so the commands."""
+        self.noisy("git")
+        suites = [f"rmp_test.{name}" for name in ("PushTest", "FirstPushTest", "GameOnPushTest", "DeployTest",
+                                                  "WithASmallFrameworkTest")]
+        got = subprocess.run([sys.executable, "-m", "unittest", *suites], cwd=REPO / "tests",
+                             capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(got.returncode, 0, got.stderr[-6000:])
+        self.assertGreater(int(re.search(r"Ran (\d+) tests", got.stderr)[1]), 35)
 
     def test_a_log_is_asked_for_only_to_be_shown_or_searched(self):
         """Whoever mixes the two says so, and is here with what it does with them. A new one is
@@ -8458,7 +8470,8 @@ MIT notice ships with every build, in LICENSES.txt.
         # A file git does not track, where the upgrade brings one: git refuses, in its own words.
         (copy / "news.txt").write_text("mine\n")
         said = self.call("upgrade", framework=copy, code=1)
-        self.assertTrue(said.startswith("FAIL: git merge --ff-only failed:\nerror: The following untracked"), said)
+        self.assertTrue(said.startswith("FAIL: git merge --ff-only failed:\n"), said)
+        self.assertIn("\nerror: The following untracked", said)
         self.assertEqual((copy / "news.txt").read_text(), "mine\n")
         (copy / "news.txt").unlink()
         self.git("commit", "-q", "--allow-empty", "-m", "mine", where=copy)
@@ -8467,7 +8480,8 @@ MIT notice ships with every build, in LICENSES.txt.
         self.git("reset", "-q", "--hard", "HEAD^", where=copy)
         self.fw.rename(self.tmp / "gone")
         said = self.call("upgrade", framework=copy, code=1)
-        self.assertTrue(said.startswith("FAIL: could not fetch main from origin:\nfatal: "), said)
+        self.assertTrue(said.startswith("FAIL: could not fetch main from origin:\n"), said)
+        self.assertIn("\nfatal: ", said)
         self.git("remote", "rename", "origin", "upstream", where=copy)
         says(f"{copy} has no origin to update from:\n  git -C {copy} remote add origin {rmp.FRAMEWORK_URL}")
         self.assertEqual(self.git("rev-parse", "HEAD", where=copy), here)
