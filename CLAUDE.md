@@ -58,7 +58,8 @@ Many agents work on this repository at once -- in the cloud, at any hour -- and
 
   The API is `tools/public_api.txt`: every function, type, method, field, value
   and macro of `include/rmp/` a game can name, and every key of the `.toml` with
-  its default, nothing of `detail::` and nothing private. `rmp test api` fails
+  its default, nothing of `detail::` and nothing private. A value of an enum has
+  its number too, which a save may hold: one put before it is a change. `rmp test api` fails
   when it is not what the headers say, and `rmp test api-update` writes it. The
   job also compiles the examples as they were before the change, and the `docs`
   job the site's: **an example mended to fit is a game that broke.**
@@ -509,7 +510,9 @@ one back.
   `[deploy] local_targets` says what is made here: `"machine"` (this
   machine's desktop target), `"windows"` (MinGW from elsewhere), `"web"`,
   `"android"`. The local half makes, of those, every package this machine
-  can make -- `rmp package`'s desktop, Windows, web and Android, each only when
+  can make -- `rmp package`'s desktop, Windows, web and Android, but for Linux,
+  which `tools/linux_build.sh` builds as CI does, so it starts where CI's would
+  (`BuiltAsCiTest`) -- each only when
   its target is enabled -- into `build/deploy/<tag>/` with a `SHA256SUMS` (signed
   with `ssh-keygen -Y sign` when `RMP_DEPLOY_SIGNING_KEY` is set), says per
   target what it made, what it skipped and why, and tags here without
@@ -616,7 +619,9 @@ one back.
   workflow reads it from the step's outputs (`BsdJobTest`).
 - **`rmp package` makes here what a release ships**:
   desktop, windows, web and android (signed with the developer's upload key,
-  from the four `ANDROID_KEY*` variables). The web and Android jobs run it and
+  from the four `ANDROID_KEY*` variables). On Linux the desktop's is built by this
+  machine's compiler against its glibc, as `rmp build release` is: it packages, and
+  what is for players everywhere is `rmp deploy`'s. The web and Android jobs run it and
   compare it with what they ship.
 - **The development container is the build image**:
   `.devcontainer/devcontainer.json` is the pinned image plus a noVNC desktop,

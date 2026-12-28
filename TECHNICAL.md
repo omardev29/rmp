@@ -1325,7 +1325,9 @@ verified, and a checklist.
 
 **The API is a list**, `tools/public_api.txt`: every function, type, method, field, value of an
 enum, alias and macro of `include/rmp/` that a game can name, each with the text of its
-declaration, and every key of `rmp.toml` with its default. `tools/public_api.py` reads it with
+declaration, and every key of `rmp.toml` with its default. A value of an enum has its number too
+(`LETTERBOX -> 1`), as clang works it out: one put before it moves it, which breaks a save that
+wrote the number, with not a letter of the declaration changed. `tools/public_api.py` reads it with
 clang; `detail` namespaces and private members are not in it. `rmp test api` fails when it is not
 what the headers say, and `rmp test api-update` writes it again.
 

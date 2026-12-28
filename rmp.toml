@@ -896,7 +896,8 @@ destinations = ["github"]
 # What "local" and "ssh" make here, each only when its target is in [targets]
 # and this machine has what it needs (it says what it skipped, and why):
 #   "machine"  this machine's own desktop target (linux-x64-glibc, macos,
-#              windows-x64, a BSD's...)
+#              windows-x64, a BSD's...). Linux's is built as CI builds it, for
+#              the glibc of [linux] glibc: zig is downloaded if it is not here
 #   "windows"  windows-x64 cross-built with MinGW-w64, from Linux, macOS or
 #              a BSD
 #   "web"      the web build, with an active emsdk

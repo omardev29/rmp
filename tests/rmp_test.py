@@ -3237,6 +3237,141 @@ class GitRepo:
                               env=dict(self.env, **(env or {})), capture_output=True, text=True)
 
 
+class BuiltAsCiTest(unittest.TestCase):
+    """What `rmp deploy --local` ships for this machine's Linux is what CI would: built by
+    tools/linux_build.sh against [linux] glibc. It was `rmp package`'s, against this machine's
+    glibc, and did not start on Debian 12. `rmp package` itself stays this machine's own."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.game = fake_project(Path(self.tmp.name) / "g")
+        self.tools = {"bash", "cmake", "ninja", "zig"}
+        self.floor = "2.28"
+        self.writes = True          # the build leaves an executable
+        self.fails = ""             # a script that fails
+        self.calls = []
+
+    def run_(self, ctx, argv, cwd=None, env=None, check=True, capture=False):
+        argv = [str(a) for a in argv]
+        self.calls.append((argv, env))
+        if self.fails and self.fails in argv:
+            raise rmp.Refused(f"`{' '.join(argv)}` failed (exit 1)")
+        for folder in ([argv[2]] if "tools/linux_build.sh" in argv else
+                       [rmp.RELEASE_DIR] if argv[:2] == ["cmake", "--build"] else []):
+            self.found = sorted(p.name for p in (self.game / folder).glob("*"))
+            (self.game / folder).mkdir(parents=True, exist_ok=True)
+            if self.writes:
+                (self.game / folder / "demo").write_text(folder)
+        out = {"--print-name": "demo", "--print-glibc": f"{self.floor}\n", "--print-upx": "[]"}.get(argv[-1], "")
+        return subprocess.CompletedProcess(argv, 0, out if capture else None, "")
+
+    def package(self, target="linux-x64-glibc", how=lambda ctx: rmp.package_desktop(ctx, as_ci=True)):
+        with unittest.mock.patch.object(rmp.Ctx, "run", lambda c, *a, **k: self.run_(c, *a, **k)), \
+                unittest.mock.patch.object(rmp, "host_target", lambda ctx: target), \
+                unittest.mock.patch.object(rmp, "system_name", lambda: "Linux"), \
+                unittest.mock.patch.object(rmp, "find_bash", lambda: "bash"), \
+                unittest.mock.patch.object(rmp.shutil, "which",
+                                           lambda name, *a, **k: f"/usr/bin/{name}" if name in self.tools else None), \
+                unittest.mock.patch.dict(os.environ, {"RMP_DRM": "0", "RMP_LIBC": "nonsense"}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            how(rmp.Ctx(self.game))
+        return self.shipped(target)
+
+    def shipped(self, target):
+        import zipfile
+        with zipfile.ZipFile(self.game / f"build/package/demo-{target}.zip") as z:
+            return z.read("demo").decode()
+
+    def scripts(self):
+        return [(argv[1:], env) for argv, env in self.calls if argv[0] == "bash"]
+
+    def test_the_build_is_cis_and_its_glibc_is_read(self):
+        for target in ("linux-x64-glibc", "linux-arm64-glibc"):
+            with self.subTest(target=target):
+                self.calls.clear()
+                self.assertEqual(self.package(target), "build/release-deploy")
+                self.assertEqual(self.scripts(), [
+                    (["tools/linux_build.sh", "build/release-deploy"],
+                     {"RMP_LIBC": "glibc", "RMP_BUILD_TARGETS": "demo"}),
+                    (["tools/glibc_check.sh", "build/release-deploy/demo"], None)])
+                self.assertFalse([a for a, _ in self.calls if a[0] == "cmake"])
+
+    def test_on_alpine_it_is_musls(self):
+        self.assertEqual(self.package("linux-x64-musl"), "build/release-deploy")
+        self.assertEqual(self.scripts(), [(["tools/linux_build.sh", "build/release-deploy"],
+                                           {"RMP_LIBC": "musl", "RMP_BUILD_TARGETS": "demo"})])
+
+    def test_it_starts_from_an_empty_folder(self):
+        """The compiler of a CMake folder is in its cache: one [linux] glibc ago is another."""
+        stale = self.game / "build/release-deploy/CMakeCache.txt"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("CMAKE_CXX_COMPILER=another")
+        self.package()
+        self.assertEqual(self.found, [])
+
+    def test_what_ci_builds_with_the_machines_compiler_is_built_so_here(self):
+        for target in ("linux-x64-glibc-drm", "linux-riscv64-glibc", "freebsd-x64"):
+            with self.subTest(target=target):
+                self.calls.clear()
+                self.assertEqual(self.package(target), rmp.RELEASE_DIR)
+                self.assertEqual(self.scripts(), [])
+
+    def test_rmp_package_is_this_machines_as_ever(self):
+        for target in rmp.BY_ZIG:
+            with self.subTest(target=target):
+                self.calls.clear()
+                self.assertEqual(self.package(target, lambda ctx: rmp.cmd_package(ctx, [])), rmp.RELEASE_DIR)
+                self.assertEqual(self.scripts(), [])
+                self.assertIn(["cmake", "--preset", "release"], [a for a, _ in self.calls])
+
+    def test_what_is_missing_is_said_before_anything_is_built(self):
+        for has, lacks in (({"bash", "cmake", "ninja"}, "curl, tar, xz, sha256sum"),
+                           ({"bash", "cmake", "zig"}, "ninja"),
+                           ({"bash", "ninja", "zig"}, "cmake"),
+                           ({"bash", "cmake", "ninja", "curl", "tar", "sha256sum"}, "xz")):
+            with self.subTest(lacks=lacks):
+                self.tools = has
+                self.calls.clear()
+                with self.assertRaisesRegex(rmp.Refused, f"^linux-x64-glibc is built here as CI builds it .* "
+                                            f"needs {lacks}, not installed here$"):
+                    self.package()
+                self.assertEqual(self.scripts(), [])
+
+    def test_nothing_is_asked_of_a_download_that_will_not_be(self):
+        self.tools = {"bash", "cmake", "ninja"}
+        zig = self.game / ".zig-0.15.0-x86_64/zig"
+        zig.parent.mkdir()
+        zig.write_text("")
+        self.package()              # downloaded once already
+        zig.unlink()
+        self.floor = ""
+        self.package()              # [linux] glibc = "": this machine's own compiler
+        with self.assertRaisesRegex(rmp.Refused, "needs curl"):
+            self.package("linux-x64-musl")   # which that key says nothing of
+
+    def test_a_build_or_a_check_that_fails_ships_nothing(self):
+        for script in ("tools/linux_build.sh", "tools/glibc_check.sh"):
+            with self.subTest(script=script):
+                self.fails = script
+                with self.assertRaisesRegex(rmp.Refused, script):
+                    self.package()
+        self.fails, self.writes = "", False
+        with self.assertRaisesRegex(rmp.Refused, "build/release-deploy/demo is not there"):
+            self.package()
+        self.assertFalse((self.game / "build/package").exists())
+
+    def test_the_targets_are_the_ones_cis_script_gives_zig(self):
+        script = (REPO / "tools/ci/linux.sh").read_text()
+        build = script[script.index("\nbuild() {"):script.index("\nglibc_floor() {")]
+        by_zig = {}
+        for case in re.finditer(r"(?ms)^    ([\w|-]+)\)\n(.*?);;$", build):
+            if "tools/linux_build.sh build/release" in re.sub(r"(?m)^\s*#.*$", "", case[2]):
+                libc = "musl" if "RMP_LIBC=musl" in case[2] else "glibc"
+                by_zig.update(dict.fromkeys(case[1].split("|"), libc))
+        self.assertEqual(by_zig, rmp.BY_ZIG)
+
+
 class DeployHereTest(unittest.TestCase):
     """`rmp deploy VERSION --local` and `--ssh`: every
     package this machine can make, a SHA256SUMS beside them, a reason for each
@@ -3264,6 +3399,7 @@ class DeployHereTest(unittest.TestCase):
         self.remote_tag = False     # ls-remote finds the tag on origin
         self.fail_run = ""          # a substring of the argv that fails
         self.packaged = []
+        self.as_ci = []             # how each desktop package was asked for
         self.failing_package = ""
         self.calls = []
         self.seen_files = {}        # path -> (mode, text) when a command ran
@@ -3312,6 +3448,10 @@ class DeployHereTest(unittest.TestCase):
             raise rmp.Refused(f"`{line}` failed (exit {code})")
         return subprocess.CompletedProcess(argv, code, out if capture else None, None)
 
+    def desktop(self, ctx, as_ci=False):
+        self.as_ci.append(as_ci)
+        self.package(ctx, ["desktop"])
+
     def package(self, ctx, args):
         kind = args[0]
         self.packaged.append(kind)
@@ -3338,6 +3478,7 @@ class DeployHereTest(unittest.TestCase):
     def deploy(self, *argv):
         with unittest.mock.patch.object(rmp.Ctx, "run", lambda c, *a, **k: self.fake_run(c, *a, **k)), \
                 unittest.mock.patch.object(rmp, "cmd_package", self.package), \
+                unittest.mock.patch.object(rmp, "package_desktop", self.desktop), \
                 unittest.mock.patch.object(rmp, "host_target",
                                            lambda ctx: {self.game: "linux-x64-glibc"}[ctx.root]), \
                 unittest.mock.patch.object(rmp, "on_windows", lambda: False), \
@@ -3377,6 +3518,10 @@ class DeployHereTest(unittest.TestCase):
         code, out, err = self.deploy("1.0.0", "--local")
         self.assertEqual(code, 0, out + err)
         self.assertEqual(self.packaged, ["desktop", "windows"])
+        self.assertEqual(self.as_ci, [True])
+        self.assertIn("== linux-x64-glibc: rmp package desktop (built as CI builds it) ==\n", out)
+        self.assertIn("== windows-x64: rmp package windows ==\n", out)
+        self.assertIn("          linux-x64-glibc starts where glibc is 2.28 or newer ([linux] glibc)\n", out)
         self.assertRegex(out, r"made +linux-x64-glibc +demo-linux-x64-glibc\.zip")
         self.assertRegex(out, r"made +windows-x64 +demo-windows-x64\.zip")
         self.assertRegex(out, r"skipped web +no emsdk")
@@ -3433,7 +3578,7 @@ class DeployHereTest(unittest.TestCase):
         self.failing_package = "desktop"
         code, out, err = self.deploy("1.0.0", "--local")
         self.assertEqual((code, self.packaged), (1, ["desktop", "windows"]), out + err)
-        self.assertIn("== linux-x64-glibc: rmp package desktop ==\n== windows-x64: rmp package windows ==\n", out)
+        self.assertIn("== linux-x64-glibc: rmp package desktop (built as CI builds it) ==\n== windows-x64: rmp package windows ==\n", out)
         self.assertIn("  failed  linux-x64-glibc        the desktop build broke\n"
                       "  made    windows-x64            demo-windows-x64.zip\n", out)
         # One that ended well and left nothing to ship is no package either.
@@ -4342,12 +4487,15 @@ class OtherProgramsTest(unittest.TestCase):
                 for asking in asked.call_args_list:
                     self.assertEqual(asking.args, ("CS_GNU_LIBC_VERSION",))
             return said
-        for target in ("linux-x64-glibc", "linux-x64-glibc-drm"):
-            self.assertEqual(note(target), f"{target} was built against this machine's glibc 2.41: it starts "
-                             "where glibc is 2.41 or newer; CI's build asks only 2.28 ([linux] glibc)")
-        for quiet in (note("linux-x64-musl"), note("windows-x64"), note("linux-x64-glibc", "glibc 2.28"),
-                      note("linux-x64-glibc", floor=""), note("linux-x64-glibc", ""),
-                      note("linux-x64-glibc", ValueError()), note("linux-x64-glibc", OSError())):
+        for target in ("linux-x64-glibc", "linux-arm64-glibc"):
+            self.assertEqual(note(target), f"{target} starts where glibc is 2.28 or newer ([linux] glibc)")
+        # What no floor reaches: DRM's and RISC-V's compiler, and the .toml that asks for none.
+        for target, floor in (("linux-x64-glibc-drm", "2.28"), ("linux-riscv64-glibc", "2.28"),
+                              ("linux-x64-glibc", "")):
+            self.assertEqual(note(target, floor=floor), f"{target} was built against this machine's glibc "
+                             "2.41: it starts where glibc is 2.41 or newer")
+        for quiet in (note("linux-x64-musl"), note("windows-x64"), note("linux-x64-glibc", "", ""),
+                      note("linux-x64-glibc", ValueError(), ""), note("linux-x64-glibc-drm", OSError())):
             self.assertEqual(quiet, "")
 
 
