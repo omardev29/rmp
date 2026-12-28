@@ -180,6 +180,7 @@ echo "PASS: a game whose .toml warns is built and starts"
 ci_stage "rmp deploy --local, and the glibc its binary asks for"
 "$FRAMEWORK/rmp" new "$SCRATCH/ci_shipped" > /dev/null
 git init -q --bare "$SCRATCH/ci_origin.git"
+export SRC_RMP=$PWD/src/rmp  # this game has one, and so has the next; asked before the cd
 (
   cd "$SCRATCH/ci_shipped"
   sed -e 's/com\.example\./com.rmptest./' -e 's/^local_targets = .*/local_targets = ["machine"]/' \
@@ -201,7 +202,6 @@ SHIPPED=$(find "$SCRATCH/shipped" -type f -name ci_shipped)
 UNPACKED="$SCRATCH/ci_shipped/build/release-deploy/ci_shipped"
 bash tools/glibc_check.sh "$UNPACKED" "$(python3 tools/configure.py --print-glibc)"
 chmod +x "$SHIPPED"
-export SRC_RMP=$PWD/src/rmp  # asked before the cd
 (
   cd "$(dirname "$SHIPPED")"
   RAY_TEST_MAX_FRAMES=10 xvfb-run -a -s "-screen 0 1280x720x24" ./ci_shipped \
