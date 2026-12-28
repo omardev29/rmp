@@ -3015,10 +3015,11 @@ FRAMEWORK_ONLY = {
     ".github/known-breakage.md": "the framework's canary",
     ".github/img/": "the framework README's screenshots; a game gets its own README",
     ".github/scripts/": "the framework's canary scripts",
+    ".github/actionlint.yaml": "names the RISC-V boards of riscv64.yml, the framework's",
     ".github/codeql/": "what CodeQL looks for in the framework",
     ".github/workflows/": "the framework's canary, deep, web-backends and Scorecard workflows, the "
-                          "analyzers' (CodeQL, PVS-Studio, SonarQube), and the one that asks again "
-                          "for a job GitHub had no machine for",
+                          "analyzers' (CodeQL, PVS-Studio, SonarQube), the RISC-V board's, and the one "
+                          "that asks again for a job GitHub had no machine for",
     "SECURITY.md": "how to report a vulnerability of the framework; a game writes its own",
     "examples/": "the framework's examples",
     "tests/": "the framework's tests",

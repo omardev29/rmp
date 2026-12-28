@@ -20194,7 +20194,8 @@ class CiRiscv64Test(unittest.TestCase):
         ci = CI_YML.read_text()
         self.assertRegex(ci, r"(?m)^      riscv64: \$\{\{ steps\.o\.outputs\.riscv64 \}\}$")
         self.assertIn("outputs_of --print-ci", job_code(CI_YML, "config"))
-        self.assertRegex(ci, r"(?m)^      riscv64: \$\{\{ needs\.config\.outputs\.riscv64 \}\}$")
+        self.assertRegex(ci, r"(?m)^      riscv64: \$\{\{ needs\.config\.outputs\.full == 'true' && "
+                             r"needs\.config\.outputs\.riscv64 \|\| 'cross' \}\}$")
         linux = (REPO / ".github/workflows/_linux.yml").read_text()
         self.assertRegex(linux, r"(?m)^      riscv64:\n(.*\n){0,4}?        type: string$")
 
