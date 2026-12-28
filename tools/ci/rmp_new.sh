@@ -118,7 +118,7 @@ rm src/planted.cpp
 sed -i 's/^title  *=.*/title = "Another"/' rmp.toml
 cmake --build build/speed > "$SCRATCH/speed.log" || { cat "$SCRATCH/speed.log"; ci_fail "a new title did not build"; }
 COUNT=$(grep -c 'Building CXX' "$SCRATCH/speed.log" || true)
-[ "$COUNT" -ge 1 ] && [ "$COUNT" -le 10 ] || ci_fail "a new title compiled $COUNT files, not a handful"
+if [ "$COUNT" -lt 1 ] || [ "$COUNT" -gt 10 ]; then ci_fail "a new title compiled $COUNT files, not a handful"; fi
 git checkout -q rmp.toml
 rm -rf build/speed build/speed-alone build/speed-off
 "$FRAMEWORK/rmp" new "$SCRATCH/ci_game_two" > /dev/null
@@ -128,7 +128,7 @@ ccache --print-stats > "$SCRATCH/ccache.txt"
 HITS=$(awk '$1 == "direct_cache_hit" || $1 == "preprocessed_cache_hit" {n += $2} END {print n + 0}' "$SCRATCH/ccache.txt")
 MISSES=$(awk '$1 == "cache_miss" {print $2}' "$SCRATCH/ccache.txt")
 echo "  the second game: $HITS files from the first, $MISSES compiled"
-[ "$HITS" -ge 60 ] && [ "$MISSES" -le 12 ] || ci_fail "the second game compiled the framework again"
+if [ "$HITS" -lt 60 ] || [ "$MISSES" -gt 12 ]; then ci_fail "the second game compiled the framework again"; fi
 rm -rf "$SCRATCH/ci_game_two" "$CCACHE_DIR"
 unset CCACHE_DIR
 echo "PASS: a game's builds are short, and what they make starts"
