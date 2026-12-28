@@ -92,6 +92,7 @@ jobs:
       targets: ${{ steps.o.outputs.targets }}
       families: ${{ steps.o.outputs.families }}
       bsd_matrix: ${{ steps.o.outputs.bsd_matrix }}
+      apple_builds: ${{ steps.o.outputs.apple_builds }}
       build_image: ${{ steps.o.outputs.build_image }}
       # [ci] riscv64 ("rise", "cloud-v" or "cross") and the riscv64 build image
       # the native job builds in, by digest (thirdparty/FROZEN_VERSIONS.md:
@@ -741,7 +742,8 @@ jobs:
 
   # In the fast lane too, where it costs nothing: GitHub's Macs are free for a
   # public repository. In a private one a minute of theirs is charged as ten, and
-  # they build on a tag, or when they are asked for.
+  # they build on a tag, or when they are asked for. One Mac does both in the fast
+  # lane, and one each does on a tag (tools/ci/config.sh: apple_builds).
   apple:
     needs: config
     if: (needs.config.outputs.full == 'true' || !github.event.repository.private) &&
@@ -749,7 +751,7 @@ jobs:
     uses: ./.github/workflows/_apple.yml
     with:
       project_name: ${{ needs.config.outputs.project_name }}
-      targets: ${{ needs.config.outputs.targets }}
+      builds: ${{ needs.config.outputs.apple_builds }}
       framework: ${{ needs.config.outputs.framework == 'true' }}
       runner: ${{ needs.config.outputs.macos_runner }}
       xcode_version: ${{ needs.config.outputs.xcode }}

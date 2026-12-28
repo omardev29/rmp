@@ -31,7 +31,7 @@ Usage:
     tools/configure.py --print-upx         JSON array of targets that get UPX'd
     tools/configure.py --print-upx-max-bytes  [upx] max_size_mb, in bytes
     tools/configure.py --print-families    JSON array of CI families in play
-    tools/configure.py --print-matrix bsd  JSON matrix for one CI family
+    tools/configure.py --print-matrix bsd  JSON matrix for one CI family (bsd, apple)
     tools/configure.py --print-config      the resolved config, as JSON
     tools/configure.py --print-pins        the frozen pins, as key=value
     tools/configure.py --print-ci          [ci] on_push, as key=value
@@ -4136,13 +4136,21 @@ def narrow_to(value: str, targets: list[str]) -> list[str]:
     return [t for t in targets if t in wanted]
 
 
-def _print_matrix(cfg: dict, family: str, targets: list[str]) -> None:
+def _print_matrix(cfg: dict, family: str, targets: list[str], together: bool = False) -> None:
     # `targets` is passed in rather than recomputed, because --only narrows it
     # and a matrix that re-derived its own list ignored the narrowing: a
     # drm-only run still started all five BSD legs. The families and the matrix
     # have to be looking at the same list or they disagree, quietly.
+    if family == "apple":
+        # The jobs of _apple.yml: a Mac each, or `together` one Mac for all of
+        # them, which is named after what it builds.
+        mine = [t for t in targets if TARGETS[t][0] == "apple"]
+        print(json.dumps([" and ".join(mine)] if together and mine else mine, separators=(",", ":")))
+        return
     if family != "bsd":
-        raise ConfigError(f"--print-matrix: only 'bsd' has a matrix (got {family!r})")
+        raise ConfigError(f"--print-matrix: only 'bsd' and 'apple' have a matrix (got {family!r})")
+    if together:
+        raise ConfigError("--together is for --print-matrix apple: each BSD is a machine of its own.")
     pins = frozen_versions()
     include = []
     for t in targets:
@@ -4317,6 +4325,8 @@ def argument_parser() -> argparse.ArgumentParser:
     ap.add_argument("--print-families", action="store_true",
                     help="CI families with at least one enabled target")
     ap.add_argument("--print-matrix", metavar="FAMILY")
+    ap.add_argument("--together", action="store_true",
+                    help="with --print-matrix apple: one job, and one Mac, for macOS and iOS")
     ap.add_argument("--print-config", action="store_true")
     ap.add_argument("--print-stamp", action="store_true")
     ap.add_argument("--print-gitlab", action="store_true",
@@ -4395,7 +4405,7 @@ def answer(args: argparse.Namespace, cfg: dict, targets: list[str]) -> int | Non
         print(json.dumps(sorted({TARGETS[t][0] for t in targets}), separators=(",", ":")))
         return 0
     if args.print_matrix:
-        _print_matrix(cfg, args.print_matrix, targets)
+        _print_matrix(cfg, args.print_matrix, targets, args.together)
         return 0
     if args.print_pins:
         for k, v in frozen_versions().items():

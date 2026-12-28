@@ -70,6 +70,7 @@ jobs:
       targets: ${{ steps.o.outputs.targets }}
       families: ${{ steps.o.outputs.families }}
       bsd_matrix: ${{ steps.o.outputs.bsd_matrix }}
+      apple_builds: ${{ steps.o.outputs.apple_builds }}
       build_image: ${{ steps.o.outputs.build_image }}
       floating: ${{ steps.o.outputs.floating }}
       # The pins the canary does NOT float. _apple.yml has no defaults any
@@ -150,7 +151,7 @@ jobs:
     uses: ./.github/workflows/_apple.yml
     with:
       project_name: ${{ needs.config.outputs.project_name }}
-      targets: ${{ needs.config.outputs.targets }}
+      builds: ${{ needs.config.outputs.apple_builds }}
       # The canary only ever runs in the framework's own repository.
       framework: true
       runner: ${{ inputs.macos_runner || 'macos-latest' }}

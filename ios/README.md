@@ -26,7 +26,7 @@ backend, so this fork provides `rcore_ios.c` (UIKit + EGL via ANGLE).
 
 ## What CI builds
 
-The `ios` job in `.github/workflows/_apple.yml` runs on GitHub's hosted macOS
+The iOS half of `.github/workflows/_apple.yml` runs on GitHub's hosted macOS
 runner (`macos-26`, Xcode pinned in `thirdparty/FROZEN_VERSIONS.md`), so you do
 not need a Mac for it. It checks out the submodule, runs
 `tools/configure.py --require-notices`, builds `raylib.xcframework`, generates

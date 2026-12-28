@@ -1765,7 +1765,11 @@ one back.
   Web, Android, Windows x64, macOS and iOS, on every pull request and every merge. iOS is
   started in the simulator, always, with no variable that turns it off. The Macs are there
   because GitHub gives them for nothing to a public repository; in a private one a minute of
-  theirs is charged as ten, so there they build on a tag or when they are asked for. When
+  theirs is charged as ten, so there they build on a tag or when they are asked for. **One Mac
+  builds and starts both, one after the other**, the job `apple / macos and ios`: asked for two,
+  GitHub often gave one, and the run was red for want of the other. iOS runs when macOS failed
+  too, and from a clean checkout: macOS leaves its packed resources where the app takes its own
+  from. A tag has a Mac for each, and so has `-f targets=macos,ios`, or the canary. When
   GitHub has no Mac to give, it cancels the job after a quarter of an hour in the queue ("The
   job was not acquired by Runner"): that is not the change's fault, and `again.yml` asks for the
   job again, four tries in all, when nothing else of the run failed and its commit is still the
