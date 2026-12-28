@@ -4990,7 +4990,8 @@ class FutureCanaryTest(unittest.TestCase):
         builds = {"perf": "perf_check.py builds a release and measures it under "
                           "valgrind: the framework's speed, not Python's",
                   "prove": "prove.py runs ESBMC over the framework, minutes of it",
-                  "ikos": "prove_ikos.py runs IKOS over it, minutes too"}
+                  "ikos": "prove_ikos.py runs IKOS over it, minutes too",
+                  "api-update": "it writes the API's list, and tests nothing"}
         pythonic = {s.name for s in rmp.STAGES
                     if s.steps and s.name not in builds
                     and all(step[0] == "run" and step[1][0] == "{python}"

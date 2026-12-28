@@ -1631,6 +1631,7 @@ rmp.toml: key [dev.c_compiler]: "same"
 rmp.toml: key [dev.check_raylib]: false
 rmp.toml: key [dev.compiler]: "clang"
 rmp.toml: key [dev.linker]: "auto"
+rmp.toml: key [dev.pch]: false
 rmp.toml: key [dev.sanitize]: []
 rmp.toml: key [dev.strict]: false
 rmp.toml: key [dialogue.build]: "auto"

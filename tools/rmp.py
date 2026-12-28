@@ -1458,7 +1458,7 @@ STAGES = [
                     "rmp_test.py"])]),
     # tools/public_api.txt, and tools/api_change.py, which says in the `api` job of ci.yml
     # what a pull request does to it.
-    Stage("api", "the list of everything a game can name is what the headers say",
+    Stage("api", "the list of what a game can name is what the headers say",
           [("run", ["{python}", "tools/public_api.py"]),
            ("run", ["{python}", "-m", "unittest", "discover", "-s", "tests", "-p",
                     "api_change_test.py"])]),

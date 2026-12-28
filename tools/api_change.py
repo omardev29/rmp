@@ -30,10 +30,10 @@ import json
 import os
 import subprocess
 import sys
-import tarfile
 import tempfile
 import urllib.error
 import urllib.request
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
@@ -68,11 +68,11 @@ def git(*argv: str, cwd: str | None = None) -> str:
 
 def unpack(rev: str, paths: list[str], into: Path, cwd: str | None = None) -> None:
     """Those paths as the commit has them."""
-    got = subprocess.run(["git", "archive", rev, "--", *paths], cwd=cwd, capture_output=True)
+    got = subprocess.run(["git", "archive", "--format=zip", rev, "--", *paths], cwd=cwd, capture_output=True)
     if got.returncode != 0:
         raise Unsure(f"git archive {rev}: {got.stderr.decode(errors='replace').strip()}")
-    with tarfile.open(fileobj=io.BytesIO(got.stdout)) as archive:
-        archive.extractall(into, filter="data")
+    with zipfile.ZipFile(io.BytesIO(got.stdout)) as archive:
+        archive.extractall(into)
 
 
 def listed(rev: str, cwd: str | None = None) -> list[Entry]:
