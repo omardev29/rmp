@@ -2,7 +2,7 @@
 # ccache, and precompiled headers. Neither changes what is built.
 #
 #   ccache  always, when it is installed. In a game, the framework's own files are compiled once for
-#           every game on the machine: rmp_ccache() below.
+#           every game on the machine: RMP_CCACHE_SHARED below.
 #   PCH     [dev] pch = true, in a Debug build. The game's files start with rmp's headers read
 #           already; the framework's do too when there is no ccache, and not when there is, because
 #           a precompiled header belongs to one folder and would end the sharing.
