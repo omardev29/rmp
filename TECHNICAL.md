@@ -314,6 +314,11 @@ older checkout is removed, once and with a message, by the first `rmp` command t
 MSVC. It yields smaller/faster binaries at the cost of longer link times. On NetBSD LTO is
 disabled (its linker can't process LTO bytecode in static archives).
 
+**Short builds** (`cmake/build_speed.cmake`). ccache is used wherever it is installed, and in a
+game the framework's files come from it for every other game of the machine. `[dev] pch` precompiles
+the headers of a Debug build: true in what `rmp new` writes, false here. `-DRMP_PCH=OFF` builds
+without them, and `-DCCACHE_PROGRAM=OFF` without ccache.
+
 **Assembler view:** `cmake --build --preset debug --target assembler` emits `build/debug/main.s`
 for the game sources (GCC/Clang) — handy for inspecting codegen.
 

@@ -20,6 +20,8 @@
 #include <rmp/assets.h>
 #include <rmp/config.h>
 #include <rmp/text.h>
+#include <rmp/generated/size.h>
+#include <rmp/generated/ui.h>
 
 #include <rlgl.h> // rlDrawRenderBatchActive(): the batch drawn before an atlas goes
 

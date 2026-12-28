@@ -15,6 +15,8 @@
 
 #include <rmp/app.h>
 #include <rmp/config.h>
+#include <rmp/generated/size.h>
+#include <rmp/generated/window.h>
 
 #include <raylib.h>
 

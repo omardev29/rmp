@@ -8,6 +8,9 @@
 // ===========================================================================
 
 #include <rmp/app.h>
+#include <rmp/generated/app.h>
+#include <rmp/generated/size.h>
+#include <rmp/generated/window.h>
 
 #include "../audio/audio_internal.h"
 #include "../dialogue/dialogue_internal.h"

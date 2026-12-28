@@ -22,6 +22,7 @@
 #include "../internal.h" // RMP_REPORT_ONCE_KEYED
 
 #include <rmp/ui.h>
+#include <rmp/generated/ui.h>
 
 #include "internal.h" // look_theme(), base_theme()
 

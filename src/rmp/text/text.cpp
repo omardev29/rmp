@@ -19,6 +19,7 @@
 #include <rmp/object.h> // rmp::Callback, for set_text_hooks()
 #include <rmp/save.h>
 #include <rmp/text.h>
+#include <rmp/generated/lang.h>
 
 #include <raylib.h>
 

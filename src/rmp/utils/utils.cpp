@@ -12,6 +12,7 @@
 // ===========================================================================
 
 #include <rmp/utils.h>
+#include <rmp/generated/project.h>
 
 #include "../internal.h"
 #include "../save/number_internal.h" // CNumbers, shortest_digits

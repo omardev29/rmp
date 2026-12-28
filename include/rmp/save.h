@@ -46,6 +46,7 @@
 // ---------------------------------------------------------------------------
 
 #include <rmp/config.h>
+#include <rmp/generated/save.h>
 
 #include <string>
 #include <string_view>

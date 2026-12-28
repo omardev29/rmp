@@ -459,6 +459,17 @@ one back.
   Info.plist. A red one is a bug in the step that dropped the setting, never
   in the `.toml`. `TomlCheckTest` holds every mark to the source that writes
   it and every release job to a step.
+- **Compile time is a feature of the framework** (`cmake/build_speed.cmake`). ccache is used
+  wherever it is installed, and in a game the framework's files are shared through it with every
+  other game of the machine. `[dev] pch` precompiles the headers of a Debug build, on the machine
+  that builds: `rmp new` writes true, because a person changes little and compiles often, and the
+  framework's repository keeps false. The game's own files use them whenever it is true; the
+  framework's library only when there is no ccache, whose sharing a precompiled header would end.
+  No release has one, so a forgotten `#include` is found there. A file of `src/rmp/` includes the
+  parts of the `.toml` it reads (`rmp/generated/size.h`) and never counts on `rmp/config.h` for
+  them: in the library that one gives none, and a missing value is 0 in an `#if`
+  (`ConfigPartsTest`). No unity builds, no C++ modules, and no precompiled header is downloaded: one
+  is made in a second, and is good for one folder, one compiler and one set of flags.
 - **`rmp doctor` says what this machine has and what it lacks**:
   what a build needs (Python, git, CMake, Ninja, a C++
   compiler, a Linux desktop's display headers) and what some commands or a

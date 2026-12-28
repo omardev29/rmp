@@ -31,6 +31,7 @@
 
 #include <string>
 #include <string_view>
+#include <rmp/generated/save.h>
 
 #if defined(__linux__) && !defined(__ANDROID__)
 #include "../save/save_internal.h"

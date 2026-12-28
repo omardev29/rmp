@@ -18,6 +18,7 @@
 // ===========================================================================
 
 #include <rmp/input.h>
+#include <rmp/generated/input.h>
 
 #include "input_internal.h"
 

@@ -13,6 +13,7 @@
 //     usable_position, usable_rotation
 
 #include <rmp/scene.h>
+#include <rmp/generated/size.h>
 
 #include "../internal.h"
 

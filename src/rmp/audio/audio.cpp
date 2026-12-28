@@ -13,6 +13,8 @@
 
 #include <rmp/assets.h>
 #include <rmp/audio.h>
+#include <rmp/generated/audio.h>
+#include <rmp/generated/formats.h>
 
 #include "audio_internal.h"
 #include "../internal.h"

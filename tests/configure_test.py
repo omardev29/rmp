@@ -166,7 +166,8 @@ def generated_header(cfg):
     cfgmod.write = lambda path, content: captured.__setitem__(str(path), content)
     try:
         cfgmod.gen_app_config(cfg)
-        (text,) = captured.values()
+        # config.h, whole; the parts beside it hold the same lines (ConfigPartsTest).
+        (text,) = [content for path, content in captured.items() if Path(path).name == "config.h"]
         yield text
     finally:
         cfgmod.write = original
@@ -948,12 +949,154 @@ class GeneratedFallbacksTest(unittest.TestCase):
                     guarded.setdefault(name, path.relative_to(REPO).as_posix())
         # The include guard of the smoke-test header is a guard, not a fallback.
         guarded.pop("RMP_SMOKE_TEST_H", None)
+        # Which build this is, and no value of the .toml's (ConfigPartsTest).
+        guarded.pop("RMP_CONFIG_PARTS", None)
         self.assertGreaterEqual(len(guarded), 5, "the fallbacks were not found at all")
         for name, where in sorted(guarded.items()):
             with self.subTest(name=name):
                 self.assertIn(name, emitted,
                               f"{where} falls back on {name}, which configure.py "
                               f"does not generate")
+
+
+class ConfigPartsTest(unittest.TestCase):
+    """The .toml's values in parts: a file of the framework's library sees the ones it includes and no
+    other, and one it forgot is no error -- `#if` reads it as 0, and a fallback takes its place."""
+
+    def test_the_parts_hold_what_config_h_holds_once_each(self):
+        written = {}
+        with unittest.mock.patch.object(cfgmod, "write", lambda path, text: written.__setitem__(path.name, text)):
+            cfgmod.gen_app_config(base_config(window={"title": "A title"}))
+        lines = {name: re.findall(r"(?m)^#define RMP_(?!GENERATED).*$", text) for name, text in written.items()}
+        whole = lines.pop("config.h")
+        self.assertEqual(sorted(sum(lines.values(), [])), sorted(whole))
+        self.assertEqual([name for name, text in lines.items() if any("A title" in line for line in text)],
+                         ["window.h"])
+        self.assertEqual(lines["size.h"], [line for line in whole if re.search("_WINDOW_(WIDTH|HEIGHT) ", line)])
+
+    def offences(self, text: str) -> list[str]:
+        """The parts `text` reads a value of and does not include."""
+        sys.path.insert(0, str(REPO))
+        self.addCleanup(sys.path.remove, str(REPO))
+        from tools import cpp_text
+        code = cpp_text.blank(text)
+        names = [one["name"] for one in cfgmod.app_defines(base_config())]
+        reads = {cfgmod.config_part(name) for name in names if re.search(rf"\b{name}\b", code)}
+        return sorted(reads - set(re.findall(r"(?m)^#include <rmp/generated/(\w+)\.h>", text)))
+
+    def test_every_file_of_the_framework_includes_the_parts_it_reads(self):
+        files = [path for root, what in (("src/rmp", "**/*.cpp"), ("src/rmp", "**/*.h"), ("include/rmp", "*.h"))
+                 for path in (REPO / root).glob(what)]
+        self.assertGreater(len(files), 60)
+        self.assertEqual({path.relative_to(REPO).as_posix(): bad for path in files
+                          if (bad := self.offences(path.read_text(encoding="utf-8")))}, {})
+        # Seen red: the include taken away, and a value read in a comment alone.
+        text = (REPO / "src/rmp/save/save.cpp").read_text(encoding="utf-8")
+        self.assertEqual(self.offences(text.replace("#include <rmp/generated/save.h>\n", "")), ["save"])
+        self.assertEqual(self.offences("// RMP_UI_FONT_SIZE\nint x;\n"), [])
+
+    def test_only_the_library_is_built_in_parts(self):
+        # A game's file has every value, whichever header of rmp's it includes.
+        lists = (REPO / "CMakeLists.txt").read_text()
+        self.assertIn("target_compile_definitions(rmp PRIVATE RMP_CONFIG_PARTS=1)", lists)
+        self.assertEqual(lists.count("RMP_CONFIG_PARTS=1"), 1)
+
+
+class BuildSpeedTest(unittest.TestCase):
+    """cmake/build_speed.cmake: who is compiled with a precompiled header and who through ccache, asked of
+    the build CMake writes for a small project that has the framework's two kinds of target."""
+
+    def test_pch_is_a_bool_off_by_default_and_reaches_cmake(self):
+        self.assertIs(cfgmod.DEFAULTS["dev"]["pch"], False)
+        self.assertIs(cfgmod.load_config()["dev"]["pch"], False)
+        for bad in ("auto", 1, "", [], None):
+            with self.subTest(pch=bad):
+                self.assert_rejected(bad)
+        for good, word in ((True, "ON"), (False, "OFF")):
+            written = {}
+            with quiet(), unittest.mock.patch.object(cfgmod, "write", written.__setitem__):
+                cfgmod.validate(base_config(dev={"compiler": "clang", "linker": "auto", "pch": good}), False)
+                cfgmod.gen_cmake(base_config(dev={"pch": good}))
+            text = written[REPO / "cmake" / "generated" / "project.cmake"]
+            self.assertIn(f"set(TEMPLATE_DEV_PCH {word})", text)
+
+    def assert_rejected(self, value):
+        with self.assertRaises(cfgmod.ConfigError) as caught, quiet():
+            cfgmod.validate(base_config(dev={"compiler": "clang", "linker": "auto", "pch": value}), False)
+        self.assertIn("[dev] pch", str(caught.exception))
+
+    def commands(self, *, pch=True, ccache=True, framework=False, options=()) -> dict[str, str]:
+        """{file: its command} of a project with a library `rmp` and a game."""
+        cmake = shutil.which("cmake")
+        if not cmake or not shutil.which("ninja"):
+            self.skipTest("no cmake or no ninja")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(REPO / "include", root / "include")
+            for name, text in (("lib.cpp", ""), ("game.cpp", ""), ("part.c", ""),
+                               ("window.cpp", "#ifdef _WIN32\n#  include <Windows.h>\n#endif\n")):
+                (root / name).write_text(text)
+            if framework:
+                (root / "tests").mkdir()
+                (root / "tests" / "configure_test.py").write_text("")
+            (root / "CMakeLists.txt").write_text(f"""
+cmake_minimum_required(VERSION 3.25)
+project(speed C CXX)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(TEMPLATE_DEV_PCH {"ON" if pch else "OFF"})
+include("{REPO.as_posix()}/cmake/build_speed.cmake")
+add_library(rmp STATIC lib.cpp part.c)
+target_include_directories(rmp PUBLIC include)
+rmp_library_speed()
+add_executable(game game.cpp window.cpp part.c)
+target_link_libraries(game PRIVATE rmp)
+rmp_game_speed(game)
+""")
+            got = subprocess.run([cmake, "-S", tmp, "-B", f"{tmp}/b", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Debug",
+                                  f"-DCCACHE_PROGRAM={'/x/ccache' if ccache else 'OFF'}", *options],
+                                 capture_output=True, text=True)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            ninja = (root / "b" / "build.ninja").read_text() + (root / "b" / "CMakeFiles" / "rules.ninja").read_text()
+            self.ccaches = sorted({line.split(" /x/ccache ")[0].strip().replace(tmp, "HERE").split("env ")[-1]
+                                   for line in ninja.splitlines() if " /x/ccache " in line})
+            return {f"{'rmp' if '/rmp.dir/' in one['output'] else 'game'} {Path(one['file']).name}": one["command"]
+                    for one in json.loads((root / "b" / "compile_commands.json").read_text())}
+
+    def precompiled(self, **what) -> set[str]:
+        return {name for name, command in self.commands(**what).items()
+                if "cmake_pch" in command and "cmake_pch" not in name}
+
+    def test_the_game_is_and_the_library_only_with_no_ccache(self):
+        # part.c is C, and window.cpp includes <windows.h>, which has raylib's names.
+        self.assertEqual(self.precompiled(pch=True, ccache=True), {"game game.cpp"})
+        self.assertEqual(self.precompiled(pch=True, ccache=False), {"game game.cpp", "rmp lib.cpp"})
+        for ccache in (True, False):
+            self.assertEqual(self.precompiled(pch=False, ccache=ccache), set())
+
+    def test_no_release_no_web_and_no_linter_has_one(self):
+        for option in ("PRODUCTION_BUILD=ON", "EMSCRIPTEN=ON", "RMP_PCH=OFF"):
+            with self.subTest(option=option):
+                self.assertEqual(self.precompiled(options=(f"-D{option}",), ccache=False), set())
+        presets = {one["name"]: one.get("cacheVariables", {}) for one in
+                   json.loads((REPO / "CMakePresets.json").read_text())["configurePresets"]}
+        self.assertEqual([name for name, said in presets.items() if said.get("RMP_PCH") == "OFF"], ["lint"])
+
+    def test_the_library_is_shared_between_games_and_the_game_is_not(self):
+        shared, own = "CCACHE_BASEDIR=HERE CCACHE_NOHASHDIR=1", "CCACHE_SLOPPINESS=pch_defines,time_macros"
+        self.commands()
+        self.assertEqual(self.ccaches, [shared, own])
+        self.commands(framework=True)
+        self.assertNotIn(shared, self.ccaches)
+        self.commands(ccache=False)
+        self.assertEqual(self.ccaches, [])
+
+    def test_the_folder_of_the_game_is_in_one_file_s_command(self):
+        lists = (REPO / "CMakeLists.txt").read_text()
+        self.assertNotIn('target_compile_definitions(rmp PRIVATE RMP_RESOURCES_PATH', lists)
+        readers = [path.name for path in (REPO / "src" / "rmp").rglob("*.cpp")
+                   if re.search(r"(?m)^(?!\s*//).*\bRMP_RESOURCES_PATH\b", path.read_text(encoding="utf-8"))]
+        # app.cpp is compiled in the game, with the game's.
+        self.assertEqual(sorted(readers), ["app.cpp", "assets.cpp"])
 
 
 class ProductionBuildEverywhereTest(unittest.TestCase):
@@ -8413,24 +8556,24 @@ endfunction()
                              windows={"backend": "glfw"},
                              linux={"backend": "glfw", "protocol": ["x11", "wayland"]},
                              dialogue={"build": "auto"}, ecs={"flecs": False},
-                             dev={"check_raylib": True, "sanitize": ["address", "undefined"]},
+                             dev={"check_raylib": True, "sanitize": ["address", "undefined"], "pch": False},
                              raylib={"disabled_modules": []}),
                  ["one", "", "67108864", "1", "web", "OFF", "glfw", "glfw", "glfw", "x11;wayland", "auto",
-                  "OFF", "ON", "address;undefined", ""]),
+                  "OFF", "ON", "OFF", "address;undefined", ""]),
                 (base_config(project={"name": "two"}, resources={"rres_password": "a b"},
                              web={"memory": 100, "grow": False, "backend": "rgfw", "threads": True},
                              windows={"backend": "win32"},
                              linux={"backend": "rgfw", "protocol": ["x11"]}, macos={"backend": "sdl"},
                              dialogue={"build": "embedded"}, ecs={"flecs": True},
-                             dev={"check_raylib": False, "sanitize": []},
+                             dev={"check_raylib": False, "sanitize": [], "pch": True},
                              raylib={"disabled_modules": ["raudio"]}),
                  ["two", "a b", "104857600", "0", "rgfw", "ON", "win32", "rgfw", "sdl", "x11", "embedded",
-                  "ON", "OFF", "", "@/module_stubs.c"])):
+                  "ON", "OFF", "ON", "", "@/module_stubs.c"])):
             names = ["TEMPLATE_PROJECT_NAME", "TEMPLATE_RRES_PASSWORD", "TEMPLATE_WEB_TOTAL_MEMORY",
                      "TEMPLATE_WEB_ALLOW_MEMORY_GROWTH", "TEMPLATE_WEB_BACKEND",
                      "TEMPLATE_WEB_THREADS", "TEMPLATE_WINDOWS_BACKEND", "TEMPLATE_LINUX_BACKEND",
                      "TEMPLATE_MACOS_BACKEND", "TEMPLATE_LINUX_PROTOCOLS", "TEMPLATE_DIALOGUE_BUILD", "TEMPLATE_ECS_FLECS",
-                     "TEMPLATE_DEV_CHECK_RAYLIB", "RMP_DEV_SANITIZE", "RAYLIB_STUB_SOURCES"]
+                     "TEMPLATE_DEV_CHECK_RAYLIB", "TEMPLATE_DEV_PCH", "RMP_DEV_SANITIZE", "RAYLIB_STUB_SOURCES"]
             written = {}
             with self.subTest(name=wanted[0]), tempfile.TemporaryDirectory() as tmp, quiet(), \
                     unittest.mock.patch.object(cfgmod, "write", written.__setitem__), \
@@ -12462,6 +12605,7 @@ class ConfigureEveryRejectionFiresTest(unittest.TestCase):
         "[dev] compiler":             ("dev", ("compiler",), "icc"),
         "[dev] strict":               ("dev", ("strict",), "yes"),
         "[dev] check_raylib":         ("dev", ("check_raylib",), "yes"),
+        "[dev] pch":                  ("dev", ("pch",), "auto"),
         "[ci] on_push":               ("ci", ("on_push",), "false"),
         "[android] gradle_offline":   ("android", ("gradle_offline",), "no"),
         "[linux] glibc":              ("linux", ("glibc",), 2.28),
