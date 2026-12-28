@@ -3578,7 +3578,7 @@ class DeployHereTest(unittest.TestCase):
         self.failing_package = "desktop"
         code, out, err = self.deploy("1.0.0", "--local")
         self.assertEqual((code, self.packaged), (1, ["desktop", "windows"]), out + err)
-        self.assertIn("== linux-x64-glibc: rmp package desktop ==\n== windows-x64: rmp package windows ==\n", out)
+        self.assertIn("== linux-x64-glibc: rmp package desktop (built as CI builds it) ==\n== windows-x64: rmp package windows ==\n", out)
         self.assertIn("  failed  linux-x64-glibc        the desktop build broke\n"
                       "  made    windows-x64            demo-windows-x64.zip\n", out)
         # One that ended well and left nothing to ship is no package either.

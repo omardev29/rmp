@@ -174,6 +174,42 @@ rm -rf "$SCRATCH/ci_warned"
 echo "PASS: a game whose .toml warns is built and starts"
 
 # ---------------------------------------------------------------------------
+# A release made here is the one CI makes: `rmp deploy --local`, whole, with a real git, and
+# the binary in the archive held to [linux] glibc, which this image's own glibc is not. In
+# the same game `rmp build release` stays this machine's.
+ci_stage "rmp deploy --local, and the glibc its binary asks for"
+"$FRAMEWORK/rmp" new "$SCRATCH/ci_shipped" > /dev/null
+git init -q --bare "$SCRATCH/ci_origin.git"
+(
+  cd "$SCRATCH/ci_shipped"
+  sed -i -e 's/com\.example\./com.rmptest./' -e 's/^local_targets = .*/local_targets = ["machine"]/' \
+    -e 's/^destinations = .*/destinations = ["local"]/' rmp.toml
+  export GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci@localhost GIT_COMMITTER_NAME=ci GIT_COMMITTER_EMAIL=ci@localhost
+  git add -A && git commit -qm "A game to ship" && git branch -M main
+  git remote remove origin 2> /dev/null || true
+  git remote add origin "$SCRATCH/ci_origin.git" && git push -qu origin main
+  ./rmp deploy 1.0.0 --local < /dev/null
+  [ "$(git tag)" = v1.0.0 ] || ci_fail "rmp deploy --local did not tag v1.0.0"
+  [ -z "$(git ls-remote --tags origin)" ] || ci_fail "rmp deploy --local pushed its tag"
+  cd build/deploy/v1.0.0
+  sha256sum -c SHA256SUMS
+  python3 -m zipfile -e ./*.zip "$SCRATCH/shipped"
+)
+SHIPPED=$(find "$SCRATCH/shipped" -type f -name ci_shipped)
+[ -n "$SHIPPED" ] || ci_fail "no ci_shipped in the archive rmp deploy --local made"
+UNPACKED="$SCRATCH/ci_shipped/build/release-deploy/ci_shipped"
+bash tools/glibc_check.sh "$UNPACKED" "$(python3 tools/configure.py --print-glibc)"
+chmod +x "$SHIPPED"
+(
+  cd "$(dirname "$SHIPPED")"
+  RAY_TEST_MAX_FRAMES=10 xvfb-run -a -s "-screen 0 1280x720x24" ./ci_shipped \
+    < /dev/null > "$SCRATCH/shipped.log" 2>&1 || { cat "$SCRATCH/shipped.log"; ci_fail "it did not run"; }
+)
+SRC_RMP=$PWD/src/rmp ci_boot_check "$SCRATCH/shipped.log"
+rm -rf "$SCRATCH/ci_shipped" "$SCRATCH/ci_origin.git" "$SCRATCH/shipped"
+echo "PASS: a release made here asks for the glibc CI's does, and starts"
+
+# ---------------------------------------------------------------------------
 # The game's own tests, both ways. The one rmp new writes builds with the
 # game's src/ and passes -- under `rmp test unit` and under the stage of the
 # game's own CI that runs it, the game's copy of tools/ci/lint.sh. With
