@@ -11,7 +11,14 @@
  * relocation alone, and puts every function of a file where its first one is:
  * gdb then stops in the wrong function, and GNU ld refuses the unwind tables.
  * So this moves those bytes into the relocation, where every linker looks.
- * tcc 0.9.27 writes neither, and its objects come out as they went in. */
+ *
+ * Two more, for the linkers that are not GNU ld. Newer tcc keeps a const table
+ * of addresses -- function pointers, strings -- in .data.ro, a section it says
+ * is read-only, and the addresses are only known when the program starts: lld
+ * refuses it, and mold makes a program that has its own read-only memory
+ * written to as it loads. GCC marks such a section writable, and so does this.
+ * And tcc 0.9.27 writes neither DWARF nor unwind tables, but stabs, whose text
+ * it calls a symbol string table: mold leaves those out. */
 
 #include <elf.h>
 #include <errno.h>
@@ -80,6 +87,21 @@ static unsigned char *slurp(const char *path, long *size)
     return d;
 }
 
+/* A section's name, or "" when it is not a string inside the names. */
+static const char *name_of(const unsigned char *d, const Elf64_Shdr *names, const Elf64_Shdr *s)
+{
+    if (s->sh_name >= names->sh_size
+        || !memchr(d + names->sh_offset + s->sh_name, 0, names->sh_size - s->sh_name))
+        return "";
+    return (const char *)d + names->sh_offset + s->sh_name;
+}
+
+static void put_section(unsigned char *d, const Elf64_Ehdr *eh, unsigned i, const Elf64_Shdr *s)
+{
+    /* NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling): Annex K */
+    memcpy(d + eh->e_shoff + (uint64_t)i * sizeof *s, s, sizeof *s);
+}
+
 static int fix(const char *path)
 {
     long size;
@@ -113,14 +135,25 @@ static int fix(const char *path)
         Elf64_Shdr target;
         const char *name;
 
+        if (rels.sh_type == SHT_STRTAB && strcmp(name_of(d, &names, &rels), ".stabstr") == 0) {
+            rels.sh_type = SHT_PROGBITS;
+            put_section(d, &eh, i, &rels);
+            changed = 1;
+            continue;
+        }
         if (rels.sh_type != SHT_RELA || rels.sh_entsize != sizeof(Elf64_Rela) || rels.sh_info >= eh.e_shnum
             || !inside(&rels, size))
             continue;
         target = section(d, &eh, rels.sh_info);
-        if (target.sh_type == SHT_NOBITS || !inside(&target, size) || target.sh_name >= names.sh_size
-            || !memchr(d + names.sh_offset + target.sh_name, 0, names.sh_size - target.sh_name))
+        if (target.sh_type == SHT_NOBITS || !inside(&target, size))
             continue;
-        name = (const char *)d + names.sh_offset + target.sh_name;
+        name = name_of(d, &names, &target);
+        if (strcmp(name, ".data.ro") == 0 && rels.sh_size > 0 && !(target.sh_flags & SHF_WRITE)) {
+            target.sh_flags |= SHF_WRITE;
+            put_section(d, &eh, rels.sh_info, &target);
+            changed = 1;
+            continue;
+        }
         if (strncmp(name, ".debug_", 7) != 0 && strcmp(name, ".eh_frame") != 0)
             continue;
 

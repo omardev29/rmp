@@ -4,8 +4,7 @@
 # tcc, the Tiny C Compiler, compiles C many times faster than GCC — raylib and
 # GLFW in about a second — and optimizes nothing, which a debug build does not
 # want anyway. It writes ELF object files, as GCC does, and the C++ compiler
-# links them with everything else, through GNU ld (cmake/dev_linker.cmake says
-# why). But tcc is not GCC, and this file is what that takes: for CMake to
+# links them with everything else, through the linker [dev] linker picks. But tcc is not GCC, and this file is what that takes: for CMake to
 # treat it like any other compiler, and for its code to link and run like
 # anyone else's. rmp-docs' Configuration page, [dev] c_compiler, says what is
 # still different.
@@ -74,12 +73,18 @@ add_compile_definitions("$<$<COMPILE_LANGUAGE:C>:__STDC_NO_VLA__=1>")
 # every function of a file sits where the file's first one does, gdb stops in
 # the wrong function, and GNU ld refuses the unwind tables ("overlapping
 # FDEs"). So every object tcc writes goes through tcc_fixup.c, next to this
-# file, which moves those bytes to where every linker looks. CMake runs it as
+# file, which moves those bytes to where every linker looks, and mends what mold
+# and lld would trip over besides. CMake runs it as
 # the C compiler's launcher, ahead of ccache, and tcc builds it here, in a
 # fraction of a second. Adapted from raylib_cmake_template, as is that file. 0.9.27 writes no unwind tables, and no
 # DWARF: it takes -gdwarf as -g, for stabs, which gdb 18 and later do not read.
+#
+# Its name has a digest of its source: when it changes, so does the command of
+# every object it touches, and Ninja makes them again.
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/tcc")
-set(TCC_LAUNCHER "${CMAKE_BINARY_DIR}/tcc/tcc_fixup")
+file(SHA256 "${CMAKE_CURRENT_LIST_DIR}/tcc_fixup.c" _fixup)
+string(SUBSTRING "${_fixup}" 0 12 _fixup)
+set(TCC_LAUNCHER "${CMAKE_BINARY_DIR}/tcc/tcc_fixup-${_fixup}")
 execute_process(COMMAND "${CMAKE_C_COMPILER}" -o "${TCC_LAUNCHER}" "${CMAKE_CURRENT_LIST_DIR}/tcc_fixup.c"
   RESULT_VARIABLE _rc ERROR_VARIABLE _err)
 if(NOT _rc EQUAL 0)
