@@ -739,13 +739,13 @@ jobs:
       packages: read
     secrets: inherit
 
-  # In the fast lane too, where it costs nothing: GitHub's Macs are free for a
-  # public repository. In a private one a minute of theirs is charged as ten, and
-  # they build on a tag, or when they are asked for. One Mac does both in the fast
-  # lane, and one each does on a tag (tools/ci/config.sh: apple_builds).
+  # Skip main pushes after review. Keep Apple in the public PR lane.
+  # Private repositories build on a tag or on request. One Mac does both
+  # in the fast lane, and one each does on a tag (tools/ci/config.sh: apple_builds).
   apple:
     needs: config
-    if: (needs.config.outputs.full == 'true' || !github.event.repository.private) &&
+    if: (github.event_name != 'push' || github.ref != 'refs/heads/main') &&
+        (needs.config.outputs.full == 'true' || !github.event.repository.private) &&
         contains(fromJSON(needs.config.outputs.families), 'apple')
     uses: ./.github/workflows/_apple.yml
     with:
