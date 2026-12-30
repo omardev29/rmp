@@ -6,7 +6,7 @@
  * them -- arrays and a loop -- so that the framework's overhead is the
  * difference. The same window, the same camera, the same fixed 1/60 s step,
  * the same random numbers. PERF_CASE: static, moving, orbit, bunnymark,
- * churn (the framework's other cases are measured against one of
+ * churn, map, ui_menu (the framework's other cases are measured against one of
  * these: tools/perf_check.py says which).
  * ------------------------------------------------------------------------- */
 
@@ -91,6 +91,48 @@ static double now_ms(void) {
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
 }
 
+/* map: the tiles the view shows of one layer of n x n, its middle in the middle. */
+static void draw_map(int n, Texture2D tiles, const Camera2D *camera) {
+    Camera2D view = *camera;
+    view.target.x = (float)n * 8 - WORLD_WIDTH / 2;
+    view.target.y = (float)n * 8 - WORLD_HEIGHT / 2;
+    int x0 = (int)floorf(view.target.x / 16), y0 = (int)floorf(view.target.y / 16);
+    int x1 = (int)ceilf((view.target.x + WORLD_WIDTH) / 16);
+    int y1 = (int)ceilf((view.target.y + WORLD_HEIGHT) / 16);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > n) x1 = n;
+    if (y1 > n) y1 = n;
+    BeginMode2D(view);
+    for (int y = y0; y < y1; ++y) {
+        for (int x = x0; x < x1; ++x) {
+            const Rectangle source = { (float)(((x * 7 + y * 13) % 2) * 16), 0, 16, 16 };
+            const Vector2 at = { (float)x * 16, (float)y * 16 };
+            DrawTextureRec(tiles, source, at, WHITE);
+        }
+    }
+    EndMode2D();
+}
+
+/* ui_menu: a title and n buttons in a column, each a rounded box over its shadow
+ * and its text in the middle, as a game with no interface library writes them. */
+static void draw_menu(int n, int width, int height) {
+    const int size = 10;
+    const float tall = 16, wide = 90, gap = 2;
+    float y = ((float)height - (float)(n + 1) * (tall + gap)) / 2;
+    DrawText("A menu", (width - MeasureText("A menu", size)) / 2, (int)y, size, RAYWHITE);
+    for (int i = 0; i < n; ++i) {
+        y += tall + gap;
+        const Rectangle box = { ((float)width - wide) / 2, y, wide, tall };
+        const Rectangle shadow = { box.x, box.y + 2, box.width, box.height };
+        DrawRectangleRounded(shadow, 0.4f, 6, Fade(BLACK, 0.4f));
+        DrawRectangleRounded(box, 0.4f, 6, DARKBLUE);
+        const char *label = TextFormat("Button %d", i);
+        DrawText(label, (width - MeasureText(label, size)) / 2, (int)y + 3, size,
+                 RAYWHITE);
+    }
+}
+
 int main(void) {
     const char *name = getenv("PERF_CASE");
     const char *which = name != NULL ? name : "static";
@@ -112,6 +154,7 @@ int main(void) {
     SetTraceLogLevel(info != NULL && info[0] == '1' ? LOG_INFO : LOG_WARNING);
     InitWindow(width, height, "perf_raylib");
     Texture2D bunny = LoadTexture(RMP_PERF_RESOURCES "bunny.png");
+    Texture2D tiles = LoadTexture(RMP_PERF_RESOURCES "tiles.png");
     Camera2D camera = { 0 };
     camera.zoom = (float)width / WORLD_WIDTH;
 
@@ -123,6 +166,8 @@ int main(void) {
     const int is_orbit = strcmp(which, "orbit") == 0;
     const int is_bunny = strcmp(which, "bunnymark") == 0;
     const int is_churn = strcmp(which, "churn") == 0;
+    const int is_map = strcmp(which, "map") == 0;
+    const int is_menu = strcmp(which, "ui_menu") == 0;
     if (is_static || is_moving) {
         for (int i = 0; i < n; ++i) {
             Thing *t = &things[count++];
@@ -209,6 +254,8 @@ int main(void) {
 
         BeginDrawing();
         ClearBackground(BLACK);
+        if (is_menu) draw_menu(n, width, height);
+        if (is_map) draw_map(n, tiles, &camera);
         BeginMode2D(camera);
         for (int i = 0; i < count; ++i) {
             const Thing *t = &things[i];
@@ -241,6 +288,7 @@ int main(void) {
            which, n, timed, timed > 0 ? times[timed / 2] : 0.0,
            timed > 0 ? sum / timed : 0.0, GetRenderWidth(), GetRenderHeight());
     fflush(stdout);
+    UnloadTexture(tiles);
     UnloadTexture(bunny);
     CloseWindow();
     return 0;

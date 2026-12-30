@@ -209,6 +209,42 @@ class RunTest(unittest.TestCase):
         self.assertIn("valgrind", out.getvalue())
 
 
+class StillTest(unittest.TestCase):
+    """What stands still asks for no memory: a menu made it 11 times a frame, 28 in a longer one."""
+
+    def play(self, asked):
+        budget = perf_check.read_budget()
+        out = io.StringIO()
+        cases = [c for c in perf_check.CASES if c.play in perf_check.STILL]
+        with mock.patch.object(perf_check.shutil, "which", return_value="/usr/bin/valgrind"), \
+                mock.patch.object(perf_check, "measure", side_effect=lambda case, *_: perf_check.Line(
+                    budget[case.name].rmp_ir, budget[case.name].raylib_ir, budget[case.name].ratio,
+                    rmp_ms=1.0, raylib_ms=1.0)), \
+                mock.patch.object(perf_check, "_play", return_value=f"PERF_ALLOCS {asked}\n"), \
+                redirect_stdout(out):
+            code = perf_check.run(sorted({c.group for c in cases}), ROOT / "build" / "perf",
+                                  True, None)
+        return code, out.getvalue(), cases
+
+    def test_one_allocation_fails_every_case_that_stands_still(self):
+        code, log, cases = self.play(1)
+        self.assertEqual(code, 1)
+        self.assertGreaterEqual(len(cases), 7)
+        for case in cases:
+            self.assertRegex(log, rf"FAIL: {case.name}: .* 1 times, and should never")
+
+    def test_none_passes(self):
+        code, log, cases = self.play(0)
+        self.assertNotIn("and should never", log)
+        for case in cases:
+            self.assertIn(f"PERF_ALLOCS {case.name} 0", log)
+
+    def test_a_program_that_does_not_say_is_refused(self):
+        with mock.patch.object(perf_check, "_play", return_value="PERF_DONE\n"), \
+                self.assertRaises(perf_check.Refused):
+            perf_check.allocations(perf_check.CASES[0], ROOT)
+
+
 class MachineTest(unittest.TestCase):
     def write(self, text):
         d = tempfile.TemporaryDirectory()
@@ -236,6 +272,7 @@ class MachineTest(unittest.TestCase):
                 mock.patch.object(perf_check, "measure", side_effect=lambda case, *_: perf_check.Line(
                     budget[case.name].rmp_ir, budget[case.name].raylib_ir, budget[case.name].ratio,
                     rmp_ms=1.0, raylib_ms=1.0)), \
+                mock.patch.object(perf_check, "allocations", return_value=0), \
                 redirect_stdout(out):
             self.assertEqual(perf_check.run([0], ROOT / "build" / "perf", True, None), 0)
         log = out.getvalue()

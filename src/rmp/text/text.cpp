@@ -65,13 +65,6 @@ namespace {
 constexpr char CONTEXT_MARK = '\x04';
 constexpr std::string_view SAVE_SLOT = "rmp_lang";
 
-std::string row_key(std::string_view key, std::string_view context) {
-    std::string out(context);
-    out += CONTEXT_MARK;
-    out += key;
-    return out;
-}
-
 struct Watched {
     int index = -1;
     unsigned generation = 0;
@@ -89,7 +82,31 @@ struct {
     std::vector<Watched> watched;
     std::set<std::string> missing; // row keys shown that no table has
     std::string font; // the font begin_frame() last handed the UI
+    std::string row; // row_key()'s, kept: a menu looks up every text every frame
 } lang;
+
+// The row of a text in the tables. The same string every time: good until the
+// next one asked for.
+const std::string &row_key(std::string_view key, std::string_view context) {
+    lang.row.assign(context);
+    lang.row += CONTEXT_MARK;
+    lang.row += key;
+    return lang.row;
+}
+
+// `code`, then what it falls back to -- es-MX, es -- and `fallback` last,
+// until one of them answers. Each once.
+template <class F>
+bool any_in_chain(std::string_view code, std::string_view fallback, F &&answers) {
+    bool told = fallback.empty();
+    for (std::string_view rest = code; !rest.empty();) {
+        if (answers(rest)) return true;
+        told = told || rest == fallback;
+        const std::size_t dash = rest.rfind('-');
+        rest = dash == std::string_view::npos ? std::string_view{} : rest.substr(0, dash);
+    }
+    return !told && answers(fallback);
+}
 
 int code_index(std::string_view code) {
     for (std::size_t i = 0; i < lang.codes.size(); ++i) {
@@ -264,34 +281,32 @@ std::string choose_form(std::string_view text, std::span<const TextArg> args,
     const auto number = std::ranges::find_if(args, &TextArg::numeric);
     if (number == args.end() || text.find('|') == std::string_view::npos)
         return std::string(text);
-    std::vector<std::string_view> forms;
-    std::size_t start = 0;
-    while (true) {
-        const std::size_t bar = text.find('|', start);
-        forms.push_back(text.substr(
-            start, bar == std::string_view::npos ? text.size() - start : bar - start));
-        if (bar == std::string_view::npos) break;
-        start = bar + 1;
-    }
     const double n = number->number();
     const std::optional<Integer> exact = ArgAccess::integer(*number);
     const int form = exact ? plural_form(code, *exact)
                            : plural_form(code, n, std::isfinite(n) && n == std::floor(n));
-    const std::size_t at = form < 0 || static_cast<std::size_t>(form) >= forms.size()
-        ? forms.size() - 1
-        : static_cast<std::size_t>(form);
-    return std::string(forms[at]);
+    // That form, or the last when there are not so many.
+    for (int i = 0; form < 0 || i < form; ++i) {
+        const std::size_t bar = text.find('|');
+        if (bar == std::string_view::npos) break;
+        text = text.substr(bar + 1);
+    }
+    return std::string(form < 0 ? text : text.substr(0, text.find('|')));
 }
 
 std::string translated(std::string_view key, std::string_view context,
                        std::span<const TextArg> args) {
     ensure_loaded();
     const std::string code = rmp::lang::current();
-    for (const std::string &c : fallback_chain(code, RMP_LANG_DEFAULT)) {
-        if (std::optional<std::string> found = cell(key, context, c)) {
-            return format(*found, args, c);
-        }
-    }
+    std::string shown;
+    // With no table there is no row to ask for.
+    if (!lang.rows.empty() &&
+        any_in_chain(code, RMP_LANG_DEFAULT, [&](std::string_view c) {
+            const std::optional<std::string> found = cell(key, context, c);
+            if (found) shown = format(*found, args, c);
+            return found.has_value();
+        }))
+        return shown;
     // cppcheck-suppress knownConditionTrueFalse ; a build setting, and the .toml's
     if (is_debug() && RMP_LANG_COLLECT != 0 && !key.empty() &&
         !lang.rows.contains(row_key(key, context))) {
@@ -452,17 +467,10 @@ std::vector<std::string> table_languages() {
 std::vector<std::string> fallback_chain(std::string_view code,
                                         std::string_view fallback) {
     std::vector<std::string> chain;
-    const auto add = [&chain](std::string_view c) {
-        if (!c.empty() && std::ranges::find(chain, c) == chain.end())
-            chain.emplace_back(c);
-    };
-    std::string_view rest = code;
-    while (!rest.empty()) {
-        add(rest);
-        const std::size_t dash = rest.rfind('-');
-        rest = dash == std::string_view::npos ? std::string_view{} : rest.substr(0, dash);
-    }
-    add(fallback);
+    (void)any_in_chain(code, fallback, [&chain](std::string_view c) {
+        chain.emplace_back(c);
+        return false;
+    });
     return chain;
 }
 
