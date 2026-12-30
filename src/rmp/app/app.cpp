@@ -634,13 +634,19 @@ void draw_frame() {
     SmokeTest_CaptureFrame();
 
     end_picture(picture);
+    // RMP_COVERAGE_OFF(the software renderer numbers no picture: ui_render_test plays it on OpenGL)
     if (picture == Still::Frame::SKIPPED) {
         // No EndDrawing(): see the minimized window in frame().
         PollInputEvents();
         rmp::ui::detail::end_frame();
-        frame_skipped(still_frame_seconds());
+#if defined(PLATFORM_WEB) || defined(__EMSCRIPTEN__)
+        frame_skipped(0); // the browser paces its own
+#else
+        frame_skipped(still_frame_seconds(RMP_WINDOW_FPS));
+#endif
         return;
     }
+    // RMP_COVERAGE_ON
 
     // 6.
     EndDrawing();

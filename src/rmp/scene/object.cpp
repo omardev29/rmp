@@ -152,6 +152,11 @@ Ref<Object> object_at(unsigned index) {
     if (!pool.slots.taken(index) || !pool.slots.at(index)) return {};
     return Ref<Object>(*pool.slots.at(index));
 }
+// The same, and only one that is alive.
+Ref<Object> alive_at(unsigned index) {
+    const Ref<Object> object = object_at(index);
+    return object && object->alive() ? object : Ref<Object>{};
+}
 
 // The screen a test handed in with set_test_screen(), instead of the window.
 // Zero is "none". The dot says "file state".
@@ -297,8 +302,9 @@ void report_empty_ref(int type) {
 #if !RMP_PRODUCTION_BUILD
 void FrameStamp::now() { _frame = pool.frame; }
 
-void FrameStamp::check(int type) const {
-    if (_frame == 0 || _frame == pool.frame) return;
+bool FrameStamp::over() const { return _frame != 0 && _frame != pool.frame; }
+
+void FrameStamp::say(int type) {
     RMP_REPORT_ONCE_KEYED(std::to_string(type).c_str(),
                           "OBJECT: an rmp::Ref was used after the frame get() handed it "
                           "out in: what it refers to may be gone by now. Keep the "
@@ -1056,8 +1062,9 @@ void update(const Scene &scene, float delta) {
         if (indices == nullptr || i >= indices->size()) break;
         const unsigned index = (*indices)[i];
 
-        const Ref<Object> object = object_at(index);
-        if (!object) continue;
+        const Ref<Object> found = object_at(index);
+        if (!found) continue;
+        Object *object = &*found;
         // Left its bounds, and no collision pass has come since.
         if (Storage::left_at(*object)) finish_leaving(*object);
         if (!object->alive()) continue;
@@ -1189,8 +1196,7 @@ std::span<const unsigned> scene_indices(const Scene &scene) {
 }
 
 Ref<Object> live_object(const unsigned index) {
-    const Ref<Object> object = object_at(index);
-    return object && object->alive() ? object : Ref<Object>{};
+    return alive_at(index);
 }
 
 namespace {
@@ -1201,7 +1207,7 @@ template <class Visit> void visit_live(std::span<const unsigned> indices, Visit 
     ++pool.scene_walks;
 #endif
     for (const unsigned index : indices) {
-        if (const Ref<Object> object = live_object(index)) visit(*object);
+        if (const Ref<Object> object = alive_at(index)) visit(*object);
     }
 }
 
@@ -1295,8 +1301,10 @@ const std::vector<Object *> &draw_order(const Scene &scene) {
     if (indices == nullptr) return pool.draw_order;
 
     for (const unsigned index : *indices) {
-        const Ref<Object> object = live_object(index);
-        if (object && object->visible) pool.draw_order.push_back(&*object);
+        const Ref<Object> found = alive_at(index);
+        if (!found) continue;
+        Object *object = &*found;
+        if (object->visible) pool.draw_order.push_back(object);
     }
 
     sort_by_layer(pool.draw_order);

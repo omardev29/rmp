@@ -147,8 +147,22 @@ TEST_CASE("with \"changed\" and no window there is no picture to number") {
     set_redraw_changed(false);
 }
 
-TEST_CASE("a skipped frame lasts as long as a frame of the game, 1/60 s at least") {
-    CHECK(rmp::app::detail::still_frame_seconds() == doctest::Approx(1.0 / 60));
+TEST_CASE("a skipped frame lasts a frame of the game, and 1/60 s at least") {
+    using rmp::app::detail::still_frame_seconds;
+    CHECK(still_frame_seconds(0) == doctest::Approx(1.0 / 60));
+    CHECK(still_frame_seconds(30) == doctest::Approx(1.0 / 30));
+    CHECK(still_frame_seconds(240) == doctest::Approx(1.0 / 60));
+}
+
+TEST_CASE("each thing the player does is a touch, and nothing at all is none") {
+    using rmp::app::detail::Touch;
+    using rmp::app::detail::touched;
+    CHECK_FALSE(touched({}));
+    CHECK(touched({ .moved = { 1, 0 } }));
+    CHECK(touched({ .moved = { 0, -1 } }));
+    CHECK(touched({ .wheel = -1 }));
+    CHECK(touched({ .events = 1 }));
+    CHECK(touched({ .resized = true }));
 }
 
 TEST_SUITE_END();

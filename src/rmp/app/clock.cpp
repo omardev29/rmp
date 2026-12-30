@@ -565,16 +565,6 @@ struct {
     Still still;
 } redraw;
 
-#if !defined(PLATFORM_IOS)
-// Whatever the player did since the last frame, and a window of another size:
-// drawn at once. What this misses is drawn one frame later.
-bool touched() {
-    const Vector2 moved = GetMouseDelta();
-    return moved.x != 0 || moved.y != 0 || GetMouseWheelMove() != 0 ||
-        rmp::input::detail::Delivery::count() > 0 || IsWindowResized();
-}
-#endif
-
 } // namespace
 
 void set_redraw_changed(bool changed_only) {
@@ -589,7 +579,11 @@ void end_picture(Still::Frame) {}
 #else
 Still::Frame begin_picture() {
     if (!redraw.changed_only || !window_open()) return Still::Frame::DRAWN;
-    const Still::Frame frame = redraw.still.next(touched(), GetTime());
+    const Touch touch{ .moved = GetMouseDelta(),
+                       .wheel = GetMouseWheelMove(),
+                       .events = rmp::input::detail::Delivery::count(),
+                       .resized = IsWindowResized() };
+    const Still::Frame frame = redraw.still.next(touched(touch), read_clock().now);
     if (frame != Still::Frame::DRAWN) rlBeginPicture(frame == Still::Frame::SKIPPED);
     return frame;
 }
@@ -603,15 +597,5 @@ void end_picture(Still::Frame frame) {
                          known ? std::optional<std::uint64_t>(number) : std::nullopt);
 }
 #endif
-
-double still_frame_seconds() {
-#if defined(PLATFORM_WEB) || defined(__EMSCRIPTEN__)
-    return 0; // the browser paces its own
-#else
-    constexpr double SMOOTH = 1.0 / 60;
-    return RMP_WINDOW_FPS > 0 ? std::max(SMOOTH, 1.0 / std::max(RMP_WINDOW_FPS, 1))
-                              : SMOOTH;
-#endif
-}
 
 } // namespace rmp::app::detail

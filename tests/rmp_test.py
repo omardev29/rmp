@@ -6819,7 +6819,9 @@ class NewTest(unittest.TestCase):
         self.assertEqual(sorted(p for p in have.split() if p.startswith("tests/")),
                          ["tests/game/main_menu_test.cpp", "tests/perf.cmake",
                           "tests/perf/perf_raylib.c", "tests/perf/perf_rmp.cpp",
-                          "tests/perf/resources/bunny.png", "tests/smoke_test.h"])
+                          "tests/perf/resources/bunny.png",
+                          "tests/perf/resources/tiles.json",
+                          "tests/perf/resources/tiles.png", "tests/smoke_test.h"])
 
     def test_it_brings_its_own_tests_and_what_builds_them(self):
         """tests/game/ is the game's: doctest comes with it, and the CMake

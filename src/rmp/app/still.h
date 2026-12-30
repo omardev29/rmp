@@ -13,6 +13,10 @@
 // is seen changed by a frame that was not drawn, and drawn in the next.
 // ---------------------------------------------------------------------------
 
+#include <raylib.h> // Vector2
+
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -80,7 +84,26 @@ void set_redraw_changed(bool changed_only);
 // what its picture was. DRAWN, always, with redraw = "always".
 Still::Frame begin_picture();
 void end_picture(Still::Frame frame);
-// How long a skipped frame lasts: there is no screen's refresh to wait for.
-double still_frame_seconds();
+
+// What the player did since the last frame, and whether it is anything, or the
+// window has another size: drawn at once. What this misses is drawn one frame
+// later.
+struct Touch {
+    Vector2 moved{}; // the pointer, or a finger
+    float wheel = 0;
+    std::size_t events = 0; // what was pressed and let go, on any device
+    bool resized = false;
+};
+inline bool touched(const Touch &touch) {
+    return touch.moved.x != 0 || touch.moved.y != 0 || touch.wheel != 0 ||
+        touch.events > 0 || touch.resized;
+}
+
+// How long a skipped frame lasts, with [window] fps or 0: there is no screen's
+// refresh to wait for.
+inline double still_frame_seconds(int fps) {
+    constexpr double SMOOTH = 1.0 / 60;
+    return fps > 0 ? std::max(SMOOTH, 1.0 / fps) : SMOOTH;
+}
 
 } // namespace rmp::app::detail

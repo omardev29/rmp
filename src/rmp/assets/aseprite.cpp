@@ -458,8 +458,9 @@ private:
     };
 
     std::string_view read_chunk(const Chunk &chunk, bool new_palette) {
-        const auto &[at, type, body] = chunk;
-        switch (type) {
+        const std::size_t at = chunk.at;
+        const std::span<const unsigned char> body = chunk.body;
+        switch (chunk.type) {
             case OLD_PALETTE:
                 if (!_indexed || new_palette) return skip(at);
                 return old_palette(body);

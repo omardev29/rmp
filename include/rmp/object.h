@@ -352,17 +352,23 @@ void report_empty_ref(int type);
 #if defined(RMP_PRODUCTION_BUILD) && RMP_PRODUCTION_BUILD
 struct FrameStamp {
     void now() {}
-    void check(int) const {}
+    template <class T> void check() const {}
     friend bool operator==(const FrameStamp &, const FrameStamp &) = default;
 };
 #else
 struct FrameStamp {
     void now(); // good until this frame ends
-    void check(int type) const; // said once per type, when that was before
+    // Said once per type, when that was before. Which type it is costs a look at
+    // a static, on every use of every Ref: only once it is to be said.
+    template <class T> void check() const {
+        if (over()) say(type_id<std::remove_const_t<T>>());
+    }
     // Not what a Ref refers to: two are equal whenever each was handed out.
     friend bool operator==(const FrameStamp &, const FrameStamp &) { return true; }
 
 private:
+    [[nodiscard]] bool over() const;
+    static void say(int type);
     unsigned _frame = 0; // 0 for a Ref made by hand, which nobody times
 };
 #endif
@@ -428,7 +434,7 @@ public:
     // What it refers to -- or, empty, the stand-in above, and a line in the log.
     T &operator*() const {
         if (_target == nullptr) return rmp::detail::stand_in<T>();
-        this->check(rmp::detail::type_id<std::remove_const_t<T>>());
+        this->template check<T>();
         return *_target;
     }
     T *operator->() const { return &**this; }

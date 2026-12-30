@@ -112,7 +112,7 @@ UNSEEN = {
     "window_open": "a question: any answer",
     "destroy": "of an object, once its life is over",
     "~Object": "an object at the end of the proof",
-    "Slot": "a handle's, which is never one here",
+    "SlotKey": "a handle's, which is never one here",
 }
 
 
