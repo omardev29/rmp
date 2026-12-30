@@ -811,8 +811,6 @@ void Grid::query(Vector2 point, std::vector<std::uint32_t> &out) const {
 
 namespace {
 
-constexpr int CONTACT_BISECTIONS = 12; // half a cell / 4096: well under a pixel
-constexpr float MAX_STEPS = 4096;
 
 // Out of the solid cells the shortest way among the four, up to a cell plus
 // its own size, up winning a tie. Unmoved when there is no way out.
@@ -854,38 +852,13 @@ Moved move_box(const Tilemap &map, Rectangle box, Vector2 delta) {
         const float travel = axis == 0 ? delta.x : delta.y;
         float &coordinate = axis == 0 ? moved.box.x : moved.box.y;
         if (!goes(coordinate, travel)) continue;
-        const float wanted = std::ceil(std::fabs(travel) / limit);
-        const int steps = static_cast<int>(std::min(wanted, MAX_STEPS));
-        const float increment = travel / static_cast<float>(steps);
-        for (int i = 0; i < steps; ++i) {
-            const float from = coordinate;
-            coordinate = from + increment;
-            // 4096 steps summed in floats can round past float's end where
-            // their sum would not: the last finite place is where it stops.
-            if (!std::isfinite(coordinate)) {
-                coordinate = from;
-                break;
-            }
-            if (!map.solid_in(moved.box)) continue;
-            float lo = 0;
-            float hi = 1;
-            for (int k = 0; k < CONTACT_BISECTIONS; ++k) {
-                const float mid = (lo + hi) / 2;
-                coordinate = from + (increment * mid);
-                // `coordinate` is a reference into moved.box: every step moves
-                // what solid_in() reads.
-                if (map.solid_in(moved.box))
-                    hi = mid;
-                else
-                    lo = mid;
-            }
-            coordinate = from + (increment * lo);
+        if (rmp::tilemap::detail::move_axis(coordinate, travel, limit,
+                                            [&] { return map.solid_in(moved.box); })) {
             if (axis == 0) {
                 (travel > 0 ? moved.right : moved.left) = true;
             } else {
                 (travel > 0 ? moved.floor : moved.ceiling) = true;
             }
-            break;
         }
     }
     return moved;

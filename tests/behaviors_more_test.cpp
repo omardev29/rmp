@@ -2097,6 +2097,8 @@ TEST_CASE_FIXTURE(Fixture,
     CHECK_FALSE(rat.get<Pathfind>()->path().empty());
     for (int i = 0; i < 240 && !rat.get<Pathfind>()->arrived(); ++i) frame(world);
     CHECK(distance(rat.position, cheese.position) < 3);
+    // With no fallback destination, another controller owns velocity.
+    rat.get<Pathfind>()->goal.reset();
     cheese.destroy();
     frame(world);
     rat.velocity = { 7, 0 };
@@ -2828,4 +2830,136 @@ TEST_CASE_FIXTURE(Fixture, "Talker: on arriving, once, from the editor's fields"
     lonely.add<Talker>({ .dialogue = "talk.yarn" });
     frame(world);
     CHECK_FALSE(lonely.get<Talker>()->in_range());
+}
+
+TEST_CASE_FIXTURE(Fixture, "a dead actor has no more animation rules") {
+    bool called = false;
+    World world;
+    auto &actor = world.spawn();
+    auto &animator = actor.add<Animator>();
+    animator.rules.push_back({ .tag = "run", .when = [](rmp::Object &self) {
+                                  self.destroy();
+                                  return false;
+                              } });
+    animator.rules.push_back({ .tag = "idle", .when = [&](rmp::Object &) {
+                                  called = true;
+                                  return false;
+                              } });
+    frame(world);
+    CHECK_FALSE(called);
+}
+
+TEST_CASE_FIXTURE(Fixture, "transition and exit callbacks can prune earlier entries") {
+    World world;
+    auto &machine = world.spawn().add<StateMachine>({ .initial = "idle" });
+    machine.states.push_back({ .name = "intro" });
+    machine.states.push_back({ .name = "idle", .on_exit = [&](rmp::Object &) {
+                                  machine.states.erase(machine.states.begin());
+                              } });
+    machine.states.push_back({ .name = "chase" });
+    machine.states.push_back({ .name = "dead" });
+    machine.transitions.push_back({ .from = "chase", .to = "idle" });
+    machine.transitions.push_back(
+        { .from = "idle", .to = "chase", .when = [&](rmp::Object &) {
+             machine.transitions.erase(machine.transitions.begin());
+             return true;
+         } });
+    machine.transitions.push_back({ .from = "chase", .to = "dead" });
+    frame(world);
+    CHECK(machine.state() == "chase");
+}
+
+TEST_CASE_FIXTURE(Fixture, "automatic volleys at integral tick intervals") {
+    for (const int hz : { 20, 60, 100, 120, 144 }) {
+        World world;
+        auto &gun = world.spawn().add<Shooter>(
+            { .automatic = true, .on_shoot = [](rmp::Scene &, Vector2, Vector2) {} });
+        frames(world, hz + 1, 1.0f / static_cast<float>(hz));
+        CHECK(gun.shots() == 5);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "a projectile delivers one hit even with a timer before Health") {
+    for (const bool hitbox : { false, true }) {
+        World world;
+        auto &shot = box(world, { 42, 50 }, { 4, 4 });
+        shot.collision_layer = 2;
+        shot.velocity.x = 200;
+        if (hitbox)
+            shot.add<Hitbox>({ .damage = 2, .hits = 1, .destroy_on_hit = true });
+        else
+            shot.add<Projectile>();
+        auto &player = box(world, { 50, 50 }, { 10, 10 });
+        player.add<rmp::behavior::Timer>();
+        auto &hp = player.add<Health>({ .invulnerable_for = 0, .hurt_by = 2 });
+        frame(world, 0.02f);
+        CHECK(hp.hp == (hitbox ? 1 : 2));
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a swept shot reaches a target before a wall only") {
+    for (const bool stop : { false, true }) {
+        int hits = 0;
+        World world;
+        give_map(world.map, { "..#.." });
+        auto &shot = box(world, cell(0, 0), { 2, 2 });
+        shot.velocity.x = 2048;
+        shot.add<Projectile>({ .destroy_on_hit = false, .destroy_on_wall = stop });
+        const auto handle = shot.handle<>();
+        for (const int col : { 1, 3 }) {
+            auto &target = box(world, cell(col, 0), { 2, 2 });
+            target.on_collision([&](rmp::Object &, rmp::Object &) { ++hits; });
+        }
+        frame(world, 1.0f / 32);
+        CHECK(hits == (stop ? 1 : 2));
+        CHECK(static_cast<bool>(handle) == !stop);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a fast ball bounces on the near face of a paddle") {
+    World world;
+    auto &paddle = box(world, { 100, 100 }, { 4, 40 });
+    paddle.solid = true;
+    paddle.immovable = true;
+    auto &ball = world.spawn({ .position = { 90, 100 }, .shape = rmp::circle(2) });
+    ball.add<rmp::behavior::Ball>({ .speed = 512, .speed_up = 1 });
+    ball.velocity.x = 512;
+    frame(world, 1.0f / 32);
+    CHECK(ball.position.x == doctest::Approx(96));
+    CHECK(ball.velocity.x < 0);
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "Pathfind follows a fallback goal around a newly placed wall") {
+    World world;
+    give_map(world.map, { "...", "..." });
+    auto &target = world.spawn({ .position = cell(2, 0) });
+    auto &actor = box(world, cell(0, 0), { 2, 2 });
+    actor.solid = true;
+    auto &path = actor.add<Pathfind>({ .target = target.handle<>(),
+                                       .goal = cell(2, 0),
+                                       .speed = 32,
+                                       .diagonal = false,
+                                       .repath_every = 0.0625f });
+    frame(world, 1.0f / 32);
+    target.destroy();
+    give_map(world.map, { ".#.", "..." });
+    frames(world, 160, 1.0f / 32);
+    CHECK(path.arrived());
+    CHECK(distance(actor.position, cell(2, 0)) < 0.01f);
+}
+
+TEST_CASE_FIXTURE(Fixture, "a long step does not skip a four-way turn") {
+    World world;
+    give_map(world.map, { ".#.", "..." });
+    auto &actor = world.spawn({ .position = cell(0, 0) });
+    actor.add<Pathfind>({ .goal = cell(2, 0), .speed = 1024, .diagonal = false });
+    for (int i = 0; i < 6; ++i) {
+        const Vector2 before = actor.position;
+        frame(world, 1.0f / 32);
+        CHECK_FALSE(world.map.solid_at(actor.position));
+        CHECK((actor.position.x == before.x || actor.position.y == before.y));
+    }
+    CHECK(distance(actor.position, cell(2, 0)) < 0.01f);
 }

@@ -2064,6 +2064,18 @@ TEST_SUITE("save: portable") {
         Value back;
         REQUIRE(rmp::save::read("slot", back));
         CHECK(back["level"].as_int() == 2);
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+        // Where the process can enforce read-only directories (not root),
+        // failure to remove the stale copy must leave the new one readable.
+        const auto permissions = fs::status(portable.path).permissions();
+        fs::permissions(portable.path, fs::perms::owner_read | fs::perms::owner_exec);
+        if (!std::ofstream(portable.path / "probe")) {
+            CHECK_FALSE(rmp::save::remove("slot"));
+            CHECK(rmp::save::read("slot", back));
+            CHECK(back["level"].as_int() == 2);
+        }
+        fs::permissions(portable.path, permissions);
+#endif
         fs::last_write_time(portable.path / "slot.save", now); // and the other way round
         REQUIRE(rmp::save::read("slot", back));
         CHECK(back["level"].as_int() == 1);

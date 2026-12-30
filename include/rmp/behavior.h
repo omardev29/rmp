@@ -764,7 +764,7 @@ struct Shooter {
     // then `{ .speed = 320 }` stops compiling -- which is the whole design. The
     // name is the fence.
     struct {
-        float cooldown = 0; // seconds until it may fire again
+        double cooldown = 0; // seconds until it may fire again
         float turned = 0; // degrees rotate_per_shot has added up to
         int shots = 0;
     } ours;

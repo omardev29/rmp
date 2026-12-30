@@ -1111,18 +1111,12 @@ tilemap::detail::way_out(const MapData &data, const Rectangle &box, const double
     return best;
 }
 
-bool tilemap::detail::crosses_solid(const MapData &data, const Vector2 a,
-                                    const Vector2 b) {
-    if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(b.x) ||
-        !std::isfinite(b.y)) {
-        return true;
-    }
-    if (a.x == b.x && a.y == b.y) return false;
-    // A hair to one side of it, and a hair to the other. With a way past on either
-    // there is one: it only grazes what is on the other side.
-    bool one = false;
-    bool other = false;
-    for (const Layer &layer : data.layers) {
+namespace {
+// Walk the same candidate cells for line of sight and projectile travel.
+template <class Visit>
+bool visit_solids(const tilemap::detail::MapData &data, Vector2 a, Vector2 b,
+                  Visit visit) {
+    for (const tilemap::detail::Layer &layer : data.layers) {
         const int w = cell_w(data, layer);
         const int h = cell_h(data, layer);
         if (layer.solids == 0 || w <= 0 || h <= 0) continue;
@@ -1155,13 +1149,59 @@ bool tilemap::detail::crosses_solid(const MapData &data, const Vector2 a,
             for (int row = first(std::min(from, to), layer.height); row <= bottom;
                  ++row) {
                 if (!solid_cell(data, layer, column, row)) continue;
-                one = one || line_in_cell(ax, ay, bx, by, column, row, 1);
-                other = other || line_in_cell(ax, ay, bx, by, column, row, -1);
-                if (one && other) return true;
+                if (visit(ax, ay, bx, by, column, row)) return true;
             }
         }
     }
     return false;
+}
+
+} // namespace
+
+bool tilemap::detail::crosses_solid(const MapData &data, const Vector2 a,
+                                    const Vector2 b) {
+    if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(b.x) ||
+        !std::isfinite(b.y)) {
+        return true;
+    }
+    if (a.x == b.x && a.y == b.y) return false;
+    // A hair to one side of it, and a hair to the other. With a way past on either
+    // there is one: it only grazes what is on the other side.
+    bool one = false;
+    bool other = false;
+    return visit_solids(
+        data, a, b, [&](double ax, double ay, double bx, double by, int column, int row) {
+            one = one || line_in_cell(ax, ay, bx, by, column, row, 1);
+            other = other || line_in_cell(ax, ay, bx, by, column, row, -1);
+            return one && other;
+        });
+}
+
+std::optional<float> tilemap::detail::first_wall(const MapData &data, Vector2 a,
+                                                 Vector2 b) {
+    if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(b.x) ||
+        !std::isfinite(b.y))
+        return std::nullopt;
+    double first = 2;
+    visit_solids(data, a, b,
+                 [&](double ax, double ay, double bx, double by, int column, int row) {
+                     // Match solid_at's half-open cells, including travel along a grid line.
+                     double enter = 0;
+                     double leave = 1;
+                     const auto clip = [&](double from, double to, double low) {
+                         if (from == to) return from >= low && from < low + 1;
+                         const double near = (low - from) / (to - from);
+                         const double far = (low + 1 - from) / (to - from);
+                         enter = std::max(enter, std::min(near, far));
+                         leave = std::min(leave, std::max(near, far));
+                         return enter < leave;
+                     };
+                     if (clip(ax, bx, column) && clip(ay, by, row))
+                         first = std::min(first, enter);
+                     return first == 0;
+                 });
+    if (first > 1) return std::nullopt;
+    return static_cast<float>(first);
 }
 
 bool tilemap::detail::solid_near(const MapData &data, const Vector2 a, const Vector2 b,

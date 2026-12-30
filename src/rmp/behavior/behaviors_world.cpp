@@ -27,6 +27,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -423,6 +424,10 @@ bool Shooter::fire(Object &self) {
 void Shooter::_update(Object &self, float delta) {
     const float seconds = seconds_of(delta);
     if (ours.cooldown > 0) ours.cooldown -= seconds;
+    // A whole number of ticks can leave a fraction of a float ULP.
+    if (automatic && seconds > 0 && ours.cooldown > 0 &&
+        ours.cooldown <= every * std::numeric_limits<float>::epsilon())
+        ours.cooldown = 0;
     bool wants = automatic || (!action.empty() && rmp::input::pressed(action));
     if (wants && range > 0 && target != Handle<Object>{}) {
         const Ref<Object> at = target.get();
@@ -482,9 +487,18 @@ void Animator::_late_update(Object &self, float delta) {
 
     std::string_view chosen;
     bool once = false;
-    for (const AnimationRule &rule : rules) {
-        if (rule.when(self) && sheet_has(self, rule.tag)) {
-            chosen = rule.tag;
+    const bool attached = !rules.empty() && self.get<Animator>() == Ref<Animator>(*this);
+    for (std::size_t i = 0; i < rules.size(); ++i) {
+        const auto key = RuleIdentity::of(rules[i].when);
+        const bool matches = rules[i].when(self);
+        if (!self.alive() || (attached && self.get<Animator>() != Ref<Animator>(*this)))
+            return;
+        if (!matches) continue;
+        const auto selected = std::ranges::find_if(rules, [&](const AnimationRule &rule) {
+            return RuleIdentity::of(rule.when) == key;
+        });
+        if (selected != rules.end() && sheet_has(self, selected->tag)) {
+            chosen = selected->tag;
             break;
         }
     }

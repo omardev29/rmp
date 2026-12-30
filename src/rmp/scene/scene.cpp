@@ -36,7 +36,7 @@ namespace rmp {
 
 namespace {
 
-enum class Op { CHANGE, PUSH, REPLACE, POP };
+enum class Op { CHANGE, PUSH, REPLACE, POP, DISCARD };
 
 struct Pending {
     Op op;
@@ -86,7 +86,10 @@ void record(Op op, std::unique_ptr<Scene> next, int type = 0) {
             if (p.op == op && p.type == type) {
                 RMP_REPORT_ONCE("SCENE: the same scene was asked for twice in one frame; "
                                 "the second change/push/replace is ignored.");
-                return;
+                // release_scene collects dead objects. Never do that in the
+                // middle of a callback that may still be using one of them.
+                op = Op::DISCARD;
+                break;
             }
         }
     }
@@ -473,6 +476,9 @@ void apply_pending() {
 
     for (Pending &p : batch) {
         switch (p.op) {
+            case Op::DISCARD:
+                rmp::objects::detail::release_scene(*p.next);
+                break;
             case Op::CHANGE:
                 // Top down, so a scene is never ended while something it put on the
                 // stack is still above it.
@@ -510,11 +516,23 @@ void apply_pending() {
     }
 }
 
+// Even an unentered scene can own objects from its constructor. Detach
+// each batch first, as releasing an object can queue another transition.
+static void discard_pending() {
+    while (!scene_stack.pending.empty()) {
+        std::vector<Pending> batch;
+        batch.swap(scene_stack.pending);
+        for (const Pending &p : batch) {
+            if (p.next) rmp::objects::detail::release_scene(*p.next);
+        }
+    }
+}
+
 void shutdown() {
     // Anything still queued is dropped: the app is going away, and running a
     // _ready() for a scene nobody will ever see would only give it a chance to
     // load assets that are about to be released.
-    scene_stack.pending.clear();
+    discard_pending();
     while (!scene_stack.items.empty()) end_top();
     // A scene that spawned nothing had nothing to collect, and what a frame
     // still keeps goes while the window is open.
@@ -523,7 +541,7 @@ void shutdown() {
     // scene on its way out. Kept, that scene outlived the window and the
     // resource table -- destroyed at exit, with whatever its constructor
     // loaded -- and a stack started again ran it first.
-    scene_stack.pending.clear();
+    discard_pending();
     scene_stack.playing.clear();
     scene_stack.running = false;
 }

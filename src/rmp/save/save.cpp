@@ -733,7 +733,7 @@ std::string file_in(const std::string &folder, std::string_view slot) {
 // there again. Looking in one folder only, that session found no save, or
 // an older one, and the player's progress was gone without a word. So both
 // are looked in, and the newer file wins.
-fs::path find_slot(std::string_view slot) {
+fs::path find_slot(std::string_view slot, fs::path *older = nullptr) {
     const Folders &f = folders();
     (void)resolve();
     std::vector<std::string> places{ f.chosen };
@@ -747,8 +747,11 @@ fs::path find_slot(std::string_view slot) {
         const fs::file_time_type when = fs::last_write_time(path, ec);
         if (ec) continue;
         if (best.empty() || when > best_time) {
+            if (older != nullptr && best != path) *older = best;
             best = path;
             best_time = when;
+        } else if (older != nullptr && best != path) {
+            *older = path;
         }
     }
     return best;
@@ -938,13 +941,14 @@ bool exists(std::string_view slot) {
 bool remove(std::string_view slot) {
     if (!check_slot(slot)) return false;
     // From every folder it can be read from, or the older copy comes back.
-    bool removed = false;
-    for (fs::path path = find_slot(slot); !path.empty(); path = find_slot(slot)) {
-        std::error_code ec;
-        if (!fs::remove(path, ec)) break;
-        removed = true;
-    }
-    if (removed) persist();
+    // Keep the player's newest progress if the stale copy cannot be erased.
+    fs::path older;
+    const fs::path current = find_slot(slot, &older);
+    if (current.empty()) return false;
+    std::error_code ec;
+    if (!older.empty() && !fs::remove(older, ec)) return false;
+    const bool removed = fs::remove(current, ec);
+    if (removed || !older.empty()) persist();
     return removed;
 }
 

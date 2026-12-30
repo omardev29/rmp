@@ -499,10 +499,7 @@ void Pathfind::_update(Object &self, float delta) {
               { "clearance", clearance },
               { "repath_every", repath_every } });
     std::optional<Vector2> where = goal;
-    if (target != Handle<Object>{}) {
-        const Ref<Object> t = target.get();
-        where = t ? std::optional<Vector2>(t->position) : std::nullopt;
-    }
+    if (const Ref<Object> t = target.get()) where = t->position;
     if (!where || !finite(*where)) {
         // Nowhere to go: it leaves the velocity to whoever else moves it. And
         // it aimed for nowhere, which no goal is the same place as: `aimed`
@@ -527,7 +524,18 @@ void Pathfind::_update(Object &self, float delta) {
         return;
     }
     const bool spent = static_cast<std::size_t>(ours.next) >= ours.path.size();
-    if (spent || (ours.since >= repath_every && !same_place(*where, ours.aimed))) {
+    // A fixed goal can acquire a new wall. Recheck the next leg cheaply
+    // before paying for another search on an unchanged map.
+    const auto blocked = [&] {
+        const Ref<Scene> scene = Storage::spawned_in(self);
+        return scene && scene->map.valid() &&
+            tilemap::detail::solid_near(*tilemap::detail::Access::data(scene->map),
+                                        self.position, path().front(), clearance);
+    };
+    const bool due = ours.since >= repath_every;
+    const bool search = spent || (due && (!same_place(*where, ours.aimed) || blocked()));
+    if (due) ours.since = 0;
+    if (search) {
         const Ref<Scene> scene = Storage::spawned_in(self);
         if (scene && scene->map.valid()) {
             ours.path =
@@ -547,19 +555,17 @@ void Pathfind::_update(Object &self, float delta) {
             return;
         }
     }
-    // A cell on the way is behind it once it is a step off. The goal is not: it
-    // goes there.
-    const float reach = std::max(NEAR_ENOUGH, speed * seconds);
+    // Being able to reach a turn this tick does not put us around it.
     const auto ahead = [&] {
         return minus(ours.path[static_cast<std::size_t>(ours.next)], self.position);
     };
     const int last = static_cast<int>(ours.path.size()) - 1;
-    while (ours.next < last && length_of(ahead()) <= reach) ++ours.next;
+    while (ours.next < last && length_of(ahead()) <= ON_IT) ++ours.next;
     const Vector2 to = ahead();
-    float pace = speed;
+    const float left = length_of(to);
+    const float pace = seconds > 0 ? std::min(speed, left / seconds) : speed;
     if (ours.next == last) {
         // On it, or as near as whatever stands there lets it: it got no nearer.
-        const float left = length_of(to);
         const bool stopped = left <= NEAR_ENOUGH && left >= ours.left;
         if (left <= ON_IT || stopped) {
             ++ours.next;
@@ -569,8 +575,6 @@ void Pathfind::_update(Object &self, float delta) {
             return;
         }
         ours.left = seconds > 0 ? left : std::numeric_limits<float>::infinity();
-        // The last step is as long as what is left of the way.
-        if (seconds > 0) pace = std::min(speed, left / seconds);
     }
     ours.arrived = false;
     put(self.velocity, times(normalised(to), pace), "Pathfind");
@@ -764,13 +768,20 @@ private:
 
 // Out of the state it is in and into another. False when that was the end of it.
 bool enter(StateMachine &machine, Object &self, int index, const Going &going) {
-    const auto at = static_cast<std::size_t>(index);
+    auto at = static_cast<std::size_t>(index);
     if (machine.ours.current >= 0 &&
         static_cast<std::size_t>(machine.ours.current) < machine.states.size()) {
+        const std::string destination = machine.states[at].name;
         machine.states[static_cast<std::size_t>(machine.ours.current)].on_exit(self);
         // What the next one does as it begins -- a sound, a spawn -- is not done
         // for an object that is gone.
-        if (!going.on(self, machine) || at >= machine.states.size()) return false;
+        if (!going.on(self, machine)) return false;
+        index = state_index(machine, destination);
+        if (index < 0) {
+            machine.ours.current = -1;
+            return false;
+        }
+        at = static_cast<std::size_t>(index);
     }
     machine.ours.current = index;
     machine.ours.seconds = 0;
@@ -819,17 +830,24 @@ void StateMachine::_update(Object &self, float delta) {
             return;
         }
     }
-    // By index, and asked for again after `when`, which is the game's code as well
-    // and may write to this very list.
+    // The test can reorder this very list. Follow the destination it
+    // was testing, even when another transition takes its index.
     for (std::size_t i = 0; i < transitions.size(); ++i) {
         if (!transitions[i].from.empty() && transitions[i].from != state()) continue;
         if (transitions[i].to == state()) continue;
+        const auto key = RuleIdentity::of(transitions[i].when);
         const bool moves = transitions[i].when(self);
         if (!going.on(self, *this)) return;
-        if (!moves || i >= transitions.size()) continue;
-        const int index = state_index(*this, transitions[i].to);
+        if (!moves) continue;
+        const auto selected =
+            std::ranges::find_if(transitions, [&](const Transition &rule) {
+                return RuleIdentity::of(rule.when) == key;
+            });
+        if (selected == transitions.end()) continue;
+        const std::string_view destination = selected->to;
+        const int index = state_index(*this, destination);
         if (index < 0) {
-            say_no_state(transitions[i].to);
+            say_no_state(destination);
             continue;
         }
         if (!enter(*this, self, index, going)) return;

@@ -27,6 +27,7 @@
 // else.
 // ---------------------------------------------------------------------------
 
+#include <rmp/behavior.h>
 #include <rmp/object.h>
 #include <rmp/scene.h>
 #include <rmp/generated/size.h>
@@ -341,6 +342,8 @@ void Storage::set_entered_bounds(Object &object, bool entered) {
     object.set_entered_bounds(entered);
 }
 
+bool &Storage::hit_wall(Object &object) { return object.hit_wall(); }
+unsigned Storage::slot_index(const Object &object) { return object.slot_index(); }
 std::optional<float> Storage::left_at(const Object &object) {
     return object.left_at() < 0 ? std::nullopt : std::optional<float>(object.left_at());
 }
@@ -739,12 +742,34 @@ void leave(Object &object, const double share, const Vector2 travel) {
                          std::min(static_cast<float>(share), std::nextafter(1.0f, 0.0f)));
 }
 
+// Only shots which actually cross a wall need a time of impact. Use the
+// map's segment test so even a thin cell between two empty endpoints counts.
+void stop_at_wall(Object &object, const Tilemap &map) {
+    if (!object.enabled<behavior::Projectile>()) return;
+    const Ref<behavior::Projectile> shot = object.get<behavior::Projectile>();
+    if (!shot || !shot->destroy_on_wall) return;
+    const Vector2 a = Storage::previous_position(object);
+    const Vector2 b = object.position;
+    if (!finite(a) || !finite(b) || (a.x == b.x && a.y == b.y)) return;
+    const auto &data = *tilemap::detail::Access::data(map);
+    const auto hit = tilemap::detail::first_wall(data, a, b);
+    if (!hit && !map.solid_at(b)) return;
+    if (object.world_collider().width <= 0 ||
+        (object.collision_layer | object.collision_mask) == 0) {
+        object.destroy();
+        return;
+    }
+    Storage::hit_wall(object) = true;
+    Storage::set_left_at(object,
+                         std::min(hit.value_or(1.0f), std::nextafter(1.0f, 0.0f)));
+}
+
 // Returns whether the object was TELEPORTED -- moved somewhere it did not
 // travel to. Only WRAP does that; CLAMP and BOUNCE shift it by the depth it had
 // gone past the wall, which is a correction and not a jump. The caller uses it
 // to re-mark the position, because the swept test reads the difference between
 // where the object was and where it is, and a wrap is the width of the world.
-bool apply_edges(Object &object) {
+bool apply_edges(Object &object, bool defer_wrap) {
     if (object.edges == Edge::NONE) return false;
 
     const Rectangle area = edge_area(object);
@@ -806,6 +831,20 @@ bool apply_edges(Object &object) {
             break;
         }
         case Edge::WRAP: {
+            // Resolve the outgoing segment before teleporting. A solid
+            // contact may keep it inside, in which case it never wraps.
+            if (defer_wrap && wholly_outside(box, area)) {
+                const Vector2 before = Storage::previous_position(object);
+                const Vector2 back{ before.x - object.position.x,
+                                    before.y - object.position.y };
+                if (const auto last = last_inside(box, back, area);
+                    last && *last > 0 && object.world_collider().width > 0) {
+                    Storage::set_left_at(
+                        object,
+                        std::min(static_cast<float>(*last), std::nextafter(1.0f, 0.0f)));
+                    return false;
+                }
+            }
             bool wrapped = false;
             // Completely past a side, not merely touching it: an asteroid that
             // teleported the instant it grazed the edge would pop rather than
@@ -886,12 +925,6 @@ bool apply_edges(Object &object) {
 // is bisected down to the contact, and the velocity along that axis becomes
 // zero: the landing, or the head on the ceiling.
 
-constexpr int CONTACT_BISECTIONS = 12; // half a cell / 4096: well under a pixel
-// The most steps one axis takes in one frame. Half a cell each, so this is
-// tens of thousands of pixels per frame before an absurd velocity starts
-// stepping over cells -- and the frame never turns into a million solid_in()
-// calls, nor casts a step count past INT_MAX.
-constexpr float MAX_STEPS = 4096;
 
 bool in_map(const Tilemap &map, const Object &object) {
     return map.solid_in(object.world_collider());
@@ -941,31 +974,10 @@ void move_through_map(Object &object, const Tilemap &map, Vector2 step) {
         const float travel = axis == 0 ? step.x : step.y;
         if (travel == 0 || !std::isfinite(travel)) continue;
         float &coordinate = axis == 0 ? object.position.x : object.position.y;
-        const float wanted = std::ceil(std::fabs(travel) / limit);
-        const int steps = static_cast<int>(std::min(wanted, MAX_STEPS));
-        const float increment = travel / static_cast<float>(steps);
-        for (int i = 0; i < steps; ++i) {
-            const float from = coordinate;
-            coordinate = from + increment;
-            if (!in_map(map, object)) continue;
-            // This increment ends inside: find the contact within it.
-            float lo = 0;
-            float hi = 1;
-            for (int k = 0; k < CONTACT_BISECTIONS; ++k) {
-                const float mid = (lo + hi) / 2;
-                coordinate = from + (increment * mid);
-                // `coordinate` is a reference into object.position: every step moves
-                // what in_map() reads, and cppcheck does not follow the alias.
-                // cppcheck-suppress knownConditionTrueFalse ; it changes with coordinate
-                if (in_map(map, object))
-                    hi = mid;
-                else
-                    lo = mid;
-            }
-            coordinate = from + (increment * lo);
+        if (rmp::tilemap::detail::move_axis(coordinate, travel, limit,
+                                            [&] { return in_map(map, object); })) {
             float &speed = axis == 0 ? object.velocity.x : object.velocity.y;
             speed = 0;
-            break;
         }
     }
 }
@@ -1149,7 +1161,15 @@ void update(const Scene &scene, float delta) {
         // back on the far side is tested against the SEGMENT across the whole
         // level and collides with everything on it. Same argument as the
         // teleport above, one step later in the frame.
-        if (apply_edges(*object)) Storage::remember_position(*object);
+        if (scene.map.valid() && Storage::behavior_slot(*object) >= 0)
+            stop_at_wall(*object, scene.map);
+        if (!object->alive()) continue;
+        const auto wall = Storage::left_at(*object);
+        if (apply_edges(*object,
+                        object->edges == Edge::WRAP && scene_indices(scene).size() > 1))
+            Storage::remember_position(*object);
+        if (wall && *wall < Storage::left_at(*object).value_or(1.0f))
+            Storage::set_left_at(*object, wall);
         if (!object->alive() || Storage::left_at(*object)) continue; // Edge::DESTROY
 
         // The animation clock, once, after the movement. Here and not in the
@@ -1169,7 +1189,15 @@ void update(const Scene &scene, float delta) {
 
 void finish_leaving(Object &object) {
     Storage::set_left_at(object, std::nullopt);
-    if (!object.alive() || object.edges != Edge::DESTROY) return;
+    if (!object.alive()) return;
+    if (Storage::hit_wall(object)) {
+        Storage::hit_wall(object) = false;
+        object.destroy();
+        return;
+    }
+    if (object.edges == Edge::WRAP && apply_edges(object, false))
+        Storage::remember_position(object);
+    if (object.edges != Edge::DESTROY) return;
     if (wholly_outside(object.world_bounds(), edge_area(object))) object.destroy();
 }
 

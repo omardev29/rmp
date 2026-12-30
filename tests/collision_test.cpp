@@ -18,6 +18,8 @@
 #include "../src/rmp/scene/object_internal.h"
 #include "../src/rmp/ui/internal.h"
 
+#include <rmp/app.h>
+#include <rmp/generated/size.h>
 #include <rmp/input.h>
 #include <rmp/object.h>
 #include <rmp/scene.h>
@@ -2634,4 +2636,43 @@ TEST_CASE_FIXTURE(Fixture, "an object whose last position was NaN is not swept f
     CHECK(bullet.hits == 1);
     CHECK(finite(victim.position));
     CHECK(finite(bullet.position));
+}
+
+TEST_CASE_FIXTURE(Fixture, "a wrap resolves contacts on the way out") {
+    for (const bool solid : { false, true }) {
+        World world;
+        auto &ship = world.spawn<Probe>({ .position = { 80, 32 },
+                                          .shape = rmp::rect({ 4, 4 }),
+                                          .velocity = { 768, 0 },
+                                          .edges = rmp::Edge::WRAP,
+                                          .bounds = { 0, 0, 100, 64 } });
+        auto &gate =
+            world.spawn<Probe>({ .position = { 90, 32 }, .shape = rmp::rect({ 4, 16 }) });
+        ship.solid = solid;
+        gate.solid = solid;
+        gate.immovable = true;
+        frame(world, 1.0f / 32);
+        CHECK(gate.hits == 1);
+        CHECK(ship.position.x == doctest::Approx(solid ? 86 : -2));
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "letterbox bars are outside the clickable world") {
+    World world;
+    const Pointer pointer;
+    const auto saved = rmp::app::stretch();
+    rmp::objects::detail::set_test_screen(2 * RMP_WINDOW_WIDTH, RMP_WINDOW_HEIGHT);
+    int clicks = 0;
+    auto &button = world.spawn({ .shape = rmp::rect({ 32, 32 }) });
+    button.on_click([&](rmp::Object &) { ++clicks; });
+    const Vector2 at{ RMP_WINDOW_WIDTH * 0.25f, RMP_WINDOW_HEIGHT * 0.5f };
+    for (const auto mode : { rmp::app::Stretch::LETTERBOX, rmp::app::Stretch::EXPAND }) {
+        rmp::app::set_stretch(mode);
+        button.position = world.camera.to_world(at);
+        Pointer::step(world, at, true);
+        Pointer::step(world, at, false);
+        CHECK(clicks == (mode == rmp::app::Stretch::LETTERBOX ? 0 : 1));
+    }
+    rmp::app::set_stretch(saved);
+    rmp::objects::detail::set_test_screen(0, 0);
 }

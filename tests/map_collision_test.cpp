@@ -18,6 +18,7 @@
 #include "../src/rmp/tilemap/tilemap_internal.h"
 
 #include <rmp/behavior.h>
+#include <rmp/ecs.h>
 #include <rmp/input.h>
 #include <rmp/object.h>
 #include <rmp/scene.h>
@@ -563,4 +564,21 @@ TEST_SUITE("map collision") {
         CHECK(bottom_of(player) > 100);
         CHECK_FALSE(platformer.grounded());
     }
+}
+
+TEST_CASE_FIXTURE(Fixture, "map substeps keep their distance far from the origin") {
+    World world;
+    constexpr float origin = 131072;
+    load(world, { "........#" }, { origin, 0 });
+    constexpr float start = origin + 25.25f;
+    const auto moved = rmp::ecs::move_box(world.map, { start, 7, 2, 2 }, { 100.5f, 0 });
+    CHECK_FALSE(moved.right);
+    CHECK(moved.box.x - start == 100.5f);
+    auto &actor =
+        world.spawn({ .position = { start + 1, 8 }, .shape = rmp::rect({ 2, 2 }) });
+    actor.solid = true;
+    actor.velocity.x = 6432;
+    frame(world, 1.0f / 64);
+    CHECK(actor.position.x - (start + 1) == 100.5f);
+    CHECK(actor.velocity.x == 6432);
 }

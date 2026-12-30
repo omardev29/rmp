@@ -1061,3 +1061,22 @@ TEST_SUITE("spawn timing") {
         rmp::input::detail::reset();
     }
 } // TEST_SUITE
+
+TEST_CASE_FIXTURE(Fixture, "discarded scenes release constructor-spawned objects") {
+    struct Level : rmp::Scene {
+        explicit Level(rmp::Handle<> &out) { out = spawn().handle<>(); }
+    };
+    rmp::Handle<> first;
+    rmp::Handle<> duplicate;
+    rmp::Handle<> queued;
+    rmp::scenes::detail::start(std::make_unique<A>());
+    rmp::Scene::push<Level>(first);
+    rmp::Scene::push<Level>(duplicate);
+    rmp::scenes::detail::apply_pending();
+    CHECK(first);
+    CHECK_FALSE(duplicate);
+    rmp::Scene::push<Level>(queued);
+    rmp::scenes::detail::shutdown();
+    CHECK_FALSE(first);
+    CHECK_FALSE(queued);
+}
