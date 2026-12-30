@@ -257,7 +257,9 @@ public:
 
 private:
     friend struct RuleIdentity;
-    [[nodiscard]] const std::shared_ptr<void> &identity() const { return _state; }
+    [[nodiscard]] const std::shared_ptr<void> &identity() const RMP_LIFETIMEBOUND {
+        return _state;
+    }
     using Invoke = void (*)(void *, A...);
 
     void steal(Callback &other) {
@@ -322,7 +324,9 @@ public:
 
 private:
     friend struct RuleIdentity;
-    [[nodiscard]] const Callback<bool &, A...> &test() const { return _ask; }
+    [[nodiscard]] const Callback<bool &, A...> &test() const RMP_LIFETIMEBOUND {
+        return _ask;
+    }
     Callback<bool &, A...> _ask;
 };
 
@@ -953,7 +957,7 @@ private:
     [[nodiscard]] bool entered_bounds() const;
     void set_entered_bounds(bool entered);
     [[nodiscard]] unsigned slot_index() const { return _index; }
-    [[nodiscard]] bool &hit_wall() { return _hit_wall; }
+    [[nodiscard]] bool &hit_wall() RMP_LIFETIMEBOUND { return _hit_wall; }
     [[nodiscard]] float left_at() const { return _left_at; }
     void set_left_at(float share) { _left_at = share; }
     // Dead before it lived: a spawn past a Spawner's max_alive (Scene::spawn).

@@ -88,6 +88,7 @@ void record(Op op, std::unique_ptr<Scene> next, int type = 0) {
                                 "the second change/push/replace is ignored.");
                 // release_scene collects dead objects. Never do that in the
                 // middle of a callback that may still be using one of them.
+                if (rmp::objects::detail::scene_indices(*next).empty()) return;
                 op = Op::DISCARD;
                 break;
             }

@@ -733,12 +733,17 @@ std::string file_in(const std::string &folder, std::string_view slot) {
 // there again. Looking in one folder only, that session found no save, or
 // an older one, and the player's progress was gone without a word. So both
 // are looked in, and the newer file wins.
-fs::path find_slot(std::string_view slot, fs::path *older = nullptr) {
+struct SlotFiles {
+    fs::path current;
+    fs::path older;
+};
+
+SlotFiles find_slot(std::string_view slot) {
     const Folders &f = folders();
     (void)resolve();
     std::vector<std::string> places{ f.chosen };
     if (!f.portable.empty()) places.push_back(f.chosen == f.user ? f.portable : f.user);
-    fs::path best;
+    SlotFiles files;
     fs::file_time_type best_time{};
     for (const std::string &place : places) {
         std::error_code ec;
@@ -746,15 +751,16 @@ fs::path find_slot(std::string_view slot, fs::path *older = nullptr) {
         if (path.empty() || !fs::is_regular_file(path, ec)) continue;
         const fs::file_time_type when = fs::last_write_time(path, ec);
         if (ec) continue;
-        if (best.empty() || when > best_time) {
-            if (older != nullptr && best != path) *older = best;
-            best = path;
+        if (files.current == path) continue;
+        if (files.current.empty() || when > best_time) {
+            files.older = std::move(files.current);
+            files.current = path;
             best_time = when;
-        } else if (older != nullptr && best != path) {
-            *older = path;
+        } else {
+            files.older = path;
         }
     }
-    return best;
+    return files;
 }
 
 void persist() {
@@ -920,7 +926,7 @@ Result read(std::string_view slot, Value &out, const ReadOptions &options) {
         result.status = Status::UNREADABLE;
         return result;
     }
-    const fs::path path = find_slot(slot);
+    const fs::path path = find_slot(slot).current;
     if (path.empty()) {
         result.status = Status::MISSING;
         return result;
@@ -935,21 +941,26 @@ Result read(std::string_view slot, Value &out, const ReadOptions &options) {
 }
 
 bool exists(std::string_view slot) {
-    return detail::valid_slot(slot) && !find_slot(slot).empty();
+    return detail::valid_slot(slot) && !find_slot(slot).current.empty();
 }
 
 bool remove(std::string_view slot) {
     if (!check_slot(slot)) return false;
     // From every folder it can be read from, or the older copy comes back.
     // Keep the player's newest progress if the stale copy cannot be erased.
-    fs::path older;
-    const fs::path current = find_slot(slot, &older);
+    const auto [current, older] = find_slot(slot);
     if (current.empty()) return false;
     std::error_code ec;
-    if (!older.empty() && !fs::remove(older, ec)) return false;
-    const bool removed = fs::remove(current, ec);
-    if (removed || !older.empty()) persist();
-    return removed;
+    if (!older.empty()) {
+        if (!fs::remove(older, ec)) return false;
+        // The first removal must be persisted even if the second fails.
+        const bool removed = fs::remove(current, ec);
+        persist();
+        return removed;
+    }
+    if (!fs::remove(current, ec)) return false;
+    persist();
+    return true;
 }
 
 std::string directory() { return resolve(); }

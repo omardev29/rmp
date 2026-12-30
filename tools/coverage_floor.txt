@@ -20,8 +20,8 @@ src/rmp/assets/pack.cpp              100 63
 src/rmp/assets/pack_internal.h       100
 src/rmp/assets/resource.cpp          99 58
 src/rmp/audio/audio.cpp              100 72
-src/rmp/behavior/behavior.cpp        100 59
-src/rmp/behavior/behaviors.cpp       93 74
+src/rmp/behavior/behavior.cpp        100 64
+src/rmp/behavior/behaviors.cpp       95 77
 src/rmp/behavior/behaviors_ai.cpp    97 70
 src/rmp/behavior/behaviors_talk.cpp  100 75
 src/rmp/behavior/behaviors_world.cpp 99 84
@@ -45,7 +45,7 @@ src/rmp/save/save_internal.h         100
 src/rmp/save/value.cpp               98 92
 src/rmp/scene/camera.cpp             100 90
 src/rmp/scene/collision.cpp          99 74
-src/rmp/scene/object.cpp             88 51
+src/rmp/scene/object.cpp             88 53
 src/rmp/scene/object_internal.h      100
 src/rmp/scene/scene.cpp              100 91
 src/rmp/text/text.cpp                89 78

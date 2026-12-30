@@ -31,6 +31,7 @@
 #include <rmp/scene.h>
 
 #include "../scene/object_internal.h"
+#include "behavior_internal.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -41,6 +42,10 @@
 #include <vector>
 
 namespace rmp {
+
+const std::shared_ptr<void> &RuleIdentity::of(const Condition<Object &> &condition) {
+    return condition.test().identity();
+}
 
 namespace {
 

@@ -2665,14 +2665,21 @@ TEST_CASE_FIXTURE(Fixture, "letterbox bars are outside the clickable world") {
     int clicks = 0;
     auto &button = world.spawn({ .shape = rmp::rect({ 32, 32 }) });
     button.on_click([&](rmp::Object &) { ++clicks; });
-    const Vector2 at{ RMP_WINDOW_WIDTH * 0.25f, RMP_WINDOW_HEIGHT * 0.5f };
-    for (const auto mode : { rmp::app::Stretch::LETTERBOX, rmp::app::Stretch::EXPAND }) {
-        rmp::app::set_stretch(mode);
+    const auto click = [&](const Vector2 at) {
         button.position = world.camera.to_world(at);
         Pointer::step(world, at, true);
         Pointer::step(world, at, false);
-        CHECK(clicks == (mode == rmp::app::Stretch::LETTERBOX ? 0 : 1));
-    }
+    };
+    rmp::app::set_stretch(rmp::app::Stretch::LETTERBOX);
+    click({ RMP_WINDOW_WIDTH * 0.25f, RMP_WINDOW_HEIGHT * 0.5f });
+    click({ RMP_WINDOW_WIDTH * 1.75f, RMP_WINDOW_HEIGHT * 0.5f });
+    rmp::objects::detail::set_test_screen(RMP_WINDOW_WIDTH, 2 * RMP_WINDOW_HEIGHT);
+    click({ RMP_WINDOW_WIDTH * 0.5f, RMP_WINDOW_HEIGHT * 0.25f });
+    click({ RMP_WINDOW_WIDTH * 0.5f, RMP_WINDOW_HEIGHT * 1.75f });
+    CHECK(clicks == 0);
+    rmp::app::set_stretch(rmp::app::Stretch::EXPAND);
+    click({ RMP_WINDOW_WIDTH * 0.5f, RMP_WINDOW_HEIGHT * 0.25f });
+    CHECK(clicks == 1);
     rmp::app::set_stretch(saved);
     rmp::objects::detail::set_test_screen(0, 0);
 }

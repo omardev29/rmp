@@ -560,7 +560,19 @@ void Pathfind::_update(Object &self, float delta) {
         return minus(ours.path[static_cast<std::size_t>(ours.next)], self.position);
     };
     const int last = static_cast<int>(ours.path.size()) - 1;
-    while (ours.next < last && length_of(ahead()) <= ON_IT) ++ours.next;
+    // Eight-way movement can steer toward the following waypoint as
+    // soon as it is in reach, provided the shortcut keeps its clearance.
+    const float reach = diagonal ? std::max(NEAR_ENOUGH, speed * seconds) : ON_IT;
+    while (ours.next < last && length_of(ahead()) <= reach) {
+        if (diagonal) {
+            const Ref<Scene> scene = Storage::spawned_in(self);
+            if (scene && scene->map.valid() &&
+                tilemap::detail::solid_near(*tilemap::detail::Access::data(scene->map),
+                                            self.position, path()[1], clearance))
+                break;
+        }
+        ++ours.next;
+    }
     const Vector2 to = ahead();
     const float left = length_of(to);
     const float pace = seconds > 0 ? std::min(speed, left / seconds) : speed;

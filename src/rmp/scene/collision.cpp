@@ -1719,8 +1719,17 @@ void collide(const Scene &scene) {
     // side of a paddle it crossed. Discard later hits on the abandoned leg.
     const auto land = [&](Object &ball, const Object &paddle, double when) {
         if (!paddle.solid || ball.solid || !ball.enabled<behavior::Ball>()) return;
+        // Preserve the usual overlap response on the incident side.
+        // Only a crossing needs the swept impact position.
+        const Rectangle end = ball.world_collider();
+        const Rectangle face = paddle.world_collider();
         const Vector2 from = Storage::previous_position(ball);
-        const float t = static_cast<float>(when);
+        // A ball that starts outside cannot get past the centre of
+        // the struck face in less than the sum of the two half extents.
+        if (std::fabs(ball.position.x - from.x) < (end.width + face.width) / 2 &&
+            std::fabs(ball.position.y - from.y) < (end.height + face.height) / 2)
+            return;
+        const auto t = static_cast<float>(when);
         ball.position = { std::lerp(from.x, ball.position.x, t),
                           std::lerp(from.y, ball.position.y, t) };
         stop(ball, when);
