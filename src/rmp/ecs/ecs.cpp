@@ -24,6 +24,7 @@
 
 // PROVED BY IKOS, in the framework's tests/prove/ikos.txt: overlap
 
+#include <rmp/app.h>
 #include <rmp/assets.h> // rmp::Shader, make_shader()
 #include <rmp/ecs.h>
 #include <rmp/tilemap.h> // Tilemap::solid_in()
@@ -119,15 +120,13 @@ struct Program {
 };
 
 Program &program() {
-    static Program made;
-    return made;
+    // Release the shader while the context still exists. A subsequent
+    // window must compile its own program and query new locations.
+    return rmp::global<Program>();
 }
 
 // The buffers draw_sprites() and draw_rects() share.
-detail::BatchBuffers &shared_buffers() {
-    static detail::BatchBuffers buffers;
-    return buffers;
-}
+detail::BatchBuffers &shared_buffers() { return rmp::global<detail::BatchBuffers>(); }
 
 // WARNING (src/rmp/CLAUDE.md, "rmp::ecs"): the same arithmetic in the same
 // order as DrawTexturePro(), or the pixels differ; ui_render_test holds it.
