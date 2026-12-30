@@ -2125,6 +2125,12 @@ int main() {
 
     rmp::ui::detail::set_test_blur_shader(std::nullopt);
     rmp::ui::shutdown();
+    // Match app teardown. Both the shared instance buffers and shader
+    // belong to this context. Exercise rebuilding them after a reset.
+    rmp::app::detail::shutdown_globals();
+    a_crowd_is_one_draw_call();
+    rmp::app::detail::shutdown_globals();
+    rmp::detail::release_all();
     CloseWindow();
 
     std::printf("\n%s\n", results.failures == 0 ? "PASS" : "FAILED");

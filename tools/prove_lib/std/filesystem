@@ -47,6 +47,7 @@ public:
         _text += more._text;
         return *this;
     }
+    friend bool operator==(const path &, const path &) = default;
     friend path operator/(path a, const path &b) { return a /= b; }
 
 private:

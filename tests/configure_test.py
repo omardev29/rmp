@@ -16326,8 +16326,9 @@ class FastLaneTest(unittest.TestCase):
             (REPO / ".github" / "workflows" / "ci.yml").read_text())["jobs"]
 
     def starts(self, job: str, event: str = "pull_request", full: bool = False, private: bool = False,
-               families: str = "linux windows apple web android bsd", project: str = "", variable: str = "") -> bool:
-        said = {"needs.config.outputs.full": str(full).lower(), "github.event_name": event,
+               families: str = "linux windows apple web android bsd", project: str = "", variable: str = "",
+               ref: str = "refs/heads/main") -> bool:
+        said = {"needs.config.outputs.full": str(full).lower(), "github.event_name": event, "github.ref": ref,
                 "needs.config.outputs.families": json.dumps(families.split()),
                 "needs.config.outputs.firebase_project": project, "vars.FIREBASE_PROJECT": variable,
                 "github.event.repository.private": private}
@@ -16337,15 +16338,18 @@ class FastLaneTest(unittest.TestCase):
             text = text.replace(name, repr(said[name]))
         return bool(eval(text, {"contains": lambda all_, one: one in all_, "fromJSON": json.loads}))  # noqa: S307
 
-    def test_a_pull_request_and_a_merge_build_and_start_macos_and_ios(self):
+    def test_apple_skips_main_pushes_and_keeps_pr_tag_and_manual_runs(self):
         for event in ("pull_request", "push"):
-            for job in ("linux", "windows", "web", "android", "apple"):
+            self.assertEqual(self.starts("apple", event), event == "pull_request")
+            for job in ("linux", "windows", "web", "android"):
                 self.assertTrue(self.starts(job, event), (job, event))
             self.assertFalse(self.starts("bsd", event), event)
             # A private repository is charged ten minutes for each of a Mac's.
             self.assertFalse(self.starts("apple", event, private=True), event)
             self.assertFalse(self.starts("apple", event, families="linux"), event)
-        self.assertTrue(self.starts("apple", "push", full=True, private=True))
+        self.assertFalse(self.starts("apple", "push", full=True))
+        self.assertTrue(self.starts("apple", "push", full=True, private=True, ref="refs/tags/v1"))
+        self.assertTrue(self.starts("apple", "workflow_dispatch", full=True, private=True))
 
     def linux(self, target: str, private: bool = False, full: bool = False, shipped: str = "") -> set[str]:
         """The jobs of _linux.yml that start for one target, given what ci.yml hands it."""

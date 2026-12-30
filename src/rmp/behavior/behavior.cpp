@@ -31,6 +31,7 @@
 #include <rmp/scene.h>
 
 #include "../scene/object_internal.h"
+#include "behavior_internal.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -41,6 +42,10 @@
 #include <vector>
 
 namespace rmp {
+
+const std::shared_ptr<void> &RuleIdentity::of(const Condition<Object &> &condition) {
+    return condition.test().identity();
+}
 
 namespace {
 
@@ -126,13 +131,17 @@ struct {
 // or in one before it.
 struct {
     bool telling = false;
-    std::vector<Ref<const Object>> had_hitbox;
+    // Slots cannot be recycled during a pass. No references survive
+    // callbacks, and each victim checks its own shot in constant time.
+    std::vector<unsigned char> had_hitbox;
 } contacts;
 
 // A behavior is going from its object.
 void note_gone(const Object &object, const int type) {
-    if (contacts.telling && type == detail::type_id<behavior::Hitbox>())
-        contacts.had_hitbox.emplace_back(object);
+    if (!contacts.telling || type != detail::type_id<behavior::Hitbox>()) return;
+    const std::size_t slot = Storage::slot_index(object);
+    if (slot >= contacts.had_hitbox.size()) contacts.had_hitbox.resize(slot + 1);
+    contacts.had_hitbox[slot] = 1;
 }
 
 Owner *owner_of(const Object *object) {
@@ -472,7 +481,9 @@ void collide_behaviors(Object &object, Object &other) {
         const Attached a = live->list[i];
         if (a.dead || a.paused || a.inert) continue;
         if (a.ops->collision != nullptr) a.ops->collision(a.data.get(), object, other);
-        if (!object.alive() || !other.alive()) break;
+        // Both sides saw this contact. A projectile can already be gone
+        // when this walk starts, but its storage lasts through the pass.
+        if (!object.alive()) break;
     }
     end_walk(object);
 }
@@ -536,9 +547,9 @@ void end_contacts() {
 }
 
 bool came_with_hitbox(const Object &object) {
+    const std::size_t slot = Storage::slot_index(object);
     return object.has<behavior::Hitbox>() ||
-        std::ranges::find(contacts.had_hitbox, Ref<const Object>(object)) !=
-        contacts.had_hitbox.end();
+        (slot < contacts.had_hitbox.size() && contacts.had_hitbox[slot] != 0);
 }
 
 unsigned hook_mask_for_tests(const Object &object) {

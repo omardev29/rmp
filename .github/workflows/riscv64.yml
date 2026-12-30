@@ -26,6 +26,7 @@ permissions: {}
 
 jobs:
   board:
+    name: riscv64-native
     if: github.repository == 'omardev29/rmp'
     runs-on: ubuntu-24.04-riscv
     timeout-minutes: 60  # it takes about eight

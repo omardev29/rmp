@@ -1219,3 +1219,57 @@ TEST_SUITE("ui: a HUD in a frame hook") {
         CHECK(run_hook(no_hud).walk);
     }
 }
+
+TEST_CASE_FIXTURE(HeadlessUi, "disabling navigation ends a Tab-owned edit") {
+    play(Read::JUMP);
+    game.chat = true;
+    run_frames(2);
+    for (int i = 0; i < 3; ++i) {
+        press(TAB);
+        run_frame();
+    }
+    REQUIRE(rmp::ui::focused() == "Say");
+    REQUIRE(rmp::ui::wants_keyboard());
+    rmp::ui::set_navigation_enabled(false);
+    CHECK_FALSE(rmp::ui::wants_keyboard());
+    run_frame();
+    rmp::ui::set_navigation_enabled(true);
+    run_frame();
+    CHECK_FALSE(rmp::ui::wants_keyboard());
+}
+
+TEST_CASE_FIXTURE(HeadlessUi,
+                  "deferred focus distinguishes IDs with a long common prefix") {
+    const std::string prefix(47, 'a');
+    const std::string full = prefix + "b";
+    rmp::ui::focus(full);
+    rmp::ui::begin();
+    rmp::ui::button("Delete", { .id = prefix });
+    rmp::ui::button("Continue", { .id = full });
+    rmp::ui::end();
+    CHECK(rmp::ui::focused() == "Continue");
+}
+
+TEST_CASE_FIXTURE(HeadlessUi, "an offscreen dropdown relinquishes the pointer") {
+    int selected = 0;
+    feed.pointer = { 750, 550 };
+    const auto draw = [&](float x) {
+        rmp::ui::detail::begin_frame();
+        rmp::input::detail::begin_frame();
+        rmp::ui::begin();
+        rmp::ui::at({ x, 300 },
+                    [&] { rmp::ui::dropdown("Quality", selected, { "Low", "High" }); });
+        rmp::ui::end();
+        const bool taken = rmp::ui::wants_pointer();
+        rmp::ui::detail::end_frame();
+        return taken;
+    };
+    (void)draw(400);
+    rmp::ui::focus("Quality");
+    (void)draw(400);
+    feed.nav = ENTER;
+    (void)draw(400);
+    feed.nav = NavState{};
+    REQUIRE(draw(400));
+    CHECK_FALSE(draw(1800));
+}

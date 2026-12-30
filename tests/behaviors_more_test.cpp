@@ -2097,6 +2097,8 @@ TEST_CASE_FIXTURE(Fixture,
     CHECK_FALSE(rat.get<Pathfind>()->path().empty());
     for (int i = 0; i < 240 && !rat.get<Pathfind>()->arrived(); ++i) frame(world);
     CHECK(distance(rat.position, cheese.position) < 3);
+    // With no fallback destination, another controller owns velocity.
+    rat.get<Pathfind>()->goal.reset();
     cheese.destroy();
     frame(world);
     rat.velocity = { 7, 0 };
@@ -2828,4 +2830,258 @@ TEST_CASE_FIXTURE(Fixture, "Talker: on arriving, once, from the editor's fields"
     lonely.add<Talker>({ .dialogue = "talk.yarn" });
     frame(world);
     CHECK_FALSE(lonely.get<Talker>()->in_range());
+}
+
+TEST_CASE_FIXTURE(Fixture, "a dead actor has no more animation rules") {
+    bool called = false;
+    World world;
+    auto &actor = world.spawn();
+    auto &animator = actor.add<Animator>();
+    animator.rules.push_back({ .tag = "run", .when = [](rmp::Object &self) {
+                                  self.destroy();
+                                  return false;
+                              } });
+    animator.rules.push_back({ .tag = "idle", .when = [&](rmp::Object &) {
+                                  called = true;
+                                  return false;
+                              } });
+    frame(world);
+    CHECK_FALSE(called);
+}
+
+TEST_CASE_FIXTURE(Fixture, "transition and exit callbacks can prune earlier entries") {
+    World world;
+    auto &machine = world.spawn().add<StateMachine>({ .initial = "idle" });
+    machine.states.push_back({ .name = "intro" });
+    machine.states.push_back({ .name = "idle", .on_exit = [&](rmp::Object &) {
+                                  machine.states.erase(machine.states.begin());
+                              } });
+    machine.states.push_back({ .name = "chase" });
+    machine.states.push_back({ .name = "dead" });
+    machine.transitions.push_back({ .from = "chase", .to = "idle" });
+    machine.transitions.push_back(
+        { .from = "idle", .to = "chase", .when = [&](rmp::Object &) {
+             machine.transitions.erase(machine.transitions.begin());
+             return true;
+         } });
+    machine.transitions.push_back({ .from = "chase", .to = "dead" });
+    frame(world);
+    CHECK(machine.state() == "chase");
+}
+
+TEST_CASE_FIXTURE(Fixture, "automatic volleys at integral tick intervals") {
+    for (const int hz : { 20, 60, 100, 120, 144 }) {
+        World world;
+        const auto &gun = world.spawn().add<Shooter>(
+            { .automatic = true, .on_shoot = [](rmp::Scene &, Vector2, Vector2) {} });
+        frames(world, hz + 1, 1.0f / static_cast<float>(hz));
+        CHECK(gun.shots() == 5);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "a projectile delivers one hit even with a timer before Health") {
+    for (const bool hitbox : { false, true }) {
+        World world;
+        auto &shot = box(world, { 42, 50 }, { 4, 4 });
+        shot.collision_layer = 2;
+        shot.velocity.x = 200;
+        if (hitbox)
+            shot.add<Hitbox>({ .damage = 2, .hits = 1, .destroy_on_hit = true });
+        else
+            shot.add<Projectile>();
+        auto &player = box(world, { 50, 50 }, { 10, 10 });
+        player.add<rmp::behavior::Timer>();
+        const auto &hp = player.add<Health>({ .invulnerable_for = 0, .hurt_by = 2 });
+        frame(world, 0.02f);
+        CHECK(hp.hp == (hitbox ? 1 : 2));
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a swept shot reaches a target before a wall only") {
+    for (const bool stop : { false, true }) {
+        int hits = 0;
+        World world;
+        give_map(world.map, { "..#.." });
+        auto &shot = box(world, cell(0, 0), { 2, 2 });
+        shot.velocity.x = 2048;
+        shot.add<Projectile>({ .destroy_on_hit = false, .destroy_on_wall = stop });
+        const auto handle = shot.handle<>();
+        for (const int col : { 1, 3 }) {
+            auto &target = box(world, cell(col, 0), { 2, 2 });
+            target.on_collision([&](rmp::Object &, rmp::Object &) { ++hits; });
+        }
+        frame(world, 1.0f / 32);
+        CHECK(hits == (stop ? 1 : 2));
+        CHECK(static_cast<bool>(handle) == !stop);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a fast ball bounces on the near face of a paddle") {
+    World world;
+    auto &paddle = box(world, { 100, 100 }, { 4, 40 });
+    paddle.solid = true;
+    paddle.immovable = true;
+    auto &ball = world.spawn({ .position = { 90, 100 }, .shape = rmp::circle(2) });
+    ball.add<rmp::behavior::Ball>({ .speed = 512, .speed_up = 1 });
+    ball.velocity.x = 512;
+    frame(world, 1.0f / 32);
+    CHECK(ball.position.x == doctest::Approx(96));
+    CHECK(ball.velocity.x < 0);
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "Pathfind follows a fallback goal around a newly placed wall") {
+    World world;
+    give_map(world.map, { "...", "..." });
+    auto &target = world.spawn({ .position = cell(2, 0) });
+    auto &actor = box(world, cell(0, 0), { 2, 2 });
+    actor.solid = true;
+    const auto &path = actor.add<Pathfind>({ .target = target.handle<>(),
+                                             .goal = cell(2, 0),
+                                             .speed = 32,
+                                             .diagonal = false,
+                                             .repath_every = 0.0625f });
+    frame(world, 1.0f / 32);
+    target.destroy();
+    give_map(world.map, { ".#.", "..." });
+    frames(world, 160, 1.0f / 32);
+    CHECK(path.arrived());
+    CHECK(distance(actor.position, cell(2, 0)) < 0.01f);
+}
+
+TEST_CASE_FIXTURE(Fixture, "a long step does not skip a four-way turn") {
+    World world;
+    give_map(world.map, { ".#.", "..." });
+    auto &actor = world.spawn({ .position = cell(0, 0) });
+    actor.add<Pathfind>({ .goal = cell(2, 0), .speed = 1024, .diagonal = false });
+    for (int i = 0; i < 6; ++i) {
+        const Vector2 before = actor.position;
+        frame(world, 1.0f / 32);
+        CHECK_FALSE(world.map.solid_at(actor.position));
+        CHECK((actor.position.x == before.x || actor.position.y == before.y));
+    }
+    CHECK(distance(actor.position, cell(2, 0)) < 0.01f);
+}
+
+TEST_CASE_FIXTURE(Fixture, "a removed animation rule cannot run its successor") {
+    for (const bool detach : { false, true }) {
+        World world;
+        auto &actor = world.spawn();
+        auto &animator = actor.add<Animator>();
+        bool returned = false;
+        animator.rules.push_back({ .tag = "run", .when = [&, detach](rmp::Object &self) {
+                                      if (detach)
+                                          self.remove<Animator>();
+                                      else
+                                          animator.rules.clear();
+                                      returned = true;
+                                      return true;
+                                  } });
+        frame(world);
+        CHECK(returned);
+        CHECK(actor.has<Animator>() == !detach);
+        if (!detach) CHECK(animator.playing().empty());
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a transition cannot enter an erased destination") {
+    for (const bool during_exit : { false, true }) {
+        World world;
+        auto &machine = world.spawn().add<StateMachine>();
+        machine.states.push_back({ .name = "idle", .on_exit = [&](rmp::Object &) {
+                                      if (during_exit) machine.states.pop_back();
+                                  } });
+        machine.states.push_back({ .name = "run" });
+        machine.transitions.push_back({ .to = "run", .when = [&](rmp::Object &) {
+                                           if (!during_exit) machine.states.pop_back();
+                                           return true;
+                                       } });
+        frame(world);
+        CHECK(machine.state() == (during_exit ? "" : "idle"));
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a contact remembers only the hitbox that was removed") {
+    World world;
+    const auto &plain = world.spawn();
+    auto &armed = world.spawn();
+    armed.add<Hitbox>();
+    rmp::objects::detail::begin_contacts();
+    armed.remove<Hitbox>();
+    CHECK(rmp::objects::detail::came_with_hitbox(armed));
+    CHECK_FALSE(rmp::objects::detail::came_with_hitbox(plain));
+    rmp::objects::detail::end_contacts();
+    CHECK_FALSE(rmp::objects::detail::came_with_hitbox(armed));
+}
+
+TEST_CASE_FIXTURE(Fixture, "projectiles check their starting cell and vertical speed") {
+    World world;
+    auto &shot = world.spawn();
+    auto &motion = shot.add<Projectile>({ .speed = 60, .destroy_on_wall = true });
+    shot.velocity.y = 1;
+    motion._update(shot, STEP);
+    CHECK(shot.velocity.y == 60);
+    give_map(world.map, { ".#" });
+    shot.position = cell(1, 0);
+    motion._update(shot, STEP);
+    CHECK_FALSE(shot.alive());
+}
+
+TEST_CASE_FIXTURE(Fixture, "a standalone animator can finish its rule list") {
+    World world;
+    auto &actor = world.spawn();
+    Animator animator;
+    int calls = 0;
+    for (int i = 0; i < 2; ++i) {
+        animator.rules.push_back({ .tag = "run", .when = [&](rmp::Object &) {
+                                      ++calls;
+                                      return false;
+                                  } });
+    }
+    animator._late_update(actor, STEP);
+    CHECK(calls == 2);
+}
+
+TEST_CASE_FIXTURE(Fixture, "only an active magnet can share a collector scan") {
+    World world;
+    auto &coin = box(world, { 0, 0 }, { 8, 8 });
+    auto &pickup = coin.add<Collectible>({ .collected_by = 2, .vanish_seconds = 1 });
+    CHECK_FALSE(rmp::objects::detail::only_magnet(coin));
+    pickup.magnet = 50;
+    CHECK(rmp::objects::detail::only_magnet(coin));
+    coin.enable<Collectible>(false);
+    CHECK_FALSE(rmp::objects::detail::only_magnet(coin));
+    coin.enable<Collectible>(true);
+    auto &player = box(world, { 1, 0 }, { 8, 8 });
+    player.collision_layer = 2;
+    frame(world);
+    REQUIRE(pickup.collected());
+    CHECK_FALSE(rmp::objects::detail::only_magnet(coin));
+}
+
+TEST_CASE_FIXTURE(Fixture, "a shallow hit keeps its normal step, a crossing lands") {
+    for (const bool crosses : { false, true }) {
+        World world;
+        auto &paddle = box(world, { 100, 100 }, { 40, 4 });
+        paddle.solid = true;
+        paddle.immovable = true;
+        auto &ball = world.spawn({ .position = { 100, 94 }, .shape = rmp::circle(2) });
+        const float speed = crosses ? 512.0f : 96.0f;
+        ball.add<rmp::behavior::Ball>({ .speed = speed, .speed_up = 1 });
+        ball.velocity.y = speed;
+        frame(world, 1.0f / 32);
+        CHECK(ball.position.y == doctest::Approx(crosses ? 96 : 97));
+        CHECK(ball.velocity.y < 0);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a diagonal shortcut must keep the requested clearance") {
+    World world;
+    give_map(world.map, { ".#.", "..." });
+    auto &actor = world.spawn({ .position = cell(0, 0) });
+    actor.add<Pathfind>({ .goal = cell(2, 0), .speed = 1024, .clearance = 2 });
+    frame(world, 1.0f / 32);
+    CHECK(actor.position.x == cell(0, 1).x);
+    CHECK(actor.position.y == cell(0, 1).y);
 }

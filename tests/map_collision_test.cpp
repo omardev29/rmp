@@ -18,6 +18,7 @@
 #include "../src/rmp/tilemap/tilemap_internal.h"
 
 #include <rmp/behavior.h>
+#include <rmp/ecs.h>
 #include <rmp/input.h>
 #include <rmp/object.h>
 #include <rmp/scene.h>
@@ -26,6 +27,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -562,5 +564,48 @@ TEST_SUITE("map collision") {
         for (int i = 0; i < 30; ++i) frame(world);
         CHECK(bottom_of(player) > 100);
         CHECK_FALSE(platformer.grounded());
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "map substeps keep their distance far from the origin") {
+    World world;
+    constexpr float ORIGIN = 131072;
+    load(world, { "........#" }, { ORIGIN, 0 });
+    constexpr float START = ORIGIN + 25.25f;
+    const auto moved = rmp::ecs::move_box(world.map, { START, 7, 2, 2 }, { 100.5f, 0 });
+    CHECK_FALSE(moved.right);
+    CHECK(moved.box.x - START == 100.5f);
+    auto &actor =
+        world.spawn({ .position = { START + 1, 8 }, .shape = rmp::rect({ 2, 2 }) });
+    actor.solid = true;
+    actor.velocity.x = 6432;
+    frame(world, 1.0f / 64);
+    CHECK(actor.position.x - (START + 1) == 100.5f);
+    CHECK(actor.velocity.x == 6432);
+}
+
+TEST_CASE_FIXTURE(Fixture, "the first wall rejects nonfinite segment endpoints") {
+    World world;
+    load(world, { ".#." });
+    const auto &data = *rmp::tilemap::detail::Access::data(world.map);
+    constexpr float BAD = std::numeric_limits<float>::quiet_NaN();
+    for (const Vector2 point : { Vector2{ BAD, 8 }, Vector2{ 8, BAD } }) {
+        CHECK_FALSE(rmp::tilemap::detail::first_wall(data, point, { 40, 8 }));
+        CHECK_FALSE(rmp::tilemap::detail::first_wall(data, { 40, 8 }, point));
+    }
+    const auto hit = rmp::tilemap::detail::first_wall(data, { 40, 8 }, { 8, 8 });
+    CHECK(hit == 0.25f);
+}
+
+TEST_CASE_FIXTURE(Fixture, "map contact stops at either rounding boundary") {
+    World world;
+    load(world, { "..#" });
+    // Touch the wall exactly. With an even and an odd mantissa, the
+    // midpoint rounds once to the last clear x and once to the first hit.
+    for (const float x : { 30.0f, std::nextafter(30.0f, 32.0f) }) {
+        const float gap = std::nextafter(x, 32.0f) - x;
+        const auto moved = rmp::ecs::move_box(world.map, { x, 4, 32 - x, 4 }, { gap, 0 });
+        CHECK(moved.right);
+        CHECK(moved.box.x == x);
     }
 }

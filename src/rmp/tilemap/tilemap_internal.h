@@ -266,10 +266,42 @@ template <class Put> bool go_out(const WayOut &way, const float cell, const Put 
     return out;
 }
 
+// The same samples for ECS boxes and scene objects. Start-relative
+// samples avoid adding a rounding error per step on translated maps.
+// The predicate reads the box through the coordinate being changed.
+template <class Blocked>
+bool move_axis(float &coordinate, float travel, float limit, const Blocked &blocked) {
+    constexpr float MAX_STEPS = 4096;
+    const int steps =
+        static_cast<int>(std::min(std::ceil(std::fabs(travel) / limit), MAX_STEPS));
+    const float start = coordinate;
+    for (int i = 0; i < steps; ++i) {
+        float clear = coordinate;
+        coordinate =
+            start + travel * (static_cast<float>(i + 1) / static_cast<float>(steps));
+        if (!blocked()) continue;
+        float hit = coordinate;
+        for (int k = 0; k < 16; ++k) {
+            coordinate = std::lerp(clear, hit, 0.5f);
+            if (coordinate == hit || coordinate == clear) break;
+            if (blocked())
+                hit = coordinate;
+            else
+                clear = coordinate;
+        }
+        coordinate = clear;
+        return true;
+    }
+    return false;
+}
+
 // Whether the straight line between two places goes through a solid cell. Along
 // the face of one, or by its corner, is not through it -- but between two that
 // touch, side by side or corner to corner, is: there is no gap there.
 bool crosses_solid(const MapData &data, Vector2 a, Vector2 b);
+
+// First time the centre of a moving projectile enters a solid cell.
+std::optional<float> first_wall(const MapData &data, Vector2 a, Vector2 b);
 
 // Whether a solid cell comes nearer than `distance` to the line between two
 // places, which may be one and the same.

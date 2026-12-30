@@ -518,7 +518,7 @@ bool detail::dropdown_with(std::string_view label, int &selected,
     const bool changed = selected != given;
     // An open list is in front of the game, so it takes the pointer whether or not
     // an item is under it -- and the click that picked one was still the list's.
-    if (st->flag || item_clicked) detail::set_pointer_over_ui();
+    if (detail::pass_input() && (st->flag || item_clicked)) detail::set_pointer_over_ui();
 
     // Open and focused, up and down walk the items instead of the focus: a
     // list a controller can open, it has to be able to pick from.

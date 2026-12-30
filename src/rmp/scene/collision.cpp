@@ -33,12 +33,15 @@
 
 // PROVED BY IKOS, in the framework's tests/prove/ikos.txt: boxes_overlap
 
+#include <rmp/app.h>
+#include <rmp/behavior.h>
 #include <rmp/input.h>
 #include <rmp/object.h>
 #include <rmp/scene.h>
 
 #include "../internal.h"
 #include "object_internal.h"
+#include "scene_internal.h"
 
 #include <algorithm>
 #include <array>
@@ -1081,7 +1084,10 @@ const Index &index_for(const Scene &scene) {
         const float travel2 = travel_x * travel_x + travel_y * travel_y;
         const float smaller = now.width < now.height ? now.width : now.height;
         e.moved_fast = travel2 > (smaller * smaller) / 4;
-        if (const std::optional<float> left = Storage::left_at(object)) e.until = *left;
+        if (const std::optional<float> left = Storage::left_at(object)) {
+            e.until = *left;
+            e.moved_fast = true;
+        }
         broad.index.sweeps = broad.index.sweeps || e.moved_fast || e.until < 1;
 
         e.swept = now;
@@ -1697,16 +1703,36 @@ void collide(const Scene &scene) {
     // Who one of them was the end of, and when in the step: whatever that one was
     // going to meet after that it never got to. A bullet that dies of its first
     // hit used to hit everybody in a line behind it as well.
-    struct Fallen {
-        const Object *object;
-        double when;
+    // The slot lasts through dispatch. Index the cutoffs lazily, so a
+    // crowd of independent impacts never scans a list of earlier hits.
+    std::vector<double> ended;
+    const auto stop = [&](const Object &object, double when) {
+        const std::size_t slot = Storage::slot_index(object);
+        if (slot >= ended.size()) ended.resize(slot + 1, 2.0);
+        ended[slot] = std::min(ended[slot], when);
     };
-    std::vector<Fallen> fallen;
-    const auto fell_before = [&fallen](const Object &object, const double when) {
-        constexpr double SAME_MOMENT = 1e-6;
-        return std::ranges::any_of(fallen, [&](const Fallen &f) {
-            return f.object == &object && f.when + SAME_MOMENT < when;
-        });
+    const auto until = [&](const Object &object) {
+        const std::size_t slot = Storage::slot_index(object);
+        return slot < ended.size() ? ended[slot] : 2.0;
+    };
+    // Ball is a trigger. Give its bounce the incident face, not the far
+    // side of a paddle it crossed. Discard later hits on the abandoned leg.
+    const auto land = [&](Object &ball, const Object &paddle, double when) {
+        if (!paddle.solid || ball.solid || !ball.enabled<behavior::Ball>()) return;
+        // Preserve the usual overlap response on the incident side.
+        // Only a crossing needs the swept impact position.
+        const Rectangle end = ball.world_collider();
+        const Rectangle face = paddle.world_collider();
+        const Vector2 from = Storage::previous_position(ball);
+        // A ball that starts outside cannot get past the centre of
+        // the struck face in less than the sum of the two half extents.
+        if (std::fabs(ball.position.x - from.x) < (end.width + face.width) / 2 &&
+            std::fabs(ball.position.y - from.y) < (end.height + face.height) / 2)
+            return;
+        const auto t = static_cast<float>(when);
+        ball.position = { std::lerp(from.x, ball.position.x, t),
+                          std::lerp(from.y, ball.position.y, t) };
+        stop(ball, when);
     };
     for (const Touch &touch : touching) {
         Object &a = *touch.a;
@@ -1729,9 +1755,12 @@ void collide(const Scene &scene) {
         const bool a_was = a.alive();
         const bool b_was = b.alive();
         if (!a_was && !b_was) continue;
-        if ((!a_was && fell_before(a, touch.when)) ||
-            (!b_was && fell_before(b, touch.when))) {
+        constexpr double SAME_MOMENT = 1e-6;
+        if (!ended.empty() && std::min(until(a), until(b)) + SAME_MOMENT < touch.when)
             continue;
+        if (touch.when > 0 && a_was && b_was) {
+            if (until(a) > 1) land(a, b, touch.when);
+            if (until(b) > 1) land(b, a, touch.when);
         }
         if (a_was) {
             a._collision(b);
@@ -1744,8 +1773,8 @@ void collide(const Scene &scene) {
         if (a_was) Storage::notify_collision(a, b);
         if (b_was) Storage::notify_collision(b, a);
         // With nothing fast in the scene every contact is of one moment.
-        if (in_time && a_was && !a.alive()) fallen.push_back({ &a, touch.when });
-        if (in_time && b_was && !b.alive()) fallen.push_back({ &b, touch.when });
+        if (in_time && a_was && !a.alive()) stop(a, touch.when);
+        if (in_time && b_was && !b.alive()) stop(b, touch.when);
     }
     end_contacts();
 
@@ -1891,6 +1920,18 @@ void aim_pointer(const std::span<const Ref<const Scene>> reached) {
     // capture then survived a press over empty space and fired on_click on the
     // next release, on an object nobody had pressed.
     press.captured = Handle<Object>();
+    // Match the exact pixel edges used by the renderer. Only a new
+    // press is clipped, so a drag can still finish outside the viewport.
+    const Rectangle screen = view_rect();
+    if (const auto clip =
+            scenes::detail::world_clip(app::stretch(), { screen.width, screen.height })) {
+        const Vector2 pixel = rmp::input::pointer_screen();
+        if (pixel.x < static_cast<float>(clip->x) ||
+            pixel.y < static_cast<float>(clip->y) ||
+            pixel.x >= static_cast<float>(clip->x + clip->width) ||
+            pixel.y >= static_cast<float>(clip->y + clip->height))
+            return;
+    }
     Handle<Object> found;
     for (const Ref<const Scene> &scene : reached) {
         found = pressed_in(*scene, pointer_in(*scene));

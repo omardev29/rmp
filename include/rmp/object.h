@@ -248,10 +248,18 @@ public:
     explicit operator bool() const { return _invoke != nullptr; }
     // Calls the stored function with `args`; an empty Callback does nothing.
     void operator()(A... args) const {
-        if (_invoke != nullptr) _invoke(_state.get(), args...);
+        if (_invoke == nullptr) return;
+        // A callback can erase itself (or the list that owns it). Keep
+        // its captures alive until the call has returned.
+        const auto keep = _state;
+        _invoke(keep.get(), args...);
     }
 
 private:
+    friend struct RuleIdentity;
+    [[nodiscard]] const std::shared_ptr<void> &identity() const RMP_LIFETIMEBOUND {
+        return _state;
+    }
     using Invoke = void (*)(void *, A...);
 
     void steal(Callback &other) {
@@ -315,6 +323,10 @@ public:
     }
 
 private:
+    friend struct RuleIdentity;
+    [[nodiscard]] const Callback<bool &, A...> &test() const RMP_LIFETIMEBOUND {
+        return _ask;
+    }
     Callback<bool &, A...> _ask;
 };
 
@@ -944,6 +956,8 @@ private:
     void set_behavior_slot(int slot);
     [[nodiscard]] bool entered_bounds() const;
     void set_entered_bounds(bool entered);
+    [[nodiscard]] unsigned slot_index() const { return _index; }
+    [[nodiscard]] bool &hit_wall() RMP_LIFETIMEBOUND { return _hit_wall; }
     [[nodiscard]] float left_at() const { return _left_at; }
     void set_left_at(float share) { _left_at = share; }
     // Dead before it lived: a spawn past a Spawner's max_alive (Scene::spawn).
@@ -964,6 +978,7 @@ private:
     int _behavior_slot = -1;
     bool _alive = true;
     bool _entered_bounds = false; // Edge::DESTROY fires only after this
+    bool _hit_wall = false; // a projectile's sweep ends at a map wall
     float _left_at = -1; // the share of this step it left them at, or -1: it did not
     Vector2 _pending_force{}; // accumulated by apply_force, spent on integrate
 

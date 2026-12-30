@@ -97,7 +97,7 @@ struct {
 // frame that declares controls and none with the name lets it go.
 struct {
     bool waiting = false;
-    Name name{};
+    std::string name;
 } asked;
 
 // Keyboard and gamepad navigation, and held-key repeat, so holding down on a
@@ -388,8 +388,7 @@ bool focusable(Clay_ElementId id, std::string_view name) {
     // The first control carrying a name focus() asked for between frames.
     // Matched by id and not by label, so an explicit .id works the same way
     // it does when focus() is called during a pass.
-    if (asked.waiting &&
-        id.id == peek_element_id(view(asked.name), 0, current_pass()).id) {
+    if (asked.waiting && id.id == peek_element_id(asked.name, 0, current_pass()).id) {
         asked.waiting = false;
         focus_by_id(id.id, name);
         target.choice = Choice::ASKED;
@@ -651,7 +650,7 @@ void focus(std::string_view id) {
         // for the control that carries it. See `asked`. focused() answers
         // with the name straight away all the same.
         asked.waiting = true;
-        copy_name(asked.name, id);
+        asked.name = id;
         detail::focus_by_id(0, id);
         return;
     }
@@ -671,7 +670,13 @@ void set_navigation_enabled(const bool on) {
     // A HUD the player walked into gives the keys back, and for good: turned
     // on again, it is as it was before Tab, not holding the keys once more
     // with nobody having asked it to.
-    if (!on && target.choice == Choice::CHOSEN) drop_focus();
+    if (!on && target.choice == Choice::CHOSEN) {
+        if (capture.keyboard_id == target.id) {
+            capture.keyboard_id = 0;
+            capture.keyboard = false;
+        }
+        drop_focus();
+    }
 }
 bool navigation_enabled() { return navigation.enabled; }
 
