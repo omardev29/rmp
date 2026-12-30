@@ -594,8 +594,7 @@ TEST_CASE_FIXTURE(Fixture, "the first wall rejects nonfinite segment endpoints")
         CHECK_FALSE(rmp::tilemap::detail::first_wall(data, { 40, 8 }, point));
     }
     const auto hit = rmp::tilemap::detail::first_wall(data, { 40, 8 }, { 8, 8 });
-    REQUIRE(hit.has_value());
-    CHECK(*hit == 0.25f);
+    CHECK(hit == 0.25f);
 }
 
 TEST_CASE_FIXTURE(Fixture, "map contact stops at either rounding boundary") {

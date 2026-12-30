@@ -19,6 +19,8 @@
 
 #include <raylib.h> // Vector2
 
+#include <rmp/config.h>
+
 namespace rmp {
 
 class Object;
@@ -61,7 +63,7 @@ struct Storage {
 
     // A projectile hitting a wall or an object leaving the world is still
     // present up to left_at. finish_leaving resolves its destruction or wrap.
-    static bool &hit_wall(Object &object);
+    static bool &hit_wall(Object &object RMP_LIFETIMEBOUND);
     static unsigned slot_index(const Object &object);
     static std::optional<float> left_at(const Object &object);
     static void set_left_at(Object &object, std::optional<float> share);

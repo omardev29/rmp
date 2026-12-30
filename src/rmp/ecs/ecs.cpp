@@ -810,7 +810,6 @@ void Grid::query(Vector2 point, std::vector<std::uint32_t> &out) const {
 
 namespace {
 
-
 // Out of the solid cells the shortest way among the four, up to a cell plus
 // its own size, up winning a tie. Unmoved when there is no way out.
 void push_out(Rectangle &box, const Tilemap &map, float cell) {

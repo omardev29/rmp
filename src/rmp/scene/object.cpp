@@ -925,7 +925,6 @@ bool apply_edges(Object &object, bool defer_wrap) {
 // is bisected down to the contact, and the velocity along that axis becomes
 // zero: the landing, or the head on the ceiling.
 
-
 bool in_map(const Tilemap &map, const Object &object) {
     return map.solid_in(object.world_collider());
 }
