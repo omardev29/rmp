@@ -16,9 +16,11 @@
 // PROVED BY IKOS, in the framework's tests/prove/ikos.txt: clamp_delta
 
 #include "../audio/audio_internal.h"
+#include "../input/input_internal.h" // Delivery
 #include "../internal.h"
 #include "../scene/object_internal.h"
 #include "../scene/scene_internal.h"
+#include "still.h"
 
 #include <rmp/app.h>
 #include <rmp/config.h>
@@ -550,6 +552,66 @@ void reset_pace_for_tests() {
     timing.drawn = 2;
     timing.mark = 0;
     window_provider() = {};
+}
+
+// ---------------------------------------------------------------------------
+// [window] redraw: the frame loop's side of still.h.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+struct {
+    bool changed_only = RMP_WINDOW_REDRAW_CHANGED != 0;
+    Still still;
+} redraw;
+
+#if !defined(PLATFORM_IOS)
+// Whatever the player did since the last frame, and a window of another size:
+// drawn at once. What this misses is drawn one frame later.
+bool touched() {
+    const Vector2 moved = GetMouseDelta();
+    return moved.x != 0 || moved.y != 0 || GetMouseWheelMove() != 0 ||
+        rmp::input::detail::Delivery::count() > 0 || IsWindowResized();
+}
+#endif
+
+} // namespace
+
+void set_redraw_changed(bool changed_only) {
+    redraw.changed_only = changed_only;
+    redraw.still = Still{};
+}
+
+// iOS links a prebuilt raylib, whose rlgl numbers no picture.
+#if defined(PLATFORM_IOS)
+Still::Frame begin_picture() { return Still::Frame::DRAWN; }
+void end_picture(Still::Frame) {}
+#else
+Still::Frame begin_picture() {
+    if (!redraw.changed_only || !window_open()) return Still::Frame::DRAWN;
+    const Still::Frame frame = redraw.still.next(touched(), GetTime());
+    if (frame != Still::Frame::DRAWN) rlBeginPicture(frame == Still::Frame::SKIPPED);
+    return frame;
+}
+
+void end_picture(Still::Frame frame) {
+    if (frame == Still::Frame::DRAWN) return;
+    rlDrawRenderBatchActive(); // the last batch is part of it
+    unsigned long long number = 0;
+    const bool known = rlEndPicture(&number);
+    redraw.still.counted(frame,
+                         known ? std::optional<std::uint64_t>(number) : std::nullopt);
+}
+#endif
+
+double still_frame_seconds() {
+#if defined(PLATFORM_WEB) || defined(__EMSCRIPTEN__)
+    return 0; // the browser paces its own
+#else
+    constexpr double SMOOTH = 1.0 / 60;
+    return RMP_WINDOW_FPS > 0 ? std::max(SMOOTH, 1.0 / std::max(RMP_WINDOW_FPS, 1))
+                              : SMOOTH;
+#endif
 }
 
 } // namespace rmp::app::detail

@@ -293,15 +293,43 @@ Astra's (#100). The table finds a resource by its name through an
 `unordered_multimap` keyed by `std::string_view`s that BORROW the slots'
 names; an Aseprite sheet is decoded once and its tags are indexed the same way.
 
-- **The invariant:** a slot never moves (the borrowed views point into it), and
-  `empty()` takes the name's entry out of the index BEFORE the name is
-  released. A sheet's tag index lives exactly as long as the tags it borrows. And
-  a slot is used again, so its address says nothing of what is in it: a sprite
-  keeps the tag it plays as a number, with `slot_serial()` of the sheet that
-  number is of, and each payload has a serial no other has had (#153).
-- **Breaks it:** storing the slots in a container that moves them; releasing or
-  renaming a slot's name anywhere but through `empty()`; keeping a tag index
-  past its sheet.
+- **The invariant:** what a slot holds never moves (a heap block of its own: the
+  borrowed views point into it), and `let_go()` takes the name's entry out of the
+  index BEFORE the name is released. A sheet's tag index lives exactly as long as
+  the tags it borrows. A sprite keeps the tag it plays as a number, with
+  `slot_serial()` of the sheet that number is of, and each payload has a serial no
+  other has had (#153).
+- **Breaks it:** storing the names inline in the slots; releasing or renaming one
+  anywhere but through `let_go()`; keeping a tag index past its sheet.
+
+## A menu asks for no memory (`ui/recycled.h`, `ui/look.cpp`, `text/text.cpp`)
+
+The interface is described again in every frame, and its records -- a style's
+layers, what a skin draws, the outlined texts -- were a list's nodes: ui/01_menu
+asked for memory 11 times a frame and ui/04_settings 28. `Recycled` keeps their
+places from one frame to the next, and a text's key and plural form are looked up
+with no string or list made for it.
+
+- **The invariant:** a frame of what stands still calls `operator new` zero times,
+  and a record's address is good until `clear()` (Clay keeps it till the draw).
+- **Breaks it:** a `std::string` made to look something up, a `std::vector` made to
+  walk the languages, a record kept in a `std::list` or a `std::vector`.
+- **Holds it:** `rmp ci perf` fails a case of `STILL` that allocates once;
+  `tests/prove/recycled.cpp`.
+
+## Handles are keys (`assets/slots.h`)
+
+An `rmp::Handle` and an `rmp::Texture` hold a place and a generation, never an
+address, and `Slots` is the one class that says whether a key still finds
+anything: the object pool and the resource table are both one.
+
+- **The invariant:** a key finds what it was made for, until that is dropped, and
+  nothing ever after -- a place whose generation has run out is retired.
+- **Breaks it:** keeping `&slots.at(i)` across anything that may take a slot;
+  giving a place back before whoever walks it is done (`collect()` waits for the
+  destructors); a second table with arithmetic of its own.
+- **Holds it:** `tests/prove/slots.cpp`, for every order of the calls;
+  `tests/property/object_prop.cpp` and `assets_prop.cpp`, against a model.
 
 ## The UI and the texts join the frame only when used (#105)
 
@@ -382,17 +410,20 @@ look at every pixel went past it (#147).
 
 ---
 
-## What IKOS proves (`assets/aseprite.cpp`'s `Cursor`, and every file that says `// PROVED BY IKOS`)
+## What IKOS proves (`bytes.h`'s `ByteReader`, and every file that says `// PROVED BY IKOS`)
 
 Not fast, but as easy to break without noticing. `rmp test ikos` proves the functions a
 file names in its `// PROVED BY IKOS` line, and `tests/prove/ikos.txt`, the list of all of them, never
 gets shorter: a change that is right and that IKOS cannot follow is written another way. In the
-image, `tools/dev_shell.sh ./rmp test ikos aseprite` is one file's, in about a minute.
+image, `tools/dev_shell.sh ./rmp test ikos bytes` is one file's, in about a minute.
 
-**`Cursor`, the reader of an Aseprite file, is proved for a file of any size and any number of reads**
-(`tests/prove/ikos/aseprite.cpp`), because all of it comes to one fact that IKOS keeps from one read
+**`ByteReader`, which every file somebody may have made is read through -- an Aseprite sheet, a compiled
+dialogue, the resource pack -- is proved for a file of any size and any number of reads**
+(`tests/prove/ikos/bytes.cpp`), because all of it comes to one fact that IKOS keeps from one read
 to the next: `at <= size`. `take()` keeps it, and is the only one that moves `_at` but `rest()`.
 
+- **Breaks it for the reader's callers:** a parser with an index of its own into the bytes. A new file format
+  is read through this class.
 - **Breaks the proof, and is a mistake:** `_at + count > size` (it wraps); reading before `take()` said
   yes, or where it does not say (`_at` for `_at - 4`); `_at` moved by hand past what was asked.
 - **Breaks the proof, and is not a mistake:** asking with `==` or `!=` (`if (_at == size)`), which says
@@ -401,7 +432,7 @@ to the next: `at <= size`. `take()` keeps it, and is the only one that moves `_a
   a byte read with a check of its own, two bytes as two reads of one.
 - **Holds it:** the proof, the six changes above it that IKOS has to see, and the claim after it that shows
   that IKOS got to its end. ESBMC proves the same of twelve bytes, and what the numbers come to
-  (`tests/prove/aseprite.cpp`); `fuzz_aseprite` plays whole files.
+  (`tests/prove/bytes.cpp`); `fuzz_aseprite` and `fuzz_rres` play whole files.
 
 **The others are small**: a function that computes, most of them proved by ESBMC too, where IKOS adds
 that the texts and lists they are given may be long. What stops it is an index that only another number

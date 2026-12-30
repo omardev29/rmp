@@ -15,6 +15,7 @@
 #include "../audio/audio_internal.h"
 #include "../dialogue/dialogue_internal.h"
 #include "../internal.h"
+#include "still.h"
 #include "../scene/scene_internal.h"
 #include "../ui/ui_internal.h"
 
@@ -613,7 +614,10 @@ void draw_frame() {
     // 3/4. Draw. The clear colour comes from the lowest scene that is still
     //      visible, which is what makes a full-screen loading scene work with
     //      one field and no policy.
+    //      Under [window] redraw = "changed", a picture already on the screen is
+    //      worked out and not sent: still.h.
     BeginDrawing();
+    const Still::Frame picture = begin_picture();
     //      Into a texture instead of the screen, when last frame's overlay()
     //      asked for a blur: the overlay blurs what is drawn under it.
     rmp::ui::detail::begin_backdrop();
@@ -628,6 +632,15 @@ void draw_frame() {
     //    Neither side of that line works — see tests/smoke_test.h. It is here
     //    and in no game's code, so nobody can put it in the wrong place.
     SmokeTest_CaptureFrame();
+
+    end_picture(picture);
+    if (picture == Still::Frame::SKIPPED) {
+        // No EndDrawing(): see the minimized window in frame().
+        PollInputEvents();
+        rmp::ui::detail::end_frame();
+        frame_skipped(still_frame_seconds());
+        return;
+    }
 
     // 6.
     EndDrawing();

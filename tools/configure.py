@@ -504,7 +504,7 @@ DEFAULTS: dict = {
     # it -- says "letterbox".
     "window": {"title": "Raylib is Multiplatform!", "width": 800, "height": 450,
                "orientation": "landscape", "vsync": True, "fps": 0, "wait": "mixed",
-               "stretch": "none", "pause_unfocused": False},
+               "stretch": "none", "pause_unfocused": False, "redraw": "always"},
     "app": {"max_delta": 0.05},
     "targets": {"enabled": ["all"], "disabled": []},
     "android": {
@@ -1196,6 +1196,9 @@ def validate_window(cfg: dict) -> None:
         raise ConfigError(
             f"[window] fps = {fps!r} has to be between 0 and 1000. Above 1000 a frame is\n"
             "  shorter than the millisecond the timer can wait; 0 is no cap.")
+    one_of(cfg["window"]["redraw"], {"always", "changed"}, "[window] redraw",
+           "always draws every frame; changed draws one only when its picture is not the one\n"
+           "  already on the screen.")
     one_of(cfg["window"]["wait"], set(WAITS), "[window] wait",
            "It is how the time between two frames is spent when fps caps them: asleep but for\n"
            "the end (mixed), asleep (sleep) or counting (busy).")
@@ -2875,6 +2878,10 @@ def _c_stretch(value: str) -> str:
     return str(STRETCH_MODES.index(value))
 
 
+def _c_redraw(value) -> str:
+    return "1" if value == "changed" else "0"
+
+
 # Every #define the generated rmp/config.h carries, in order: its name, the
 # .toml key it comes from, and how the value is written in C. A string is a
 # group's comment. gen_app_config() writes the header from this table and
@@ -2893,6 +2900,9 @@ APP_DEFINES = [
     "[window] pause_unfocused: 1 stops the scenes, the clock and the sound while\n"
     "   the window is out of focus; 0 (the default) keeps the game running.",
     ("RMP_WINDOW_PAUSE_UNFOCUSED", "window.pause_unfocused", _c_bool),
+    "[window] redraw: 1 (\"changed\") sends a frame to the GPU only when its picture is\n"
+    "   not the one already on the screen; 0 (\"always\", the default) sends every one.",
+    ("RMP_WINDOW_REDRAW_CHANGED", "window.redraw", _c_redraw),
     "[window] stretch, the mode rmp::app::stretch() starts in: 0 NONE, 1 LETTERBOX,\n"
     "   2 EXPAND -- the order of rmp::app::Stretch.",
     ("RMP_WINDOW_STRETCH", "window.stretch", _c_stretch),

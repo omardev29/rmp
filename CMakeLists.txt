@@ -1887,7 +1887,9 @@ endif()
 #   cmake --preset debug -DBUILD_UI_TESTS=ON
 #   cmake --build --preset debug --target ui_render_test && ./build/debug/ui_render_test
 if(BUILD_UI_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_render_test.cpp")
-  add_executable(ui_render_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_render_test.cpp")
+  # With the app's loop, whose frames under [window] redraw = "changed" it counts.
+  add_executable(ui_render_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_render_test.cpp"
+                                "${CMAKE_CURRENT_SOURCE_DIR}/src/rmp/app/app.cpp")
   set_property(TARGET ui_render_test PROPERTY CXX_STANDARD 20)
   target_compile_definitions(ui_render_test PRIVATE RMP_RESOURCES_PATH="${RESOURCES_PATH}")
   rmp_link_framework(ui_render_test)
