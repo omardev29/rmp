@@ -221,7 +221,7 @@ int MapObject::property_count(std::string_view key) const {
 namespace tilemap::detail {
 
 MapPtr parse_tiled(const void *bytes, int size, const char *name) {
-    if (bytes == nullptr || size <= 0) return { nullptr, &free_map };
+    if (bytes == nullptr || size <= 0) return nullptr;
 
     // Every number of the map -- and of an external tileset, read below -- in
     // the "C" locale: cute_tiled reads them with strtod, which follows
@@ -248,7 +248,7 @@ MapPtr parse_tiled(const void *bytes, int size, const char *name) {
             TraceLog(LOG_WARNING, "MAP: [%s] could not be read: %s",
                      name != nullptr ? name : "", why);
         }
-        return { nullptr, &free_map };
+        return nullptr;
     }
 
     // Everything is copied out of cute_tiled's tree into MapData, and the tree
@@ -473,7 +473,7 @@ MapPtr parse_tiled(const void *bytes, int size, const char *name) {
         data->layers.push_back(std::move(out));
     }
 
-    return { data.release(), &free_map };
+    return data;
 }
 
 MapPtr parse_map(const void *bytes, int size, const char *name, std::string_view level) {
@@ -487,7 +487,7 @@ MapPtr parse_map(const void *bytes, int size, const char *name, std::string_view
             "the project. Load the .ldtk with the level's name: "
             "load_map(\"world.ldtk\", \"Level_0\").",
             file.c_str());
-        return { nullptr, &free_map };
+        return nullptr;
     }
     const bool ldtk = file.ends_with(".ldtk");
     MapPtr out =
@@ -539,10 +539,6 @@ MapObject &tilemap::detail::MapData::add_object(std::unique_ptr<ObjectInfo> info
 
 namespace tilemap::detail {
 
-// The deleter behind MapPtr: this is the one translation unit that knows what
-// a MapData is. A unique_ptr doing the freeing, so there is no `delete` here.
-void free_map(MapData *map) { const std::unique_ptr<MapData> owner(map); }
-
 int object_count(const MapData *data) {
     return data == nullptr ? 0 : static_cast<int>(data->objects.size());
 }
@@ -584,8 +580,6 @@ Vector2 tile_origin(const MapData *data, int gid, int column, int row) {
 // Tilemap
 // ---------------------------------------------------------------------------
 
-// Out of line, all four, because MapData is incomplete in the header and a
-// unique_ptr to an incomplete type cannot be destroyed there.
 Tilemap::Tilemap() = default;
 Tilemap::~Tilemap() = default;
 Tilemap::Tilemap(Tilemap &&other) noexcept = default;

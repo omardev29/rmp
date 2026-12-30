@@ -504,13 +504,13 @@ std::size_t texture_bytes(const Texture2D &texture);
 // for none), and the generation of that file its payload is. replace_payload()
 // unloads what it held and takes `payload` in its place, its name, count and
 // handles kept; false, and nothing changed, for an empty or released slot.
-void watch_slot(Slot &slot, int watch);
-bool slot_watched(const Slot &slot); // held, and with a file
-int sheet_tag_index(const Slot &slot, std::string_view name);
+void watch_slot(SlotKey key, int watch);
+bool slot_watched(SlotKey key); // held, and with a file
+int sheet_tag_index(SlotKey key, std::string_view name);
 // Which payload a slot holds, by a number no other one has had: a slot is used
 // again, and its address says nothing of what is in it. 0 is none.
-std::uint64_t slot_serial(const Slot &slot);
-bool replace_payload(Slot &slot, std::shared_ptr<void> payload);
+std::uint64_t slot_serial(SlotKey key);
+bool replace_payload(SlotKey key, std::shared_ptr<void> payload);
 
 // --- report.cpp ------------------------------------------------------------
 // One diagnostic per call site, for the mistakes the framework notices every

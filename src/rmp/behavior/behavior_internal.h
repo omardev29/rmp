@@ -21,8 +21,7 @@ namespace rmp {
 // A rule's condition moves with it. Its shared state stays put even if
 // a callback reallocates the vector or erases an earlier entry.
 struct RuleIdentity {
-    static const std::shared_ptr<void> &
-    of(const Condition<Object &> &condition RMP_LIFETIMEBOUND);
+    static std::shared_ptr<void> of(const Condition<Object &> &condition);
 };
 } // namespace rmp
 

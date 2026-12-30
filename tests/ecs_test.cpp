@@ -130,9 +130,8 @@ rmp::Tilemap map_of(const std::vector<std::string> &rows) {
     }
     data->layers.push_back(std::move(layer));
     rmp::Tilemap map;
-    rmp::tilemap::detail::Access::adopt(
-        map,
-        rmp::tilemap::detail::MapPtr(data.release(), &rmp::tilemap::detail::free_map));
+    rmp::tilemap::detail::Access::adopt(map,
+                                        rmp::tilemap::detail::MapPtr(std::move(data)));
     return map;
 }
 
@@ -728,9 +727,7 @@ TEST_SUITE("ecs: move_box") {
         data->layers.push_back(std::move(layer));
         rmp::Tilemap map;
         rmp::tilemap::detail::Access::adopt(
-            map,
-            rmp::tilemap::detail::MapPtr(data.release(),
-                                         &rmp::tilemap::detail::free_map));
+            map, rmp::tilemap::detail::MapPtr(std::move(data)));
         const rmp::ecs::Moved m = rmp::ecs::move_box(map, { FAR, FAR, 10, 10 }, { 0, 0 });
         CHECK(m.buried);
         CHECK(m.box.x == FAR);
@@ -804,9 +801,7 @@ TEST_SUITE("ecs: move_box") {
             data->layers.push_back(std::move(layer));
             rmp::Tilemap map;
             rmp::tilemap::detail::Access::adopt(
-                map,
-                rmp::tilemap::detail::MapPtr(data.release(),
-                                             &rmp::tilemap::detail::free_map));
+                map, rmp::tilemap::detail::MapPtr(std::move(data)));
             const rmp::ecs::Moved m = rmp::ecs::move_box(
                 map, { -1e30f, 0, 1.4013e-45f, std::numeric_limits<float>::max() },
                 { -std::numeric_limits<float>::max(), -2.2e9f });

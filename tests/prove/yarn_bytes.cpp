@@ -2,35 +2,24 @@
 #include "prove.h"
 #include "rmp/dialogue/yarn_bytes.cpp"
 
-// A compiled dialogue is a file, and a file can say anything: nothing read of it is outside of it.
-// PROVES src/rmp/dialogue/yarn_bytes.cpp: Reader, u32, f32, str, count
-// WITH TEXT 24 UNWIND 26
-// BREAKS src/rmp/dialogue/yarn_bytes.cpp: `n > (_b.size() - _at) / smallest` -> `static_cast<std::size_t>(n) * smallest > _b.size() - _at` ON 32
-// BREAKS src/rmp/dialogue/yarn_bytes.cpp: `if (!ok || n > _b.size() - _at) {` -> `if (!ok || n > _b.size()) {`
-// BREAKS src/rmp/dialogue/yarn_bytes.cpp: `if (_at + 4 > _b.size()) {` -> `if (_at + 3 > _b.size()) {`
-void prove_a_reader_stays_in_its_file() {
+// A value and a list are read whatever the bytes say, and are what they may be: a kind there is,
+// and no more things than the file has room for.
+// PROVES src/rmp/dialogue/yarn_bytes.cpp: Reader, str, value, strings
+// WITH TEXT 24 ITEMS 6 UNWIND 26
+// BREAKS src/rmp/dialogue/yarn_bytes.cpp: `if (k > static_cast<std::uint32_t>(Kind::BOOL)) {` -> `if (k > 100) {`
+// BREAKS src/rmp/dialogue/yarn_bytes.cpp: `std::vector<std::string> list(count(4));` -> `std::vector<std::string> list(u32());`
+void prove_what_is_read_of_a_dialogue_is_what_it_may_be() {
     std::uint8_t file[20];
     for (std::uint8_t &b : file) b = any<std::uint8_t>();
     const auto size = any_of<std::size_t>(0, 20);
     rmp::yarn::Reader r(
         std::span<const std::uint8_t>(static_cast<const std::uint8_t *>(file), size));
-    for (int reads = 0; reads < 4; ++reads) {
-        switch (any_of(0, 3)) {
-            case 0:
-                r.u32();
-                break;
-            case 1:
-                r.f32();
-                break;
-            case 2:
-                RMP_HOLDS(r.str().size() <= size, "a text of the file");
-                break;
-            default: {
-                const std::size_t smallest = any_of<std::size_t>(1, 40);
-                const std::size_t count = r.count(smallest);
-                RMP_HOLDS(count <= size / smallest,
-                          "as many things as the file has room for");
-            }
-        }
+    if (any<bool>()) {
+        const rmp::yarn::Value v = r.value();
+        RMP_HOLDS(v.kind <= rmp::yarn::Kind::BOOL, "a kind there is");
+        RMP_HOLDS(v.text.size() <= size, "a text of the file");
+    } else {
+        const auto list = r.strings();
+        RMP_HOLDS(list.size() <= size / 4, "as many as there is room for");
     }
 }

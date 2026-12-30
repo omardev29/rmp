@@ -180,9 +180,7 @@ TEST_SUITE("map collision") {
         data->layers.push_back(std::move(layer));
         rmp::Tilemap map;
         rmp::tilemap::detail::Access::adopt(
-            map,
-            rmp::tilemap::detail::MapPtr(data.release(),
-                                         &rmp::tilemap::detail::free_map));
+            map, rmp::tilemap::detail::MapPtr(std::move(data)));
         // Resting on the cell's top (-564), and a quarter pixel into it.
         CHECK_FALSE(map.solid_in({ -588, -613, 96, 49 }));
         CHECK(map.solid_in({ -588, -613, 96, 49.25f }));

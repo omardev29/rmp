@@ -142,9 +142,8 @@ inline rmp::Tilemap to_map(const Grid &grid, float opacity = 1.0f,
         data->layers.push_back(std::move(layer));
     }
     rmp::Tilemap map;
-    rmp::tilemap::detail::Access::adopt(
-        map,
-        rmp::tilemap::detail::MapPtr(data.release(), &rmp::tilemap::detail::free_map));
+    rmp::tilemap::detail::Access::adopt(map,
+                                        rmp::tilemap::detail::MapPtr(std::move(data)));
     return map;
 }
 

@@ -43,7 +43,7 @@
 
 namespace rmp {
 
-const std::shared_ptr<void> &RuleIdentity::of(const Condition<Object &> &condition) {
+std::shared_ptr<void> RuleIdentity::of(const Condition<Object &> &condition) {
     return condition.test().identity();
 }
 

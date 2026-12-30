@@ -322,9 +322,18 @@ const Value &Value::Ref::get() const {
     return *at;
 }
 
-Value *Value::Ref::find() {
-    Value *at = &_root;
-    for (const Step &step : _path) {
+struct Value::Ref::Walk {
+    // What the path leads to, creating nothing; null when that is nowhere.
+    static Value *find(Value &root, const std::vector<Step> &path);
+    // The Value to write into, created on the way; null (said once) when the path
+    // cannot be made. `holds` is whether it will hold something once written,
+    // which the object it is a member of writes down.
+    static Value *materialise(Value &root, const std::vector<Step> &path, bool holds);
+};
+
+Value *Value::Ref::Walk::find(Value &root, const std::vector<Step> &path) {
+    Value *at = &root;
+    for (const Step &step : path) {
         Value *next = nullptr;
         if (step.is_key && at->type() == Type::OBJECT) {
             const std::size_t place = at->place(step.key);
@@ -339,15 +348,16 @@ Value *Value::Ref::find() {
     return at;
 }
 
-Value *Value::Ref::materialise(const bool holds) {
+Value *Value::Ref::Walk::materialise(Value &root, const std::vector<Step> &path,
+                                     const bool holds) {
     // Two passes. The first walks the path touching nothing and says whether
     // the write can land at all; only then does the second create what is
     // missing. In one pass, a write that failed halfway -- v["a"]["b"][5] = 1
     // on an empty Value -- had already turned "a" and "b" into an object and
     // an empty list, which then went into the file while the log said
     // nothing was written.
-    const Value *at = &_root; // nullptr once the path leaves what exists
-    for (const Step &step : _path) {
+    const Value *at = &root; // nullptr once the path leaves what exists
+    for (const Step &step : path) {
         const Type type = at != nullptr ? at->type() : Type::NONE;
         if (step.is_key) {
             if (type != Type::NONE && type != Type::OBJECT) {
@@ -387,12 +397,12 @@ Value *Value::Ref::materialise(const bool holds) {
     // object the next step makes of it, if it held nothing -- and the last
     // one what the caller is about to write: the object it is in writes that
     // down as it goes.
-    Value *here = &_root;
-    for (std::size_t s = 0; s < _path.size(); ++s) {
-        const Step &step = _path[s];
+    Value *here = &root;
+    for (std::size_t s = 0; s < path.size(); ++s) {
+        const Step &step = path[s];
         if (step.is_key) {
             if (here->type() == Type::NONE) *here = Value::object();
-            const bool last = s + 1 == _path.size();
+            const bool last = s + 1 == path.size();
             const std::size_t found = here->member(step.key, !last || holds);
             here = &here->items()[found];
         } else {
@@ -408,7 +418,8 @@ Value *Value::Ref::materialise(const bool holds) {
 Value::Ref &Value::Ref::operator=(Value value) {
     // `value` is already a copy, taken before the path is created, so
     // v["a"] = v["a"]["b"] and v["copy"] = v are both well defined.
-    if (Value *slot = materialise(value.type() != Type::NONE)) *slot = std::move(value);
+    if (Value *slot = Walk::materialise(_root, _path, value.type() != Type::NONE))
+        *slot = std::move(value);
     return *this;
 }
 
@@ -427,11 +438,11 @@ Value::Ref &Value::Ref::operator=(Ref &&other) noexcept(false) {
 void Value::Ref::push(Value value) {
     // Something, whatever it was: nothing becomes a list, and anything else
     // is left as it was, holding something.
-    if (Value *slot = materialise(true)) slot->push(std::move(value));
+    if (Value *slot = Walk::materialise(_root, _path, true)) slot->push(std::move(value));
 }
 
 bool Value::Ref::erase(std::string_view key) {
-    Value *at = find();
+    Value *at = Walk::find(_root, _path);
     return at != nullptr && at->erase(key);
 }
 

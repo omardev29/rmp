@@ -60,12 +60,11 @@ namespace rmp {
 
 namespace tilemap::detail {
 // The parsed map. A forward declaration so that the parsers and their vectors
-// stay out of this header; src/rmp/tilemap/tilemap_internal.h defines it. The owning pointer
-// carries its deleter as a plain function, so a translation unit can hold and
-// drop one without ever seeing the complete type.
+// stay out of this header; src/rmp/tilemap/tilemap_internal.h defines it. Shared
+// only in name: it is what lets a file hold and drop one without ever seeing the
+// complete type, and one Tilemap has it.
 struct MapData;
-void free_map(MapData *map);
-using MapPtr = std::unique_ptr<MapData, void (*)(MapData *)>;
+using MapPtr = std::shared_ptr<MapData>;
 // One parsed object of the map: its strings and its properties.
 struct ObjectInfo;
 // How the loader hands a Tilemap what it parsed, and how the engine and the
@@ -137,9 +136,7 @@ private:
 // rmp::assets::load_map() fills; it moves and does not copy.
 class Tilemap {
 public:
-    // Declared here and defined in tilemap.cpp, all of them: MapData is
-    // incomplete in this header, and even a defaulted constructor written
-    // here would instantiate the unique_ptr's deleter against it.
+    // Declared here and defined in tilemap.cpp, all of them.
     Tilemap();
     ~Tilemap();
 
@@ -220,11 +217,11 @@ private:
     // itself, for the detail entry points that take it rather than the class.
     friend struct tilemap::detail::Access;
     void adopt(tilemap::detail::MapPtr data);
-    [[nodiscard]] const tilemap::detail::MapData *data() const RMP_LIFETIMEBOUND {
-        return _data.get();
+    [[nodiscard]] const tilemap::detail::MapPtr &data() const RMP_LIFETIMEBOUND {
+        return _data;
     }
 
-    tilemap::detail::MapPtr _data{ nullptr, &tilemap::detail::free_map };
+    tilemap::detail::MapPtr _data;
 };
 
 } // namespace rmp

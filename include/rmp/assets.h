@@ -83,38 +83,46 @@ enum class ResourceKind {
     SHEET
 };
 
-// One slot per loaded resource. The count is on the slot, not on the handle,
-// which is what lets two handles to the same name share one GPU object.
-struct Slot;
+// Which loaded resource: its place in the table, and the how-manieth there. The
+// count of handles is in the table, which is what lets two handles to the same
+// name share one GPU object. { 0, 0 } is none; and a key to one that is gone
+// finds nothing, for as long as it is kept (src/rmp/assets/slots.h).
+struct SlotKey {
+    unsigned index = 0;
+    unsigned generation = 0;
+    explicit operator bool() const { return generation != 0; }
+    friend bool operator==(const SlotKey &, const SlotKey &) = default;
+};
 
-Slot *acquire_named(ResourceKind kind, std::string_view name, int font_size);
+SlotKey acquire_named(ResourceKind kind, std::string_view name, int font_size);
 
 // The slot OWNS the payload: a std::shared_ptr<void> because it carries T's
 // destructor with it, so a sheet's tables are freed by the language and the
 // table never learns what a T is. The raylib Unload* for the kind is called
 // first, by the table, which is the one place in the framework it happens.
-Slot *adopt_owned(ResourceKind kind, std::shared_ptr<void> payload);
-Slot *adopt_named_owned(ResourceKind kind, std::string_view name, int font_size,
-                        std::shared_ptr<void> payload);
-template <class T> Slot *adopt(ResourceKind kind, T payload) {
+SlotKey adopt_owned(ResourceKind kind, std::shared_ptr<void> payload);
+SlotKey adopt_named_owned(ResourceKind kind, std::string_view name, int font_size,
+                          std::shared_ptr<void> payload);
+template <class T> SlotKey adopt(ResourceKind kind, T payload) {
     return adopt_owned(kind, std::make_shared<T>(std::move(payload)));
 }
 template <class T>
-Slot *adopt_named(ResourceKind kind, std::string_view name, int font_size, T payload) {
+SlotKey adopt_named(ResourceKind kind, std::string_view name, int font_size, T payload) {
     return adopt_named_owned(kind, name, font_size,
                              std::make_shared<T>(std::move(payload)));
 }
 void release_all();
-void retain(Slot *slot);
-void release(Slot *slot);
-const void *payload(const Slot *slot);
+void retain(SlotKey key);
+void release(SlotKey key);
+// What it holds, a T of its kind; empty for a key that finds nothing.
+const std::shared_ptr<void> &payload(SlotKey key);
 // The name a resource was loaded under, or "" for one adopted without one.
-std::string_view name_of(const Slot &slot);
+std::string_view name_of(SlotKey key);
 // Hot reload, for the kinds that have it (a texture): whether the file the
 // slot was loaded from differs now from what it holds, and loading that file
 // again into the slot, where every handle to it sees it.
-bool slot_changed(const Slot &slot);
-bool reload_texture(Slot &slot);
+bool slot_changed(SlotKey key);
+bool reload_texture(SlotKey key);
 
 // For tests, and for a debug overlay. How many distinct resources are loaded,
 // and how many references exist to a given name.
@@ -126,15 +134,15 @@ int ref_count(std::string_view name);
 template <class T, ResourceKind K> class Resource {
 public:
     // An empty handle: valid() is false until a loader's result is assigned to
-    // it. The Slot constructor is how the loaders in rmp::assets make a full
+    // it. The SlotKey constructor is how the loaders in rmp::assets make a full
     // one, from a reference the resource table has already counted.
     Resource() = default;
-    explicit Resource(Slot *slot RMP_LIFETIMEBOUND) : _slot(slot) {}
+    explicit Resource(SlotKey slot) : _slot(slot) {}
 
     // A copy is one more reference to the same resource; a move takes this
     // reference over and leaves `other` empty.
     Resource(const Resource &other) : _slot(other.slot()) { retain(_slot); }
-    Resource(Resource &&other) noexcept : _slot(other.trade(nullptr)) {}
+    Resource(Resource &&other) noexcept : _slot(other.trade({})) {}
 
     // A move assignment is the move above into a local, swapped with this: the
     // local takes the old reference away when it goes. So the new reference is
@@ -155,14 +163,14 @@ public:
 
     // True when this handle holds a resource. False for one that failed to
     // load, was never assigned, or was moved from; `if (texture)` asks the same.
-    bool valid() const { return _slot != nullptr; }
+    bool valid() const { return static_cast<bool>(_slot); }
     explicit operator bool() const { return valid(); }
 
     // The name it was loaded under -- "ui.ttf", "player.aseprite" -- or "" for
     // an empty handle. Valid while this handle holds it.
     // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): the slot, held by this
     [[nodiscard]] std::string_view name() const RMP_LIFETIMEBOUND {
-        return payload(_slot) != nullptr ? name_of(*_slot) : std::string_view{};
+        return payload(_slot) != nullptr ? name_of(_slot) : std::string_view{};
     }
 
     // A texture loaded from a file in resources/ remembers it: changed() is
@@ -179,12 +187,12 @@ public:
     [[nodiscard]] bool changed() const
         requires(K == ResourceKind::TEXTURE)
     {
-        return payload(_slot) != nullptr && slot_changed(*_slot);
+        return payload(_slot) != nullptr && slot_changed(_slot);
     }
     bool reload()
         requires(K == ResourceKind::TEXTURE)
     {
-        return payload(_slot) != nullptr && reload_texture(*_slot);
+        return payload(_slot) != nullptr && reload_texture(_slot);
     }
 
     // An empty resource yields a zeroed raylib struct rather than a crash.
@@ -193,8 +201,8 @@ public:
     // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): the slot, held by this
     const T &raw() const RMP_LIFETIMEBOUND {
         static const T EMPTY{};
-        const void *p = payload(_slot);
-        return p ? *static_cast<const T *>(p) : EMPTY;
+        const std::shared_ptr<void> &held = payload(_slot);
+        return held ? *static_cast<const T *>(held.get()) : EMPTY;
     }
     // Only an LVALUE converts. `DrawTexture(rabbit, ...)` compiles;
     // `Texture2D t = load_texture("x.png");` does NOT, and that is the point
@@ -214,14 +222,14 @@ private:
     // Another resource's slot is reached through these and never by name: an
     // underscore does not touch a dot. trade() hands this resource's slot over
     // and keeps `given` in its place -- the swap and the move are both one.
-    Slot *slot() const { return _slot; }
-    Slot *trade(Slot *given) noexcept {
-        Slot *had = _slot;
+    [[nodiscard]] SlotKey slot() const { return _slot; }
+    SlotKey trade(SlotKey given) noexcept {
+        const SlotKey had = _slot;
         _slot = given;
         return had;
     }
 
-    Slot *_slot = nullptr;
+    SlotKey _slot;
 };
 
 } // namespace detail

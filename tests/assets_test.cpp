@@ -1116,15 +1116,15 @@ TEST_SUITE("resources: table") {
         REQUIRE(first != second);
 
         const ::Image zeroed{};
-        auto *a = rmp::detail::adopt_named(ResourceKind::IMAGE, first, 0, zeroed);
-        REQUIRE(a != nullptr);
+        const auto a = rmp::detail::adopt_named(ResourceKind::IMAGE, first, 0, zeroed);
+        REQUIRE(a);
         const rmp::Image held_a{ a };
 
         // The whole point: the second name must NOT find the first slot.
-        CHECK(rmp::detail::acquire_named(ResourceKind::IMAGE, second, 0) == nullptr);
+        CHECK_FALSE(rmp::detail::acquire_named(ResourceKind::IMAGE, second, 0));
 
-        auto *b = rmp::detail::adopt_named(ResourceKind::IMAGE, second, 0, zeroed);
-        REQUIRE(b != nullptr);
+        const auto b = rmp::detail::adopt_named(ResourceKind::IMAGE, second, 0, zeroed);
+        REQUIRE(b);
         const rmp::Image held_b{ b };
 
         CHECK(rmp::detail::live_count() == 2);
@@ -1132,7 +1132,7 @@ TEST_SUITE("resources: table") {
         CHECK(rmp::detail::ref_count(second) == 1);
 
         SUBCASE("and the full name still finds its own slot") {
-            auto *again = rmp::detail::acquire_named(ResourceKind::IMAGE, first, 0);
+            const auto again = rmp::detail::acquire_named(ResourceKind::IMAGE, first, 0);
             CHECK(again == a);
             rmp::detail::release(again);
         }
@@ -1219,23 +1219,28 @@ TEST_SUITE("resources: table") {
         using rmp::detail::ResourceKind;
         rmp::detail::release_all();
         const ::Image zeroed{};
-        std::vector<rmp::detail::Slot *> handed{ rmp::detail::adopt_named(
+        std::vector<rmp::detail::SlotKey> handed{ rmp::detail::adopt_named(
             ResourceKind::IMAGE, "old.png", 0, zeroed) };
         rmp::detail::release(handed[0]);
         rmp::detail::release(handed[0]);
         rmp::detail::release_all();
         CHECK(rmp::detail::live_count() == 0);
         handed.push_back(rmp::detail::adopt(ResourceKind::IMAGE, zeroed));
-        CHECK(handed[1] == handed[0]);
+        // The same place, and another key to it: the first finds nothing now.
+        CHECK(handed[1].index == handed[0].index);
+        CHECK(handed[1] != handed[0]);
+        CHECK(rmp::detail::payload(handed[0]) == nullptr);
+        rmp::detail::retain(handed[0]);
+        rmp::detail::release(handed[0]);
         CHECK(rmp::detail::live_count() == 1);
-        CHECK(rmp::detail::acquire_named(ResourceKind::IMAGE, "old.png", 0) == nullptr);
+        CHECK_FALSE(rmp::detail::acquire_named(ResourceKind::IMAGE, "old.png", 0));
         CHECK(rmp::detail::ref_count("old.png") == 0);
         rmp::detail::release(handed[1]);
         CHECK(rmp::detail::live_count() == 0);
         // And nothing at all is no resource.
-        CHECK(rmp::detail::adopt_owned(ResourceKind::IMAGE, nullptr) == nullptr);
-        CHECK(rmp::detail::adopt_named_owned(ResourceKind::IMAGE, "n.png", 0, nullptr) ==
-              nullptr);
+        CHECK_FALSE(rmp::detail::adopt_owned(ResourceKind::IMAGE, nullptr));
+        CHECK_FALSE(
+            rmp::detail::adopt_named_owned(ResourceKind::IMAGE, "n.png", 0, nullptr));
         CHECK(rmp::detail::live_count() == 0);
     }
 
@@ -1248,9 +1253,9 @@ TEST_SUITE("resources: table") {
         std::set<std::uint64_t> seen{ 0 }; // which is none
         for (int i = 0; i < 4; ++i) {
             CAPTURE(i);
-            rmp::detail::Slot &slot =
-                *rmp::detail::adopt_named(ResourceKind::IMAGE, "again.png", 0, zeroed);
-            const rmp::Image held{ &slot };
+            const auto slot =
+                rmp::detail::adopt_named(ResourceKind::IMAGE, "again.png", 0, zeroed);
+            const rmp::Image held{ slot };
             CHECK(seen.insert(rmp::detail::slot_serial(slot)).second);
             CHECK(rmp::detail::replace_payload(slot, std::make_shared<::Image>(zeroed)));
             CHECK(seen.insert(rmp::detail::slot_serial(slot)).second);
@@ -1268,9 +1273,9 @@ TEST_SUITE("resources: table") {
             return data;
         };
         {
-            rmp::detail::Slot &slot = *rmp::detail::adopt(
+            const auto slot = rmp::detail::adopt(
                 ResourceKind::SHEET, with_tags({ "idle", "run", "idle", "jump" }));
-            const rmp::SpriteSheet held{ &slot };
+            const rmp::SpriteSheet held{ slot };
             CHECK(rmp::detail::sheet_tag_index(slot, "idle") ==
                   0); // the first of the two
             CHECK(rmp::detail::sheet_tag_index(slot, "run") == 1);
@@ -1288,8 +1293,8 @@ TEST_SUITE("resources: table") {
         }
         {
             // What is not a sheet has none, whatever is asked of it.
-            rmp::detail::Slot &slot = *rmp::detail::adopt(ResourceKind::IMAGE, ::Image{});
-            const rmp::Image held{ &slot };
+            const auto slot = rmp::detail::adopt(ResourceKind::IMAGE, ::Image{});
+            const rmp::Image held{ slot };
             CHECK(rmp::detail::sheet_tag_index(slot, "idle") == -1);
         }
         CHECK(rmp::detail::live_count() == 0);

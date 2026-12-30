@@ -307,12 +307,7 @@ private:
     Ref(Value &root RMP_LIFETIMEBOUND, Step first);
     // One more key or index on the path; operator[] builds a deeper Ref so.
     void extend(Step step) { _path.push_back(std::move(step)); }
-    // The Value to write into, created on the way; nullptr (said once) when
-    // the path cannot be made. `holds` is whether it will hold something once
-    // written, which the object it is a member of writes down. find() is the
-    // same walk creating nothing.
-    Value *materialise(bool holds);
-    Value *find();
+    struct Walk; // along the path, creating what is missing or nothing
 
     Value &_root; // the Value it started from, which the path must not outlive
     std::vector<Step> _path;

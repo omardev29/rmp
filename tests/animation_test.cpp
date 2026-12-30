@@ -69,9 +69,9 @@ struct Fixture {
         // adopt() takes the sheet by value and the slot owns it from then on,
         // tables and all, freeing it when the last handle goes.
         ParsedSheet owned;
-        auto *slot =
+        const auto slot =
             rmp::detail::adopt(rmp::detail::ResourceKind::SHEET, std::move(owned.data));
-        REQUIRE(slot != nullptr);
+        REQUIRE(slot);
         sprite.sheet = rmp::SpriteSheet{ slot };
     }
     Fixture(const Fixture &) = delete;
@@ -241,10 +241,10 @@ TEST_CASE_FIXTURE(Fixture, "a sheet where another one was is another sheet") {
             data.frames.push_back({ .source = { static_cast<float>(i) * 16, 0, 16, 16 },
                                     .seconds = 0.125f });
         data.tags.push_back({ .name = "walk", .from = from, .to = from + 1 });
-        auto &slot =
-            *rmp::detail::adopt(rmp::detail::ResourceKind::SHEET, std::move(data));
-        place = reinterpret_cast<std::uintptr_t>(&slot);
-        return rmp::SpriteSheet{ &slot };
+        const auto slot =
+            rmp::detail::adopt(rmp::detail::ResourceKind::SHEET, std::move(data));
+        place = slot.index;
+        return rmp::SpriteSheet{ slot };
     };
     rmp::Sprite one;
     one.sheet = sheet_of(0);
@@ -483,9 +483,9 @@ struct ThreeFrames {
         data.tags[0].ping_pong = ping_pong;
         data.tags[0].reverse = reverse;
         // The slot owns the sheet, tables and all, from here.
-        auto *slot =
+        const auto slot =
             rmp::detail::adopt(rmp::detail::ResourceKind::SHEET, std::move(data));
-        REQUIRE(slot != nullptr);
+        REQUIRE(slot);
         sprite.sheet = rmp::SpriteSheet{ slot };
     }
     ~ThreeFrames() {

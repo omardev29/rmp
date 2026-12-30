@@ -203,7 +203,7 @@ struct Access {
     static void adopt(Tilemap &map, MapPtr data) { map.adopt(std::move(data)); }
     // The parsed map, or null for an empty one.
     static const MapData *data(const Tilemap &map RMP_LIFETIMEBOUND) {
-        return map.data();
+        return map.data().get();
     }
 };
 
@@ -212,7 +212,7 @@ struct Access {
 // every byte of it -- a NUL inside is part of the name, and no level has one
 // -- and empty means the first; Tiled has no levels and ignores it. Returns nullptr
 // and says why. TAKES no ownership of `bytes`; the caller owns the result and
-// frees it with free_map.
+// owns it.
 // Builds the indexes a Layer keeps for collision and drawing (`solid`, the
 // chunks of its placed tiles) from what the reader filled in. The Tilemap calls
 // it when it takes a map, so every map is indexed however it was made.
