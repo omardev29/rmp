@@ -750,6 +750,16 @@ typedef struct rlRenderStats {
 RLAPI rlRenderStats rlGetRenderStats(void);             // Get what was drawn since the last reset, and the batch's limits
 RLAPI void rlResetRenderStats(void);                    // Set the counts of draw calls, vertices and flushes to 0
 
+// PATCHED (rmp): a number for what a frame draws, for [window] redraw = "changed":
+// two frames with the same one are the same picture. Between rlBeginPicture() and
+// rlEndPicture() every batch and every state it is drawn under is hashed; what
+// cannot be known from here -- a uniform, a render texture, a texture's pixels, a
+// mesh -- makes the picture unknown. `dry` hashes and draws nothing, until the
+// first of those: from there on the frame is drawn, so that a render texture
+// never misses anything. OpenGL 3.3 and ES; elsewhere every picture is unknown.
+RLAPI void rlBeginPicture(bool dry);                    // Start hashing what is drawn, and with dry do not draw it
+RLAPI bool rlEndPicture(unsigned long long *hash);      // Stop, and get the number: false when it is unknown
+
 //------------------------------------------------------------------------------------------------------------------------
 
 // Vertex buffers management
@@ -1126,6 +1136,43 @@ typedef struct rlglData {
 //----------------------------------------------------------------------------------
 static bool isGpuReady = false;
 static rlRenderStats rlStats = { 0 };   // PATCHED (rmp): see rlGetRenderStats()
+
+// PATCHED (rmp): see rlBeginPicture()
+static struct { bool counting; bool dry; bool lost; unsigned long long hash; } rlPicture = { 0 };
+
+// PATCHED (rmp): some bytes of the picture being hashed
+static void rlSeenBytes(const void *data, size_t size)
+{
+    if (!rlPicture.counting) return;
+
+    const unsigned char *at = (const unsigned char *)data;
+    unsigned long long hash = rlPicture.hash;
+    for (; size > 0;)
+    {
+        unsigned long long word = 0;
+        const size_t part = (size < sizeof(word))? size : sizeof(word);
+        memcpy(&word, at, part);
+        hash = (hash ^ word)*0x9E3779B97F4A7C15ULL;
+        hash ^= hash >> 32;
+        at += part;
+        size -= part;
+    }
+    rlPicture.hash = hash;
+}
+
+// PATCHED (rmp): a state set to a value; `what` is the line that sets it
+static void rlSeen(int what, int value)
+{
+    const int seen[2] = { what, value };
+    rlSeenBytes(seen, sizeof(seen));
+}
+
+// PATCHED (rmp): something no hash of a frame knows, now or since the last one
+static void rlLost(void)
+{
+    rlPicture.lost = true;
+    rlPicture.dry = false;
+}
 static double rlCullDistanceNear = RL_CULL_DISTANCE_NEAR;
 static double rlCullDistanceFar = RL_CULL_DISTANCE_FAR;
 
@@ -1413,6 +1460,7 @@ void rlOrtho(double left, double right, double bottom, double top, double znear,
 // Set the viewport area (transformation from normalized device coordinates to window coordinates)
 void rlViewport(int x, int y, int width, int height)
 {
+    rlSeen(x, y); rlSeen(width, height);  // PATCHED (rmp): see rlBeginPicture()
     glViewport(x, y, width, height);
 }
 
@@ -1767,6 +1815,7 @@ void rlDisableTextureCubemap(void)
 // Set texture parameters (wrap mode/filter mode)
 void rlTextureParameters(unsigned int id, int param, int value)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
     glBindTexture(GL_TEXTURE_2D, id);
 
     switch (param)
@@ -1812,6 +1861,7 @@ void rlTextureParameters(unsigned int id, int param, int value)
 // Set cubemap parameters (wrap mode/filter mode)
 void rlCubemapParameters(unsigned int id, int param, int value)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if !defined(GRAPHICS_API_OPENGL_11)
     glBindTexture(GL_TEXTURE_CUBE_MAP, id);
 
@@ -1871,6 +1921,7 @@ void rlDisableShader(void)
 // Enable rendering to texture (fbo)
 void rlEnableFramebuffer(unsigned int id)
 {
+    if (id != 0) rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2) || defined(GRAPHICS_API_OPENGL_SOFTWARE))
     glBindFramebuffer(GL_FRAMEBUFFER, id);
 #endif
@@ -1897,6 +1948,7 @@ void rlDisableFramebuffer(void)
 // Blit active framebuffer to main framebuffer
 void rlBlitFramebuffer(int srcX, int srcY, int srcWidth, int srcHeight, int dstX, int dstY, int dstWidth, int dstHeight, int bufferMask)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES3))
     glBlitFramebuffer(srcX, srcY, srcWidth, srcHeight, dstX, dstY, dstWidth, dstHeight, bufferMask, GL_NEAREST);
 #endif
@@ -1905,6 +1957,7 @@ void rlBlitFramebuffer(int srcX, int srcY, int srcWidth, int srcHeight, int dstX
 // Bind framebuffer object (fbo)
 void rlBindFramebuffer(unsigned int target, unsigned int framebuffer)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2) || defined(GRAPHICS_API_OPENGL_SOFTWARE))
     glBindFramebuffer(target, framebuffer);
 #endif
@@ -1914,6 +1967,7 @@ void rlBindFramebuffer(unsigned int target, unsigned int framebuffer)
 // NOTE: One color buffer is always active by default
 void rlActiveDrawBuffers(int count)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES3))
     // NOTE: Maximum number of draw buffers supported is implementation dependent,
     // it can be queried with glGet*() but it must be at least 8
@@ -1948,35 +2002,36 @@ void rlActiveDrawBuffers(int count)
 //----------------------------------------------------------------------------------
 
 // Enable color blending
-void rlEnableColorBlend(void) { glEnable(GL_BLEND); }
+void rlEnableColorBlend(void) { rlSeen(__LINE__, 0); glEnable(GL_BLEND); }
 
 // Disable color blending
-void rlDisableColorBlend(void) { glDisable(GL_BLEND); }
+void rlDisableColorBlend(void) { rlSeen(__LINE__, 0); glDisable(GL_BLEND); }
 
 // Enable depth test
-void rlEnableDepthTest(void) { glEnable(GL_DEPTH_TEST); }
+void rlEnableDepthTest(void) { rlSeen(__LINE__, 0); glEnable(GL_DEPTH_TEST); }
 
 // Disable depth test
-void rlDisableDepthTest(void) { glDisable(GL_DEPTH_TEST); }
+void rlDisableDepthTest(void) { rlSeen(__LINE__, 0); glDisable(GL_DEPTH_TEST); }
 
 // Enable depth write
-void rlEnableDepthMask(void) { glDepthMask(GL_TRUE); }
+void rlEnableDepthMask(void) { rlSeen(__LINE__, 0); glDepthMask(GL_TRUE); }
 
 // Disable depth write
-void rlDisableDepthMask(void) { glDepthMask(GL_FALSE); }
+void rlDisableDepthMask(void) { rlSeen(__LINE__, 0); glDepthMask(GL_FALSE); }
 
 // Enable backface culling
-void rlEnableBackfaceCulling(void) { glEnable(GL_CULL_FACE); }
+void rlEnableBackfaceCulling(void) { rlSeen(__LINE__, 0); glEnable(GL_CULL_FACE); }
 
 // Disable backface culling
-void rlDisableBackfaceCulling(void) { glDisable(GL_CULL_FACE); }
+void rlDisableBackfaceCulling(void) { rlSeen(__LINE__, 0); glDisable(GL_CULL_FACE); }
 
 // Set color mask active for screen read/draw
-void rlColorMask(bool r, bool g, bool b, bool a) { glColorMask(r, g, b, a); }
+void rlColorMask(bool r, bool g, bool b, bool a) { rlSeen(__LINE__, (r? 1 : 0) + (g? 2 : 0) + (b? 4 : 0) + (a? 8 : 0)); glColorMask(r, g, b, a); }
 
 // Set face culling mode
 void rlSetCullFace(int mode)
 {
+    rlSeen(__LINE__, mode);  // PATCHED (rmp): see rlBeginPicture()
     switch (mode)
     {
         case RL_CULL_FACE_BACK: glCullFace(GL_BACK); break;
@@ -1986,17 +2041,18 @@ void rlSetCullFace(int mode)
 }
 
 // Enable scissor test
-void rlEnableScissorTest(void) { glEnable(GL_SCISSOR_TEST); }
+void rlEnableScissorTest(void) { rlSeen(__LINE__, 0); glEnable(GL_SCISSOR_TEST); }
 
 // Disable scissor test
-void rlDisableScissorTest(void) { glDisable(GL_SCISSOR_TEST); }
+void rlDisableScissorTest(void) { rlSeen(__LINE__, 0); glDisable(GL_SCISSOR_TEST); }
 
 // Scissor test
-void rlScissor(int x, int y, int width, int height) { glScissor(x, y, width, height); }
+void rlScissor(int x, int y, int width, int height) { rlSeen(x, y); rlSeen(width, height); glScissor(x, y, width, height); }
 
 // Enable wire mode
 void rlEnableWireMode(void)
 {
+    rlSeen(__LINE__, 0);  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_11) || defined(GRAPHICS_API_OPENGL_33)
     // NOTE: glPolygonMode() not available on OpenGL ES
     glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
@@ -2006,6 +2062,7 @@ void rlEnableWireMode(void)
 // Disable wire mode
 void rlDisableWireMode(void)
 {
+    rlSeen(__LINE__, 0);  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_11) || defined(GRAPHICS_API_OPENGL_33)
     // NOTE: glPolygonMode() not available on OpenGL ES
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
@@ -2015,6 +2072,7 @@ void rlDisableWireMode(void)
 // Enable point mode
 void rlEnablePointMode(void)
 {
+    rlSeen(__LINE__, 0);  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_11) || defined(GRAPHICS_API_OPENGL_33)
     // NOTE: glPolygonMode() not available on OpenGL ES
     glPolygonMode(GL_FRONT_AND_BACK, GL_POINT);
@@ -2025,6 +2083,7 @@ void rlEnablePointMode(void)
 // Disable point mode
 void rlDisablePointMode(void)
 {
+    rlSeen(__LINE__, 0);  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_11) || defined(GRAPHICS_API_OPENGL_33)
     // NOTE: glPolygonMode() not available on OpenGL ES
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
@@ -2032,7 +2091,7 @@ void rlDisablePointMode(void)
 }
 
 // Set the line drawing width
-void rlSetLineWidth(float width) { glLineWidth(width); }
+void rlSetLineWidth(float width) { rlSeen(__LINE__, (int)(width*256)); glLineWidth(width); }
 
 // Get the line drawing width
 float rlGetLineWidth(void)
@@ -2064,6 +2123,7 @@ float rlGetPointSize(void)
 // Enable line aliasing
 void rlEnableSmoothLines(void)
 {
+    rlSeen(__LINE__, 0);  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_11)
     glEnable(GL_LINE_SMOOTH);
 #endif
@@ -2072,6 +2132,7 @@ void rlEnableSmoothLines(void)
 // Disable line aliasing
 void rlDisableSmoothLines(void)
 {
+    rlSeen(__LINE__, 0);  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_11)
     glDisable(GL_LINE_SMOOTH);
 #endif
@@ -2080,6 +2141,7 @@ void rlDisableSmoothLines(void)
 // Enable stereo rendering
 void rlEnableStereoRender(void)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2))
     RLGL.State.stereoRender = true;
 #endif
@@ -2106,6 +2168,7 @@ bool rlIsStereoRenderEnabled(void)
 // Clear color buffer with color
 void rlClearColor(unsigned char r, unsigned char g, unsigned char b, unsigned char a)
 {
+    rlSeen(r + g*256, b + a*256);  // PATCHED (rmp): see rlBeginPicture()
     // Color values clamp to 0.0f(0) and 1.0f(255)
     float cr = (float)r/255;
     float cg = (float)g/255;
@@ -2118,6 +2181,8 @@ void rlClearColor(unsigned char r, unsigned char g, unsigned char b, unsigned ch
 // Clear used screen buffers (color and depth)
 void rlClearScreenBuffers(void)
 {
+    rlSeen(__LINE__, 0);    // PATCHED (rmp): see rlBeginPicture()
+    if (rlPicture.dry) return;
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);     // Clear used buffers: Color and Depth (Depth is used for 3D)
     //glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);     // Stencil buffer not used...
 }
@@ -2149,6 +2214,7 @@ void rlCheckErrors(void)
 // Set blend mode
 void rlSetBlendMode(int mode)
 {
+    rlSeen(__LINE__, mode);  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     if ((RLGL.State.currentBlendMode != mode) || ((mode == RL_BLEND_CUSTOM || mode == RL_BLEND_CUSTOM_SEPARATE) && RLGL.State.glCustomBlendModeModified))
     {
@@ -2185,6 +2251,7 @@ void rlSetBlendMode(int mode)
 // Set blending mode factor and equation
 void rlSetBlendFactors(int glSrcFactor, int glDstFactor, int glEquation)
 {
+    rlSeen(glSrcFactor, glDstFactor); rlSeen(__LINE__, glEquation);  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     if ((RLGL.State.glBlendSrcFactor != glSrcFactor) ||
         (RLGL.State.glBlendDstFactor != glDstFactor) ||
@@ -2202,6 +2269,7 @@ void rlSetBlendFactors(int glSrcFactor, int glDstFactor, int glEquation)
 // Set blending mode factor and equation separately for RGB and alpha
 void rlSetBlendFactorsSeparate(int glSrcRGB, int glDstRGB, int glSrcAlpha, int glDstAlpha, int glEqRGB, int glEqAlpha)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     if ((RLGL.State.glBlendSrcFactorRGB != glSrcRGB) ||
         (RLGL.State.glBlendDestFactorRGB != glDstRGB) ||
@@ -2991,6 +3059,28 @@ void rlUnloadRenderBatch(rlRenderBatch batch)
 #endif
 }
 
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+// PATCHED (rmp): all a batch is drawn with, for rlBeginPicture()
+static void rlSeenBatch(const rlRenderBatch *batch)
+{
+    if (!rlPicture.counting || (RLGL.State.vertexCounter == 0)) return;
+
+    const rlVertexBuffer *buffer = &batch->vertexBuffer[batch->currentBuffer];
+    const size_t count = (size_t)RLGL.State.vertexCounter;
+    rlSeenBytes(buffer->vertices, count*3*sizeof(float));
+    rlSeenBytes(buffer->texcoords, count*2*sizeof(float));
+    rlSeenBytes(buffer->normals, count*3*sizeof(float));
+    rlSeenBytes(buffer->colors, count*4*sizeof(unsigned char));
+    rlSeenBytes(batch->draws, (size_t)batch->drawCounter*sizeof(rlDrawCall));
+    rlSeenBytes(&RLGL.State.projection, sizeof(Matrix));
+    rlSeenBytes(&RLGL.State.modelview, sizeof(Matrix));
+    rlSeenBytes(&RLGL.State.transform, sizeof(Matrix));
+    rlSeenBytes(RLGL.State.activeTextureId, sizeof(RLGL.State.activeTextureId));
+    rlSeen(__LINE__, (int)RLGL.State.currentShaderId);  // PATCHED (rmp): see rlBeginPicture()
+    rlSeen(RLGL.State.framebufferWidth, RLGL.State.framebufferHeight);  // PATCHED (rmp): see rlBeginPicture()
+}
+#endif
+
 // Draw render batch
 // NOTE: Batch is reseted and current buffer is updated (for multi-buffer config)
 void rlDrawRenderBatch(rlRenderBatch *batch)
@@ -2999,7 +3089,8 @@ void rlDrawRenderBatch(rlRenderBatch *batch)
     // Update batch vertex buffers
     //------------------------------------------------------------------------------------------------------------
     // NOTE: If there is not vertex data, buffers doesn't need to be updated (vertexCount > 0)
-    if (RLGL.State.vertexCounter > 0)
+    rlSeenBatch(batch);     // PATCHED (rmp): see rlBeginPicture()
+    if ((RLGL.State.vertexCounter > 0) && !rlPicture.dry)   // PATCHED (rmp): dry, see rlBeginPicture()
     {
         rlStats.flushes++;  // PATCHED (rmp): see rlGetRenderStats()
         // Activate elements VAO
@@ -3070,7 +3161,7 @@ void rlDrawRenderBatch(rlRenderBatch *batch)
         }
 
         // Draw buffers
-        if (RLGL.State.vertexCounter > 0)
+        if ((RLGL.State.vertexCounter > 0) && !rlPicture.dry)   // PATCHED (rmp): dry, see rlBeginPicture()
         {
             // Set current shader and upload current MVP matrix
             glUseProgram(RLGL.State.currentShaderId);
@@ -3288,6 +3379,29 @@ rlRenderStats rlGetRenderStats(void)
     return stats;
 }
 
+// PATCHED (rmp): see the declaration
+void rlBeginPicture(bool dry)
+{
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+    rlPicture.counting = true;
+    rlPicture.dry = dry;
+    rlPicture.hash = 0;
+#else
+    (void)dry;
+#endif
+}
+
+// PATCHED (rmp): see the declaration
+bool rlEndPicture(unsigned long long *hash)
+{
+    const bool known = rlPicture.counting && !rlPicture.lost;
+    *hash = rlPicture.hash;
+    rlPicture.counting = false;
+    rlPicture.dry = false;
+    rlPicture.lost = false;
+    return known;
+}
+
 // PATCHED (rmp): the counts of draw calls, vertices and flushes back to 0
 void rlResetRenderStats(void)
 {
@@ -3301,6 +3415,7 @@ void rlResetRenderStats(void)
 // Convert image data to OpenGL texture (returns OpenGL valid Id)
 unsigned int rlLoadTexture(const void *data, int width, int height, int format, int mipmapCount)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
     unsigned int id = 0;
     if (!isGpuReady) { TRACELOG(RL_LOG_WARNING, "GL: GPU is not ready to load data, trying to load before InitWindow()?"); return id; }
 
@@ -3473,6 +3588,7 @@ unsigned int rlLoadTexture(const void *data, int width, int height, int format, 
 // WARNING: OpenGL ES 2.0 requires GL_OES_depth_texture and WebGL requires WEBGL_depth_texture extensions
 unsigned int rlLoadTextureDepth(int width, int height, bool useRenderBuffer)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
     unsigned int id = 0;
     if (!isGpuReady) { TRACELOG(RL_LOG_WARNING, "GL: GPU is not ready to load data, trying to load before InitWindow()?"); return id; }
 
@@ -3546,6 +3662,7 @@ unsigned int rlLoadTextureDepth(int width, int height, bool useRenderBuffer)
 // expected the following convention: +X, -X, +Y, -Y, +Z, -Z
 unsigned int rlLoadTextureCubemap(const void *data, int size, int format, int mipmapCount)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
     unsigned int id = 0;
     if (!isGpuReady) { TRACELOG(RL_LOG_WARNING, "GL: GPU is not ready to load data, trying to load before InitWindow()?"); return id; }
 
@@ -3643,6 +3760,7 @@ unsigned int rlLoadTextureCubemap(const void *data, int size, int format, int mi
 // WARNING: Not possible to know safely if internal texture format is the expected one...
 void rlUpdateTexture(unsigned int id, int offsetX, int offsetY, int width, int height, int format, const void *data)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
     glBindTexture(GL_TEXTURE_2D, id);
 
     unsigned int glInternalFormat, glFormat, glType;
@@ -3738,6 +3856,7 @@ void rlUnloadTexture(unsigned int id)
 // NOTE: Only supports GPU mipmap generation
 void rlGenTextureMipmaps(unsigned int id, int width, int height, int format, int *mipmaps)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
     if (!isGpuReady) { TRACELOG(RL_LOG_WARNING, "GL: GPU is not ready to load data, trying to load before InitWindow()?"); return; }
 
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
@@ -3861,6 +3980,7 @@ void rlResizeFramebuffer(int width, int height)
 // Read screen pixel data (color buffer)
 unsigned char *rlReadScreenPixels(int width, int height)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
     unsigned char *imgData = (unsigned char *)RL_CALLOC(width*height*4, sizeof(unsigned char));
 
     // NOTE: Buffer retrieved is GL_FRONT in single-buffered configurations
@@ -3920,6 +4040,7 @@ unsigned int rlLoadFramebuffer(void)
 // NOTE: Attach type: 0-Color, 1-Depth renderbuffer, 2-Depth texture
 void rlFramebufferAttach(unsigned int id, unsigned int texId, int attachType, int texType, int mipLevel)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2) || defined(GRAPHICS_API_OPENGL_SOFTWARE))
     glBindFramebuffer(GL_FRAMEBUFFER, id);
 
@@ -4084,6 +4205,7 @@ void rlDisableVertexBufferElement(void)
 // NOTE: dataSize and offset must be provided in bytes
 void rlUpdateVertexBuffer(unsigned int id, const void *data, int dataSize, int offset)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     glBindBuffer(GL_ARRAY_BUFFER, id);
     glBufferSubData(GL_ARRAY_BUFFER, offset, dataSize, data);
@@ -4094,6 +4216,7 @@ void rlUpdateVertexBuffer(unsigned int id, const void *data, int dataSize, int o
 // NOTE: dataSize and offset must be provided in bytes
 void rlUpdateVertexBufferElements(unsigned int id, const void *data, int dataSize, int offset)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, id);
     glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, offset, dataSize, data);
@@ -4141,6 +4264,7 @@ void rlDisableVertexAttribute(unsigned int index)
 // Draw vertex array
 void rlDrawVertexArray(int offset, int count)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     rlStats.drawCalls++;    // PATCHED (rmp): see rlGetRenderStats()
     rlStats.vertices += (unsigned int)count;
@@ -4151,6 +4275,7 @@ void rlDrawVertexArray(int offset, int count)
 // Draw vertex array elements
 void rlDrawVertexArrayElements(int offset, int count, const void *buffer)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
     // NOTE: Added pointer math separately from function to avoid UBSAN complaining
     unsigned short *bufferPtr = (unsigned short *)buffer;
     if (offset > 0) bufferPtr += offset;
@@ -4165,6 +4290,7 @@ void rlDrawVertexArrayElements(int offset, int count, const void *buffer)
 // Draw vertex array instanced
 void rlDrawVertexArrayInstanced(int offset, int count, int instances)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     rlStats.drawCalls++;    // PATCHED (rmp): see rlGetRenderStats()
     rlStats.vertices += (unsigned int)count*(unsigned int)instances;
@@ -4175,6 +4301,7 @@ void rlDrawVertexArrayInstanced(int offset, int count, int instances)
 // Draw vertex array elements instanced
 void rlDrawVertexArrayElementsInstanced(int offset, int count, const void *buffer, int instances)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     // NOTE: Added pointer math separately from function to avoid UBSAN complaining
     unsigned short *bufferPtr = (unsigned short *)buffer;
@@ -4339,6 +4466,7 @@ unsigned int rlLoadShader(const char *code, int type)
 // NOTE: If shader string is NULL, using default vertex/fragment shaders
 unsigned int rlLoadShaderProgram(const char *vsCode, const char *fsCode)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
     unsigned int id = 0; // Shader program id
     if (!isGpuReady) { TRACELOG(RL_LOG_WARNING, "GL: GPU is not ready to load data, trying to load before InitWindow()?"); return id; }
 
@@ -4417,6 +4545,7 @@ unsigned int rlLoadShaderProgram(const char *vsCode, const char *fsCode)
 // Load shader program from already loaded shader ids
 unsigned int rlLoadShaderProgramEx(unsigned int vsId, unsigned int fsId)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
     unsigned int programId = 0;
     if (!isGpuReady) { TRACELOG(RL_LOG_WARNING, "GL: GPU is not ready to load data, trying to load before InitWindow()?"); return programId; }
 
@@ -4583,6 +4712,7 @@ int rlGetLocationAttrib(unsigned int id, const char *attribName)
 // Set shader value uniform
 void rlSetUniform(int locIndex, const void *value, int uniformType, int count)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     switch (uniformType)
     {
@@ -4609,6 +4739,7 @@ void rlSetUniform(int locIndex, const void *value, int uniformType, int count)
 // Set shader value attribute
 void rlSetVertexAttributeDefault(int locIndex, const void *value, int attribType, int count)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     switch (attribType)
     {
@@ -4624,6 +4755,7 @@ void rlSetVertexAttributeDefault(int locIndex, const void *value, int attribType
 // Set shader value uniform matrix
 void rlSetUniformMatrix(int locIndex, Matrix mat)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     glUniformMatrix4fv(locIndex, 1, false, rlMatrixToFloat(mat));
 #endif
@@ -4632,6 +4764,7 @@ void rlSetUniformMatrix(int locIndex, Matrix mat)
 // Set shader value uniform matrix
 void rlSetUniformMatrices(int locIndex, const Matrix *matrices, int count)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33)
     glUniformMatrix4fv(locIndex, count, true, (const float *)matrices);
 #elif defined(GRAPHICS_API_OPENGL_ES2)
@@ -4644,6 +4777,7 @@ void rlSetUniformMatrices(int locIndex, const Matrix *matrices, int count)
 // Set shader value uniform sampler
 void rlSetUniformSampler(int locIndex, unsigned int textureId)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     // Check if texture is already active
     for (int i = 0; i < RL_DEFAULT_BATCH_MAX_TEXTURE_UNITS; i++)
@@ -4685,6 +4819,7 @@ void rlSetShader(unsigned int id, int *locs)
 // Dispatch compute shader (equivalent to *draw* for graphics pilepine)
 void rlComputeShaderDispatch(unsigned int groupX, unsigned int groupY, unsigned int groupZ)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_43)
     glDispatchCompute(groupX, groupY, groupZ);
 #endif
@@ -4721,6 +4856,7 @@ void rlUnloadShaderBuffer(unsigned int ssboId)
 // Update SSBO buffer data
 void rlUpdateShaderBuffer(unsigned int id, const void *data, unsigned int dataSize, unsigned int offset)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_43)
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, id);
     glBufferSubData(GL_SHADER_STORAGE_BUFFER, offset, dataSize, data);
@@ -4752,6 +4888,7 @@ void rlReadShaderBuffer(unsigned int id, void *dest, unsigned int count, unsigne
 // Bind SSBO buffer
 void rlBindShaderBuffer(unsigned int id, unsigned int index)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_43)
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, index, id);
 #endif
@@ -4760,6 +4897,7 @@ void rlBindShaderBuffer(unsigned int id, unsigned int index)
 // Copy SSBO buffer data
 void rlCopyShaderBuffer(unsigned int destId, unsigned int srcId, unsigned int destOffset, unsigned int srcOffset, unsigned int count)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_43)
     glBindBuffer(GL_COPY_READ_BUFFER, srcId);
     glBindBuffer(GL_COPY_WRITE_BUFFER, destId);
@@ -4770,6 +4908,7 @@ void rlCopyShaderBuffer(unsigned int destId, unsigned int srcId, unsigned int de
 // Bind image texture
 void rlBindImageTexture(unsigned int id, unsigned int index, int format, bool readonly)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_43)
     unsigned int glInternalFormat = 0, glFormat = 0, glType = 0;
 
@@ -4911,6 +5050,7 @@ void rlSetMatrixViewOffsetStereo(Matrix right, Matrix left)
 // Load and draw a quad in NDC
 void rlLoadDrawQuad(void)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     unsigned int quadVAO = 0;
     unsigned int quadVBO = 0;
@@ -4952,6 +5092,7 @@ void rlLoadDrawQuad(void)
 // Load and draw a cube in NDC
 void rlLoadDrawCube(void)
 {
+    rlLost();  // PATCHED (rmp): see rlBeginPicture()
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     unsigned int cubeVAO = 0;
     unsigned int cubeVBO = 0;

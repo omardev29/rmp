@@ -80,6 +80,10 @@ IR_QUIET, IR_FAIL = 1.5, 10.0
 WALL_WARN = 10.0
 
 
+# The cases whose measured frames ask for no memory at all.
+STILL = ("ui_menu", "map", "static")
+
+
 @dataclasses.dataclass(frozen=True)
 class Case:
     name: str  # the budget's name for it
@@ -132,6 +136,11 @@ def _cases() -> list[Case]:
     add("ecs_bunnymark_10000", "ecs_bunnymark", 10000, ("bunnymark", 10000), 6)
     add("ecs_bunnymark_100000", "ecs_bunnymark", 100000, ("bunnymark", 100000), 3)
     add("ecs_grid_10000", "ecs_grid", 10000, ("moving", 10000), 7)
+    # What stands still on most screens: a menu of rmp::ui against the same boxes
+    # and texts drawn by hand, and a map's layer against a loop over its tiles.
+    add("ui_menu_4", "ui_menu", 4, ("ui_menu", 4), 5)
+    add("ui_menu_40", "ui_menu", 40, ("ui_menu", 40), 2)
+    add("map_100", "map", 100, ("map", 100), 7)
     return out
 
 
@@ -315,6 +324,15 @@ def _window(out: str) -> str:
     return m.group(1)
 
 
+def allocations(case: Case, build: Path) -> int:
+    """How many times the measured frames of the framework's program asked for memory."""
+    out = _play(build / "perf_rmp", _env(case.play, case.n, WALL_WARM, CALLGRIND_FRAMES))
+    m = re.search(r"^PERF_ALLOCS (\d+)$", out, re.M)
+    if not m:
+        raise Refused(f"perf_rmp {case.play} does not say what it allocates: {out[-300:]}")
+    return int(m.group(1))
+
+
 def _instructions(program: Path, case_name: str, n: int, out_file: Path) -> int:
     env = _env(case_name, n, CALLGRIND_WARM, CALLGRIND_FRAMES)
     _play(program, env, ["valgrind", "--tool=callgrind", "--collect-atstart=no",
@@ -398,7 +416,9 @@ WHAT = {"static": "{n} square{s} that do{es} not move",
         "scenes": "1 000 squares over {n} scenes",
         "churn": "{n} squares, a sixtieth made and destroyed a frame",
         "ecs_bunnymark": "{n} sprites in arrays, one SpriteBatch",
-        "ecs_grid": "{n} squares in arrays, paired by a Grid"}
+        "ecs_grid": "{n} squares in arrays, paired by a Grid",
+        "ui_menu": "a menu: a title and {n} button{s}",
+        "map": "a map's layer of {n} x {n} tiles, one screen of it"}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -826,6 +846,15 @@ def run(groups: list[int], build: Path, skip_build: bool, summary: Path | None) 
             print(f"PERF_PICTURE {case.name} " + (differs or "the same as plain raylib's"))
             if differs is not None:
                 print(f"FAIL: {case.name}: {differs}")
+                failed = True
+        # What stands still has every record it needs: sixty frames a second of
+        # malloc for the same menu is work nobody sees, and it fails here.
+        if case.play in STILL:
+            asked = allocations(case, build)
+            print(f"PERF_ALLOCS {case.name} {asked}")
+            if asked:
+                print(f"FAIL: {case.name}: {CALLGRIND_FRAMES} frames of what stands still asked "
+                      f"for memory {asked} times, and should never")
                 failed = True
         new = measure(case, build, with_ir)
         new.commit = sha

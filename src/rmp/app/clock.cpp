@@ -16,9 +16,11 @@
 // PROVED BY IKOS, in the framework's tests/prove/ikos.txt: clamp_delta
 
 #include "../audio/audio_internal.h"
+#include "../input/input_internal.h" // Delivery
 #include "../internal.h"
 #include "../scene/object_internal.h"
 #include "../scene/scene_internal.h"
+#include "still.h"
 
 #include <rmp/app.h>
 #include <rmp/config.h>
@@ -551,5 +553,50 @@ void reset_pace_for_tests() {
     timing.mark = 0;
     window_provider() = {};
 }
+
+// ---------------------------------------------------------------------------
+// [window] redraw: the frame loop's side of still.h.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+struct {
+    bool changed_only = RMP_WINDOW_REDRAW_CHANGED != 0;
+    Still still;
+} redraw;
+
+} // namespace
+
+void set_redraw_changed(bool changed_only) {
+    redraw.changed_only = changed_only;
+    redraw.still = Still{};
+}
+
+// iOS links a prebuilt raylib, whose rlgl numbers no picture.
+#if defined(PLATFORM_IOS)
+Still::Frame begin_picture() { return Still::Frame::DRAWN; }
+void end_picture(Still::Frame) {}
+#else
+Still::Frame begin_picture() {
+    if (!redraw.changed_only || !window_open()) return Still::Frame::DRAWN;
+    const Touch touch{ .moved = GetMouseDelta(),
+                       .wheel = GetMouseWheelMove(),
+                       .events = rmp::input::detail::Delivery::count(),
+                       .resized = IsWindowResized() };
+    const Still::Frame frame = redraw.still.next(touched(touch), read_clock().now);
+    if (frame != Still::Frame::DRAWN) rlBeginPicture(frame == Still::Frame::SKIPPED);
+    return frame;
+}
+
+void end_picture(Still::Frame frame) {
+    if (frame == Still::Frame::DRAWN) return;
+    rlDrawRenderBatchActive(); // the last batch is part of it
+    // NOLINTNEXTLINE(google-runtime-int): rlEndPicture()'s
+    unsigned long long number = 0;
+    const bool known = rlEndPicture(&number);
+    redraw.still.counted(frame,
+                         known ? std::optional<std::uint64_t>(number) : std::nullopt);
+}
+#endif
 
 } // namespace rmp::app::detail

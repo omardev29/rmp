@@ -266,6 +266,62 @@ TEST_SUITE("dialogue: rmp::Dialogue") {
         }
     }
 
+    // A program of one node with that one instruction, written and read back.
+    TEST_CASE_FIXTURE(Clean,
+                      "a jump out of its node is refused, whichever way it jumps") {
+        using rmp::yarn::Op;
+        const auto reads = [](Op op, std::int32_t a, std::int32_t b) {
+            rmp::yarn::Program p;
+            p.nodes.resize(1);
+            p.nodes[0].name = "Start";
+            p.nodes[0].code.push_back({ .op = op, .a = a, .b = b });
+            return rmp::yarn::from_bytes(rmp::yarn::to_bytes(p)).has_value();
+        };
+        for (const Op op :
+             { Op::JUMP_TO, Op::JUMP_IF_FALSE, Op::ADD_OPTION, Op::SHOW_OPTIONS }) {
+            CAPTURE(static_cast<int>(op));
+            CHECK(reads(op, 0, -1));
+            CHECK(reads(op, 1, 0)); // the node's end
+            CHECK_FALSE(reads(op, 2, 0));
+            CHECK_FALSE(reads(op, -1, 0));
+        }
+        CHECK(reads(Op::ADD_SALIENCY_CANDIDATE, -1, 0));
+        CHECK(reads(Op::ADD_SALIENCY_CANDIDATE, 0, 1));
+        CHECK_FALSE(reads(Op::ADD_SALIENCY_CANDIDATE, 0, 2));
+        CHECK_FALSE(reads(Op::ADD_SALIENCY_CANDIDATE, 0, -1));
+        CHECK(reads(Op::STOP, -1, -1)); // no jump: a number of its own
+    }
+
+    TEST_CASE_FIXTURE(Clean,
+                      "bytes that are something else, or half of each, are refused") {
+        rmp::yarn::Program p;
+        p.nodes.resize(1);
+        p.nodes[0].name = "Start";
+        p.nodes[0].code.push_back({ .op = rmp::yarn::Op::STOP });
+        p.lines.push_back({ .id = "line:1", .text = "Hello" });
+        p.initial["$gold"] = rmp::yarn::Value{};
+        const std::vector<std::uint8_t> bytes = rmp::yarn::to_bytes(p);
+        REQUIRE(rmp::yarn::from_bytes(bytes).has_value());
+        // Cut anywhere.
+        for (std::size_t cut = 0; cut < bytes.size(); ++cut) {
+            CAPTURE(cut);
+            CHECK_FALSE(rmp::yarn::from_bytes(std::span(bytes).first(cut)).has_value());
+        }
+        const auto with = [&bytes](std::size_t at, std::uint8_t byte) {
+            std::vector<std::uint8_t> other = bytes;
+            other[at] = byte;
+            return rmp::yarn::from_bytes(other).has_value();
+        };
+        CHECK_FALSE(with(0, 'X')); // the magic
+        CHECK_FALSE(with(4, 99)); // the version
+        // The magic, the version, a count, "Start" and its length, no group, a
+        // count: and then the instruction, which is none there is.
+        CHECK_FALSE(with(12 + 4 + 5 + 4 + 4, 200));
+        // The one variable's kind: after its name, before the number, whether it
+        // is so, the text's length and how many smart ones there are.
+        CHECK_FALSE(with(bytes.size() - 20, 200));
+    }
+
     TEST_CASE_FIXTURE(Clean,
                       "load_dialogue takes the embedded program by its name first") {
         const std::vector<rmp::yarn::Source> sources{ { "s.yarn", std::string(SCRIPT) } };

@@ -3867,6 +3867,64 @@ class RaylibBatchTest(unittest.TestCase):
         self.assertIn("[raylib.batch.quad]", str(caught.exception))
 
 
+
+class EveryStateIsInThePictureTest(unittest.TestCase):
+    """[window] redraw = "changed" does not draw a frame whose picture has the number of the one
+    on the screen (rlBeginPicture(), our patch of rlgl.h). So every function of rlgl that touches
+    OpenGL says what it does to the picture -- rlSeen(), it is in the number, or rlLost(), no
+    number knows it -- or is one of these, which change nothing a frame shows."""
+
+    HARMLESS = {
+        # asks
+        "rlGetActiveFramebuffer", "rlGetLineWidth", "rlGetPointSize", "rlCheckErrors",
+        "rlFramebufferComplete", "rlGetLocationUniform", "rlGetLocationAttrib",
+        "rlGetShaderBufferSize", "rlReadTexturePixels", "rlReadShaderBuffer",
+        # unbinds, or binds what the next draw call is about, which says it itself
+        "rlActiveTextureSlot", "rlEnableTexture", "rlDisableTexture", "rlEnableTextureCubemap",
+        "rlDisableTextureCubemap", "rlEnableShader", "rlDisableShader", "rlDisableFramebuffer",
+        "rlEnableVertexBuffer", "rlDisableVertexBuffer", "rlEnableVertexBufferElement",
+        "rlDisableVertexBufferElement", "rlEnableVertexArray", "rlDisableVertexArray",
+        "rlEnableVertexAttribute", "rlDisableVertexAttribute", "rlEnableStatePointer",
+        "rlDisableStatePointer", "rlSetVertexAttribute", "rlSetVertexAttributeDivisor",
+        # makes something nothing has drawn yet, and that a draw call shows by its own; or
+        # frees: what takes its number after it is a load, which is lost
+        "rlLoadFramebuffer", "rlLoadVertexBuffer", "rlLoadVertexBufferElement",
+        "rlLoadVertexArray", "rlLoadRenderBatch", "rlLoadShader", "rlLoadShaderProgramCompute",
+        "rlLoadShaderBuffer", "rlUnloadTexture", "rlUnloadFramebuffer", "rlUnloadVertexArray",
+        "rlUnloadVertexBuffer", "rlUnloadShader", "rlUnloadShaderProgram",
+        "rlUnloadShaderBuffer", "rlUnloadRenderBatch",
+        # the window opens and closes; OpenGL 1.1 alone; raylib's own shader
+        "rlglInit", "rlglClose", "rlLoadExtensions", "rlSetPointSize", "rlLoadShaderDefault",
+        "rlUnloadShaderDefault", "rlMatrixMode", "rlFrustum", "rlOrtho", "rlPushMatrix",
+        "rlPopMatrix", "rlLoadIdentity", "rlTranslatef", "rlRotatef", "rlScalef",
+        "rlMultMatrixf", "rlBegin", "rlEnd", "rlVertex2i", "rlVertex2f", "rlVertex3f",
+        "rlTexCoord2f", "rlNormal3f", "rlColor4ub", "rlColor4f", "rlColor3f",
+        "rlGetMatrixModelview", "rlGetMatrixProjection",
+    }
+
+    @staticmethod
+    def touching_gl() -> dict[str, str]:
+        text = (REPO / "thirdparty" / "raylib" / "src" / "rlgl.h").read_text()
+        text = text[text.index("#if defined(RLGL_IMPLEMENTATION)"):]
+        out = {}
+        for m in re.finditer(r"^(?:static )?[a-zA-Z][\w ]*[ *](rl\w+)\([^;{}]*\)"
+                             r"(?: (\{[^\n]*\})$|\n\{\n(.*?)^\})", text, re.M | re.S):
+            code = re.sub(r"//[^\n]*", "", m[2] or m[3])
+            if re.search(r"(?<![\w])gl[A-Z]\w*\(", code):
+                out[m[1]] = code
+        return out
+
+    def test_every_one_says_it_or_is_harmless(self):
+        found = self.touching_gl()
+        self.assertGreater(len(found), 80)
+        silent = {name for name, code in found.items()
+                  if not re.search(r"\brl(Seen|Lost|Picture)\b", code)}
+        self.assertEqual(silent - self.HARMLESS, set())
+        # And the list names nothing that says it after all, or that is gone.
+        self.assertEqual({n for n in self.HARMLESS if n in found} - silent, set())
+        self.assertEqual({n for n in self.HARMLESS if n not in found}, set())
+
+
 class RaylibOptionsTest(unittest.TestCase):
     """[raylib.formats], [raylib.shaders], [raylib]'s two switches, [window] wait and
     [audio] latency_ms: each is a switch of raylib's config.h, and is refused where
@@ -4874,6 +4932,26 @@ class ConfigureWindowPacingTest(unittest.TestCase):
         for bad in ("true", "no", 1, 0, 0.0, None, [False], {"on": True}, ""):
             with self.subTest(pause=bad):
                 self.reject("[window] pause_unfocused", pause_unfocused=bad)
+
+    def test_redraw_is_always_or_changed_and_always_by_default(self):
+        self.assertEqual(cfgmod.DEFAULTS["window"]["redraw"], "always")
+        for good in ("always", "changed"):
+            with self.subTest(redraw=good):
+                self.validate(redraw=good)
+        for bad in ("never", "Changed", "", True, 1, None, ["changed"], {"on": True}):
+            with self.subTest(redraw=bad):
+                self.reject("[window] redraw", redraw=bad)
+
+    def test_redraw_reaches_the_header_and_the_loop(self):
+        for value, defined in (("changed", 1), ("always", 0)):
+            with self.subTest(redraw=value), \
+                    generated_header(base_config(window={"redraw": value})) as header:
+                self.assertRegex(header, rf"#define RMP_WINDOW_REDRAW_CHANGED +{defined}\n")
+        text = (REPO / "rmp.toml").read_text()
+        window = text[text.index("\n[window]"):text.index("\n[app]")]
+        self.assertRegex(window, r'\nredraw = "always"\n')
+        clock = (REPO / "src" / "rmp" / "app" / "clock.cpp").read_text()
+        self.assertIn("RMP_WINDOW_REDRAW_CHANGED != 0", clock)
 
     def test_fps_is_a_whole_number(self):
         for bad in (True, False, "60", 60.0, 59.94, None, [60], {"fps": 60}):

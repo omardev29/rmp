@@ -15,16 +15,10 @@
 #                        of its BREAKS, IKOS's own first)
 #     a file: functions  what it goes through. (N) after one: the places of it, of those where the
 #                        code divides, that no run of the proof gets to, so nothing is said of them
-# 37 proofs, 93 functions
+# 37 proofs, 97 functions
 
 aseprite: a sheet of any size costs something | intervals | asked of sums, variables | claims 1 of 1 | sees 1
     src/rmp/assets/aseprite.cpp: bytes_of
-
-aseprite: any reads of any file | polyhedra | asked of indices, pointers, shifts, sums, variables | claims 3 of 3 | sees 1, 2, 3, 4, 5, 6
-    src/rmp/assets/aseprite.cpp: Cursor::Cursor, Cursor::at, Cursor::ok, Cursor::rest, Cursor::s16,
-        Cursor::s32, Cursor::skip, Cursor::string, Cursor::take, Cursor::text, Cursor::u16,
-        Cursor::u32, Cursor::u8, Cursor::whole, le16, le32
-    src/rmp/internal.h: chars_of
 
 audio: a volume is between none and whole | intervals | asked of variables | claims 0 of 2 | sees 1
     src/rmp/audio/audio.cpp: clamp_volume, effect_volume
@@ -39,14 +33,22 @@ behaviors: an ease begins and ends where it should | intervals | asked of variab
     src/rmp/behavior/behaviors.cpp: eased
 
 behaviors: life is never less than none once hit | intervals | asked of indices, pointers, sums, variables | claims 0 of 2 | sees 1, 2
-    include/rmp/assets.h: Resource::Resource
+    include/rmp/assets.h: Resource::Resource, SlotKey::SlotKey
     include/rmp/behavior.h: Health, Health::Health, Health::~Health
     include/rmp/object.h: Callback::Callback, Callback::clear, Callback::operator bool,
-        Callback::~Callback, Object::Object, Ref::Ref, Shape::Shape, Sprite, Sprite::Sprite
+        Callback::~Callback, FrameStamp::FrameStamp, Object::Object, Ref::Ref, Shape::Shape, Sprite,
+        Sprite::Sprite
     src/rmp/behavior/behaviors.cpp: Health::damage (3), Health::heal
 
 behaviors_world: what is inside has every corner inside | intervals | asked of indices, pointers, variables | claims 0 of 2 | sees 1
     src/rmp/behavior/behaviors_world.cpp: contains_point, has_box, wholly_within
+
+bytes: any reads of any file | polyhedra | asked of divisions, indices, pointers, shifts, sums, variables | claims 3 of 3 | sees 1, 2, 3, 4, 5, 6
+    src/rmp/bytes.h: ByteReader::ByteReader, ByteReader::at, ByteReader::block, ByteReader::count,
+        ByteReader::f32, ByteReader::ok, ByteReader::refuse, ByteReader::rest, ByteReader::s16,
+        ByteReader::s32, ByteReader::skip, ByteReader::take, ByteReader::text, ByteReader::two,
+        ByteReader::u16, ByteReader::u32, ByteReader::u8, ByteReader::whole
+    src/rmp/internal.h: chars_of
 
 camera: a follow step is a number | intervals | asked of variables | claims 0 of 2 | sees 1
     src/rmp/scene/camera.cpp: approach

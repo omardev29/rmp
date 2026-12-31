@@ -43,6 +43,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── scenes/               # your scenes, one per file
 │   └── rmp/                  # THE framework's implementation, compiled once into `rmp` -- not yours
 │       ├── internal.h        #   private seams: the clock, report_once, the resources root, the pack
+│       ├── still.h           #   [window] redraw = "changed": which frames are drawn, proved
 │       ├── clock.cpp         #   the one GetFrameTime(): step_delta(), and a test's fixed step and seed
 │       ├── report.cpp        #   RMP_REPORT_ONCE: one line per mistake, [dev] strict
 │       ├── app.cpp           #   rmp::app -- the frame, quit(), compiled into EACH executable
@@ -75,6 +76,8 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       ├── rres_impl.cpp     #   compiles rres once (container + AES + Argon2i + QOI)
 │       ├── animation.cpp     #   rmp::Sprite playback from an Aseprite sheet
 │       ├── animation_internal.h
+│       ├── bytes.h           #   the one reader of a file's bytes, proved for any size
+│       ├── slots.h           #   what a Handle and a resource are: a place and a generation, proved
 │       ├── aseprite.cpp      #   every .aseprite walked, bounds-checked, before cute_aseprite
 │       ├── aseprite_impl.cpp #   compiles cute_aseprite once
 │       ├── tilemap.cpp       #   rmp::Tilemap -- drawing, solids, object factories; the Tiled reader
@@ -122,6 +125,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │           ├── notify.cpp    #     notify(), and a debug build's warnings on screen
 │           ├── floating.h    #     the private half of at(), tooltip() and notify()
 │           ├── style.cpp     #     variants, sizes, transitions
+│           ├── recycled.h    #     a frame's records, their memory kept for the next
 │           ├── look.cpp      #     Style resolved, pictures, skins, shadows, motion, events
 │           ├── kept.cpp      #     the widgets you keep: Button, Panel, Slider... show()
 │           ├── rich.cpp      #     rich_text(): Yarn markup, laid out and drawn a letter at a time

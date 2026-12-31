@@ -11,7 +11,7 @@ template <std::size_t N> void fill(std::uint8_t (&bytes)[N]) {
 } // namespace
 
 // A chunk's info is asked for at any place there is, and is one whose bytes are in the pack, or none.
-// PROVES src/rmp/assets/pack.cpp: read_info, u32_at, MemorySource
+// PROVES src/rmp/assets/pack.cpp: read_info, MemorySource
 // WITH UNWIND 42
 // BREAKS src/rmp/assets/pack.cpp: `if (offset > _bytes.size() || _bytes.size() - offset < out.size()) return false;` -> `if (offset + out.size() > _bytes.size()) return false;`
 // BREAKS src/rmp/assets/pack.cpp: `if (pack.size() - at - INFO_SIZE < info.packed_size) return std::nullopt;` -> ``
@@ -30,9 +30,8 @@ void prove_a_chunks_bytes_are_in_the_pack() {
 
 // The directory says how many names it has and how long each one is, and is believed in neither.
 // PROVES src/rmp/assets/pack.cpp: entries_of
-// WITH TEXT 8 ITEMS 22 UNWIND 24
-// BREAKS src/rmp/assets/pack.cpp: `if (data.size() - at < name_size) return std::nullopt;` -> ``
-// BREAKS src/rmp/assets/pack.cpp: `if (data.size() - at < 16) return std::nullopt;` -> ``
+// WITH TEXT 4 ITEMS 20 UNWIND 22
+// BREAKS src/rmp/assets/pack.cpp: `if (end == name.end() || end == name.begin()) return std::nullopt;` -> `if (end == name.end()) return std::nullopt;`
 void prove_a_directory_is_read_inside_itself() {
     rres::Contents directory;
     const int size = any_of(0, 20);

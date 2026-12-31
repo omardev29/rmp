@@ -29,8 +29,10 @@
 // difference between them.
 // ===========================================================================
 
+#include "../src/rmp/app/still.h"
 #include "../src/rmp/ecs/ecs_internal.h"
 #include "../src/rmp/internal.h"
+#include "../src/rmp/scene/scene_internal.h"
 #include "../src/rmp/ui/backdrop.h"
 #include "../src/rmp/tilemap/tilemap_internal.h"
 #include "../src/rmp/ui/internal.h"
@@ -49,6 +51,7 @@
 #include <array>
 #include <cmath>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -1697,6 +1700,161 @@ void rlgl_counts_what_it_draws() {
     rlResetRenderStats();
 }
 
+// --- [window] redraw = "changed" --------------------------------------------
+
+// A picture's number, by drawing it: empty when rlgl cannot know it.
+template <class Draw> std::optional<std::uint64_t> number_of(Draw draw, bool dry) {
+    BeginDrawing();
+    rlBeginPicture(dry);
+    ClearBackground(BLACK);
+    draw();
+    rlDrawRenderBatchActive();
+    // NOLINTNEXTLINE(google-runtime-int): rlEndPicture()'s
+    unsigned long long number = 0;
+    const bool known = rlEndPicture(&number);
+    EndDrawing();
+    if (!known) return std::nullopt;
+    return number;
+}
+
+// rlBeginPicture() and rlEndPicture() (our patch, thirdparty/raylib/PATCHES.md).
+void a_picture_has_a_number() {
+    const Image four = GenImageColor(4, 4, WHITE);
+    const Texture2D white = LoadTextureFromImage(four);
+    UnloadImage(four);
+    const Shader shader = LoadShaderFromMemory(nullptr, nullptr);
+    const RenderTexture2D target = LoadRenderTexture(8, 8);
+    const auto nothing = [] {};
+    (void)number_of(nothing, false); // the loads above are news to one frame
+    const auto box = [](Rectangle r, Color c) {
+        return [r, c] { DrawRectangleRec(r, c); };
+    };
+    const auto plain = number_of(box({ 4, 4, 9, 9 }, RED), false);
+    check(plain && plain == number_of(box({ 4, 4, 9, 9 }, RED), false),
+          "the same picture has the same number");
+    check(plain == number_of(box({ 4, 4, 9, 9 }, RED), true),
+          "...and worked out without drawing it, too");
+    std::vector<std::optional<std::uint64_t>> seen{ plain };
+    const auto another = [&seen](std::optional<std::uint64_t> number,
+                                 std::string_view what) {
+        check(number && std::ranges::find(seen, number) == seen.end(), what);
+        seen.push_back(number);
+    };
+    another(number_of(nothing, true), "nothing at all is another");
+    another(number_of(box({ 5, 4, 9, 9 }, RED), true), "one pixel aside is another");
+    another(number_of(box({ 4, 4, 9, 9 }, MAROON), true), "another colour is another");
+    another(number_of([&] { DrawTexture(white, 4, 4, RED); }, true), "so is a texture");
+    another(number_of(
+                [&] {
+                    BeginScissorMode(0, 0, 6, 6);
+                    DrawRectangleRec({ 4, 4, 9, 9 }, RED);
+                    EndScissorMode();
+                },
+                true),
+            "a scissor");
+    another(number_of(
+                [&] {
+                    BeginBlendMode(BLEND_ADDITIVE);
+                    DrawRectangleRec({ 4, 4, 9, 9 }, RED);
+                    EndBlendMode();
+                },
+                true),
+            "a blend mode");
+    another(number_of(
+                [&] {
+                    BeginMode2D(
+                        { .offset = {}, .target = { 1, 0 }, .rotation = 0, .zoom = 1 });
+                    DrawRectangleRec({ 4, 4, 9, 9 }, RED);
+                    EndMode2D();
+                },
+                true),
+            "a camera");
+    another(number_of(
+                [&] {
+                    BeginDrawing();
+                    ClearBackground(BLUE);
+                    DrawRectangleRec({ 4, 4, 9, 9 }, RED);
+                },
+                true),
+            "and another background");
+
+    // What no number knows.
+    const float value = 1;
+    check(!number_of([&] { SetShaderValue(shader, 0, &value, SHADER_UNIFORM_FLOAT); },
+                     true),
+          "a uniform makes a picture unknown");
+    const std::array<Color, 16> pixels{};
+    UpdateTexture(white, pixels.data());
+    check(!number_of(box({ 4, 4, 9, 9 }, RED), true),
+          "so do a texture's new pixels, though they were given before the frame");
+    check(number_of(box({ 4, 4, 9, 9 }, RED), true) == plain, "...in that frame alone");
+
+    // A render texture is drawn, dry or not.
+    check(!number_of(
+              [&] {
+                  BeginTextureMode(target);
+                  ClearBackground(BLACK);
+                  DrawRectangle(0, 0, 8, 8, GREEN);
+                  EndTextureMode();
+              },
+              true),
+          "a render texture makes it unknown too");
+    const Image drawn = LoadImageFromTexture(target.texture);
+    check(ColorIsEqual(GetImageColor(drawn, 3, 3), GREEN),
+          "...and misses nothing of what was drawn in it");
+    UnloadImage(drawn);
+
+    // Dry is dry: no draw call, and the frame buffer as it was.
+    rlResetRenderStats();
+    (void)number_of(box({ 0, 0, 40, 40 }, RED), true);
+    check(rlGetRenderStats().drawCalls == 0, "a dry picture is no draw call");
+    UnloadRenderTexture(target);
+    UnloadShader(shader);
+    UnloadTexture(white);
+}
+
+struct StillMenu : rmp::Scene {
+    std::string label = "Play";
+    int drawn = 0;
+    void _draw() override {
+        ++drawn;
+        rmp::ui::begin();
+        rmp::ui::button(label);
+        rmp::ui::end();
+    }
+};
+
+// The whole frame, as the app runs it.
+void a_menu_nobody_touches_is_not_drawn() {
+    rmp::app::detail::set_redraw_changed(true);
+    auto made = std::make_unique<StillMenu>();
+    StillMenu &menu = *made;
+    rmp::scenes::detail::start(std::move(made));
+    const auto draw_calls = [] {
+        rlResetRenderStats();
+        rmp::app::detail::begin_frame();
+        rmp::app::detail::frame(1.0F / 60);
+        rmp::app::detail::end_frame();
+        return rlGetRenderStats().drawCalls;
+    };
+    int busy = 0;
+    while (draw_calls() > 0 && busy < 120) ++busy;
+    check(busy < 120, "a menu nobody touches stops being drawn");
+    int calls = 0;
+    const int before = menu.drawn;
+    for (int i = 0; i < 12; ++i) calls += draw_calls() > 0 ? 1 : 0;
+    check(calls <= 1, "...and stays so, but for one frame in half a second");
+    check(menu.drawn == before + 12, "its _draw() runs in every one of them");
+    menu.label = "Continue";
+    const bool at_once = draw_calls() > 0;
+    check(at_once || draw_calls() > 0, "what changes is drawn a frame later at most");
+    rmp::app::detail::set_redraw_changed(false);
+    calls = 0;
+    for (int i = 0; i < 40; ++i) calls += draw_calls() > 0 ? 1 : 0;
+    check(calls == 40, "and with redraw = \"always\" every frame is");
+    rmp::scenes::detail::shutdown();
+}
+
 // --- rmp::ecs: a crowd in one draw call -----------------------------------
 //
 // Every check draws the same sprites three ways -- one instanced draw call,
@@ -2050,6 +2208,11 @@ void a_crowd_with_nothing_draws_nothing() {
 
 } // namespace
 
+// What RMP_GAME would define: the app's loop asks for it, and this program has a
+// main() of its own.
+extern "C" void rmp_entry_point_is_declared_exactly_once();
+extern "C" void rmp_entry_point_is_declared_exactly_once() {}
+
 int main() {
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
@@ -2117,6 +2280,8 @@ int main() {
     the_framework_look();
     a_full_batch_draws_what_it_filled_with();
     rlgl_counts_what_it_draws();
+    a_picture_has_a_number();
+    a_menu_nobody_touches_is_not_drawn();
     instanced_sprites_are_raylibs();
     instanced_sprites_keep_the_order();
     a_batch_draws_frame_after_frame();

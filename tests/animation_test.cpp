@@ -69,9 +69,9 @@ struct Fixture {
         // adopt() takes the sheet by value and the slot owns it from then on,
         // tables and all, freeing it when the last handle goes.
         ParsedSheet owned;
-        auto *slot =
+        const auto slot =
             rmp::detail::adopt(rmp::detail::ResourceKind::SHEET, std::move(owned.data));
-        REQUIRE(slot != nullptr);
+        REQUIRE(slot);
         sprite.sheet = rmp::SpriteSheet{ slot };
     }
     Fixture(const Fixture &) = delete;
@@ -241,10 +241,10 @@ TEST_CASE_FIXTURE(Fixture, "a sheet where another one was is another sheet") {
             data.frames.push_back({ .source = { static_cast<float>(i) * 16, 0, 16, 16 },
                                     .seconds = 0.125f });
         data.tags.push_back({ .name = "walk", .from = from, .to = from + 1 });
-        auto &slot =
-            *rmp::detail::adopt(rmp::detail::ResourceKind::SHEET, std::move(data));
-        place = reinterpret_cast<std::uintptr_t>(&slot);
-        return rmp::SpriteSheet{ &slot };
+        const auto slot =
+            rmp::detail::adopt(rmp::detail::ResourceKind::SHEET, std::move(data));
+        place = slot.index;
+        return rmp::SpriteSheet{ slot };
     };
     rmp::Sprite one;
     one.sheet = sheet_of(0);
@@ -483,9 +483,9 @@ struct ThreeFrames {
         data.tags[0].ping_pong = ping_pong;
         data.tags[0].reverse = reverse;
         // The slot owns the sheet, tables and all, from here.
-        auto *slot =
+        const auto slot =
             rmp::detail::adopt(rmp::detail::ResourceKind::SHEET, std::move(data));
-        REQUIRE(slot != nullptr);
+        REQUIRE(slot);
         sprite.sheet = rmp::SpriteSheet{ slot };
     }
     ~ThreeFrames() {
@@ -1738,6 +1738,17 @@ TEST_CASE("a slice that is not on the canvas, or does not read whole, is left ou
         file.frames[0].chunks.push_back(
             ase::slice_key({ .name = "left", .x = -1, .w = 1 }));
     }
+    SUBCASE("past the bottom edge") {
+        file.frames[0].chunks.push_back(
+            ase::slice_key({ .name = "tall", .y = 2, .h = 3 }));
+    }
+    SUBCASE("of no height") {
+        file.frames[0].chunks.push_back(ase::slice_key({ .name = "flat", .h = 0 }));
+    }
+    SUBCASE("above the top") {
+        file.frames[0].chunks.push_back(
+            ase::slice_key({ .name = "up", .y = -1, .h = 1 }));
+    }
     SUBCASE("on a frame the file does not have") {
         file.frames[0].chunks.push_back(ase::slice_key({ .name = "later", .frame = 9 }));
     }
@@ -1770,6 +1781,33 @@ TEST_CASE("a 9-slices centre outside its slice keeps the slice and drops the cen
     REQUIRE(reads(file.bytes(), sheet));
     REQUIRE(sheet.slice_count() == 1);
     CHECK_FALSE(sheet.slice("bad").nine);
+}
+
+TEST_CASE("each side a centre may leave its slice by drops it, and its last place in it "
+          "does not") {
+    const auto nine = [](int cx, int cy, std::uint32_t cw, std::uint32_t ch) {
+        ase::File file = two_frames();
+        file.frames[0].chunks.push_back(ase::slice_key({ .name = "s",
+                                                         .w = 4,
+                                                         .h = 4,
+                                                         .nine = true,
+                                                         .cx = cx,
+                                                         .cy = cy,
+                                                         .cw = cw,
+                                                         .ch = ch }));
+        rmp::SheetData sheet;
+        REQUIRE(reads(file.bytes(), sheet));
+        REQUIRE(sheet.slice_count() == 1);
+        return sheet.slice("s").nine;
+    };
+    CHECK(nine(0, 0, 4, 4)); // all of it
+    CHECK(nine(3, 3, 1, 1)); // its last pixel
+    CHECK_FALSE(nine(-1, 0, 1, 1));
+    CHECK_FALSE(nine(0, -1, 1, 1));
+    CHECK_FALSE(nine(0, 0, 0, 1));
+    CHECK_FALSE(nine(0, 0, 1, 0));
+    CHECK_FALSE(nine(3, 0, 2, 1));
+    CHECK_FALSE(nine(0, 3, 1, 2));
 }
 
 TEST_CASE("no more slices than MAX_SLICES are kept, and a refused file has none") {

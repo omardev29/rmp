@@ -10,7 +10,10 @@
 //                bunnymark, scenes, churn; and outside the object model,
 //                rmp::ecs as a game with an ECS writes it: ecs_bunnymark
 //                (arrays of bunnies, one SpriteBatch) and ecs_grid (squares
-//                moved in arrays, their pairs from an rmp::ecs::Grid)
+//                moved in arrays, their pairs from an rmp::ecs::Grid);
+//                and what stands still on most screens: ui_menu (a title and
+//                N buttons of rmp::ui) and map (one Tiled layer of N x N,
+//                the view on its middle)
 //   PERF_N       how many objects (for scenes: how many scenes, a thousand
 //                objects split between them)
 //   PERF_WARM    frames before the measurement starts
@@ -19,6 +22,8 @@
 // Under callgrind (--collect-atstart=no) the measured frames are exactly the
 // instructions collected: CALLGRIND_TOGGLE_COLLECT at the first and after the
 // last. Without it, each frame's wall time, from one _update to the next.
+// PERF_ALLOCS is how many times the measured frames asked for memory with
+// operator new, whoever did: a menu nobody touches never does.
 // It runs under the smoke test's fixed 1/60 s step (RAY_TEST_MAX_FRAMES), so
 // a run is the same run every time and its instructions a number that
 // does not move.
@@ -30,6 +35,8 @@
 #include <rmp/ecs.h>
 #include <rmp/object.h>
 #include <rmp/scene.h>
+#include <rmp/tilemap.h>
+#include <rmp/ui.h>
 
 #include <rlgl.h> // rlDrawRenderBatchActive(), before PERF_PICTURE reads the frame
 
@@ -45,10 +52,28 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <new>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+// Every operator new of the program, counted while the frames are measured.
+// NOLINTBEGIN(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory,misc-new-delete-overloads,custom-rmp-raw-pointer)
+static struct {
+    bool counting = false;
+    std::int64_t asked = 0;
+} memory;
+
+void *operator new(std::size_t size) {
+    if (memory.counting) ++memory.asked;
+    void *got = std::malloc(size == 0 ? 1 : size);
+    if (got == nullptr) std::abort();
+    return got;
+}
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t /*size*/) noexcept { std::free(p); }
+// NOLINTEND(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory,misc-new-delete-overloads,custom-rmp-raw-pointer)
 
 // The behaviors below are interface implementations: their signatures belong
 // to the contract, as tests/property/behavior_prop.cpp's do.
@@ -230,12 +255,20 @@ public:
                 _at.push_back({ rng.next(0, WORLD_WIDTH), rng.next(0, WORLD_HEIGHT) });
                 _speed.push_back({ rng.next(-120, 120), rng.next(-120, 120) });
             }
+        } else if (_case == "map") {
+            map = rmp::assets::load_map("tiles.json");
+            if (!map.valid())
+                std::abort(); // an empty map is a case that measures nothing
+            camera.position = { static_cast<float>(_n) * 8, static_cast<float>(_n) * 8 };
+        } else if (_case == "ui_menu") {
+            for (int i = 0; i < _n; ++i) _labels.push_back("Button " + std::to_string(i));
         } else if (_case == "scenes") {
             const int scenes = std::max(1, _n);
             if (scenes > 1) push<Layer>(SCENES_OBJECTS / scenes, scenes - 2);
             for (int i = 0; i < SCENES_OBJECTS / scenes; ++i)
                 square(*this, rng, i, { rng.next(-120, 120), rng.next(-120, 120) });
         }
+        _times.reserve(static_cast<std::size_t>(std::max(0, _frames)) + 1);
         _rng = rng;
         _last = std::chrono::steady_clock::now();
     }
@@ -248,6 +281,7 @@ public:
         _last = now;
         if (_frame == _warm || _frame == _warm + _frames) {
             toggle_measurement();
+            memory.counting = _frame == _warm;
         }
         if (_case == "churn") churn(delta);
         if (_case == "ecs_bunnymark" || _case == "ecs_grid") move_arrays(delta);
@@ -264,6 +298,8 @@ public:
     // its centre less half its size, as DrawTexture is given it; a square
     // turned about its centre, as DrawRectanglePro's origin says.
     void _draw() override {
+        if (_case == "ui_menu") menu();
+        if (_case == "ui_menu" || _case == "map") take_picture();
         if (_case != "ecs_bunnymark" && _case != "ecs_grid") return;
         _batch.clear();
         if (_case == "ecs_bunnymark") {
@@ -286,15 +322,7 @@ public:
             _batch.draw();
         }
         EndMode2D();
-        // PERF_PICTURE: the last measured frame's pixels, raw RGBA, beside
-        // perf_raylib.c's (tools/perf_check.py --same-picture).
-        if (const std::optional<std::string> picture = env("PERF_PICTURE");
-            picture && _frame == _warm + _frames) {
-            rlDrawRenderBatchActive();
-            const Image shot = LoadImageFromScreen();
-            ExportImage(shot, picture->c_str());
-            UnloadImage(shot);
-        }
+        take_picture();
     }
 
 private:
@@ -342,6 +370,27 @@ private:
         _touching += _grid.pairs().size();
     }
 
+    // PERF_PICTURE: the last measured frame's pixels, raw RGBA, beside
+    // perf_raylib.c's (tools/perf_check.py's same_picture()).
+    void take_picture() {
+        if (_frame != _warm + _frames) return;
+        const std::optional<std::string> picture = env("PERF_PICTURE");
+        if (!picture) return;
+        rlDrawRenderBatchActive();
+        const Image shot = LoadImageFromScreen();
+        ExportImage(shot, picture->c_str());
+        UnloadImage(shot);
+    }
+
+    void menu() {
+        rmp::ui::begin({ .gap = 2 });
+        rmp::ui::text("A menu");
+        for (const std::string &label : _labels) {
+            if (rmp::ui::button(label)) ++_touching;
+        }
+        rmp::ui::end();
+    }
+
     void bunny(Lcg &rng) {
         rmp::Object &b = spawn(
             { .position = { rng.next(0, WORLD_WIDTH), rng.next(0, WORLD_HEIGHT / 2) },
@@ -368,6 +417,7 @@ private:
                     "window=%dx%d\n",
                     _case.c_str(), _n, static_cast<int>(_times.size()), median, mean,
                     GetRenderWidth(), GetRenderHeight());
+        std::printf("PERF_ALLOCS %s\n", std::to_string(memory.asked).c_str());
         if (_case == "ecs_grid") std::printf("PERF_PAIRS %zu\n", _touching);
         std::fflush(stdout);
         rmp::app::quit();
@@ -385,6 +435,7 @@ private:
     rmp::Texture _bunny;
     std::vector<Vector2> _at; // ecs_*: where each one is
     std::vector<Vector2> _speed;
+    std::vector<std::string> _labels; // ui_menu: what its buttons say
     std::vector<Rectangle> _boxes;
     rmp::ecs::Grid _grid;
     rmp::ecs::SpriteBatch _batch;

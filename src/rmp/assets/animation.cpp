@@ -299,7 +299,7 @@ void Sprite::play(std::string_view tag, bool loop) {
     }
     const SheetData &data = sheet.raw();
     const int found =
-        data.tag_count() > 0 ? detail::sheet_tag_index(*sheet.slot(), tag) : -1;
+        data.tag_count() > 0 ? detail::sheet_tag_index(sheet.slot(), tag) : -1;
     if (found < 0) {
         // Once per tag name. Sixty warnings a second about the same typo
         // buries whatever else the log was going to say, and the frame that
@@ -313,7 +313,7 @@ void Sprite::play(std::string_view tag, bool loop) {
     }
     // Already playing it -- on this sheet: a number says which tag it is among its
     // own, and the first of another sheet is another animation.
-    const std::uint64_t serial = detail::slot_serial(*sheet.slot());
+    const std::uint64_t serial = detail::slot_serial(sheet.slot());
     if (found == ours.tag && serial == ours.sheet && !ours.done) return;
 
     ours.tag = found;
@@ -335,7 +335,7 @@ bool Sprite::finished() const { return ours.done; }
 std::string_view Sprite::playing() const {
     if (!sheet.valid() || ours.tag < 0) return "";
     // Nothing of this one has been asked for.
-    if (ours.sheet != detail::slot_serial(*sheet.slot())) return "";
+    if (ours.sheet != detail::slot_serial(sheet.slot())) return "";
     const SheetData &data = sheet.raw();
     if (ours.tag >= data.tag_count()) return "";
     return data.tag(ours.tag).name;

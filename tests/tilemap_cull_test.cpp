@@ -207,9 +207,7 @@ struct Handmade {
     rmp::Tilemap map;
     explicit Handmade(std::unique_ptr<MapData> data) {
         rmp::tilemap::detail::Access::adopt(
-            map,
-            rmp::tilemap::detail::MapPtr(data.release(),
-                                         &rmp::tilemap::detail::free_map));
+            map, rmp::tilemap::detail::MapPtr(std::move(data)));
     }
     [[nodiscard]] const MapData &data() const {
         return *rmp::tilemap::detail::Access::data(map);

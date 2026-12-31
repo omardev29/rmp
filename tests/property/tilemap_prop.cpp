@@ -241,9 +241,8 @@ rmp::Tilemap map_of_objects(const std::vector<std::vector<PropertySpec>> &object
         object.size = Vector2{ static_cast<float>(i % 3) * 8, 8 };
     }
     rmp::Tilemap map;
-    rmp::tilemap::detail::Access::adopt(
-        map,
-        rmp::tilemap::detail::MapPtr(data.release(), &rmp::tilemap::detail::free_map));
+    rmp::tilemap::detail::Access::adopt(map,
+                                        rmp::tilemap::detail::MapPtr(std::move(data)));
     return map;
 }
 

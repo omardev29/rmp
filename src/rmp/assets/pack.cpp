@@ -40,6 +40,7 @@
 #include <external/aes.h>
 #include <external/monocypher.h>
 
+#include "../bytes.h"
 #include "../internal.h"
 #include "pack_internal.h"
 #include <rmp/config.h> // RMP_RRES_PASSWORD
@@ -67,6 +68,8 @@ namespace rmp::assets::detail::rres {
 
 namespace {
 
+using rmp::detail::ByteReader;
+
 constexpr std::uint64_t HEADER_SIZE = 16;
 constexpr std::uint64_t INFO_SIZE = 32;
 constexpr std::uint16_t VERSION = 100;
@@ -89,17 +92,6 @@ constexpr std::string_view SEPARATORS = "/\\";
 constexpr std::string_view SEPARATORS = "/";
 #endif
 
-std::uint32_t u32_at(std::span<const std::uint8_t> bytes, std::size_t at) {
-    return static_cast<std::uint32_t>(bytes[at]) |
-        (static_cast<std::uint32_t>(bytes[at + 1]) << 8) |
-        (static_cast<std::uint32_t>(bytes[at + 2]) << 16) |
-        (static_cast<std::uint32_t>(bytes[at + 3]) << 24);
-}
-
-std::uint16_t u16_at(std::span<const std::uint8_t> bytes, std::size_t at) {
-    return static_cast<std::uint16_t>(bytes[at] | (bytes[at + 1] << 8));
-}
-
 bool is_type(const std::array<char, 4> &type, std::string_view four) {
     return std::string_view(type.data(), type.size()) == four;
 }
@@ -108,13 +100,16 @@ std::optional<ChunkInfo> read_info(Source &pack, std::uint64_t at) {
     std::array<std::uint8_t, INFO_SIZE> bytes{};
     if (!pack.read(at, bytes)) return std::nullopt; // past the end of the pack
     ChunkInfo info;
-    std::copy_n(bytes.begin(), 4, info.type.begin());
-    info.id = u32_at(bytes, 4);
-    info.compression = bytes[8];
-    info.cipher = bytes[9];
-    info.packed_size = u32_at(bytes, 12);
-    info.base_size = u32_at(bytes, 16);
-    info.crc = u32_at(bytes, 28);
+    ByteReader in(bytes);
+    in.text(4).copy(info.type.data(), info.type.size());
+    info.id = in.u32();
+    info.compression = static_cast<std::uint8_t>(in.u8());
+    info.cipher = static_cast<std::uint8_t>(in.u8());
+    in.skip(2);
+    info.packed_size = in.u32();
+    info.base_size = in.u32();
+    in.skip(8);
+    info.crc = in.u32();
     // Its bytes have to be there too (the read says the info is, so this
     // does not wrap).
     if (pack.size() - at - INFO_SIZE < info.packed_size) return std::nullopt;
@@ -125,24 +120,21 @@ std::optional<ChunkInfo> read_info(Source &pack, std::uint64_t at) {
 // the size of its name (with the NUL and the padding to 4) and the name.
 std::optional<std::vector<Entry>> entries_of(const Contents &directory) {
     if (directory.props.empty()) return std::nullopt;
-    const std::span<const std::uint8_t> data = directory.data;
+    ByteReader in(directory.data);
     const std::uint32_t count = directory.props[0];
     std::vector<Entry> out;
-    std::size_t at = 0;
     for (std::uint32_t i = 0; i < count; ++i) {
-        if (data.size() - at < 16) return std::nullopt;
-        const std::uint32_t id = u32_at(data, at);
-        const std::uint32_t offset = u32_at(data, at + 4);
-        const std::uint32_t name_size = u32_at(data, at + 12);
-        at += 16;
-        if (data.size() - at < name_size) return std::nullopt;
-        const std::span<const std::uint8_t> name = data.subspan(at, name_size);
+        const std::uint32_t id = in.u32();
+        const std::uint32_t offset = in.u32();
+        in.skip(4);
+        const std::uint32_t name_size = in.u32();
+        if (!in.ok()) return std::nullopt;
+        const std::span<const std::uint8_t> name = in.block(name_size);
         // NUL-terminated and not empty, or not a name: "" would be the file
         // every load_data("") found, where the loose files have none.
         const auto end = std::ranges::find(name, std::uint8_t{ 0 });
         if (end == name.end() || end == name.begin()) return std::nullopt;
         out.push_back({ std::string(name.begin(), end), id, offset });
-        at += name_size;
     }
     return out;
 }
@@ -339,13 +331,13 @@ Key argon2i(std::string_view password, const Salt &salt) {
 std::optional<Index> read_index(Source &pack) {
     std::array<std::uint8_t, HEADER_SIZE> header{};
     if (pack.size() < HEADER_SIZE || !pack.read(0, header)) return std::nullopt;
-    if (rmp::detail::chars_of(std::span(header).first(4)) != "rres" ||
-        u16_at(header, 4) != VERSION) {
-        return std::nullopt;
-    }
+    ByteReader in(header);
+    if (in.text(4) != "rres" || in.u16() != VERSION) return std::nullopt;
+    const unsigned count = in.u16();
+    const std::uint32_t directory_at = in.u32();
     Index index;
     std::uint64_t at = HEADER_SIZE;
-    for (std::uint16_t i = 0, count = u16_at(header, 6); i < count; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         const std::optional<ChunkInfo> info = read_info(pack, at);
         if (!info) return std::nullopt; // the table runs past the end of the file
         index.chunks.push_back({ at, at + INFO_SIZE, *info });
@@ -353,8 +345,8 @@ std::optional<Index> read_index(Source &pack) {
     }
 
     // rres seeks to the directory from the end of the header.
-    const std::uint64_t where = HEADER_SIZE + u32_at(header, 8);
-    if (u32_at(header, 8) == 0) return std::nullopt; // no directory, no names
+    const std::uint64_t where = HEADER_SIZE + directory_at;
+    if (directory_at == 0) return std::nullopt; // no directory, no names
     // Plain, always: a directory that needed the password would need it to
     // list the names, and rres never read a compressed one.
     const std::optional<ChunkInfo> info = read_info(pack, where);
@@ -413,16 +405,16 @@ std::optional<Contents> open_chunk(Source &pack, const Chunk &chunk,
     // the loose file, as LZ4 and QOI do.
     if (info.compression != RRES_COMP_NONE) return std::nullopt;
     // What came out is what the info says went in.
-    if (bytes.size() != info.base_size || bytes.size() < 4) return std::nullopt;
+    if (bytes.size() != info.base_size) return std::nullopt;
 
-    const std::span<const std::uint8_t> plain = bytes;
-    const std::size_t count = u32_at(plain, 0);
-    if ((plain.size() - 4) / 4 < count) return std::nullopt;
+    ByteReader in(bytes);
+    const std::size_t count = in.count(4);
+    if (!in.ok()) return std::nullopt;
     Contents out;
     out.type = info.type;
     out.props.reserve(count);
-    for (std::size_t i = 0; i < count; ++i) out.props.push_back(u32_at(plain, 4 + 4 * i));
-    const auto data = plain.subspan(4 + 4 * count);
+    for (std::size_t i = 0; i < count; ++i) out.props.push_back(in.u32());
+    const auto data = in.rest();
     out.data.assign(data.begin(), data.end());
     return out;
 }

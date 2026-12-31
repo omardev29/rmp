@@ -617,6 +617,32 @@ TEST_SUITE("assets: pack") {
     }
 
     TEST_CASE(
+        "a file that is a picture needs bytes, and the three words that say its kind") {
+        const auto width = [](std::vector<std::uint32_t> props, const pack::Bytes &data) {
+            const ::Image image = rres::image_of({ .type = { 'R', 'A', 'W', 'D' },
+                                                   .props = std::move(props),
+                                                   .data = data });
+            const int w = image.width;
+            UnloadImage(image);
+            return w;
+        };
+        const ::Image made = GenImageColor(3, 2, RED);
+        int size = 0;
+        // raylib's bytes, copied and given back.
+        unsigned char *raw = ExportImageToMemory(made, ".png", &size);
+        REQUIRE(raw != nullptr);
+        const pack::Bytes png(raw, raw + size);
+        MemFree(raw);
+        UnloadImage(made);
+        const auto bytes = static_cast<std::uint32_t>(png.size());
+        constexpr std::uint32_t PNG = 0x2E706E67; // ".png"
+        CHECK(width({ bytes, PNG, 0 }, png) == 3);
+        CHECK(width({ bytes, PNG }, png) == 0); // a word short
+        CHECK(width({ 0, PNG, 0 }, png) == 0); // a file of nothing
+        CHECK(width({ bytes + 1, PNG, 0 }, png) == 0); // more than there is
+    }
+
+    TEST_CASE(
         "a chunk opens to its properties and its data, and not one byte past them") {
         const auto opened = [](const pack::Bytes &text) {
             const auto size = static_cast<std::uint32_t>(text.size());
@@ -1116,15 +1142,15 @@ TEST_SUITE("resources: table") {
         REQUIRE(first != second);
 
         const ::Image zeroed{};
-        auto *a = rmp::detail::adopt_named(ResourceKind::IMAGE, first, 0, zeroed);
-        REQUIRE(a != nullptr);
+        const auto a = rmp::detail::adopt_named(ResourceKind::IMAGE, first, 0, zeroed);
+        REQUIRE(a);
         const rmp::Image held_a{ a };
 
         // The whole point: the second name must NOT find the first slot.
-        CHECK(rmp::detail::acquire_named(ResourceKind::IMAGE, second, 0) == nullptr);
+        CHECK_FALSE(rmp::detail::acquire_named(ResourceKind::IMAGE, second, 0));
 
-        auto *b = rmp::detail::adopt_named(ResourceKind::IMAGE, second, 0, zeroed);
-        REQUIRE(b != nullptr);
+        const auto b = rmp::detail::adopt_named(ResourceKind::IMAGE, second, 0, zeroed);
+        REQUIRE(b);
         const rmp::Image held_b{ b };
 
         CHECK(rmp::detail::live_count() == 2);
@@ -1132,7 +1158,7 @@ TEST_SUITE("resources: table") {
         CHECK(rmp::detail::ref_count(second) == 1);
 
         SUBCASE("and the full name still finds its own slot") {
-            auto *again = rmp::detail::acquire_named(ResourceKind::IMAGE, first, 0);
+            const auto again = rmp::detail::acquire_named(ResourceKind::IMAGE, first, 0);
             CHECK(again == a);
             rmp::detail::release(again);
         }
@@ -1179,6 +1205,59 @@ TEST_SUITE("resources: table") {
         CHECK(find().raw().width == newer.raw().width);
     }
 
+    TEST_CASE("of three with one name the oldest is found, wherever each is kept") {
+        using rmp::detail::ResourceKind;
+        rmp::detail::release_all();
+        const auto make = [](int width) {
+            ::Image image{};
+            image.width = width;
+            return rmp::Image{ rmp::detail::adopt_named(ResourceKind::IMAGE, "same.png",
+                                                        0, image) };
+        };
+        const auto found = [] {
+            const rmp::Image image{ rmp::detail::acquire_named(ResourceKind::IMAGE,
+                                                               "same.png", 0) };
+            return image.raw().width;
+        };
+        // The places of the first two are used again, by younger ones.
+        rmp::Image first = make(1);
+        rmp::Image second = make(2);
+        rmp::Image oldest = make(3);
+        first = {};
+        first = make(4);
+        second = {};
+        second = make(5);
+        CHECK(found() == 3);
+        oldest = {};
+        CHECK(found() == 4);
+        first = {};
+        CHECK(found() == 5);
+        second = {};
+        CHECK(found() == 0);
+    }
+
+    TEST_CASE("a key to what is gone answers no to every question, and changes nothing") {
+        using rmp::detail::ResourceKind;
+        rmp::detail::release_all();
+        const auto gone =
+            rmp::detail::adopt_named(ResourceKind::IMAGE, "gone.png", 0, ::Image{});
+        rmp::detail::release(gone);
+        for (const rmp::detail::SlotKey key : { gone, rmp::detail::SlotKey{} }) {
+            CHECK_FALSE(rmp::detail::slot_watched(key));
+            CHECK_FALSE(rmp::detail::slot_changed(key));
+            CHECK_FALSE(rmp::detail::reload_texture(key));
+            CHECK(rmp::detail::sheet_tag_index(key, "run") == -1);
+            CHECK(rmp::detail::name_of(key).empty());
+            CHECK(rmp::detail::slot_serial(key) == 0);
+            CHECK_FALSE(
+                rmp::detail::replace_payload(key, std::make_shared<::Image>(::Image{})));
+            rmp::detail::watch_slot(key, 0);
+            rmp::detail::retain(key);
+            rmp::detail::release(key);
+        }
+        CHECK(rmp::detail::live_count() == 0);
+    }
+
     TEST_CASE("a handle that outlives release_all() is harmless, and reads as empty") {
         // rmp::assets::shutdown() runs before the window closes; a global holding
         // an rmp::Texture is destroyed after. Its slot must still exist -- emptied,
@@ -1219,23 +1298,28 @@ TEST_SUITE("resources: table") {
         using rmp::detail::ResourceKind;
         rmp::detail::release_all();
         const ::Image zeroed{};
-        std::vector<rmp::detail::Slot *> handed{ rmp::detail::adopt_named(
+        std::vector<rmp::detail::SlotKey> handed{ rmp::detail::adopt_named(
             ResourceKind::IMAGE, "old.png", 0, zeroed) };
         rmp::detail::release(handed[0]);
         rmp::detail::release(handed[0]);
         rmp::detail::release_all();
         CHECK(rmp::detail::live_count() == 0);
         handed.push_back(rmp::detail::adopt(ResourceKind::IMAGE, zeroed));
-        CHECK(handed[1] == handed[0]);
+        // The same place, and another key to it: the first finds nothing now.
+        CHECK(handed[1].index == handed[0].index);
+        CHECK(handed[1] != handed[0]);
+        CHECK(rmp::detail::payload(handed[0]) == nullptr);
+        rmp::detail::retain(handed[0]);
+        rmp::detail::release(handed[0]);
         CHECK(rmp::detail::live_count() == 1);
-        CHECK(rmp::detail::acquire_named(ResourceKind::IMAGE, "old.png", 0) == nullptr);
+        CHECK_FALSE(rmp::detail::acquire_named(ResourceKind::IMAGE, "old.png", 0));
         CHECK(rmp::detail::ref_count("old.png") == 0);
         rmp::detail::release(handed[1]);
         CHECK(rmp::detail::live_count() == 0);
         // And nothing at all is no resource.
-        CHECK(rmp::detail::adopt_owned(ResourceKind::IMAGE, nullptr) == nullptr);
-        CHECK(rmp::detail::adopt_named_owned(ResourceKind::IMAGE, "n.png", 0, nullptr) ==
-              nullptr);
+        CHECK_FALSE(rmp::detail::adopt_owned(ResourceKind::IMAGE, nullptr));
+        CHECK_FALSE(
+            rmp::detail::adopt_named_owned(ResourceKind::IMAGE, "n.png", 0, nullptr));
         CHECK(rmp::detail::live_count() == 0);
     }
 
@@ -1248,9 +1332,9 @@ TEST_SUITE("resources: table") {
         std::set<std::uint64_t> seen{ 0 }; // which is none
         for (int i = 0; i < 4; ++i) {
             CAPTURE(i);
-            rmp::detail::Slot &slot =
-                *rmp::detail::adopt_named(ResourceKind::IMAGE, "again.png", 0, zeroed);
-            const rmp::Image held{ &slot };
+            const auto slot =
+                rmp::detail::adopt_named(ResourceKind::IMAGE, "again.png", 0, zeroed);
+            const rmp::Image held{ slot };
             CHECK(seen.insert(rmp::detail::slot_serial(slot)).second);
             CHECK(rmp::detail::replace_payload(slot, std::make_shared<::Image>(zeroed)));
             CHECK(seen.insert(rmp::detail::slot_serial(slot)).second);
@@ -1268,9 +1352,9 @@ TEST_SUITE("resources: table") {
             return data;
         };
         {
-            rmp::detail::Slot &slot = *rmp::detail::adopt(
+            const auto slot = rmp::detail::adopt(
                 ResourceKind::SHEET, with_tags({ "idle", "run", "idle", "jump" }));
-            const rmp::SpriteSheet held{ &slot };
+            const rmp::SpriteSheet held{ slot };
             CHECK(rmp::detail::sheet_tag_index(slot, "idle") ==
                   0); // the first of the two
             CHECK(rmp::detail::sheet_tag_index(slot, "run") == 1);
@@ -1288,8 +1372,8 @@ TEST_SUITE("resources: table") {
         }
         {
             // What is not a sheet has none, whatever is asked of it.
-            rmp::detail::Slot &slot = *rmp::detail::adopt(ResourceKind::IMAGE, ::Image{});
-            const rmp::Image held{ &slot };
+            const auto slot = rmp::detail::adopt(ResourceKind::IMAGE, ::Image{});
+            const rmp::Image held{ slot };
             CHECK(rmp::detail::sheet_tag_index(slot, "idle") == -1);
         }
         CHECK(rmp::detail::live_count() == 0);

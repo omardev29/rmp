@@ -17,11 +17,11 @@
 // ===========================================================================
 
 #include "internal.h"
+#include "recycled.h"
 #include "../internal.h" // RMP_REPORT_ONCE
 
 #include <algorithm>
 #include <cmath>
-#include <list>
 #include <numbers>
 #include <unordered_map>
 #include <utility>
@@ -331,16 +331,16 @@ struct LookFrame {
     bool themed = false;
 };
 
-// One frame's records: lists, so that a pointer handed to Clay stays where it
-// is while more are added. Emptied at the frame boundary, after they were
+// One frame's records, each where it was put while more are added (recycled.h):
+// Clay has a pointer to it. Emptied at the frame boundary, after they were
 // drawn -- which is when the textures they hold may go.
 struct {
     std::vector<Style>
         inherited; // cumulative: each entry is the one below with a `children` over it
-    std::list<LookFrame> stack; // the widgets being declared, innermost last
-    std::list<DrawRecord> draws;
-    std::list<TailRecord> tails;
-    std::list<TextRecord> texts;
+    Recycled<LookFrame> stack; // the widgets being declared, innermost last
+    Recycled<DrawRecord> draws;
+    Recycled<TailRecord> tails;
+    Recycled<TextRecord> texts;
     rmp::Callback<const Event &> hook;
     unsigned frame = 0;
 } looks;
@@ -536,7 +536,7 @@ Style resolve(WidgetKind kind, rmp::Ref<const Style> own) {
 // ---------------------------------------------------------------------------
 
 LookScope::LookScope(WidgetKind kind, rmp::Ref<const Style> own) {
-    LookFrame &f = looks.stack.emplace_back();
+    LookFrame &f = looks.stack.add();
     f.kind = kind;
     f.style = resolve(kind, own);
     f.themed = themes_anything(f.style);
@@ -546,21 +546,19 @@ LookScope::LookScope(WidgetKind kind, rmp::Ref<const Style> own) {
     }
 }
 
-LookScope::~LookScope() {
-    if (!looks.stack.empty()) looks.stack.pop_back();
-}
+LookScope::~LookScope() { looks.stack.pop(); }
 
 const Style &look() {
-    return looks.stack.empty() ? empty_style() : looks.stack.back().style;
+    return looks.stack.empty() ? empty_style() : looks.stack.last().style;
 }
 
 rmp::Ref<const Theme> look_theme() {
-    if (looks.stack.empty() || !looks.stack.back().themed) return {};
-    return rmp::Ref<const Theme>(looks.stack.back().theme);
+    if (looks.stack.empty() || !looks.stack.last().themed) return {};
+    return rmp::Ref<const Theme>(looks.stack.last().theme);
 }
 
 WidgetKind look_kind() {
-    return looks.stack.empty() ? WidgetKind::BUTTON : looks.stack.back().kind;
+    return looks.stack.empty() ? WidgetKind::BUTTON : looks.stack.last().kind;
 }
 
 void push_children(const Style &style) {
@@ -596,9 +594,10 @@ void begin_frame_looks() {
 
 void forget_looks() {
     looks.inherited.clear();
-    looks.stack.clear();
-    looks.draws.clear();
-    looks.texts.clear();
+    looks.stack.forget();
+    looks.draws.forget();
+    looks.tails.forget();
+    looks.texts.forget();
     looks.hook.clear();
     memory().clear();
 }
@@ -620,7 +619,7 @@ rmp::Ref<DrawRecord> decorate(Clay_ElementDeclaration &d, Clay_ElementId id,
         return into;
     }
 
-    DrawRecord &r = into ? *into : looks.draws.emplace_back();
+    DrawRecord &r = into ? *into : looks.draws.add();
     r.element = id.id;
     r.radius = d.cornerRadius.topLeft;
 
@@ -681,7 +680,7 @@ void open_moved(Vector2 offset, float alpha, float scale, bool grow_x) {
     d.layout.layoutDirection = CLAY_TOP_TO_BOTTOM;
     if (grow_x) d.layout.sizing.width = CLAY_SIZING_GROW(0);
     Clay__OpenElement();
-    DrawRecord &r = looks.draws.emplace_back();
+    DrawRecord &r = looks.draws.add();
     r.element = Clay_GetOpenElementId();
     r.offset = Vector2{ px(offset.x), px(offset.y) };
     r.alpha = std::clamp(std::isfinite(alpha) ? alpha : 1.0f, 0.0f, 1.0f);
@@ -695,7 +694,7 @@ void open_moved(Vector2 offset, float alpha, float scale, bool grow_x) {
 void close_moved() { Clay__CloseElement(); }
 
 void open_tail(float width, float height, Color color) {
-    TailRecord &t = looks.tails.emplace_back();
+    TailRecord &t = looks.tails.add();
     t.color = color;
     Clay_ElementDeclaration d{};
     d.layout.sizing.width = CLAY_SIZING_FIXED(px(width));
@@ -709,7 +708,8 @@ void open_tail(float width, float height, Color color) {
 rmp::Ref<const TailRecord> tail_record(const Clay_RenderCommand &cmd) {
     // Only a record of this frame's, found by its address: a custom element
     // is rich text, an overlay's catcher or a tail.
-    for (const TailRecord &t : looks.tails) {
+    for (std::size_t i = 0; i < looks.tails.size(); ++i) {
+        const TailRecord &t = looks.tails.at(i);
         if (&t == cmd.renderData.custom.customData) return rmp::Ref<const TailRecord>(t);
     }
     return {};
@@ -717,14 +717,14 @@ rmp::Ref<const TailRecord> tail_record(const Clay_RenderCommand &cmd) {
 
 rmp::Ref<DrawRecord> picture_record(const Picture &picture, Color tint) {
     if (picture.empty()) return {};
-    DrawRecord &r = looks.draws.emplace_back();
+    DrawRecord &r = looks.draws.add();
     fill_picture(r, picture);
     r.tint = tint;
     return rmp::Ref<DrawRecord>(r);
 }
 
 rmp::Ref<DrawRecord> raw_record(const Texture2D &texture, Color tint) {
-    DrawRecord &r = looks.draws.emplace_back();
+    DrawRecord &r = looks.draws.add();
     r.has_picture = true;
     r.raw = texture;
     r.source = Rectangle{ 0, 0, static_cast<float>(texture.width),
@@ -737,7 +737,7 @@ void open_text(Clay_String text, Clay_TextElementConfig config) {
     const Style &s = look();
     if (s.font.valid()) config.fontId = font_id_of(s.font);
     if (s.text_outline || s.text_shadow) {
-        TextRecord &t = looks.texts.emplace_back();
+        TextRecord &t = looks.texts.add();
         if (s.text_outline) {
             const float w =
                 std::isfinite(s.text_outline->width) && s.text_outline->width <= 0

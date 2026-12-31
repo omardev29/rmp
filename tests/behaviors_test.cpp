@@ -124,8 +124,9 @@ rmp::SpriteSheet sheet_with(const std::vector<std::string> &names) {
         data.tags[i].name = names[i];
     }
 
-    auto *slot = rmp::detail::adopt(rmp::detail::ResourceKind::SHEET, std::move(data));
-    REQUIRE(slot != nullptr);
+    const auto slot =
+        rmp::detail::adopt(rmp::detail::ResourceKind::SHEET, std::move(data));
+    REQUIRE(slot);
     return rmp::SpriteSheet{ slot };
 }
 

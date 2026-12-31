@@ -494,6 +494,11 @@ struct Reports {
 };
 } // namespace
 
+struct Tag {
+    int number = 0;
+    void _update(rmp::Object & /*self*/, float /*delta*/) {}
+};
+
 TEST_CASE("an empty Ref is false, and equal to nullptr and to every empty one") {
     const rmp::Ref<rmp::Object> empty;
     CHECK_FALSE(static_cast<bool>(empty));
@@ -563,6 +568,39 @@ TEST_CASE("under [dev] strict, reaching into an empty Ref stops a debug build") 
     const rmp::Ref<rmp::Object> empty;
     empty->position.x = 1;
     CHECK(Reports::stops == 1);
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "a Ref kept past its frame is said once a type, in a debug build") {
+    // The object is still there: what is wrong is not looking, and a game that
+    // does it works until the day the object is gone.
+    const Reports reports;
+    const int said = RMP_PRODUCTION_BUILD != 0 ? 0 : 1;
+    World world;
+    auto &object = world.spawn<Probe>();
+    object.add<Tag>({ .number = 7 });
+    const rmp::Handle<Probe> handle = object.handle<Probe>();
+    const rmp::Ref<Probe> kept = handle.get();
+    const rmp::Ref<Tag> tag = object.get<Tag>();
+    const rmp::Ref<rmp::Object> by_hand(object);
+    CHECK(kept->alive());
+    CHECK(tag->number == 7);
+    CHECK(rmp::detail::report_count() == 0); // the frame it was asked for in
+
+    rmp::objects::detail::collect();
+    CHECK(static_cast<bool>(kept)); // asking is not using
+    CHECK(kept == handle.get()); // nor comparing, and it is still the same object
+    CHECK(by_hand->alive()); // nobody said for how long this one is good
+    CHECK(handle->alive());
+    CHECK(rmp::detail::report_count() == 0);
+
+    CHECK(kept->alive()); // and it goes on as before
+    CHECK(rmp::detail::report_count() == said);
+    CHECK(kept->alive());
+    CHECK(rmp::detail::report_count() == said);
+    CHECK(tag->number == 7);
+    CHECK(rmp::detail::report_count() == 2 * said);
+    if (RMP_PRODUCTION_BUILD != 0) CHECK(sizeof(kept) == sizeof(void *));
 }
 
 TEST_CASE("each type has one number of its own, the same wherever it is asked for") {
@@ -1633,13 +1671,10 @@ TEST_CASE_FIXTURE(Fixture, "destroying an object that was never spawned frees no
 }
 
 // ---------------------------------------------------------------------------
-// The generation counter, at the one value it must never take
+// The generation counter, at its end
 // ---------------------------------------------------------------------------
 
-TEST_CASE_FIXTURE(Fixture, "a generation that wraps past the end skips zero") {
-    // 0 is the "points at nothing" generation. A slot that reaches it while it
-    // is OCCUPIED has a live object nobody can reach: every handle to it,
-    // including one taken the same frame, resolves to nullptr.
+TEST_CASE_FIXTURE(Fixture, "the last generation of a slot is as good as any") {
     World world;
     auto &first = world.spawn();
     first.destroy();
@@ -1654,12 +1689,9 @@ TEST_CASE_FIXTURE(Fixture, "a generation that wraps past the end skips zero") {
     CHECK(static_cast<bool>(handle));
 }
 
-TEST_CASE_FIXTURE(Fixture,
-                  "and a wrap on release does not hand an old handle a new object") {
-    // The other half, and the worse one: free wraps to 0, the next spawn adds
-    // one and lands on 1 -- the generation the slot's FIRST object had. A
-    // handle nobody has touched since then comes back to life pointing at
-    // somebody else.
+TEST_CASE_FIXTURE(Fixture, "and after it the slot is never used again") {
+    // It went round, and a handle nobody has touched since the slot's FIRST
+    // object came back to life pointing at somebody else.
     World world;
     auto &first = world.spawn();
     const rmp::Handle<rmp::Object> stale = first.handle();
@@ -1670,7 +1702,7 @@ TEST_CASE_FIXTURE(Fixture,
     rmp::objects::detail::collect();
 
     const auto &second = world.spawn();
-    REQUIRE(rmp::objects::detail::slot_count() == 1);
+    CHECK(rmp::objects::detail::slot_count() == 2);
     // Empty, which is the whole of "not the new object".
     CHECK(stale.get() == nullptr);
     CHECK_FALSE(stale == second.handle());

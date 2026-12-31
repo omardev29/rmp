@@ -794,16 +794,16 @@ class CanariesTest(unittest.TestCase):
 class RepositoryTest(unittest.TestCase):
     """The list as it is here."""
 
-    def test_the_reader_of_aseprite_files_is_in_it(self):
+    def test_the_reader_of_every_file_is_in_it(self):
         listed, problems = ikos.read_list(ikos.LIST.read_text())
         self.assertEqual(problems, [])
-        reader = listed["aseprite: any reads of any file"]
+        reader = listed["bytes: any reads of any file"]
         self.assertEqual(reader.domain, "polyhedra")
         self.assertEqual(reader.claims, "3 of 3")
         self.assertLessEqual({"indices", "pointers", "shifts", "sums"}, reader.of)
-        names = {name for path, name in reader.functions if path == "src/rmp/assets/aseprite.cpp"}
-        self.assertLessEqual({"Cursor::take", "Cursor::u8", "Cursor::u16", "Cursor::u32", "Cursor::text",
-                              "Cursor::rest", "Cursor::skip", "le16", "le32"}, names)
+        names = {name for path, name in reader.functions if path == "src/rmp/bytes.h"}
+        self.assertLessEqual({"ByteReader::" + n for n in ("take", "u8", "u16", "u32", "text", "rest",
+                                                          "skip", "block", "count")}, names)
         self.assertEqual({n for f, n in reader.functions.items()}, {0}, "all of it is reached")
 
     # What the list held when each of these was written. They go up, and never down: a proof that

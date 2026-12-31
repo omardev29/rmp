@@ -20,6 +20,8 @@
 //      a pause too), out of focus (30-33), the scene is told
 //      _suspend() and does not move, and is drawn again as it stands; then
 //      back (34-39): _resume(), and every frame moved and drawn again.
+//      All of it with [window] redraw = "changed" on, which on the software
+//      renderer numbers no picture and so draws every frame there is to draw.
 //   4. the scene is made as RMP_GAME makes it: after open_window(), so the
 //      texture its members load has a window and comes out with a picture,
 //      and nothing was loaded before the window.
@@ -31,6 +33,7 @@
 // It prints INPUT PASS or INPUT FAIL and the reason.
 // ===========================================================================
 
+#include "../src/rmp/app/still.h"
 #include "../src/rmp/internal.h"
 
 #include <rmp/app.h>
@@ -112,6 +115,7 @@ void expect(const char *what, int got, int want) {
 void ready() {
     rmp::input::detail::set_sample_provider(sample);
     rmp::app::detail::set_window_state_provider(window);
+    rmp::app::detail::set_redraw_changed(true);
     // Opens the window, makes the scene and enters it, as RMP_GAME's ready
     // hook does. The first shape below simply never calls frame(), so the
     // scene sits there while the hook reads the input itself.

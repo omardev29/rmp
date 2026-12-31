@@ -400,12 +400,12 @@ rmp::Image load_image(std::string_view name_view) {
     const std::string key(name_view);
     const char *name = key.c_str();
     using rmp::detail::ResourceKind;
-    if (auto *hit = rmp::detail::acquire_named(ResourceKind::IMAGE, name, 0))
+    if (const auto hit = rmp::detail::acquire_named(ResourceKind::IMAGE, name, 0))
         return rmp::Image{ hit };
     const ::Image raw = load_image_raw(name);
     if (raw.data == nullptr) return rmp::Image{};
-    auto *slot = rmp::detail::adopt_named(ResourceKind::IMAGE, name, 0, raw);
-    if (slot == nullptr) {
+    const auto slot = rmp::detail::adopt_named(ResourceKind::IMAGE, name, 0, raw);
+    if (!slot) {
         UnloadImage(raw);
         return rmp::Image{};
     }
@@ -417,16 +417,16 @@ rmp::Texture load_texture(std::string_view name_view) {
     const std::string key(name_view);
     const char *name = key.c_str();
     using rmp::detail::ResourceKind;
-    if (auto *hit = rmp::detail::acquire_named(ResourceKind::TEXTURE, name, 0))
+    if (const auto hit = rmp::detail::acquire_named(ResourceKind::TEXTURE, name, 0))
         return rmp::Texture{ hit };
     const Texture2D raw = load_texture_raw(name);
     if (raw.id == 0) return rmp::Texture{};
-    auto *slot = rmp::detail::adopt_named(ResourceKind::TEXTURE, name, 0, raw);
-    if (slot == nullptr) {
+    const auto slot = rmp::detail::adopt_named(ResourceKind::TEXTURE, name, 0, raw);
+    if (!slot) {
         UnloadTexture(raw);
         return rmp::Texture{};
     }
-    rmp::detail::watch_slot(*slot, detail::watch_file(name_view));
+    rmp::detail::watch_slot(slot, detail::watch_file(name_view));
     return rmp::Texture{ slot };
 }
 
@@ -442,12 +442,12 @@ rmp::Sound load_sound(std::string_view name_view) {
     const std::string key(name_view);
     const char *name = key.c_str();
     using rmp::detail::ResourceKind;
-    if (auto *hit = rmp::detail::acquire_named(ResourceKind::SOUND, name, 0))
+    if (const auto hit = rmp::detail::acquire_named(ResourceKind::SOUND, name, 0))
         return rmp::Sound{ hit };
     const ::Sound raw = load_sound_raw(name);
     if (raw.stream.buffer == nullptr) return rmp::Sound{};
-    auto *slot = rmp::detail::adopt_named(ResourceKind::SOUND, name, 0, raw);
-    if (slot == nullptr) {
+    const auto slot = rmp::detail::adopt_named(ResourceKind::SOUND, name, 0, raw);
+    if (!slot) {
         UnloadSound(raw);
         return rmp::Sound{};
     }
@@ -526,7 +526,7 @@ rmp::Font load_font(std::string_view name_view, int font_size) {
     if (font_size_refused(key, font_size)) return rmp::Font{};
     // font_size is part of the key: the same face at 16 and at 32 is two
     // baked atlases, so it has to be two resources.
-    if (auto *hit = rmp::detail::acquire_named(ResourceKind::FONT, name, font_size))
+    if (const auto hit = rmp::detail::acquire_named(ResourceKind::FONT, name, font_size))
         return rmp::Font{ hit };
     const ::Font raw = load_font_raw(name, font_size, {});
     if (raw.texture.id == 0) {
@@ -538,8 +538,8 @@ rmp::Font load_font(std::string_view name_view, int font_size) {
         drop_unuploaded(raw);
         return rmp::Font{};
     }
-    auto *slot = rmp::detail::adopt_named(ResourceKind::FONT, name, font_size, raw);
-    if (slot == nullptr) {
+    const auto slot = rmp::detail::adopt_named(ResourceKind::FONT, name, font_size, raw);
+    if (!slot) {
         UnloadFont(raw);
         return rmp::Font{};
     }
@@ -551,7 +551,7 @@ rmp::SpriteSheet load_sheet(std::string_view name_view) {
     const std::string key(name_view);
     const char *name = key.c_str();
     using rmp::detail::ResourceKind;
-    if (auto *hit = rmp::detail::acquire_named(ResourceKind::SHEET, name, 0))
+    if (const auto hit = rmp::detail::acquire_named(ResourceKind::SHEET, name, 0))
         return rmp::SpriteSheet{ hit };
 
     // Through load_data, so a sheet comes out of the rres pack exactly like
@@ -573,8 +573,8 @@ rmp::SpriteSheet load_sheet(std::string_view name_view) {
     // enemies from the same sheet is then one bind rather than a hundred.
     detail::note_gpu_load(name_view);
 
-    auto *slot = rmp::detail::adopt_named(ResourceKind::SHEET, name, 0, sheet);
-    if (slot == nullptr) {
+    const auto slot = rmp::detail::adopt_named(ResourceKind::SHEET, name, 0, sheet);
+    if (!slot) {
         if (sheet.texture.id != 0) UnloadTexture(sheet.texture);
         return rmp::SpriteSheet{};
     }
@@ -634,12 +634,12 @@ std::vector<unsigned char> load_data(std::string_view name_view) {
 
 namespace rmp::detail {
 
-bool reload_texture(Slot &slot) {
-    if (!slot_watched(slot)) return false;
-    const std::string name(name_of(slot));
+bool reload_texture(SlotKey key) {
+    if (!slot_watched(key)) return false;
+    const std::string name(name_of(key));
     const Texture2D raw = rmp::assets::load_texture_raw(name.c_str());
     if (raw.id == 0) return false; // half saved: changed() stays true, try again
-    if (!replace_payload(slot, std::make_shared<Texture2D>(raw))) {
+    if (!replace_payload(key, std::make_shared<Texture2D>(raw))) {
         UnloadTexture(raw);
         return false;
     }

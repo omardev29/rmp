@@ -746,6 +746,8 @@ class BuildFilesTest(unittest.TestCase):
                 self.assertEqual(literal, str(configure.STRETCH_MODES.index(value)), name)
             elif render is configure._c_bool:
                 self.assertEqual(literal, "1" if value else "0", name)
+            elif render is configure._c_redraw:
+                self.assertEqual(literal, {"always": "0", "changed": "1"}[value], name)
             else:
                 # A renderer this test does not know: [lang] languages, a list,
                 # was read as a bool here until it had a branch of its own.
@@ -967,6 +969,8 @@ class ToolsReadBackTest(unittest.TestCase):
             elif render is configure._c_stretch:
                 checks.append(f"static_assert({name} == "
                               f"{configure.STRETCH_MODES.index(value)}, \"{name}\");")
+            elif render is configure._c_redraw:
+                checks.append(f"static_assert({name} == {int(value == 'changed')}, \"{name}\");")
             elif render in (configure._c_bool, configure._c_int):
                 checks.append(f"static_assert({name} == {int(value)}, \"{name}\");")
             else:

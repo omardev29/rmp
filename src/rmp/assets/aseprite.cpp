@@ -39,11 +39,9 @@
 // always fails, leaving the cel's pixels uninitialised.
 // ---------------------------------------------------------------------------
 
-// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: Cursor::Cursor, Cursor::at, Cursor::ok,
-//     Cursor::rest, Cursor::s16, Cursor::s32, Cursor::skip, Cursor::string, Cursor::take,
-//     Cursor::text, Cursor::u16, Cursor::u32, Cursor::u8, Cursor::whole, bytes_of, le16, le32
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: bytes_of
 
-#include "../internal.h" // chars_of
+#include "../bytes.h" // ByteReader
 #include "animation_internal.h"
 
 #include <rmp/assets.h> // SheetSlice, which the walk reads slices into
@@ -99,76 +97,7 @@ constexpr std::string_view TOO_BIG = "bigger than a sheet may be";
 constexpr std::string_view NOT_DEFLATE =
     "a compressed cel that does not decompress to its pixels";
 
-std::uint32_t le16(std::span<const unsigned char> bytes, std::size_t at) {
-    return static_cast<std::uint32_t>(bytes[at]) |
-        (static_cast<std::uint32_t>(bytes[at + 1]) << 8);
-}
-
-std::uint32_t le32(std::span<const unsigned char> bytes, std::size_t at) {
-    return le16(bytes, at) | (le16(bytes, at + 2) << 16);
-}
-
-// Reads one span and never past its end: a read that does not fit fails, and
-// so does every read after it, each answering 0. ok() asks whether every read
-// fitted, whole() whether they read exactly all of it -- cute_aseprite asserts
-// that a chunk's reads add up to its size.
-//
-// CRITICAL: IKOS proves this class for a file of any size and any number of reads, and it has to
-// stay proved: `rmp test ikos aseprite` after any change here. Each `count <= size - at` is asked
-// before the read it is for, with < and never with == or !=, which tell IKOS nothing of which side
-// it is on. src/rmp/CLAUDE.md, "What IKOS proves".
-class Cursor {
-public:
-    explicit Cursor(std::span<const unsigned char> bytes RMP_LIFETIMEBOUND_VIEW)
-        : _bytes(bytes) {}
-
-    unsigned u8() { return take(1) ? _bytes[_at - 1] : 0U; }
-    unsigned u16() { return take(2) ? le16(_bytes, _at - 2) : 0U; }
-    std::uint32_t u32() { return take(4) ? le32(_bytes, _at - 4) : 0U; }
-    int s16() {
-        const unsigned value = u16();
-        return value < 0x8000U ? static_cast<int>(value)
-                               : static_cast<int>(value) - 0x10000;
-    }
-    std::int32_t s32() {
-        const std::uint32_t value = u32();
-        return value < 0x80000000U
-            ? static_cast<std::int32_t>(value)
-            : static_cast<std::int32_t>(std::int64_t{ value } - 0x100000000LL);
-    }
-    void skip(std::size_t count) { take(count); }
-    // The format's STRING: its length, then that many bytes.
-    void string() { skip(u16()); }
-    // The same, read: the bytes it holds, or "" when they do not fit.
-    std::string_view text() {
-        const std::size_t length = u16();
-        if (!take(length)) return {};
-        return rmp::detail::chars_of(_bytes.subspan(_at - length, length));
-    }
-    // What is left, taken whole.
-    std::span<const unsigned char> rest() {
-        const std::span<const unsigned char> left = _bytes.subspan(_at);
-        _at = _bytes.size();
-        return left;
-    }
-    [[nodiscard]] std::size_t at() const { return _at; }
-    [[nodiscard]] bool ok() const { return _ok; }
-    [[nodiscard]] bool whole() const { return _ok && _at == _bytes.size(); }
-
-private:
-    bool take(std::size_t count) {
-        if (!_ok || count > _bytes.size() - _at) {
-            _ok = false;
-            return false;
-        }
-        _at += count;
-        return true;
-    }
-
-    std::span<const unsigned char> _bytes;
-    std::size_t _at = 0;
-    bool _ok = true;
-};
+using Cursor = rmp::detail::ByteReader;
 
 // ---- deflate, as cute_aseprite decodes it ----------------------------------
 //
@@ -499,28 +428,39 @@ private:
 
         // Where its chunks are, and whether there is a palette chunk among
         // them, before any of them is read.
-        std::vector<std::size_t> chunks;
+        std::vector<Chunk> chunks;
         bool new_palette = false;
         for (std::int64_t c = 0; c < count; ++c) {
-            if (_file.size() - at < CHUNK_HEADER) return "a file cut short";
-            const std::uint32_t size = le32(_file, at);
-            if (size < CHUNK_HEADER || size > _file.size() - at) return SHORT;
-            new_palette = new_palette || le16(_file, at + 4) == PALETTE;
-            chunks.push_back(at);
+            Cursor chunk(_file.subspan(at));
+            const std::uint32_t size = chunk.u32();
+            const unsigned type = chunk.u16();
+            if (!chunk.ok()) return "a file cut short";
+            if (size < CHUNK_HEADER) return SHORT;
+            const auto body = chunk.block(size - CHUNK_HEADER);
+            if (!chunk.ok()) return SHORT;
+            new_palette = new_palette || type == PALETTE;
+            chunks.push_back({ at, type, body });
             at += size;
         }
         _frame_cels.push_back(_cels.size());
-        for (const std::size_t chunk : chunks) {
+        for (const Chunk &chunk : chunks) {
             if (const std::string_view why = read_chunk(chunk, new_palette); !why.empty())
                 return why;
         }
         return {};
     }
 
-    std::string_view read_chunk(std::size_t at, bool new_palette) {
-        const std::span<const unsigned char> body =
-            _file.subspan(at + CHUNK_HEADER, le32(_file, at) - CHUNK_HEADER);
-        switch (le16(_file, at + 4)) {
+    // Where one starts, what it is, and what is in it after its header.
+    struct Chunk {
+        std::size_t at = 0;
+        unsigned type = 0;
+        std::span<const unsigned char> body;
+    };
+
+    std::string_view read_chunk(const Chunk &chunk, bool new_palette) {
+        const std::size_t at = chunk.at;
+        const std::span<const unsigned char> body = chunk.body;
+        switch (chunk.type) {
             case OLD_PALETTE:
                 if (!_indexed || new_palette) return skip(at);
                 return old_palette(body);
@@ -556,7 +496,7 @@ private:
         const std::uint32_t keys = c.u32();
         const std::uint32_t flags = c.u32();
         c.u32(); // reserved
-        const std::string_view name = c.text();
+        const std::string_view name = c.text(c.u16());
         if (!c.ok() || keys == 0) return;
         const std::uint32_t frame = c.u32();
         const std::int32_t x = c.s32();
@@ -606,7 +546,7 @@ private:
         c.u16();
         c.u8(); // opacity
         c.skip(3);
-        c.string();
+        c.skip(c.u16());
         if (type == 2) return "a tilemap layer, which cute_aseprite cannot read";
         if (type > 1) return "a layer of a kind Aseprite does not write";
         if (!c.whole()) {
@@ -685,7 +625,7 @@ private:
             const unsigned to = c.u16();
             const unsigned direction = c.u8();
             c.skip(2 + 6 + 3 + 1); // repeat, reserved, the old colour, a zero
-            c.string();
+            c.skip(c.u16());
             if (!c.ok()) return SHORT;
             // Forward, reverse, ping-pong, ping-pong reverse: one past is
             // outside cute_aseprite's enum.
@@ -712,7 +652,7 @@ private:
         for (std::int32_t k = first; k <= last; ++k) {
             const unsigned named = c.u16();
             c.skip(4);
-            if (named != 0) c.string();
+            if (named != 0) c.skip(c.u16());
             if (!c.ok()) return SHORT;
             if (const std::string_view why = recolour(k, named != 0); !why.empty())
                 return why;

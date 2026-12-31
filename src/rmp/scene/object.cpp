@@ -36,6 +36,7 @@
 #include "../input/input_internal.h"
 #include "../internal.h"
 #include "object_internal.h"
+#include "../assets/slots.h"
 #include "../tilemap/tilemap_internal.h" // smallest_cell() and way_out(), for the way through the map
 
 #include <algorithm>
@@ -56,16 +57,6 @@
 namespace rmp {
 
 namespace {
-
-struct Cell {
-    std::unique_ptr<Object> object;
-    // 0 is the "points at nothing" generation, so a default-constructed handle
-    // is dead without anyone having to say so. Live slots start at 1 and the
-    // number goes up every time the slot is freed, which is what makes a handle
-    // to a dead object stay dead when the slot is reused.
-    unsigned generation = 0;
-    bool occupied = false;
-};
 
 // A vector and not an unordered_map keyed by Scene*, for two reasons that
 // point the same way: iterating a hash map of POINTERS is nondeterministic --
@@ -123,8 +114,9 @@ struct MagnetRun {
 
 // Every object, in one pool. The dot at every use says "file state".
 struct {
-    std::vector<Cell> slots;
-    std::vector<unsigned> free_slots;
+    // Where each is, and what makes a handle to a dead one stay dead when its
+    // slot is used again: assets/slots.h.
+    detail::Slots<std::unique_ptr<Object>> slots;
     std::vector<SceneObjects> by_scene;
     std::vector<unsigned> pending_free;
     std::vector<unsigned> freed; // of those, collect()'s scratch
@@ -135,6 +127,7 @@ struct {
     // Every point at which the framework knows the world may have changed shape
     // or moved. See world_version() in object_internal.h for what reads it.
     unsigned world_version = 1;
+    unsigned frame = 1; // how many times collect() has run, round and round
     MagnetRun magnets;
 #if defined(RMP_TEST_SCENE_WALKS)
     std::size_t scene_walks = 0;
@@ -154,9 +147,15 @@ std::vector<unsigned> &indices_for_or_add(const Scene *scene) {
     return pool.by_scene.back().indices;
 }
 
-Cell *slot_at(unsigned index) {
-    if (index >= pool.slots.size()) return nullptr;
-    return &pool.slots[index];
+// The object in a slot, alive or not; empty when nothing is in it.
+Ref<Object> object_at(unsigned index) {
+    if (!pool.slots.taken(index) || !pool.slots.at(index)) return {};
+    return Ref<Object>(*pool.slots.at(index));
+}
+// The same, and only one that is alive.
+Ref<Object> alive_at(unsigned index) {
+    const Ref<Object> object = object_at(index);
+    return object && object->alive() ? object : Ref<Object>{};
 }
 
 // The screen a test handed in with set_test_screen(), instead of the window.
@@ -275,16 +274,14 @@ Shape circle(float radius) {
 namespace detail {
 
 Ref<Object> resolve(unsigned index, unsigned generation) {
-    if (generation == 0) return {};
-    Cell *slot = slot_at(index);
-    if (slot == nullptr || !slot->occupied) return {};
-    if (slot->generation != generation) return {};
+    if (!pool.slots.holds({ index, generation })) return {};
+    const std::unique_ptr<Object> &object = pool.slots.at(index);
     // A handle goes false the moment destroy() is called, not when the memory
     // is finally released at the end of the frame. Anything else would let
     // `if (target)` pass and then hand back an object that has already had its
     // _end() run and is not being updated or drawn.
-    if (slot->object == nullptr || !slot->object->alive()) return {};
-    return Ref<Object>(*slot->object);
+    if (object == nullptr || !object->alive()) return {};
+    return Ref<Object>(*object);
 }
 
 // One counter for every type_id<T>() in the program. An int, and it starts at
@@ -301,6 +298,19 @@ void report_empty_ref(int type) {
                           "gone. Nothing happened: it went to a stand-in. Ask first: "
                           "`if (auto b = object.get<B>())`, `if (handle)`.");
 }
+
+#if !RMP_PRODUCTION_BUILD
+void FrameStamp::now() { _frame = pool.frame; }
+
+bool FrameStamp::over() const { return _frame != 0 && _frame != pool.frame; }
+
+void FrameStamp::say(int type) {
+    RMP_REPORT_ONCE_KEYED(std::to_string(type).c_str(),
+                          "OBJECT: an rmp::Ref was used after the frame get() handed it "
+                          "out in: what it refers to may be gone by now. Keep the "
+                          "object's handle() instead, and ask get() again each frame.");
+}
+#endif
 
 void no_stand_in(int type) {
     report_empty_ref(type);
@@ -578,27 +588,11 @@ Object &Scene::detail_spawn(std::unique_ptr<Object> owned, const ObjectOptions &
         spawning.inert.push_back(std::move(owned));
         return *spawning.inert.back();
     }
-    unsigned index = 0;
-    if (!pool.free_slots.empty()) {
-        index = pool.free_slots.back();
-        pool.free_slots.pop_back();
-    } else {
-        pool.slots.emplace_back();
-        index = static_cast<unsigned>(pool.slots.size() - 1);
-    }
+    const detail::SlotKey key = pool.slots.take();
+    const unsigned index = key.index;
+    pool.slots.at(index) = std::move(owned);
 
-    Cell &slot = pool.slots[index];
-    slot.occupied = true;
-    // Never 0 again once a slot has been used, and the `if` is what makes that
-    // true rather than nearly true: the counter is 32 bits and a slot reused a
-    // thousand times a second reaches the end in about seven weeks. Landing on
-    // 0 while the slot is OCCUPIED makes every handle to a live object resolve
-    // to nullptr, with nothing logged and nothing to see.
-    slot.generation += 1;
-    if (slot.generation == 0) slot.generation = 1;
-    slot.object = std::move(owned);
-
-    made->attach(*this, index, slot.generation, options.position);
+    made->attach(*this, index, key.generation, options.position);
     take_options(*made, options);
 
     indices_for_or_add(this).push_back(index);
@@ -609,7 +603,7 @@ Object &Scene::detail_spawn(std::unique_ptr<Object> owned, const ObjectOptions &
     made->_ready();
     // The object as the scene keeps it, read again: _ready() may have spawned
     // and moved the slots, never this object.
-    return *pool.slots[index].object;
+    return *pool.slots.at(index);
 }
 
 void Scene::destroy(Object &object) {
@@ -630,13 +624,8 @@ int Scene::object_count() const {
     const std::vector<unsigned> *indices = indices_for(this);
     if (indices == nullptr) return 0;
     int n = 0;
-    for (const unsigned index : *indices) {
-        Cell *slot = slot_at(index);
-        if (slot != nullptr && slot->occupied && slot->object != nullptr &&
-            slot->object->alive()) {
-            ++n;
-        }
-    }
+    for (const unsigned index : *indices)
+        n += objects::detail::live_object(index) ? 1 : 0;
     return n;
 }
 
@@ -1042,7 +1031,7 @@ void input(const Scene &scene, const rmp::input::detail::Delivery &turn) {
     // objects stay where they are until collect(), at the end of the frame.
     pool.hearing.clear();
     for (const unsigned index : entry->listeners)
-        pool.hearing.push_back(pool.slots[index].object.get());
+        pool.hearing.push_back(pool.slots.at(index).get());
     sort_by_layer(pool.hearing);
     // The one drawn last is in front of the others.
     for (const auto &object : std::views::reverse(pool.hearing)) {
@@ -1073,9 +1062,9 @@ void update(const Scene &scene, float delta) {
         if (indices == nullptr || i >= indices->size()) break;
         const unsigned index = (*indices)[i];
 
-        const Cell *slot = slot_at(index);
-        if (slot == nullptr || !slot->occupied || slot->object == nullptr) continue;
-        Object *object = slot->object.get();
+        const Ref<Object> found = object_at(index);
+        if (!found) continue;
+        Object *object = &*found;
         // Left its bounds, and no collision pass has come since.
         if (Storage::left_at(*object)) finish_leaving(*object);
         if (!object->alive()) continue;
@@ -1206,12 +1195,7 @@ std::span<const unsigned> scene_indices(const Scene &scene) {
     return *indices;
 }
 
-Ref<Object> live_object(const unsigned index) {
-    if (index >= pool.slots.size()) return {};
-    const Cell &slot = pool.slots[index];
-    if (!slot.occupied || slot.object == nullptr || !slot.object->alive()) return {};
-    return Ref<Object>(*slot.object);
-}
+Ref<Object> live_object(const unsigned index) { return alive_at(index); }
 
 namespace {
 
@@ -1221,9 +1205,7 @@ template <class Visit> void visit_live(std::span<const unsigned> indices, Visit 
     ++pool.scene_walks;
 #endif
     for (const unsigned index : indices) {
-        Cell *slot = slot_at(index);
-        if (slot == nullptr || !slot->occupied || slot->object == nullptr) continue;
-        if (slot->object->alive()) visit(*slot->object);
+        if (const Ref<Object> object = alive_at(index)) visit(*object);
     }
 }
 
@@ -1317,13 +1299,10 @@ const std::vector<Object *> &draw_order(const Scene &scene) {
     if (indices == nullptr) return pool.draw_order;
 
     for (const unsigned index : *indices) {
-        const Cell *slot = slot_at(index);
-        if (slot == nullptr || !slot->occupied || slot->object == nullptr) continue;
-        // draw_order is a list of Object *, which push_back cannot make from a
-        // pointer to const; misc-const-correctness does not follow it there.
-        // NOLINTNEXTLINE(misc-const-correctness)
-        Object *object = slot->object.get();
-        if (object->alive() && object->visible) pool.draw_order.push_back(object);
+        const Ref<Object> found = alive_at(index);
+        if (!found) continue;
+        Object *object = &*found;
+        if (object->visible) pool.draw_order.push_back(object);
     }
 
     sort_by_layer(pool.draw_order);
@@ -1472,6 +1451,7 @@ void end_spawn_budget() {
 }
 
 void collect() {
+    if (++pool.frame == 0) pool.frame = 1; // 0 is no frame: see FrameStamp
     // The inert ones go with the frame they were handed out in, and what was
     // taken off an object with the frame it was taken off in.
     free_inert();
@@ -1481,21 +1461,11 @@ void collect() {
     pool.freed.clear();
     for (std::size_t i = 0; i < pool.pending_free.size(); ++i) {
         const unsigned index = pool.pending_free[i];
-        Cell *slot = slot_at(index);
-        if (slot == nullptr || !slot->occupied) continue;
-        // The generation goes up HERE and not on reuse, so that a handle taken
-        // out before the object died stops matching the moment the slot is
-        // free -- with or without anything ever taking the slot again. Zero is
-        // skipped for the same reason it is on spawn, and here it is worse: 0
-        // plus the next spawn's 1 is the generation the slot's FIRST object
-        // had, so a handle nobody has touched since then comes back to life
-        // pointing at somebody else.
-        slot->generation += 1;
-        if (slot->generation == 0) slot->generation = 1;
-        slot->occupied = false;
+        if (!pool.slots.taken(index)) continue;
         pool.freed.push_back(index);
-        // Out of its slot first, which that same code may move.
-        static_cast<void>(std::exchange(slot->object, std::unique_ptr<Object>()));
+        // Out of its slot first, which that same code may move. No handle to it
+        // finds it from here, whether or not anything ever takes the slot again.
+        pool.slots.drop(index).reset();
     }
     pool.pending_free.clear();
 
@@ -1503,16 +1473,13 @@ void collect() {
     // rather than per destruction, because a wave of bullets dying together is
     // the normal case and one pass is cheaper than fifty erases.
     for (SceneObjects &entry : pool.by_scene) {
-        const auto freed = [](unsigned index) {
-            const Cell *slot = slot_at(index);
-            return slot == nullptr || !slot->occupied;
-        };
+        const auto freed = [](unsigned index) { return !pool.slots.taken(index); };
         std::erase_if(entry.indices, freed);
         std::erase_if(entry.listeners, freed);
     }
     // And only now to be used again: an object a destructor spawned into one of
     // them would have been in its scene's list twice.
-    pool.free_slots.insert(pool.free_slots.end(), pool.freed.begin(), pool.freed.end());
+    for (const unsigned index : pool.freed) pool.slots.give_back(index);
     bump_world_version();
 }
 
@@ -1527,9 +1494,7 @@ void release_scene(Scene &scene) {
     // held a reference to it.
     spawning.closing.emplace_back(scene);
     for (const unsigned index : indices) {
-        Cell *slot = slot_at(index);
-        if (slot == nullptr || !slot->occupied || slot->object == nullptr) continue;
-        if (slot->object->alive()) slot->object->destroy();
+        if (const Ref<Object> object = live_object(index)) object->destroy();
     }
     collect();
     const auto gone =
@@ -1552,16 +1517,13 @@ void reset_for_tests() {
     pool.pending_free.clear();
     pool.draw_order.clear();
     pool.hearing.clear();
-    pool.free_slots.clear();
     pool.slots.clear();
     bump_world_version();
 }
 
 int live_count() {
     int n = 0;
-    for (const Cell &slot : pool.slots) {
-        if (slot.occupied && slot.object != nullptr && slot.object->alive()) ++n;
-    }
+    for (unsigned i = 0; i < pool.slots.size(); ++i) n += live_object(i) ? 1 : 0;
     return n;
 }
 
@@ -1574,9 +1536,7 @@ int held_count() {
 }
 
 void set_generation_for_tests(unsigned index, unsigned generation) {
-    Cell *slot = slot_at(index);
-    if (slot == nullptr) return;
-    slot->generation = generation;
+    pool.slots.set_generation(index, generation);
 }
 
 } // namespace objects::detail

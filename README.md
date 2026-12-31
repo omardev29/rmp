@@ -7,19 +7,19 @@
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/omardev29/rmp?label=OpenSSF%20Scorecard&cacheSeconds=86400)](https://scorecard.dev/viewer/?uri=github.com/omardev29/rmp)
 [![Licence: MIT](.github/img/badges/licence.svg)](LICENSE)
 <!-- tools/badges.py writes these: `python3 tools/badges.py write` -->
-[![1826 framework tests](.github/img/badges/framework-tests.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
+[![1879 framework tests](.github/img/badges/framework-tests.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
 [![Lines the tests run: 94 %](.github/img/badges/line-coverage.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#coverage)
-[![MC/DC: 67 % of the conditions](.github/img/badges/mc-dc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#mcdc)
+[![MC/DC: 69 % of the conditions](.github/img/badges/mc-dc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#mcdc)
 
 [![clang-tidy, with clang's Static Analyzer, on every push](.github/img/badges/clang-tidy.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#analysis)
 [![cppcheck, on every push](.github/img/badges/cppcheck.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#analysis)
 [![PVS-Studio waits for its licence](.github/img/badges/pvs-studio.svg)](https://github.com/omardev29/rmp/actions/workflows/pvs-studio.yml?query=branch%3Amain)
 [![SonarQube](https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml?query=branch%3Amain)
 [![Dynamic analysis: AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer, Valgrind](.github/img/badges/dynamic-analysis.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#sanitizers)
-[![Proved by ESBMC: 168 functions](.github/img/badges/proved-by-esbmc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
-[![Proved by IKOS: 93 functions](.github/img/badges/proved-by-ikos.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#any-size)
+[![Proved by ESBMC: 192 functions](.github/img/badges/proved-by-esbmc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
+[![Proved by IKOS: 97 functions](.github/img/badges/proved-by-ikos.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#any-size)
 
-[![30.3k lines of code, with no comment and no empty line](.github/img/badges/lines-of-code.svg)](src/rmp)
+[![30.7k lines of code, with no comment and no empty line](.github/img/badges/lines-of-code.svg)](src/rmp)
 [![The demo game packed for Linux x64: 456 KB](.github/img/badges/demo-game-linux-x64.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#sizes)
 [![32 examples](.github/img/badges/examples.svg)](https://omardev29.github.io/rmp-docs/examples/index.html)
 <!-- the end of what it writes -->

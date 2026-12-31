@@ -59,6 +59,17 @@ wait = "mixed"
 # A minimized desktop window never draws whatever this says -- it keeps moving,
 # sleeps between frames and draws nothing.
 pause_unfocused = false
+# What to do with a frame whose picture is the one already on the screen, as a
+# menu nobody touches makes sixty times a second:
+#   "always"   draw it again. What games do, and the default.
+#   "changed"  work it out and not draw it: the GPU rests, and so does the
+#              battery. For games of menus, cards or boards. The scenes run as
+#              ever; what the player does is drawn in that frame, and what
+#              changes by itself one frame late. A game that draws with a shader's
+#              uniforms, a render texture (a blurred overlay is one), a 3D model
+#              or rmp::ecs sprites in every frame is always drawn, and so is any
+#              game on iOS and on the software renderer.
+redraw = "always"
 # How the world fits a window that is not width x height -- a desktop window
 # dragged bigger, a phone of another shape, a TV:
 #   "none"       the world at 1:1: a bigger window shows more of it and a

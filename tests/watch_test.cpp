@@ -299,10 +299,10 @@ TEST_SUITE("assets: hot reload, textures") {
         rmp::detail::release_all();
         root.put("hero.png", "first");
         // NOLINTNEXTLINE(custom-rmp-raw-pointer): the table's handle, as watch_slot() takes it
-        auto *slot =
+        const auto slot =
             rmp::detail::adopt_named(ResourceKind::TEXTURE, "hero.png", 0, Texture2D{});
-        REQUIRE(slot != nullptr);
-        rmp::detail::watch_slot(*slot, rmp::assets::detail::watch_file("hero.png"));
+        REQUIRE(slot);
+        rmp::detail::watch_slot(slot, rmp::assets::detail::watch_file("hero.png"));
         rmp::Texture hero{ slot };
         rmp::Texture other = hero; // another handle to the same slot
         CHECK_FALSE(changed_now(hero));
@@ -338,22 +338,22 @@ TEST_SUITE("assets: hot reload, textures") {
         ::Image second{};
         second.width = 2;
         // NOLINTNEXTLINE(custom-rmp-raw-pointer): the table's handle, as replace_payload() takes it
-        auto *slot = rmp::detail::adopt_named(ResourceKind::IMAGE, "i.png", 0, first);
-        REQUIRE(slot != nullptr);
+        const auto slot =
+            rmp::detail::adopt_named(ResourceKind::IMAGE, "i.png", 0, first);
+        REQUIRE(slot);
         const rmp::Image a{ slot };
         // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): a second handle
         const rmp::Image b = a;
-        CHECK_FALSE(rmp::detail::replace_payload(*slot, nullptr));
+        CHECK_FALSE(rmp::detail::replace_payload(slot, nullptr));
         CHECK(a.raw().width == 1);
-        CHECK(rmp::detail::replace_payload(*slot, std::make_shared<::Image>(second)));
+        CHECK(rmp::detail::replace_payload(slot, std::make_shared<::Image>(second)));
         CHECK(a.raw().width == 2);
         CHECK(b.raw().width == 2);
         CHECK(a.name() == "i.png");
         CHECK(rmp::detail::ref_count("i.png") == 2);
-        CHECK_FALSE(rmp::detail::slot_watched(*slot)); // never watched
+        CHECK_FALSE(rmp::detail::slot_watched(slot)); // never watched
         rmp::detail::release_all();
-        CHECK_FALSE(
-            rmp::detail::replace_payload(*slot, std::make_shared<::Image>(first)));
+        CHECK_FALSE(rmp::detail::replace_payload(slot, std::make_shared<::Image>(first)));
         CHECK(a.raw().width == 0);
     }
 
@@ -368,21 +368,21 @@ TEST_SUITE("assets: hot reload, textures") {
         ::Image second{};
         second.width = 2;
         // NOLINTNEXTLINE(custom-rmp-raw-pointer): the table's handle, as replace_payload() takes it
-        auto *slot =
+        const auto slot =
             rmp::detail::adopt_named(ResourceKind::IMAGE, "hero.png", 0, ::Image{});
-        REQUIRE(slot != nullptr);
+        REQUIRE(slot);
         const int watch = rmp::assets::detail::watch_file("hero.png");
         REQUIRE(watch == 0);
-        rmp::detail::watch_slot(*slot, watch);
+        rmp::detail::watch_slot(slot, watch);
         const rmp::Image hero{ slot };
         rmp::assets::detail::poll_watched_now();
-        CHECK_FALSE(rmp::detail::slot_changed(*slot));
+        CHECK_FALSE(rmp::detail::slot_changed(slot));
         root.put("hero.png", "second, longer");
         rmp::assets::detail::poll_watched_now();
-        CHECK(rmp::detail::slot_changed(*slot));
-        CHECK(rmp::detail::replace_payload(*slot, std::make_shared<::Image>(second)));
+        CHECK(rmp::detail::slot_changed(slot));
+        CHECK(rmp::detail::replace_payload(slot, std::make_shared<::Image>(second)));
         CHECK(hero.raw().width == 2);
-        CHECK_FALSE(rmp::detail::slot_changed(*slot));
+        CHECK_FALSE(rmp::detail::slot_changed(slot));
         rmp::detail::release_all();
     }
 }

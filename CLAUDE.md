@@ -682,6 +682,17 @@ one back.
   pause_unfocused` (off by default) stops the scenes, the clock and the sound
   while the window has no focus, keeps the last picture, gives the top scene
   `_suspend()`/`_resume()`, and the first step back is 0.
+- **A picture already on the screen need not be drawn again, and that is the
+  game's choice.** `[window] redraw = "changed"` (`"always"` by default) works
+  a frame out -- the scenes, `_draw()`, the interface -- and neither sends it
+  to the GPU nor swaps the window when its picture is the one on the screen.
+  rlgl numbers a picture (`rlBeginPicture()`, a patch of ours) by every batch
+  and state it is drawn with, and one it cannot know -- a uniform, a render
+  texture, a texture's pixels, a mesh, an instanced crowd -- is always drawn.
+  `src/rmp/app/still.h` decides: what the player touches is drawn in that
+  frame, what changes by itself one frame later at most, and a picture at
+  least twice a second. A new function of rlgl that touches OpenGL says which
+  of the two it is, `rlSeen()` or `rlLost()` (`EveryStateIsInThePictureTest`).
 - **A desktop whose vsync nothing waits for gets a cap, said once.**
   `[window] vsync` with `fps = 0` trusted the driver to wait for
   the refresh; WSLg, a remote desktop and a driver set never to wait do not,
@@ -1125,11 +1136,12 @@ one back.
   `[dev] compiler` would have made `mingw` unusable, and the configure tests
   found it the day they existed. A context window ends; a gate does not.
 - **The framework's cost over raylib has a budget too, and its instructions
-  decide.** `tools/perf_check.py` plays 25 cases --
+  decide.** `tools/perf_check.py` plays 28 cases --
   static, moving and orbiting squares, three behaviors an object, a bunnymark,
   stacked scenes, objects made and destroyed every frame, and collisions on,
   from 1 to 10 000 objects, and outside the object model `rmp::ecs`'s
-  bunnymark at 10 000 and 100 000 and its grid at 10 000 -- as
+  bunnymark at 10 000 and 100 000 and its grid at 10 000, and what stands
+  still on most screens: a menu of 4 and of 40 buttons, and a map's layer -- as
   `tests/perf/perf_rmp.cpp` writes them with scenes and behaviors and as `tests/perf/perf_raylib.c` writes them in plain
   raylib, in a release built for the software renderer (`build/perf`:
   PRODUCTION_BUILD, PLATFORM=Memory, the smoke test's fixed step and a

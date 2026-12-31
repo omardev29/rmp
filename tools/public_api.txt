@@ -24,7 +24,7 @@ rmp/app.h: macro RMP_ENTRY_POINT: RMP_ENTRY_POINT(READY, FRAME, STOP)
 rmp/app.h: macro RMP_GAME: RMP_GAME(SceneType)
 rmp/assets.h: type rmp::detail::Resource: template <class T, ResourceKind K> class Resource
 rmp/assets.h: function rmp::detail::Resource::Resource: Resource() = default
-rmp/assets.h: function rmp::detail::Resource::Resource: explicit Resource(Slot *slot RMP_LIFETIMEBOUND)
+rmp/assets.h: function rmp::detail::Resource::Resource: explicit Resource(SlotKey slot)
 rmp/assets.h: function rmp::detail::Resource::Resource: Resource(const Resource &other)
 rmp/assets.h: function rmp::detail::Resource::Resource: Resource(Resource &&other) noexcept
 rmp/assets.h: function rmp::detail::Resource::operator=: Resource &operator=(const Resource &other)
@@ -656,7 +656,7 @@ rmp/object.h: function rmp::Condition::operator=: Condition &operator=(Condition
 rmp/object.h: function rmp::Condition::Condition: template <class F> requires(!std::is_same_v<std::decay_t<F>, Condition>) Condition(F &&fn)
 rmp/object.h: function rmp::Condition::operator bool: explicit operator bool() const
 rmp/object.h: function rmp::Condition::operator(): bool operator()(A... args) const
-rmp/object.h: type rmp::Ref: template <class T> class RMP_POINTER Ref
+rmp/object.h: type rmp::Ref: template <class T> class RMP_POINTER Ref : private rmp::detail::FrameStamp
 rmp/object.h: function rmp::Ref::Ref: Ref() = default
 rmp/object.h: function rmp::Ref::Ref: explicit Ref(T &target RMP_LIFETIMEBOUND)
 rmp/object.h: function rmp::Ref::operator bool: explicit operator bool() const
@@ -1688,6 +1688,7 @@ rmp.toml: key [window.fps]: 0
 rmp.toml: key [window.height]: 450
 rmp.toml: key [window.orientation]: "landscape"
 rmp.toml: key [window.pause_unfocused]: false
+rmp.toml: key [window.redraw]: "always"
 rmp.toml: key [window.stretch]: "none"
 rmp.toml: key [window.title]: "Raylib is Multiplatform!"
 rmp.toml: key [window.vsync]: true

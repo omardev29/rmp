@@ -6,7 +6,7 @@
 // way back so a damaged blob is refused rather than read past.
 // ===========================================================================
 
-#include "../internal.h" // chars_of
+#include "../bytes.h" // ByteReader
 #include "yarn.h"
 
 #include <cstring>
@@ -67,53 +67,16 @@ public:
     }
 };
 
-class Reader {
+class Reader : public rmp::detail::ByteReader {
 public:
-    explicit Reader(std::span<const std::uint8_t> b RMP_LIFETIMEBOUND_VIEW) : _b(b) {}
-    bool ok = true;
+    using ByteReader::ByteReader;
 
-    std::uint32_t u32() {
-        if (_at + 4 > _b.size()) {
-            ok = false;
-            return 0;
-        }
-        std::uint32_t v = 0;
-        for (int k = 0; k < 4; ++k) v |= static_cast<std::uint32_t>(_b[_at++]) << (8 * k);
-        return v;
-    }
-    std::int32_t i32() { return static_cast<std::int32_t>(u32()); }
-    float f32() {
-        const std::uint32_t bits = u32();
-        float v = 0;
-        std::memcpy(&v, &bits, sizeof v);
-        return v;
-    }
-    std::string str() {
-        const std::uint32_t n = u32();
-        if (!ok || n > _b.size() - _at) {
-            ok = false;
-            return {};
-        }
-        std::string s(rmp::detail::chars_of(_b.subspan(_at, n)));
-        _at += n;
-        return s;
-    }
-    // A count, refused when the bytes left could not hold that many items. A
-    // division, because n * smallest does not fit the web's and armv7's 32-bit
-    // size: what was left of it once it wrapped was small enough to pass.
-    std::size_t count(std::size_t smallest) {
-        const std::uint32_t n = u32();
-        if (!ok || n > (_b.size() - _at) / smallest) {
-            ok = false;
-            return 0;
-        }
-        return n;
-    }
+    std::string str() { return std::string(text(u32())); }
     Value value() {
         Value v;
         const std::uint32_t k = u32();
         if (k > static_cast<std::uint32_t>(Kind::BOOL)) {
-            ok = false;
+            refuse();
         } else {
             v.kind = static_cast<Kind>(k);
         }
@@ -127,13 +90,13 @@ public:
         for (Instruction &i : c) {
             const std::uint32_t op = u32();
             if (op > static_cast<std::uint32_t>(Op::REPLACE_NODE)) {
-                ok = false;
+                refuse();
             } else {
                 i.op = static_cast<Op>(op);
             }
-            i.a = i32();
-            i.b = i32();
-            i.c = i32();
+            i.a = s32();
+            i.b = s32();
+            i.c = s32();
             i.f = f32();
             i.s = str();
         }
@@ -152,11 +115,6 @@ public:
         }
         return list;
     }
-    [[nodiscard]] bool at_end() const { return _at == _b.size(); }
-
-private:
-    std::span<const std::uint8_t> _b;
-    std::size_t _at = 0;
 };
 
 } // namespace
@@ -202,7 +160,7 @@ std::vector<std::uint8_t> to_bytes(const Program &p) {
 
 std::optional<Program> from_bytes(std::span<const std::uint8_t> bytes) {
     Reader r(bytes);
-    if (r.u32() != MAGIC || r.u32() != VERSION || !r.ok) return std::nullopt;
+    if (r.u32() != MAGIC || r.u32() != VERSION || !r.ok()) return std::nullopt;
     Program p;
     p.nodes.resize(r.count(40));
     for (ProgramNode &n : p.nodes) {
@@ -214,9 +172,9 @@ std::optional<Program> from_bytes(std::span<const std::uint8_t> bytes) {
         n.tracked = r.u32() != 0;
         n.hub = r.u32() != 0;
         n.condition = r.code();
-        n.complexity = r.i32();
-        n.source_line = r.i32();
-        if (!r.ok) return std::nullopt;
+        n.complexity = r.s32();
+        n.source_line = r.s32();
+        if (!r.ok()) return std::nullopt;
     }
     p.lines.resize(r.count(24));
     for (LineInfo &l : p.lines) {
@@ -225,11 +183,11 @@ std::optional<Program> from_bytes(std::span<const std::uint8_t> bytes) {
         l.node = r.str();
         l.tags = r.strings();
         l.shadow = r.str();
-        l.source_line = r.i32();
-        if (!r.ok) return std::nullopt;
+        l.source_line = r.s32();
+        if (!r.ok()) return std::nullopt;
     }
     const std::size_t initial = r.count(20);
-    for (std::size_t k = 0; k < initial && r.ok; ++k) {
+    for (std::size_t k = 0; k < initial && r.ok(); ++k) {
         std::string name = r.str();
         p.initial[std::move(name)] = r.value();
     }
@@ -238,7 +196,7 @@ std::optional<Program> from_bytes(std::span<const std::uint8_t> bytes) {
         s.name = r.str();
         s.code = r.code();
     }
-    if (!r.ok || !r.at_end()) return std::nullopt;
+    if (!r.whole()) return std::nullopt;
     // Every jump inside its node, every destination a place.
     for (const ProgramNode &n : p.nodes) {
         for (const Instruction &i : n.code) {

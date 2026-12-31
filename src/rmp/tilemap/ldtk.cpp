@@ -565,7 +565,7 @@ void say_levels(const std::vector<LevelRef> &levels, const char *name,
 
 MapPtr parse_ldtk(const void *bytes, int size, const char *name, std::string_view level) {
     if (name == nullptr) name = "";
-    if (bytes == nullptr || size <= 0) return { nullptr, &free_map };
+    if (bytes == nullptr || size <= 0) return nullptr;
 
     // Every number of the project is read in the "C" locale, or a German
     // interface reads an opacity of 0.5 as 0.
@@ -575,7 +575,7 @@ MapPtr parse_ldtk(const void *bytes, int size, const char *name, std::string_vie
     if (root == nullptr || !cJSON_IsObject(root.get())) {
         TraceLog(LOG_WARNING,
                  "MAP: [%s] is not an LDtk project: it is not a JSON object.", name);
-        return { nullptr, &free_map };
+        return nullptr;
     }
     const cJSON *defs = member(root.get(), "defs");
     const std::vector<LevelRef> levels = every_level(root.get());
@@ -584,7 +584,7 @@ MapPtr parse_ldtk(const void *bytes, int size, const char *name, std::string_vie
                  "MAP: [%s] is not an LDtk project, or one with no levels: it has no "
                  "\"defs\" or no \"levels\".",
                  name);
-        return { nullptr, &free_map };
+        return nullptr;
     }
 
     // Written by an LDtk older than the format this reads. Read anyway, and
@@ -619,7 +619,7 @@ MapPtr parse_ldtk(const void *bytes, int size, const char *name, std::string_vie
     }
     if (chosen == nullptr) {
         say_levels(levels, name, std::string(level).c_str());
-        return { nullptr, &free_map };
+        return nullptr;
     }
 
     auto data = std::make_unique<MapData>();
@@ -656,7 +656,7 @@ MapPtr parse_ldtk(const void *bytes, int size, const char *name, std::string_vie
             TraceLog(LOG_WARNING, "MAP: level \"%s\" of [%s] has no layers.",
                      data->level.c_str(), name);
         }
-        return { nullptr, &free_map };
+        return nullptr;
     }
     // Top first in the file; bottom first here.
     for (int i = cJSON_GetArraySize(layers) - 1; i >= 0; --i) {
@@ -680,7 +680,7 @@ MapPtr parse_ldtk(const void *bytes, int size, const char *name, std::string_vie
     data->height = (h / data->tile_height) + (h % data->tile_height != 0 ? 1 : 0);
 
     load_used_textures(project, data.get());
-    return { data.release(), &free_map };
+    return data;
 }
 
 } // namespace rmp::tilemap::detail

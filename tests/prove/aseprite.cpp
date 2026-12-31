@@ -19,47 +19,6 @@ template <std::size_t N> struct Bytes {
 
 } // namespace
 
-// Whatever is asked of it and in whatever order, a cursor reads nothing outside of its bytes.
-// PROVES src/rmp/assets/aseprite.cpp: Cursor, le16, le32, u8, u16, s16, s32, skip, text, rest, whole
-// WITH UNWIND 14
-// BREAKS src/rmp/assets/aseprite.cpp: `if (!_ok || count > _bytes.size() - _at) {` -> `if (!_ok || _at + count > _bytes.size()) {` ON 32
-// BREAKS src/rmp/assets/aseprite.cpp: `if (!_ok || count > _bytes.size() - _at) {` -> `if (!_ok || count > _bytes.size()) {`
-void prove_a_cursor_stays_in_its_bytes() {
-    const Bytes<12> file;
-    rmp::animation::detail::Cursor c(file.all());
-    for (int reads = 0; reads < 5; ++reads) {
-        const std::size_t before = c.at();
-        switch (any_of(0, 6)) {
-            case 0:
-                RMP_HOLDS(c.u8() <= 0xFF, "a byte");
-                break;
-            case 1:
-                RMP_HOLDS(c.u16() <= 0xFFFF, "two");
-                break;
-            case 2: {
-                const int s = c.s16();
-                RMP_HOLDS(s >= -32768 && s <= 32767, "two, with a sign");
-                break;
-            }
-            case 3:
-                c.s32();
-                break;
-            case 4:
-                c.skip(any<std::size_t>());
-                break;
-            case 5:
-                RMP_HOLDS(c.text().size() <= file.size, "a text of the file");
-                break;
-            default:
-                RMP_HOLDS(c.rest().size() <= file.size, "what is left");
-                break;
-        }
-        RMP_HOLDS(c.at() <= file.size && c.at() >= before,
-                  "inside the file, and never back");
-        if (c.whole()) RMP_HOLDS(c.at() == file.size, "whole is all of it");
-    }
-}
-
 // Bits are read a few at a time, across the bytes, and never past the end of the stream.
 // PROVES src/rmp/assets/aseprite.cpp: Bits, peek, take, read
 // WITH UNWIND 9

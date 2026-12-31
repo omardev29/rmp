@@ -981,9 +981,8 @@ rmp::Tilemap map_of_cells(std::initializer_list<std::pair<int, int>> cells,
         data->layers.push_back(std::move(layer));
     }
     rmp::Tilemap map;
-    rmp::tilemap::detail::Access::adopt(
-        map,
-        rmp::tilemap::detail::MapPtr(data.release(), &rmp::tilemap::detail::free_map));
+    rmp::tilemap::detail::Access::adopt(map,
+                                        rmp::tilemap::detail::MapPtr(std::move(data)));
     return map;
 }
 
@@ -1193,9 +1192,8 @@ rmp::Tilemap one_solid_cell() {
     layer.solid_cells = { true };
     data->layers.push_back(std::move(layer));
     rmp::Tilemap map;
-    rmp::tilemap::detail::Access::adopt(
-        map,
-        rmp::tilemap::detail::MapPtr(data.release(), &rmp::tilemap::detail::free_map));
+    rmp::tilemap::detail::Access::adopt(map,
+                                        rmp::tilemap::detail::MapPtr(std::move(data)));
     return map;
 }
 

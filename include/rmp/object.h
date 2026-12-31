@@ -45,6 +45,7 @@
 #include <memory> // std::shared_ptr: what owns a callback's state and a behavior
 #include <string_view> // a sprite's tag names
 #include <type_traits>
+#include <utility> // std::exchange
 
 namespace rmp {
 
@@ -196,8 +197,7 @@ public:
     Callback() = default;
     ~Callback() { clear(); }
 
-    // Copying would mean copying the captured state, which needs a third
-    // function pointer and is never asked for. Moving IS asked for: a behavior
+    // Copying would mean copying the captured state, which is never asked for. Moving IS asked for: a behavior
     // that carries one is constructed by value -- `add<Spawner>({ .on_spawn =
     // [&]{...} })` -- and has to get here in one piece.
     Callback(const Callback &) = delete;
@@ -230,56 +230,50 @@ public:
             "the callback does not take the arguments this one is called with "
             "-- on_click is void(Object &), on_drag is void(Object &, Vector2), "
             "on_collision is void(Object &, Object &)");
-        // A shared_ptr<void> and not a unique_ptr: it carries Fn's deleter
-        // inside it, so the type is erased with no `delete` of ours and no
-        // <functional>. Ownership is still single -- the copy constructor above
-        // is deleted -- the control block is just where the deleter lives.
-        _state = std::make_shared<Fn>(static_cast<F &&>(fn));
-        _invoke = [](void *state, A... args) { (*static_cast<Fn *>(state))(args...); };
+        _held = std::make_shared<Of<Fn>>(Fn(static_cast<F &&>(fn)));
     }
 
     // Drops the stored function, and with it whatever it captured.
-    void clear() {
-        _state.reset();
-        _invoke = nullptr;
-    }
+    void clear() { _held.reset(); }
 
     // Whether a function is stored.
-    explicit operator bool() const { return _invoke != nullptr; }
+    explicit operator bool() const { return _held != nullptr; }
     // Calls the stored function with `args`; an empty Callback does nothing.
     void operator()(A... args) const {
-        if (_invoke == nullptr) return;
         // A callback can erase itself (or the list that owns it). Keep
         // its captures alive until the call has returned.
-        const auto keep = _state;
-        _invoke(keep.get(), args...);
+        if (const auto keep = _held) keep->call(args...);
     }
 
 private:
     friend struct RuleIdentity;
-    [[nodiscard]] const std::shared_ptr<void> &identity() const RMP_LIFETIMEBOUND {
-        return _state;
-    }
-    using Invoke = void (*)(void *, A...);
+    // The stored function, its type gone: what std::function would be, without
+    // <functional>. Behind a shared_ptr, which knows how to destroy it and which
+    // a call in progress shares; ownership is still single, since the copy
+    // constructor above is deleted.
+    struct Held {
+        Held() = default;
+        Held(const Held &) = delete;
+        Held &operator=(const Held &) = delete;
+        Held(Held &&) = delete;
+        Held &operator=(Held &&) = delete;
+        virtual ~Held() = default;
+        virtual void call(A... args) = 0;
+    };
+    template <class Fn> struct Of final : Held {
+        explicit Of(Fn &&given) : fn(static_cast<Fn &&>(given)) {}
+        void call(A... args) override { fn(args...); }
+        Fn fn;
+    };
 
-    void steal(Callback &other) {
-        _state = other.take_state();
-        _invoke = other.take_invoke();
-    }
+    // Which function it is, for as long as it is held: another one, or none, is
+    // another identity.
+    [[nodiscard]] std::shared_ptr<void> identity() const { return _held; }
+    void steal(Callback &other) { _held = other.take(); }
     // What steal() takes from the other callback, leaving it empty.
-    std::shared_ptr<void> take_state() {
-        std::shared_ptr<void> had = std::move(_state);
-        _state.reset();
-        return had;
-    }
-    Invoke take_invoke() {
-        const Invoke had = _invoke;
-        _invoke = nullptr;
-        return had;
-    }
+    std::shared_ptr<Held> take() { return std::exchange(_held, nullptr); }
 
-    std::shared_ptr<void> _state;
-    Invoke _invoke = nullptr;
+    std::shared_ptr<Held> _held;
 };
 
 // A question the framework asks later with arguments of types A...: a
@@ -352,6 +346,35 @@ template <class T> int type_id() {
 void report_empty_ref(int type);
 [[noreturn]] void no_stand_in(int type);
 
+// The frame a Ref was handed out in, in a debug build: what tells one kept past
+// it, which refers to something that may be gone. In a release it is nothing,
+// takes nothing and asks nothing.
+#if defined(RMP_PRODUCTION_BUILD) && RMP_PRODUCTION_BUILD
+struct FrameStamp {
+    void now() {}
+    template <class T> void check() const {}
+    friend bool operator==(const FrameStamp &, const FrameStamp &) = default;
+};
+#else
+struct FrameStamp {
+    void now(); // good until this frame ends
+    // Said once per type, when that was before. Which type it is costs a look at
+    // a static, on every use of every Ref: only once it is to be said.
+    template <class T> void check() const {
+        if (over()) say(type_id<std::remove_const_t<T>>());
+    }
+    // Not what a Ref refers to: two are equal whenever each was handed out.
+    friend bool operator==(const FrameStamp & /*one*/, const FrameStamp & /*other*/) {
+        return true;
+    }
+
+private:
+    [[nodiscard]] bool over() const;
+    static void say(int type);
+    unsigned _frame = 0; // 0 for a Ref made by hand, which nobody times
+};
+#endif
+
 // What * and -> reach on an empty Ref: a T made for the purpose, fresh on every
 // use, so a read through it gives a default T and a write lands nowhere. It is
 // never destroyed by the language -- a stand-in Object would otherwise go after
@@ -386,7 +409,8 @@ template <class T> T &stand_in() {
 // What Object::get<B>() and Handle::get() hand back. It is empty, or it refers
 // to something; it owns nothing, and asking it is the `if` above -- true when
 // there is something, and then -> and * reach it. Keep it within the frame,
-// like the reference spawn() returns; across frames, keep the Handle.
+// like the reference spawn() returns; across frames, keep the Handle. One kept
+// past its frame and then used is a mistake a debug build says, once per type.
 //
 // Not a `T *`: a pointer cannot say whether it may be null or whose it is, and
 // this type says both. Not std::optional<std::reference_wrapper<T>> either,
@@ -400,7 +424,7 @@ template <class T> T &stand_in() {
 // debug build there instead.) A type with no default constructor has no
 // stand-in, and that one mistake ends the program -- with the same message.
 // ---------------------------------------------------------------------------
-template <class T> class RMP_POINTER Ref {
+template <class T> class RMP_POINTER Ref : private rmp::detail::FrameStamp {
 public:
     // Empty: refers to nothing, and is false.
     Ref() = default;
@@ -411,8 +435,9 @@ public:
     explicit operator bool() const { return _target != nullptr; }
     // What it refers to -- or, empty, the stand-in above, and a line in the log.
     T &operator*() const {
-        if (_target != nullptr) return *_target;
-        return rmp::detail::stand_in<T>();
+        if (_target == nullptr) return rmp::detail::stand_in<T>();
+        this->template check<T>();
+        return *_target;
     }
     T *operator->() const { return &**this; }
 
@@ -422,6 +447,15 @@ public:
     friend bool operator==(const Ref &ref, std::nullptr_t) { return !ref; }
 
 private:
+    friend class Object;
+    template <class Any> friend class Handle;
+    // One that is good for this frame alone, as get() hands them out.
+    static Ref of_this_frame(T &target RMP_LIFETIMEBOUND) {
+        Ref made(target);
+        made.now();
+        return made;
+    }
+
     T *_target = nullptr;
 };
 
@@ -478,7 +512,7 @@ public:
     //     if (target) target->hp -= 1;
     [[nodiscard]] Ref<T> get() const {
         const Ref<Object> found = rmp::detail::resolve(_index, _generation);
-        return found ? Ref<T>(static_cast<T &>(*found)) : Ref<T>{};
+        return found ? Ref<T>::of_this_frame(static_cast<T &>(*found)) : Ref<T>{};
     }
     explicit operator bool() const { return static_cast<bool>(get()); }
     T *operator->() const { return get().operator->(); }
@@ -1057,7 +1091,7 @@ template <class B> B &Object::add(B value) {
 
 template <class B> Ref<B> Object::get() const {
     void *found = rmp::detail::find_behavior(*this, rmp::detail::type_id<B>());
-    return found != nullptr ? Ref<B>(*static_cast<B *>(found)) : Ref<B>{};
+    return found != nullptr ? Ref<B>::of_this_frame(*static_cast<B *>(found)) : Ref<B>{};
 }
 
 template <class B> void Object::remove() {

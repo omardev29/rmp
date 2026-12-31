@@ -425,7 +425,7 @@ TEST_SUITE("resources") {
 
     rmp::Image make(const char *name) {
         ::Image zeroed{};
-        auto *slot = rmp::detail::adopt_named(ResourceKind::IMAGE, name, 0, zeroed);
+        const auto slot = rmp::detail::adopt_named(ResourceKind::IMAGE, name, 0, zeroed);
         return rmp::Image{ slot };
     }
 
@@ -448,8 +448,9 @@ TEST_SUITE("resources") {
             CHECK(rmp::detail::ref_count("shared.png") == 1);
             CHECK(rmp::detail::live_count() == 1);
 
-            auto *hit = rmp::detail::acquire_named(ResourceKind::IMAGE, "shared.png", 0);
-            REQUIRE(hit != nullptr);
+            const auto hit =
+                rmp::detail::acquire_named(ResourceKind::IMAGE, "shared.png", 0);
+            REQUIRE(hit);
             rmp::Image b{ hit };
             CHECK(rmp::detail::ref_count("shared.png") == 2);
             // Still ONE resource, not two. That is the whole point of the cache.
@@ -540,7 +541,7 @@ TEST_SUITE("resources") {
         rmp::Image a = make("a.png");
         rmp::Image b = make("b.png");
         CHECK(rmp::detail::live_count() == 2);
-        CHECK(rmp::detail::acquire_named(ResourceKind::IMAGE, "c.png", 0) == nullptr);
+        CHECK_FALSE(rmp::detail::acquire_named(ResourceKind::IMAGE, "c.png", 0));
         rmp::detail::release_all();
     }
 
@@ -549,10 +550,11 @@ TEST_SUITE("resources") {
         // resources. Keying on the name alone would hand back the wrong one.
         rmp::detail::release_all();
         ::Font zeroed{};
-        auto *at16 = rmp::detail::adopt_named(ResourceKind::FONT, "ui.ttf", 16, zeroed);
+        const auto at16 =
+            rmp::detail::adopt_named(ResourceKind::FONT, "ui.ttf", 16, zeroed);
         rmp::Font a{ at16 };
-        CHECK(rmp::detail::acquire_named(ResourceKind::FONT, "ui.ttf", 32) == nullptr);
-        CHECK(rmp::detail::acquire_named(ResourceKind::FONT, "ui.ttf", 16) != nullptr);
+        CHECK_FALSE(rmp::detail::acquire_named(ResourceKind::FONT, "ui.ttf", 32));
+        CHECK(rmp::detail::acquire_named(ResourceKind::FONT, "ui.ttf", 16));
         rmp::detail::release_all();
     }
 
