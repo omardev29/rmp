@@ -196,7 +196,15 @@ class AnalyzersTest(unittest.TestCase):
 
 FAKES = {
     "curl": 'while [ "$1" != -o ]; do shift; done; echo "${FAKE_DEB:-a package}" > "$2"; echo "$3" >> "$SAID"',
-    "cov-configure": 'echo "configure $*" >> "$SAID"; touch "$2"',
+    # The LLVM C++ entry from cov-configure's supported types in Actions run 52944419062.
+    "cov-configure": """
+echo "configure $*" >> "$SAID"
+if [ "$5" != --comptype ] || [ "$6" != clangcxx:llvm ]; then
+  echo "Unknown compiler type $6"
+  exit 2
+fi
+touch "$2"
+""",
     "cov-build": 'mkdir "$4"; shift 4; "$@"',
     "cov-manage-emit": 'echo "${FAKE_UNIT:-src/rmp/scene/object.cpp}"',
     "dpkg": 'mkdir -p "$3/usr/bin"',
@@ -279,7 +287,7 @@ class ScriptsTest(unittest.TestCase):
         code, out, said = self.job("coverity")
         self.assertEqual(code, 0, out)
         self.assertIn("glibc raylib", said)
-        self.assertIn(f"--compiler {self.bin}/cmake --comptype clangxx", said)
+        self.assertIn(f"--compiler {self.bin}/cmake --comptype ", said)
         self.assertIn("--target rmp", said)
         with tarfile.open(archive) as capture:
             self.assertEqual(capture.getnames(), ["cov-int"])

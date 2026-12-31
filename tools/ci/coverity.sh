@@ -29,7 +29,7 @@ capture() {
   [ -x "$compiler" ] || ci_fail "No C++ compiler in the release cache"
   config=$work/coverity_config.xml
   if [ -n "$(python3 tools/configure.py --print-glibc)" ]; then
-    cov-configure --config "$config" --compiler "$compiler" --comptype clangxx
+    cov-configure --config "$config" --compiler "$compiler" --comptype clangcxx:llvm
   else
     cov-configure --config "$config" --gcc
   fi
