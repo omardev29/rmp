@@ -140,13 +140,13 @@ Part part_of(const Letter &letter) {
 }
 
 bool one_syllable(Part last, Part next) {
-    using enum Part;
-    if (last == FIRST_SOUND)
-        return next == FIRST_SOUND || next == SECOND_SOUND || next == OPEN ||
-            next == SHUT;
-    if (last == SECOND_SOUND || last == OPEN)
-        return next == SECOND_SOUND || next == THIRD_SOUND;
-    return (last == THIRD_SOUND || last == SHUT) && next == THIRD_SOUND;
+    if (last == Part::FIRST_SOUND)
+        return next == Part::FIRST_SOUND || next == Part::SECOND_SOUND ||
+            next == Part::OPEN || next == Part::SHUT;
+    if (last == Part::SECOND_SOUND || last == Part::OPEN)
+        return next == Part::SECOND_SOUND || next == Part::THIRD_SOUND;
+    return (last == Part::THIRD_SOUND || last == Part::SHUT) &&
+        next == Part::THIRD_SOUND;
 }
 
 // What a person takes for one letter, of however many code points, and its columns:

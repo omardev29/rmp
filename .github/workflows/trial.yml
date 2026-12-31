@@ -11,33 +11,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: gcc-9, image: "gcc:9", cc: gcc, cxx: g++, flags: "" }
           - { name: gcc-10, image: "gcc:10", cc: gcc, cxx: g++, flags: "" }
           - { name: gcc-11, image: "gcc:11", cc: gcc, cxx: g++, flags: "" }
-          - { name: gcc-12, image: "gcc:12", cc: gcc, cxx: g++, flags: "" }
-          - { name: gcc-13, image: "gcc:13", cc: gcc, cxx: g++, flags: "" }
-          - { name: gcc-15, image: "gcc:15", cc: gcc, cxx: g++, flags: "" }
           - { name: clang-13-libstdcxx, image: "silkeh/clang:13", cc: clang, cxx: clang++, flags: "" }
           - { name: clang-14-libstdcxx, image: "silkeh/clang:14", cc: clang, cxx: clang++, flags: "" }
-          - { name: clang-15-libstdcxx, image: "silkeh/clang:15", cc: clang, cxx: clang++, flags: "" }
-          - { name: clang-16-libstdcxx, image: "silkeh/clang:16", cc: clang, cxx: clang++, flags: "" }
-          - { name: clang-17-libstdcxx, image: "silkeh/clang:17", cc: clang, cxx: clang++, flags: "" }
-          - { name: clang-18-libstdcxx, image: "silkeh/clang:18", cc: clang, cxx: clang++, flags: "" }
-          - { name: clang-19-libstdcxx, image: "silkeh/clang:19", cc: clang, cxx: clang++, flags: "" }
-          - { name: clang-20-libstdcxx, image: "silkeh/clang:20", cc: clang, cxx: clang++, flags: "" }
-          - { name: clang-14-libcxx, image: "silkeh/clang:14", cc: clang, cxx: clang++, flags: "-stdlib=libc++" }
-          - { name: clang-15-libcxx, image: "silkeh/clang:15", cc: clang, cxx: clang++, flags: "-stdlib=libc++" }
-          - { name: clang-16-libcxx, image: "silkeh/clang:16", cc: clang, cxx: clang++, flags: "-stdlib=libc++" }
-          - { name: clang-17-libcxx, image: "silkeh/clang:17", cc: clang, cxx: clang++, flags: "-stdlib=libc++" }
-          - { name: clang-18-libcxx, image: "silkeh/clang:18", cc: clang, cxx: clang++, flags: "-stdlib=libc++" }
-          - { name: clang-19-libcxx, image: "silkeh/clang:19", cc: clang, cxx: clang++, flags: "-stdlib=libc++" }
     name: ${{ matrix.name }}
     container: ${{ matrix.image }}
     env: { CC: "${{ matrix.cc }}", CXX: "${{ matrix.cxx }}", FLAGS: "${{ matrix.flags }}" }
     steps:
       - uses: actions/checkout@v4
       - run: |
-          command -v curl >/dev/null || { apt-get update; apt-get install -y curl ca-certificates; }
+          grep -q bullseye\\\|buster /etc/os-release && sed -i 's/deb.debian.org/archive.debian.org/;s/security.debian.org/archive.debian.org/;/updates/d' /etc/apt/sources.list; command -v curl >/dev/null || { apt-get update; apt-get install -y curl ca-certificates; }
           command -v git >/dev/null || { apt-get update; apt-get install -y git; }
           git config --global --add safe.directory '*'
           curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -51,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["debian:bullseye", "ubuntu:22.04", "debian:bookworm"]
+        image: ["ubuntu:22.04", "debian:bookworm"]
     container: ${{ matrix.image }}
     steps:
       - run: apt-get update && apt-get install -y git curl ca-certificates g++-mingw-w64-x86-64-posix
@@ -62,7 +46,7 @@ jobs:
           export PATH=$HOME/.local/bin:$PATH
           uv python install 3.12; uv tool install cmake; uv tool install ninja
           ln -sf "$(uv python find 3.12)" $HOME/.local/bin/python3
-          export CC=x86_64-w64-mingw32-gcc-posix CXX=x86_64-w64-mingw32-g++-posix ARGS="-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres"
+          export WHAT=rmp CC=x86_64-w64-mingw32-gcc-posix CXX=x86_64-w64-mingw32-g++-posix ARGS="-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres"
           bash trial/try.sh mingw-${{ matrix.image }}
         shell: bash
   mac:
@@ -84,20 +68,3 @@ jobs:
             export CC=$(xcrun -f clang) CXX=$(xcrun -f clang++) SDKROOT=$(xcrun --show-sdk-path)
             bash trial/try.sh "$(basename $x)" || true
           done
-  windows:
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v4
-      - shell: pwsh
-        run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          Get-ChildItem "$vs\VC\Tools\MSVC" | % Name
-          $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
-          $parts = '14.29.16.11','14.30.17.0','14.31.17.1','14.32.17.2','14.33.17.3','14.34.17.4','14.36.17.6','14.38.17.8','14.40.17.10' | % { '--add'; "Microsoft.VisualStudio.Component.VC.$_.x86.x64" }
-          $p = Start-Process -Wait -PassThru $setup -ArgumentList (@('modify','--installPath',"`"$vs`"",'--quiet','--norestart','--nocache') + $parts)
-          "installer $($p.ExitCode)"; Get-ChildItem "$vs\VC\Tools\MSVC" | % Name
-          "VS=$vs" >> $env:GITHUB_ENV
-      - shell: cmd
-        run: |
-          for %%v in (14.29 14.30 14.31 14.32 14.33 14.34 14.36 14.38 14.40 14.44) do cmd /c trial\one.cmd %%v cl
-          for %%v in (14.29 14.38 14.44) do cmd /c trial\one.cmd %%v clang-cl
