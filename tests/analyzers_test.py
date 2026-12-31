@@ -196,6 +196,7 @@ class AnalyzersTest(unittest.TestCase):
 
 FAKES = {
     "curl": 'while [ "$1" != -o ]; do shift; done; echo "${FAKE_DEB:-a package}" > "$2"; echo "$3" >> "$SAID"',
+    "file": 'exit "${FAKE_FILE_STATUS:-0}"',
     # The LLVM C++ entry from cov-configure's supported types in Actions run 52944419062.
     "cov-configure": """
 echo "configure $*" >> "$SAID"
@@ -272,6 +273,12 @@ class ScriptsTest(unittest.TestCase):
                              timeout=60, env={**base, "SAID": str(self.said), **env,
                                               "PATH": f"{self.bin}:{os.environ['PATH']}"})
         return run.returncode, run.stdout + run.stderr, self.said.read_text() if self.said.exists() else ""
+
+    def test_coverity_checks_file_before_building(self):
+        code, out, said = self.job("coverity", FAKE_FILE_STATUS="127")
+        self.assertNotEqual(code, 0)
+        self.assertIn("Install the file utility required by cov-build", out)
+        self.assertEqual(said, "")
 
     def test_coverity_captures_the_release_and_rejects_a_dependencies_only_capture(self):
         (self.root / "tools/configure.py").write_text("print('2.28')")
