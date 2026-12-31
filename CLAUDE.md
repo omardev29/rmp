@@ -489,8 +489,8 @@ one back.
     each C++. `cmake/cpp_version.cmake` asks right after `project()`, before
     anything is built, and says which compiler it is, which one it takes and
     what to do; `rmp doctor` says it too. A number there is a compiler that
-    was seen building the library and passing its tests, not one a table on
-    the internet says.
+    was seen building the library and a game, and the tests pass with GCC's,
+    Clang's and Apple's; it is not one a table on the internet says.
   - **The version is not enough**, because Clang on Linux takes the C++ library
     of whatever GCC is there: Clang 18 beside GCC 13's has no `std::expected`.
     So `cmake/cpp_version_probe.cpp` is compiled too, once a build folder.
