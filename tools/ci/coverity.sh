@@ -12,6 +12,7 @@ archive=$here/rmp.tgz
 
 capture() {
   ci_stage "Prepare the Linux release toolchain and dependencies"
+  file --version >/dev/null || ci_fail "Install the file utility required by cov-build"
   for tool in cov-configure cov-build cov-manage-emit; do
     command -v "$tool" >/dev/null || ci_fail "Add Coverity's bin directory to PATH ($tool missing)"
   done

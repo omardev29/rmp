@@ -53,6 +53,16 @@ jobs:
         with:
           persist-credentials: false
 
+      # cov-build identifies executables with file. Use the build image's
+      # pinned Ubuntu snapshot and skip apt once the image ships it.
+      - name: Install the file utility for cov-build
+        run: |
+          if ! command -v file >/dev/null; then
+            apt-get -o Acquire::Retries=3 update --error-on=any
+            apt-get -o Acquire::Retries=3 install -y --no-install-recommends file
+          fi
+          file --version
+
       # The proprietary tools stay on this runner, outside the checkout and all caches.
       - name: Download Coverity for Linux
         env:
