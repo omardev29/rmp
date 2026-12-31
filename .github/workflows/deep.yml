@@ -105,7 +105,7 @@ jobs:
     # `env`, and tools/versions_check.sh fails if any workflow's digest is not
     # the one in thirdparty/FROZEN_VERSIONS.md.
     container:
-      image: ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7
+      image: ghcr.io/omardev29/rmp-image-build@sha256:caffd50748509ebbb0edeb47b1a7d0595c9b92e8746cbe1f2cfe963c4386eca9
     defaults:
       run:
         shell: bash
@@ -160,7 +160,7 @@ jobs:
     # `env`, and tools/versions_check.sh fails if any workflow's digest is not
     # the one in thirdparty/FROZEN_VERSIONS.md.
     container:
-      image: ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7
+      image: ghcr.io/omardev29/rmp-image-build@sha256:caffd50748509ebbb0edeb47b1a7d0595c9b92e8746cbe1f2cfe963c4386eca9
     defaults:
       run:
         shell: bash
@@ -194,7 +194,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7
+      image: ghcr.io/omardev29/rmp-image-build@sha256:caffd50748509ebbb0edeb47b1a7d0595c9b92e8746cbe1f2cfe963c4386eca9
     defaults:
       run:
         shell: bash
@@ -225,7 +225,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7
+      image: ghcr.io/omardev29/rmp-image-build@sha256:caffd50748509ebbb0edeb47b1a7d0595c9b92e8746cbe1f2cfe963c4386eca9
     defaults:
       run:
         shell: bash
@@ -257,7 +257,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7
+      image: ghcr.io/omardev29/rmp-image-build@sha256:caffd50748509ebbb0edeb47b1a7d0595c9b92e8746cbe1f2cfe963c4386eca9
       options: --init --security-opt seccomp=unconfined
     defaults:
       run:
@@ -295,7 +295,7 @@ jobs:
     # `env`, and tools/versions_check.sh fails if any workflow's digest is not
     # the one in thirdparty/FROZEN_VERSIONS.md.
     container:
-      image: ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7
+      image: ghcr.io/omardev29/rmp-image-build@sha256:caffd50748509ebbb0edeb47b1a7d0595c9b92e8746cbe1f2cfe963c4386eca9
     defaults:
       run:
         shell: bash

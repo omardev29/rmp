@@ -340,19 +340,41 @@ class ScriptsTest(unittest.TestCase):
                 self.assertEqual(got.returncode, 0, f"{shell} {name.name}: {got.stderr}")
         self.assertNotIn("shell: bash", (REPO / ".github/workflows/coverity.yml").read_text())
 
-    def test_coverity_submit_uses_the_gitlab_revision_and_rejects_redirects(self):
+    def submitted(self, answer: str, status: str, exits: int = 0) -> tuple[int, str, str]:
         archive = self.root / "build/coverity/rmp.tgz"
-        archive.parent.mkdir(parents=True)
+        archive.parent.mkdir(parents=True, exist_ok=True)
         archive.write_bytes(b"capture")
-        (self.bin / "curl").write_text('#!/bin/bash\necho "$*" > "$SAID"\necho "$STATUS"\n')
-        env = dict(COVERITY_SCAN_TOKEN="test", COVERITY_SCAN_EMAIL="test@example.org", CI_COMMIT_SHA="abc")
-        code, out, said = self.job("coverity", "submit", STATUS="201", **env)
-        self.assertEqual(code, 0, out)
-        self.assertIn("version=abc", said)
-        self.assertIn("file=@build/coverity/rmp.tgz", said)
-        code, out, _ = self.job("coverity", "submit", STATUS="302", **env)
-        self.assertNotEqual(code, 0)
-        self.assertIn("Unexpected response from Coverity: 302", out)
+        # The words, and then what -w asks for: the real one's order.
+        (self.bin / "curl").write_text('#!/bin/bash\necho "$*" > "$SAID"\n'
+                                       'printf "%s\\n%s" "$ANSWER" "$STATUS"\nexit "$EXITS"\n')
+        return self.job("coverity", "submit", ANSWER=answer, STATUS=status, EXITS=str(exits),
+                        COVERITY_SCAN_TOKEN="the-token", COVERITY_SCAN_EMAIL="test@example.org", CI_COMMIT_SHA="abc")
+
+    def test_coverity_submit_uses_the_gitlab_revision(self):
+        for status in ("200", "201"):
+            code, out, said = self.submitted("Build successfully submitted.", status)
+            self.assertEqual(code, 0, out)
+            self.assertIn("version=abc", said)
+            self.assertIn("file=@build/coverity/rmp.tgz", said)
+            self.assertNotIn("the-token", out)
+
+    def test_coverity_submit_is_red_unless_coverity_says_it_took_the_build(self):
+        taken = "Build successfully submitted."
+        for answer, status, exits, said in (
+                ("The build submission quota for this project has been reached.", "200", 0, "did not say that it took"),
+                ("", "200", 0, "did not say that it took"),
+                ("Build was not successfully submitted", "201", 0, "did not say that it took"),
+                ("Access denied", "401", 0, "Unexpected response from Coverity: 401"),
+                (taken, "302", 0, "Unexpected response from Coverity: 302"),
+                (taken, "500", 0, "Unexpected response from Coverity: 500"),
+                (taken, "200", 28, "the upload to Coverity did not end")):
+            with self.subTest(answer=answer, status=status, exits=exits):
+                code, out, _ = self.submitted(answer, status, exits)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn(said, out)
+                if not exits:
+                    self.assertIn(answer, out, "its own words are in the log")
+                self.assertNotIn("Submitted abc", out)
 
     def test_without_its_secret_nothing_is_started(self):
         for name, whose in (("pvs_studio", "PVS-Studio"), ("sonarqube", "SonarQube")):

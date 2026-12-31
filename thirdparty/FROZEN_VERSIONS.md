@@ -13,7 +13,7 @@ CI checks is documentation that stays true.
 
 ```versions
 # key                     value
-build_image_digest        sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7
+build_image_digest        sha256:caffd50748509ebbb0edeb47b1a7d0595c9b92e8746cbe1f2cfe963c4386eca9
 # The Alpine musl-x64-run starts the musl binary on: ghcr.io/omardev29/
 # rmp-image-run-alpine, built from alpine/ in the image repository (Alpine 3.20.10
 # by digest, Xvfb, Mesa, the X libraries GLFW opens), amd64 only. Pinned here
