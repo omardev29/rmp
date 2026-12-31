@@ -78,14 +78,23 @@ submit() {
   : "${COVERITY_SCAN_EMAIL:?Set COVERITY_SCAN_EMAIL}"
   [ -s "$archive" ] || ci_fail "Run rmp ci coverity first"
   revision=${GITHUB_SHA:-${CI_COMMIT_SHA:-$(git rev-parse HEAD)}}
-  status=$(curl -fsS --retry 3 --retry-connrefused --connect-timeout 15 --max-time 300 \
-    -o /dev/null -w '%{http_code}' --form-string "token=$COVERITY_SCAN_TOKEN" \
+  # Its words and then its status, on a line of its own. No -f, which keeps to
+  # itself what a refusal says.
+  answer=$(curl -sS --retry 3 --retry-connrefused --connect-timeout 15 --max-time 300 \
+    -w '\n%{http_code}' --form-string "token=$COVERITY_SCAN_TOKEN" \
     --form-string "email=$COVERITY_SCAN_EMAIL" --form-string "version=$revision" \
     --form-string "description=RMP $revision" --form "file=@$archive" \
-    'https://scan.coverity.com/builds?project=rmp')
+    'https://scan.coverity.com/builds?project=rmp') || ci_fail "the upload to Coverity did not end"
+  status=$(printf '%s\n' "$answer" | tail -n 1)
+  printf '%s\n' "$answer" | head -n 20
   case $status in
     2??) ;;
     *) ci_fail "Unexpected response from Coverity: $status" ;;
+  esac
+  # A refusal, a spent quota for one, can come with a good status too.
+  case $answer in
+    *"Build successfully submitted"*) ;;
+    *) ci_fail "Coverity did not say that it took the build; what it said is above" ;;
   esac
   ci_summary "Submitted $revision to [Coverity Scan](https://scan.coverity.com/projects/rmp)."
 }
