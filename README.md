@@ -9,7 +9,7 @@
 <!-- tools/badges.py writes these: `python3 tools/badges.py write` -->
 [![1876 framework tests](.github/img/badges/framework-tests.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
 [![Lines the tests run: 94 %](.github/img/badges/line-coverage.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#coverage)
-[![MC/DC: 67 % of the conditions](.github/img/badges/mc-dc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#mcdc)
+[![MC/DC: 69 % of the conditions](.github/img/badges/mc-dc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#mcdc)
 
 [![clang-tidy, with clang's Static Analyzer, on every push](.github/img/badges/clang-tidy.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#analysis)
 [![cppcheck, on every push](.github/img/badges/cppcheck.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#analysis)

@@ -10,7 +10,7 @@
 #   tests            the tests of what goes into a game, and not the ones of the tools
 #   code             the lines of code of src/rmp and include/rmp, no comment and no empty line
 lines            94
-mcdc             67
-functions        2057
+mcdc             69
+functions        2101
 tests            1876
 code             30750
