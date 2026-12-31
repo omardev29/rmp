@@ -513,8 +513,7 @@ void Ball::_collision(Object &self, Object &other) {
 
     // Its own field: a pace that overflowed would be a velocity of NaN on the
     // next update, so it stops climbing at float's end instead.
-    if (other.solid && !leaving && speed_up != 1.0f)
-        put(speed, speed * speed_up, "Ball");
+    if (other.solid && !leaving && speed_up != 1.0f) put(speed, speed * speed_up, "Ball");
 }
 
 void Ball::_update(Object &self, float delta) {

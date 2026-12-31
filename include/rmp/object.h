@@ -985,6 +985,11 @@ private:
     void notify_collision(Object &other);
     void notify_click();
     void notify_drag(Vector2 moved);
+    [[nodiscard]] const Callback<Object &, Vector2> &
+    drag_handler() const RMP_LIFETIMEBOUND {
+        return _drag_handler;
+    }
+    void drop_drag_handler() { _drag_handler.clear(); }
     [[nodiscard]] bool has_pointer_callback() const;
     [[nodiscard]] int behavior_slot() const;
     void set_behavior_slot(int slot);

@@ -349,10 +349,10 @@ bool Storage::has_pointer_callback(const Object &object) {
 }
 
 std::shared_ptr<void> Storage::drag_handler(const Object &object) {
-    return RuleIdentity::of(object._drag_handler);
+    return RuleIdentity::of(object.drag_handler());
 }
 
-void Storage::drop_drag_handler(Object &object) { object._drag_handler.clear(); }
+void Storage::drop_drag_handler(Object &object) { object.drop_drag_handler(); }
 
 bool Storage::entered_bounds(const Object &object) { return object.entered_bounds(); }
 void Storage::set_entered_bounds(Object &object, bool entered) {
@@ -1054,7 +1054,9 @@ void input(const Scene &scene, const rmp::input::detail::Delivery &turn) {
         pool.hearing.push_back(pool.slots.at(index).get());
     sort_by_layer(pool.hearing);
     // The one drawn last is in front of the others.
-    for (const auto &object : std::views::reverse(pool.hearing)) {
+    // Not std::views::reverse, which Visual Studio 2019's C++20 leaves out.
+    for (auto heard = pool.hearing.rbegin(); heard != pool.hearing.rend(); ++heard) {
+        const auto &object = *heard;
         if (object->alive()) object->_input(turn.event());
         if (turn.consumed()) return;
     }

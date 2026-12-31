@@ -376,8 +376,7 @@ void end_focus_frame() {
         // frame that drew no interface at all: it is there when they are back.
         if (open >= 0) {
             focus_entry(lists.previous[open]);
-        } else if (lists.previous_count > 0 ||
-                   (ui_ran_this_frame() && !target.covered)) {
+        } else if (lists.previous_count > 0 || (ui_ran_this_frame() && !target.covered)) {
             drop_focus();
         }
     }

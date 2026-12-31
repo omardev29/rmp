@@ -31,6 +31,8 @@ python3 tools/configure.py > /dev/null || {
 CXX="${CXX:-g++}"
 INCLUDES=(-Iinclude -Ithirdparty/raylib/src -Ithirdparty/rres -Ithirdparty/raymob
           -Ithirdparty/clay -Ithirdparty)
+STANDARDS=(c++20)
+echo 'int main() {}' | "$CXX" -std=c++23 -fsyntax-only -x c++ - 2> /dev/null && STANDARDS+=(c++23)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -46,9 +48,12 @@ for header in include/rmp/*.h; do
 int main() { return RMP_WINDOW_WIDTH > 0 ? 0 : 1; }
 CPP
   checked=$((checked + 1))
-  if out=$("$CXX" -fsyntax-only -std=c++20 "${INCLUDES[@]}" \
-             -DRMP_RESOURCES_PATH='"./resources/"' -DRMP_PRODUCTION_BUILD=0 \
-             "$TMP/one.cpp" 2>&1); then
+  # In the C++ of the library, and in the later one a game may be in ([project] cpp_version).
+  if out=$(for std in "${STANDARDS[@]}"; do
+             "$CXX" -fsyntax-only "-std=$std" "${INCLUDES[@]}" \
+               -DRMP_RESOURCES_PATH='"./resources/"' -DRMP_PRODUCTION_BUILD=0 \
+               "$TMP/one.cpp" || { echo "with -std=$std"; exit 1; }
+           done 2>&1); then
     echo "  ok    rmp/$name"
   else
     echo "  FAIL  rmp/$name — alone, it does not compile or does not reach the config"

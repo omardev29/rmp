@@ -526,7 +526,7 @@ CPP_TARGETS_WITHOUT: dict[int, dict[str, str]] = {
 
 
 DEFAULTS: dict = {
-    "project": {"name": "ray_test", "cpp_version": CPP_VERSIONS[0]},
+    "project": {"name": "ray_test", "cpp_version": 20},
     # stretch "none": a .toml written before there was a choice keeps what it
     # had. The framework's own .toml -- and every game `rmp new` makes from
     # it -- says "letterbox".
