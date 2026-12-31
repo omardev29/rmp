@@ -50,11 +50,6 @@ std::optional<std::string> packed_name(std::string_view path) {
     return rres::packed_name(rmp::assets::detail::resources_root(), path);
 }
 
-<<<<<<< HEAD
-// Whether raylib hands a file of that name to stb_image, which goes by what is in it.
-bool read_by_its_bytes(const char *file_name) {
-    return IsFileExtension(file_name, ".png;.jpg;.jpeg;.bmp;.tga;.gif;.psd");
-=======
 void put_big(rres::Bytes &out, std::uint32_t value) {
     for (const unsigned shift : { 24U, 16U, 8U, 0U })
         out.push_back(static_cast<std::uint8_t>(value >> shift));
@@ -118,24 +113,11 @@ rres::Bytes png_of(const ::Image &image) {
     put_chunk(out, "IDAT", data);
     put_chunk(out, "IEND", {});
     return out;
->>>>>>> ccr-efc98317-t8ebp2-cd
 }
 
 // The pack may hold a picture that is decoded already (an IMGE chunk), and raylib asks
 // for the bytes of a file: they are a PNG's again. rmp::assets takes the picture as it
 // is; this is for LoadTexture() and for the pages of a .fnt.
-<<<<<<< HEAD
-unsigned char *picture_as_a_file(const char *name, int *size) {
-    ::Image image = pack_read_decoded(name);
-    if (image.data == nullptr) return nullptr;
-    // The one format that is every other's, and the exporter is wrong about most.
-    ImageFormat(&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-    unsigned char *data = image.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
-        ? ExportImageToMemory(image, ".png", size)
-        : nullptr;
-    UnloadImage(image);
-    return data;
-=======
 rres::Bytes picture_as_a_file(std::string_view name) {
     const ::Image image = pack_read_decoded(name);
     // What only a graphics card decodes has no pixels to write. The size fits an int: the
@@ -145,7 +127,6 @@ rres::Bytes picture_as_a_file(std::string_view name) {
         file = png_of(image);
     UnloadImage(image);
     return file;
->>>>>>> ccr-efc98317-t8ebp2-cd
 }
 
 unsigned char *hooked_load_file_data(const char *file_name, int *data_size) {
@@ -158,10 +139,6 @@ unsigned char *hooked_load_file_data(const char *file_name, int *data_size) {
                 UnloadFileData(data);
                 data = nullptr;
             }
-<<<<<<< HEAD
-            if (data == nullptr && read_by_its_bytes(file_name))
-                data = picture_as_a_file(name->c_str(), &size);
-=======
             // Those raylib hands to stb_image, which goes by what is in the file.
             if (data == nullptr &&
                 IsFileExtension(file_name, ".png;.jpg;.jpeg;.bmp;.tga;.gif;.psd")) {
@@ -173,7 +150,6 @@ unsigned char *hooked_load_file_data(const char *file_name, int *data_size) {
                 }
                 if (data != nullptr) std::memcpy(data, file.data(), file.size());
             }
->>>>>>> ccr-efc98317-t8ebp2-cd
             if (data != nullptr) {
                 if (data_size != nullptr) *data_size = size;
                 return data;

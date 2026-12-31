@@ -17,13 +17,8 @@ name = "ray_test"
 # compiler has to know it, and one that is too old is said before anything is built:
 #
 #            GCC and MinGW-w64   Clang and clang-cl   Xcode   Visual Studio
-<<<<<<< HEAD
-#   C++20    10                  16                   15      2019 16.11
-#   C++23    12                  16                   15      2022 17.3
-=======
 #   C++20    10                  16                   16      2019 16.11
 #   C++23    12                  16                   16      2022 17.3
->>>>>>> ccr-efc98317-t8ebp2-cd
 #
 # On Linux, Clang uses the C++ library of the newest GCC installed: for C++23 with
 # that one it takes Clang 19. NetBSD's own compiler has no C++23.

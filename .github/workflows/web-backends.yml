@@ -1,0 +1,148 @@
+# Every [web] backend, built and checked that it is really the one asked for.
+#
+# WHY THIS IS ITS OWN WORKFLOW. raylib 6.0 offers three ways to reach the
+# browser and the .toml can pick any of them, but the difference between them is
+# invisible in the artefact list: all three produce a .html, a .js and a .wasm of
+# roughly the same size, and all three boot. A build that silently fell back to
+# GLFW would look exactly like a build that did what it was told — which is the
+# same shape of bug as [linux] backend = "rgfw" with protocol = ["wayland"] quietly
+# producing an X11 binary.
+#
+# So this does not test that web works — ci.yml does that. It tests that the
+# CHOICE works, by looking for the fingerprint each backend leaves behind.
+#
+# Manual, and on changes to the files that can break it. It is not in the fast
+# lane: three Emscripten builds cost more than the risk of a web-backend
+# regression between two pushes that touch neither.
+
+name: Web backends
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'thirdparty/raylib/cmake/LibraryConfigurations.cmake'
+      - 'CMakeLists.txt'
+      - 'tools/configure.py'
+      - 'rmp.toml'
+      - '.github/workflows/web-backends.yml'
+      - 'tools/ci/web.sh'
+      - 'tools/web_serve.py'
+      - 'examples/ecs/02_flecs/**'
+
+permissions:
+  contents: read
+
+jobs:
+  backends:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    container:
+      # The same digest every other container job pins. tools/versions_check.sh
+      # fails if any two workflows disagree, or if this one drifts from
+      # thirdparty/FROZEN_VERSIONS.md — so it cannot quietly become a different
+      # emsdk from the one ci.yml builds with.
+      image: 'ghcr.io/omardev29/rmp-image-build@sha256:caffd50748509ebbb0edeb47b1a7d0595c9b92e8746cbe1f2cfe963c4386eca9'
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        # What each must have compiled with, and whether Emscripten's GLFW
+        # shim is linked, tools/ci/web.sh's backend says.
+        backend: [glfw, emscripten]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: rmp ci web backend ${{ matrix.backend }}
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: ./rmp ci web backend "$BACKEND"
+
+      - name: Keep the build for the boot test
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: web-${{ matrix.backend }}
+          path: build/web
+          retention-days: 3
+
+  # AND DOES IT ACTUALLY RUN. Everything above proves the right backend was
+  # compiled and linked, which for this one is further than anybody had got —
+  # raylib 6.0 ships rcore_web_emscripten.c and never wired it into the build at
+  # all, so "it links" was itself new. It is still not the question a player
+  # asks.
+  #
+  # This is the same headless-Chromium check ci.yml runs on the default build:
+  # it does not look for a canvas element, it screenshots the canvas and checks
+  # there are pixels on it.
+  boot:
+    needs: backends
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [glfw, emscripten]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: web-${{ matrix.backend }}
+          path: web
+
+      # Playwright and Chromium pinned by the committed package-lock.json, and
+      # the folder served and booted as ci.yml's web job boots its zip.
+      - name: rmp ci web boot
+        run: ./rmp ci web boot web
+
+  # [web] threads = true: the game and examples/ecs/02_flecs
+  # built with -pthread in the image, then started in Chromium served
+  # cross-origin isolated -- 02_flecs's Flecs starts four threads and waits
+  # for them every frame, so a page whose threads cannot start draws nothing.
+  threads:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: 'ghcr.io/omardev29/rmp-image-build@sha256:caffd50748509ebbb0edeb47b1a7d0595c9b92e8746cbe1f2cfe963c4386eca9'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: rmp ci web threads
+        run: ./rmp ci web threads
+
+      - name: Keep the build for the boot test
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: web-threads
+          path: |
+            build/web/*.html
+            build/web/*.js
+            build/web/*.wasm
+            build/web/*.data
+          retention-days: 3
+
+  threads-boot:
+    needs: threads
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: web-threads
+          path: web
+
+      - name: rmp ci web boot, the game and 02_flecs
+        run: ./rmp ci web boot web example_ecs_02_flecs.html

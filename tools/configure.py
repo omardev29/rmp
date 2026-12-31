@@ -509,21 +509,13 @@ CPP_MINIMUMS: dict[int, dict[str, tuple[str, str]]] = {
     20: {
         "GCC": ("10", "GCC 10"),
         "Clang": ("16", "Clang 16"),
-<<<<<<< HEAD
-        "Apple Clang": ("15", "Xcode 15"),
-=======
         "Apple Clang": ("16", "Xcode 16"),
->>>>>>> ccr-efc98317-t8ebp2-cd
         "MSVC": ("19.29", "Visual Studio 2019 16.11"),
     },
     23: {
         "GCC": ("12", "GCC 12"),
         "Clang": ("16", "Clang 16"),
-<<<<<<< HEAD
-        "Apple Clang": ("15", "Xcode 15"),
-=======
         "Apple Clang": ("16", "Xcode 16"),
->>>>>>> ccr-efc98317-t8ebp2-cd
         "MSVC": ("19.33", "Visual Studio 2022 17.3"),
     },
 }

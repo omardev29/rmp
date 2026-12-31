@@ -598,12 +598,7 @@ unsigned char *pack_read(const char *name, int *size) {
     return data.release();
 }
 
-<<<<<<< HEAD
-::Image pack_read_decoded(const char *name) {
-    if (name == nullptr) return ::Image{};
-=======
 ::Image pack_read_decoded(std::string_view name) {
->>>>>>> ccr-efc98317-t8ebp2-cd
     const std::optional<rres::Contents> contents = open_named(name);
     if (!contents || !rres::is_type(contents->type, "IMGE")) return ::Image{};
     return rres::image_of(*contents);

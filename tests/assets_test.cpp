@@ -816,13 +816,6 @@ TEST_SUITE("assets: pack") {
             pack::Bytes bytes;
             Color seen;
         };
-<<<<<<< HEAD
-        for (const Pixel &pixel : { Pixel{ 7, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, { 10, 200, 30, 128 }, { 10, 200, 30, 128 } },
-                                    Pixel{ 4, PIXELFORMAT_UNCOMPRESSED_R8G8B8, { 10, 200, 30 }, { 10, 200, 30, 255 } },
-                                    Pixel{ 1, PIXELFORMAT_UNCOMPRESSED_GRAYSCALE, { 77 }, { 77, 77, 77, 255 } },
-                                    Pixel{ 2, PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA, { 77, 9 }, { 77, 77, 77, 9 } },
-                                    Pixel{ 3, PIXELFORMAT_UNCOMPRESSED_R5G6B5, { 0, 0xF8 }, { 255, 0, 0, 255 } } }) {
-=======
         for (const Pixel &pixel :
              { Pixel{ 7,
                       PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
@@ -840,7 +833,6 @@ TEST_SUITE("assets: pack") {
                       PIXELFORMAT_UNCOMPRESSED_R5G6B5,
                       { 0, 0xF8 },
                       { 255, 0, 0, 255 } } }) {
->>>>>>> ccr-efc98317-t8ebp2-cd
             CAPTURE(pixel.format);
             pack::Bytes data;
             for (int i = 0; i < 3 * 5; ++i)
@@ -876,8 +868,6 @@ TEST_SUITE("assets: pack") {
         }
     }
 
-<<<<<<< HEAD
-=======
     TEST_CASE("a packed picture of any size is a file to raylib, and a card's is none") {
         // Over 65535 bytes is more than one block of the file it is made.
         for (const auto &[width, height, format] :
@@ -913,7 +903,6 @@ TEST_SUITE("assets: pack") {
         }
     }
 
->>>>>>> ccr-efc98317-t8ebp2-cd
     TEST_CASE("every pixel format rres names is raylib's of that name") {
         // By name, not by number: raylib 6 put formats in the middle of its enum.
         const std::vector<std::pair<std::uint32_t, int>> formats = {

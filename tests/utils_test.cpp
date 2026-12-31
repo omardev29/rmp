@@ -333,8 +333,6 @@ TEST_SUITE("utils") {
         }
     }
 
-<<<<<<< HEAD
-=======
     TEST_CASE("Korean's sounds are one syllable in the order they are said") {
         struct Sound {
             std::string text;
@@ -393,7 +391,6 @@ TEST_SUITE("utils") {
         }
     }
 
->>>>>>> ccr-efc98317-t8ebp2-cd
     TEST_CASE("what is not one letter is not made one") {
         const auto first = [](const std::string &text) {
             return u::format("{:.1}", text);
