@@ -128,23 +128,21 @@ TEST_CASE("a clock that goes back draws, and does not wait for it") {
 }
 
 TEST_CASE("[window] redraw = \"always\" numbers nothing, and is what a game has") {
-    using namespace rmp::app::detail;
     for (int i = 0; i < 40; ++i) {
-        const Frame frame = begin_picture();
+        const Frame frame = rmp::app::detail::begin_picture();
         CHECK(frame == Frame::DRAWN);
-        end_picture(frame);
+        rmp::app::detail::end_picture(frame);
     }
 }
 
 TEST_CASE("with \"changed\" and no window there is no picture to number") {
-    using namespace rmp::app::detail;
-    set_redraw_changed(true);
+    rmp::app::detail::set_redraw_changed(true);
     for (int i = 0; i < 40; ++i) {
-        const Frame frame = begin_picture();
+        const Frame frame = rmp::app::detail::begin_picture();
         CHECK(frame == Frame::DRAWN);
-        end_picture(frame);
+        rmp::app::detail::end_picture(frame);
     }
-    set_redraw_changed(false);
+    rmp::app::detail::set_redraw_changed(false);
 }
 
 TEST_CASE("a skipped frame lasts a frame of the game, and 1/60 s at least") {

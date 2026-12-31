@@ -324,96 +324,94 @@ const Value &Value::Ref::get() const {
 
 struct Value::Ref::Walk {
     // What the path leads to, creating nothing; null when that is nowhere.
-    static Value *find(Value &root, const std::vector<Step> &path);
+    static Value *find(Value &root RMP_LIFETIMEBOUND, const std::vector<Step> &path) {
+        Value *at = &root;
+        for (const Step &step : path) {
+            Value *next = nullptr;
+            if (step.is_key && at->type() == Type::OBJECT) {
+                const std::size_t place = at->place(step.key);
+                if (place < at->keys().size()) next = &at->items()[place];
+            } else if (!step.is_key && at->type() == Type::LIST && step.index >= 0 &&
+                       std::cmp_less(step.index, at->items().size())) {
+                next = &at->items()[static_cast<std::size_t>(step.index)];
+            }
+            if (next == nullptr) return nullptr;
+            at = next;
+        }
+        return at;
+    }
+
     // The Value to write into, created on the way; null (said once) when the path
     // cannot be made. `holds` is whether it will hold something once written,
     // which the object it is a member of writes down.
-    static Value *materialise(Value &root, const std::vector<Step> &path, bool holds);
+    static Value *materialise(Value &root RMP_LIFETIMEBOUND,
+                              const std::vector<Step> &path, const bool holds) {
+        // Two passes. The first walks the path touching nothing and says whether
+        // the write can land at all; only then does the second create what is
+        // missing. In one pass, a write that failed halfway -- v["a"]["b"][5] = 1
+        // on an empty Value -- had already turned "a" and "b" into an object and
+        // an empty list, which then went into the file while the log said
+        // nothing was written.
+        const Value *at = &root; // nullptr once the path leaves what exists
+        for (const Step &step : path) {
+            const Type type = at != nullptr ? at->type() : Type::NONE;
+            if (step.is_key) {
+                if (type != Type::NONE && type != Type::OBJECT) {
+                    RMP_REPORT_ONCE_KEYED(
+                        std::string_view(step.key),
+                        "SAVE: writing [\"%s\"] into %s: nothing was written. "
+                        "Assign it first -- v[...] = rmp::Value::object() -- if "
+                        "it is meant to change type",
+                        step.key.c_str(), type_name(type));
+                    return nullptr;
+                }
+                const Value *next = nullptr;
+                if (type == Type::OBJECT) {
+                    const std::size_t place = at->place(step.key);
+                    if (place < at->keys().size()) next = &at->items()[place];
+                }
+                at = next;
+            } else {
+                const int count =
+                    type == Type::LIST ? static_cast<int>(at->items().size()) : 0;
+                if ((type != Type::NONE && type != Type::LIST) || step.index < 0 ||
+                    step.index > count) {
+                    // A list grows by one, at the end: v[1000000000] = x filling a
+                    // billion NONEs in between is a crash, not a feature.
+                    RMP_REPORT_ONCE(
+                        "SAVE: writing [%d] into %s of size %d: nothing was written. A "
+                        "list is written at 0..size(), and size() appends one",
+                        step.index, type_name(type), count);
+                    return nullptr;
+                }
+                at = step.index < count
+                    ? &at->items()[static_cast<std::size_t>(step.index)]
+                    : nullptr;
+            }
+        }
+
+        // A member on the way holds something from here on -- the list or the
+        // object the next step makes of it, if it held nothing -- and the last
+        // one what the caller is about to write: the object it is in writes that
+        // down as it goes.
+        Value *here = &root;
+        for (std::size_t s = 0; s < path.size(); ++s) {
+            const Step &step = path[s];
+            if (step.is_key) {
+                if (here->type() == Type::NONE) *here = Value::object();
+                const bool last = s + 1 == path.size();
+                const std::size_t found = here->member(step.key, !last || holds);
+                here = &here->items()[found];
+            } else {
+                if (here->type() == Type::NONE) *here = Value::list();
+                if (std::cmp_equal(step.index, here->items().size()))
+                    here->items().emplace_back();
+                here = &here->items()[static_cast<std::size_t>(step.index)];
+            }
+        }
+        return here;
+    }
 };
-
-Value *Value::Ref::Walk::find(Value &root, const std::vector<Step> &path) {
-    Value *at = &root;
-    for (const Step &step : path) {
-        Value *next = nullptr;
-        if (step.is_key && at->type() == Type::OBJECT) {
-            const std::size_t place = at->place(step.key);
-            if (place < at->keys().size()) next = &at->items()[place];
-        } else if (!step.is_key && at->type() == Type::LIST && step.index >= 0 &&
-                   std::cmp_less(step.index, at->items().size())) {
-            next = &at->items()[static_cast<std::size_t>(step.index)];
-        }
-        if (next == nullptr) return nullptr;
-        at = next;
-    }
-    return at;
-}
-
-Value *Value::Ref::Walk::materialise(Value &root, const std::vector<Step> &path,
-                                     const bool holds) {
-    // Two passes. The first walks the path touching nothing and says whether
-    // the write can land at all; only then does the second create what is
-    // missing. In one pass, a write that failed halfway -- v["a"]["b"][5] = 1
-    // on an empty Value -- had already turned "a" and "b" into an object and
-    // an empty list, which then went into the file while the log said
-    // nothing was written.
-    const Value *at = &root; // nullptr once the path leaves what exists
-    for (const Step &step : path) {
-        const Type type = at != nullptr ? at->type() : Type::NONE;
-        if (step.is_key) {
-            if (type != Type::NONE && type != Type::OBJECT) {
-                RMP_REPORT_ONCE_KEYED(
-                    std::string_view(step.key),
-                    "SAVE: writing [\"%s\"] into %s: nothing was written. "
-                    "Assign it first -- v[...] = rmp::Value::object() -- if "
-                    "it is meant to change type",
-                    step.key.c_str(), type_name(type));
-                return nullptr;
-            }
-            const Value *next = nullptr;
-            if (type == Type::OBJECT) {
-                const std::size_t place = at->place(step.key);
-                if (place < at->keys().size()) next = &at->items()[place];
-            }
-            at = next;
-        } else {
-            const int count =
-                type == Type::LIST ? static_cast<int>(at->items().size()) : 0;
-            if ((type != Type::NONE && type != Type::LIST) || step.index < 0 ||
-                step.index > count) {
-                // A list grows by one, at the end: v[1000000000] = x filling a
-                // billion NONEs in between is a crash, not a feature.
-                RMP_REPORT_ONCE(
-                    "SAVE: writing [%d] into %s of size %d: nothing was written. A "
-                    "list is written at 0..size(), and size() appends one",
-                    step.index, type_name(type), count);
-                return nullptr;
-            }
-            at = step.index < count ? &at->items()[static_cast<std::size_t>(step.index)]
-                                    : nullptr;
-        }
-    }
-
-    // A member on the way holds something from here on -- the list or the
-    // object the next step makes of it, if it held nothing -- and the last
-    // one what the caller is about to write: the object it is in writes that
-    // down as it goes.
-    Value *here = &root;
-    for (std::size_t s = 0; s < path.size(); ++s) {
-        const Step &step = path[s];
-        if (step.is_key) {
-            if (here->type() == Type::NONE) *here = Value::object();
-            const bool last = s + 1 == path.size();
-            const std::size_t found = here->member(step.key, !last || holds);
-            here = &here->items()[found];
-        } else {
-            if (here->type() == Type::NONE) *here = Value::list();
-            if (std::cmp_equal(step.index, here->items().size()))
-                here->items().emplace_back();
-            here = &here->items()[static_cast<std::size_t>(step.index)];
-        }
-    }
-    return here;
-}
 
 Value::Ref &Value::Ref::operator=(Value value) {
     // `value` is already a copy, taken before the path is created, so

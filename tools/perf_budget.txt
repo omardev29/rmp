@@ -42,6 +42,6 @@ churn_10000                13337739      9827880   1.444  # measured at f0d3f3d
 ecs_bunnymark_10000        67457297     66176623   1.031  # measured at c3e8865
 ecs_bunnymark_100000      671858195    659145937   1.041  # measured at c3e8865
 ecs_grid_10000             55708797     27989047   2.855  # measured at 9e117d4
-ui_menu_4                         ?            ?       ?
-ui_menu_40                        ?            ?       ?
-map_100                           ?            ?       ?
+ui_menu_4                   8911767      2643840   6.202  # measured at 9825d87
+ui_menu_40                 16874901      8490262   2.097  # measured at 9825d87
+map_100                    11165188     10499105   1.057  # measured at 9825d87

@@ -12,5 +12,5 @@
 lines            94
 mcdc             67
 functions        2057
-tests            1871
-code             30731
+tests            1876
+code             30750

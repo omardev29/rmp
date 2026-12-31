@@ -496,7 +496,7 @@ struct Reports {
 
 struct Tag {
     int number = 0;
-    void _update(rmp::Object &, float) {}
+    void _update(rmp::Object & /*self*/, float /*delta*/) {}
 };
 
 TEST_CASE("an empty Ref is false, and equal to nullptr and to every empty one") {

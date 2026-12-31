@@ -10,6 +10,7 @@ src/rmp/app/clock.cpp                100 90
 src/rmp/app/console.cpp              94 47
 src/rmp/app/global.cpp               100
 src/rmp/app/report.cpp               98 100
+src/rmp/app/still.h                  100 100
 src/rmp/app/stretch.cpp              97 75
 src/rmp/app/watch.cpp                98 61
 src/rmp/assets/animation.cpp         100 72
@@ -18,13 +19,15 @@ src/rmp/assets/assets.cpp 85 77
 src/rmp/assets/loader_hook.cpp       100 100
 src/rmp/assets/pack.cpp              100 63
 src/rmp/assets/pack_internal.h       100
-src/rmp/assets/resource.cpp          99 58
+src/rmp/assets/resource.cpp          99 65
+src/rmp/assets/slots.h               100 62
 src/rmp/audio/audio.cpp              100 72
 src/rmp/behavior/behavior.cpp        100 64
 src/rmp/behavior/behaviors.cpp       95 77
 src/rmp/behavior/behaviors_ai.cpp    97 70
 src/rmp/behavior/behaviors_talk.cpp  100 75
 src/rmp/behavior/behaviors_world.cpp 99 84
+src/rmp/bytes.h                      98 100
 src/rmp/dialogue/dialogue.cpp        96 58
 src/rmp/dialogue/yarn.h              100
 src/rmp/dialogue/yarn_bytes.cpp      94 52
@@ -45,7 +48,7 @@ src/rmp/save/save_internal.h         100
 src/rmp/save/value.cpp               98 92
 src/rmp/scene/camera.cpp             100 90
 src/rmp/scene/collision.cpp          99 74
-src/rmp/scene/object.cpp             88 53
+src/rmp/scene/object.cpp             88 63
 src/rmp/scene/object_internal.h      100
 src/rmp/scene/scene.cpp              100 91
 src/rmp/text/text.cpp                89 78
@@ -65,6 +68,7 @@ src/rmp/ui/kept.cpp                  98 57
 src/rmp/ui/look.cpp                  99 53
 src/rmp/ui/notify.cpp                100 100
 src/rmp/ui/overlay.cpp               100 83
+src/rmp/ui/recycled.h                100
 src/rmp/ui/render.cpp                50 34
 src/rmp/ui/rich.cpp                  98 69
 src/rmp/ui/sound.cpp                 100

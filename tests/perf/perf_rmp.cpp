@@ -62,7 +62,7 @@
 // NOLINTBEGIN(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory,misc-new-delete-overloads,custom-rmp-raw-pointer)
 static struct {
     bool counting = false;
-    long long asked = 0;
+    std::int64_t asked = 0;
 } memory;
 
 void *operator new(std::size_t size) {
@@ -72,7 +72,7 @@ void *operator new(std::size_t size) {
     return got;
 }
 void operator delete(void *p) noexcept { std::free(p); }
-void operator delete(void *p, std::size_t) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t /*size*/) noexcept { std::free(p); }
 // NOLINTEND(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory,misc-new-delete-overloads,custom-rmp-raw-pointer)
 
 // The behaviors below are interface implementations: their signatures belong
@@ -417,7 +417,7 @@ private:
                     "window=%dx%d\n",
                     _case.c_str(), _n, static_cast<int>(_times.size()), median, mean,
                     GetRenderWidth(), GetRenderHeight());
-        std::printf("PERF_ALLOCS %lld\n", memory.asked);
+        std::printf("PERF_ALLOCS %s\n", std::to_string(memory.asked).c_str());
         if (_case == "ecs_grid") std::printf("PERF_PAIRS %zu\n", _touching);
         std::fflush(stdout);
         rmp::app::quit();

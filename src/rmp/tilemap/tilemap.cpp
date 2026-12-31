@@ -580,6 +580,8 @@ Vector2 tile_origin(const MapData *data, int gid, int column, int row) {
 // Tilemap
 // ---------------------------------------------------------------------------
 
+// Out of line, all four, because MapData is incomplete in the header and a
+// unique_ptr to an incomplete type cannot be destroyed there.
 Tilemap::Tilemap() = default;
 Tilemap::~Tilemap() = default;
 Tilemap::Tilemap(Tilemap &&other) noexcept = default;

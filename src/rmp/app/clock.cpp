@@ -591,6 +591,7 @@ Still::Frame begin_picture() {
 void end_picture(Still::Frame frame) {
     if (frame == Still::Frame::DRAWN) return;
     rlDrawRenderBatchActive(); // the last batch is part of it
+    // NOLINTNEXTLINE(google-runtime-int): rlEndPicture()'s
     unsigned long long number = 0;
     const bool known = rlEndPicture(&number);
     redraw.still.counted(frame,

@@ -634,12 +634,12 @@ std::vector<unsigned char> load_data(std::string_view name_view) {
 
 namespace rmp::detail {
 
-bool reload_texture(SlotKey slot) {
-    if (!slot_watched(slot)) return false;
-    const std::string name(name_of(slot));
+bool reload_texture(SlotKey key) {
+    if (!slot_watched(key)) return false;
+    const std::string name(name_of(key));
     const Texture2D raw = rmp::assets::load_texture_raw(name.c_str());
     if (raw.id == 0) return false; // half saved: changed() stays true, try again
-    if (!replace_payload(slot, std::make_shared<Texture2D>(raw))) {
+    if (!replace_payload(key, std::make_shared<Texture2D>(raw))) {
         UnloadTexture(raw);
         return false;
     }

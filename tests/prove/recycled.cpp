@@ -6,9 +6,9 @@
 // before; what was added is there as it was left; and there are as many as were added.
 // PROVES src/rmp/ui/recycled.h: add, empty, size, last, at, pop, clear, forget
 // WITH ITEMS 5 UNWIND 7
-// BREAKS src/rmp/ui/recycled.h: `        _all[_used] = T{};` -> `        ;`
+// BREAKS src/rmp/ui/recycled.h: `        *_all[_used] = T{};` -> `        ;`
 // BREAKS src/rmp/ui/recycled.h: `        if (_used == 0) return;` -> `        ;`
-// BREAKS src/rmp/ui/recycled.h: `        if (_used == _all.size()) _all.emplace_back();` -> `        if (_used > _all.size()) _all.emplace_back();`
+// BREAKS src/rmp/ui/recycled.h: `        if (_used == _all.size()) _all.push_back(std::make_unique<T>());` -> `        if (_used > _all.size()) _all.push_back(std::make_unique<T>());`
 void prove_a_record_is_new_and_stays_as_it_was_left() {
     rmp::ui::detail::Recycled<int> records;
     std::size_t many = 0;

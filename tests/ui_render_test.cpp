@@ -51,6 +51,7 @@
 #include <array>
 #include <cmath>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -1702,12 +1703,13 @@ void rlgl_counts_what_it_draws() {
 // --- [window] redraw = "changed" --------------------------------------------
 
 // A picture's number, by drawing it: empty when rlgl cannot know it.
-template <class Draw> std::optional<unsigned long long> number_of(Draw draw, bool dry) {
+template <class Draw> std::optional<std::uint64_t> number_of(Draw draw, bool dry) {
     BeginDrawing();
     rlBeginPicture(dry);
     ClearBackground(BLACK);
     draw();
     rlDrawRenderBatchActive();
+    // NOLINTNEXTLINE(google-runtime-int): rlEndPicture()'s
     unsigned long long number = 0;
     const bool known = rlEndPicture(&number);
     EndDrawing();
@@ -1732,9 +1734,9 @@ void a_picture_has_a_number() {
           "the same picture has the same number");
     check(plain == number_of(box({ 4, 4, 9, 9 }, RED), true),
           "...and worked out without drawing it, too");
-    std::vector<std::optional<unsigned long long>> seen{ plain };
-    const auto another = [&seen](std::optional<unsigned long long> number,
-                                 const char *what) {
+    std::vector<std::optional<std::uint64_t>> seen{ plain };
+    const auto another = [&seen](std::optional<std::uint64_t> number,
+                                 std::string_view what) {
         check(number && std::ranges::find(seen, number) == seen.end(), what);
         seen.push_back(number);
     };
@@ -1824,16 +1826,15 @@ struct StillMenu : rmp::Scene {
 
 // The whole frame, as the app runs it.
 void a_menu_nobody_touches_is_not_drawn() {
-    using namespace rmp::app::detail;
-    set_redraw_changed(true);
+    rmp::app::detail::set_redraw_changed(true);
     auto made = std::make_unique<StillMenu>();
     StillMenu &menu = *made;
     rmp::scenes::detail::start(std::move(made));
     const auto draw_calls = [] {
         rlResetRenderStats();
-        begin_frame();
-        frame(1.0F / 60);
-        end_frame();
+        rmp::app::detail::begin_frame();
+        rmp::app::detail::frame(1.0F / 60);
+        rmp::app::detail::end_frame();
         return rlGetRenderStats().drawCalls;
     };
     int busy = 0;
@@ -1847,7 +1848,7 @@ void a_menu_nobody_touches_is_not_drawn() {
     menu.label = "Continue";
     const bool at_once = draw_calls() > 0;
     check(at_once || draw_calls() > 0, "what changes is drawn a frame later at most");
-    set_redraw_changed(false);
+    rmp::app::detail::set_redraw_changed(false);
     calls = 0;
     for (int i = 0; i < 40; ++i) calls += draw_calls() > 0 ? 1 : 0;
     check(calls == 40, "and with redraw = \"always\" every frame is");

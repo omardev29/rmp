@@ -104,12 +104,6 @@ public:
         requires(std::is_convertible_v<U *, T *>)
         : _to(to), _by(new rmp_model::Held_by{
                        1, to, [](void *gone) { delete static_cast<U *>(gone); } }) {}
-    template <class U>
-    constexpr shared_ptr(unique_ptr<U> &&from)
-        requires(std::is_convertible_v<U *, T *>)
-    {
-        if (from) *this = shared_ptr(from.release());
-    }
     constexpr shared_ptr(const shared_ptr &other) noexcept { hold(other.get(), other.held_by()); }
     template <class U>
     constexpr shared_ptr(const shared_ptr<U> &other) noexcept

@@ -1195,9 +1195,7 @@ std::span<const unsigned> scene_indices(const Scene &scene) {
     return *indices;
 }
 
-Ref<Object> live_object(const unsigned index) {
-    return alive_at(index);
-}
+Ref<Object> live_object(const unsigned index) { return alive_at(index); }
 
 namespace {
 

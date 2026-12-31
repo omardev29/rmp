@@ -60,11 +60,10 @@ namespace rmp {
 
 namespace tilemap::detail {
 // The parsed map. A forward declaration so that the parsers and their vectors
-// stay out of this header; src/rmp/tilemap/tilemap_internal.h defines it. Shared
-// only in name: it is what lets a file hold and drop one without ever seeing the
-// complete type, and one Tilemap has it.
+// stay out of this header; src/rmp/tilemap/tilemap_internal.h defines it. What
+// makes, moves and destroys a Tilemap is in tilemap.cpp, which sees it whole.
 struct MapData;
-using MapPtr = std::shared_ptr<MapData>;
+using MapPtr = std::unique_ptr<MapData>;
 // One parsed object of the map: its strings and its properties.
 struct ObjectInfo;
 // How the loader hands a Tilemap what it parsed, and how the engine and the
@@ -136,7 +135,9 @@ private:
 // rmp::assets::load_map() fills; it moves and does not copy.
 class Tilemap {
 public:
-    // Declared here and defined in tilemap.cpp, all of them.
+    // Declared here and defined in tilemap.cpp, all of them: MapData is
+    // incomplete in this header, and even a defaulted constructor written
+    // here would instantiate the unique_ptr's deleter against it.
     Tilemap();
     ~Tilemap();
 

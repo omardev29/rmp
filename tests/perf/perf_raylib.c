@@ -96,7 +96,8 @@ static void draw_map(int n, Texture2D tiles, const Camera2D *camera) {
     Camera2D view = *camera;
     view.target.x = (float)n * 8 - WORLD_WIDTH / 2;
     view.target.y = (float)n * 8 - WORLD_HEIGHT / 2;
-    int x0 = (int)floorf(view.target.x / 16), y0 = (int)floorf(view.target.y / 16);
+    int x0 = (int)floorf(view.target.x / 16);
+    int y0 = (int)floorf(view.target.y / 16);
     int x1 = (int)ceilf((view.target.x + WORLD_WIDTH) / 16);
     int y1 = (int)ceilf((view.target.y + WORLD_HEIGHT) / 16);
     if (x0 < 0) x0 = 0;
@@ -118,7 +119,9 @@ static void draw_map(int n, Texture2D tiles, const Camera2D *camera) {
  * and its text in the middle, as a game with no interface library writes them. */
 static void draw_menu(int n, int width, int height) {
     const int size = 10;
-    const float tall = 16, wide = 90, gap = 2;
+    const float tall = 16;
+    const float wide = 90;
+    const float gap = 2;
     float y = ((float)height - (float)(n + 1) * (tall + gap)) / 2;
     DrawText("A menu", (width - MeasureText("A menu", size)) / 2, (int)y, size, RAYWHITE);
     for (int i = 0; i < n; ++i) {

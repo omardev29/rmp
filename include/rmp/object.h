@@ -230,7 +230,7 @@ public:
             "the callback does not take the arguments this one is called with "
             "-- on_click is void(Object &), on_drag is void(Object &, Vector2), "
             "on_collision is void(Object &, Object &)");
-        _held = std::make_shared<Of<Fn>>(static_cast<F &&>(fn));
+        _held = std::make_shared<Of<Fn>>(Fn(static_cast<F &&>(fn)));
     }
 
     // Drops the stored function, and with it whatever it captured.
@@ -261,7 +261,7 @@ private:
         virtual void call(A... args) = 0;
     };
     template <class Fn> struct Of final : Held {
-        template <class F> explicit Of(F &&given) : fn(static_cast<F &&>(given)) {}
+        explicit Of(Fn &&given) : fn(static_cast<Fn &&>(given)) {}
         void call(A... args) override { fn(args...); }
         Fn fn;
     };
@@ -364,7 +364,9 @@ struct FrameStamp {
         if (over()) say(type_id<std::remove_const_t<T>>());
     }
     // Not what a Ref refers to: two are equal whenever each was handed out.
-    friend bool operator==(const FrameStamp &, const FrameStamp &) { return true; }
+    friend bool operator==(const FrameStamp & /*one*/, const FrameStamp & /*other*/) {
+        return true;
+    }
 
 private:
     [[nodiscard]] bool over() const;

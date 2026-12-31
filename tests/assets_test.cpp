@@ -617,6 +617,32 @@ TEST_SUITE("assets: pack") {
     }
 
     TEST_CASE(
+        "a file that is a picture needs bytes, and the three words that say its kind") {
+        const auto width = [](std::vector<std::uint32_t> props, const pack::Bytes &data) {
+            const ::Image image = rres::image_of({ .type = { 'R', 'A', 'W', 'D' },
+                                                   .props = std::move(props),
+                                                   .data = data });
+            const int w = image.width;
+            UnloadImage(image);
+            return w;
+        };
+        const ::Image made = GenImageColor(3, 2, RED);
+        int size = 0;
+        // raylib's bytes, copied and given back.
+        unsigned char *raw = ExportImageToMemory(made, ".png", &size);
+        REQUIRE(raw != nullptr);
+        const pack::Bytes png(raw, raw + size);
+        MemFree(raw);
+        UnloadImage(made);
+        const auto bytes = static_cast<std::uint32_t>(png.size());
+        constexpr std::uint32_t PNG = 0x2E706E67; // ".png"
+        CHECK(width({ bytes, PNG, 0 }, png) == 3);
+        CHECK(width({ bytes, PNG }, png) == 0); // a word short
+        CHECK(width({ 0, PNG, 0 }, png) == 0); // a file of nothing
+        CHECK(width({ bytes + 1, PNG, 0 }, png) == 0); // more than there is
+    }
+
+    TEST_CASE(
         "a chunk opens to its properties and its data, and not one byte past them") {
         const auto opened = [](const pack::Bytes &text) {
             const auto size = static_cast<std::uint32_t>(text.size());
