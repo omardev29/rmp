@@ -6127,6 +6127,14 @@ static int stbi__psd_decode_rle(stbi__context *s, stbi_uc *p, int pixelCount)
    return 1;
 }
 
+// rmp: a colour that its alpha does not allow comes out below 0, and one of 16
+// bits a little past the top: undefined conversions, and the first wrapped round.
+static float stbi__unmatte(float v, float most)
+{
+   if (!(v > 0)) return 0;
+   return v < most ? v : most;
+}
+
 static void *stbi__psd_load(stbi__context *s, int *x, int *y, int *comp, int req_comp, stbi__result_info *ri, int bpc)
 {
    int pixelCount;
@@ -6292,9 +6300,9 @@ static void *stbi__psd_load(stbi__context *s, int *x, int *y, int *comp, int req
                float a = pixel[3] / 65535.0f;
                float ra = 1.0f / a;
                float inv_a = 65535.0f * (1 - ra);
-               pixel[0] = (stbi__uint16) (pixel[0]*ra + inv_a);
-               pixel[1] = (stbi__uint16) (pixel[1]*ra + inv_a);
-               pixel[2] = (stbi__uint16) (pixel[2]*ra + inv_a);
+               pixel[0] = (stbi__uint16) stbi__unmatte(pixel[0]*ra + inv_a, 65535.0f);
+               pixel[1] = (stbi__uint16) stbi__unmatte(pixel[1]*ra + inv_a, 65535.0f);
+               pixel[2] = (stbi__uint16) stbi__unmatte(pixel[2]*ra + inv_a, 65535.0f);
             }
          }
       } else {
@@ -6304,9 +6312,9 @@ static void *stbi__psd_load(stbi__context *s, int *x, int *y, int *comp, int req
                float a = pixel[3] / 255.0f;
                float ra = 1.0f / a;
                float inv_a = 255.0f * (1 - ra);
-               pixel[0] = (unsigned char) (pixel[0]*ra + inv_a);
-               pixel[1] = (unsigned char) (pixel[1]*ra + inv_a);
-               pixel[2] = (unsigned char) (pixel[2]*ra + inv_a);
+               pixel[0] = (unsigned char) stbi__unmatte(pixel[0]*ra + inv_a, 255.0f);
+               pixel[1] = (unsigned char) stbi__unmatte(pixel[1]*ra + inv_a, 255.0f);
+               pixel[2] = (unsigned char) stbi__unmatte(pixel[2]*ra + inv_a, 255.0f);
             }
          }
       }
