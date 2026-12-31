@@ -67,26 +67,13 @@ jobs:
           tar -xzf coverity.tgz --strip-components=1 -C coverity
           test -x coverity/bin/cov-build
           rm coverity.tgz
+          echo "$RUNNER_TEMP/coverity/bin" >> "$GITHUB_PATH"
 
-      - name: Build dependencies before capture, then capture the framework
-        run: |
-          cmake --preset debug -DRMP_DEV_TOOLCHAIN=OFF -DRMP_SANITIZE=OFF \
-            -DRMP_PCH=OFF -DCCACHE_PROGRAM= -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-          cmake --build build/debug --target raylib raymoblib --parallel "$(nproc)"
-          "$RUNNER_TEMP/coverity/bin/cov-build" --dir "$RUNNER_TEMP/cov-int" \
-            cmake --build build/debug --target rmp --parallel "$(nproc)"
-          tar -C "$RUNNER_TEMP" -cf - cov-int | gzip -1 > "$RUNNER_TEMP/rmp.tgz"
+      - name: Capture the Linux release
+        run: ./rmp ci coverity
 
       - name: Submit the capture to Coverity Scan
         env:
-          TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}
-          EMAIL: ${{ secrets.COVERITY_SCAN_EMAIL }}
-        run: |
-          : "${EMAIL:?Set COVERITY_SCAN_EMAIL in Actions secrets}"
-          # Retry transient HTTP errors, but never follow a redirect with the capture.
-          status=$(curl -fsS --retry 3 --retry-connrefused --connect-timeout 15 --max-time 300 \
-            -o /dev/null -w '%{http_code}' --form-string "token=$TOKEN" --form-string "email=$EMAIL" \
-            --form-string "version=$GITHUB_SHA" --form-string "description=RMP main $GITHUB_SHA" \
-            --form "file=@$RUNNER_TEMP/rmp.tgz" 'https://scan.coverity.com/builds?project=rmp')
-          [[ "$status" == 2?? ]] || { echo "Unexpected response from Coverity: $status"; exit 1; }
-          echo "Submitted $GITHUB_SHA to [Coverity Scan](https://scan.coverity.com/projects/rmp)." >> "$GITHUB_STEP_SUMMARY"
+          COVERITY_SCAN_TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}
+          COVERITY_SCAN_EMAIL: ${{ secrets.COVERITY_SCAN_EMAIL }}
+        run: ./rmp ci coverity submit

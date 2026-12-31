@@ -68,9 +68,12 @@ ANALYZERS = (
          r"^sonar\.python\.coverage\.reportPaths=build/sast/coverage-python\.xml$")),
         ("sonar-scanner",)),
     Analyzer("Coverity Scan", STATIC, (
-        (".github/workflows/coverity.yml", r'bin/cov-build" --dir '),
-        (".github/workflows/coverity.yml", r"cmake --build build/debug --target rmp\b"),
-        (".github/workflows/coverity.yml", r"scan\.coverity\.com/builds\?project=rmp\b")),
+        (".github/workflows/coverity.yml", r"run: \./rmp ci coverity$"),
+        (".github/workflows/coverity.yml", r"run: \./rmp ci coverity submit$"),
+        ("tools/ci/coverity.sh", r"bash tools/linux_build\.sh "),
+        ("tools/ci/coverity.sh", r"^\s*cov-build --config "),
+        ("tools/ci/coverity.sh", r"cmake --build .* --target rmp$"),
+        ("tools/ci/coverity.sh", r"scan\.coverity\.com/builds\?project=rmp\b")),
         ("cov-build", "coverity")),
     Analyzer("CodeQL", STATIC, (
         (".github/workflows/codeql.yml", r"\./rmp ci codeql ours"),
