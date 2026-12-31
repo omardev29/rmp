@@ -24,15 +24,14 @@ endfunction()
 
 # rmp_check_cpp_version(ROOT): stops the configure when the compiler is too old.
 function(rmp_check_cpp_version ROOT)
-  set(_what_to_do
+  string(CONCAT _what_to_do
     "  What to do, one of these:\n"
-    "    - install a newer compiler (`rmp doctor` says which one is found);\n"
-    "    - choose another that is installed, with [dev] compiler in rmp.toml or the variable CXX;\n")
+    "    - install a newer compiler (`rmp doctor` says which one is found)\n"
+    "    - choose another that is installed, with [dev] compiler in rmp.toml or the variable CXX\n")
   if(TEMPLATE_CPP_VERSION GREATER 20)
-    list(APPEND _what_to_do
-      "    - write cpp_version = 20 in [project] of rmp.toml.\n")
+    string(APPEND _what_to_do "    - write cpp_version = 20 in [project] of rmp.toml\n")
   endif()
-  string(CONCAT _what_to_do ${_what_to_do}
+  string(APPEND _what_to_do
     "  A build folder keeps its compiler: `rmp clean` before the next build.")
   set(_this "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} (${CMAKE_CXX_COMPILER})")
 
@@ -59,11 +58,11 @@ function(rmp_check_cpp_version ROOT)
     SOURCES "${ROOT}/cmake/cpp_version_probe.cpp"
     CXX_STANDARD ${TEMPLATE_CPP_VERSION}
     OUTPUT_VARIABLE _output)
-  unset(_works CACHE)
-  if(NOT _works)
-    string(REGEX MATCHALL "[^\n]*error[^\n]*" _errors "${_output}")
-    list(SUBLIST _errors 0 3 _errors)
-    string(REPLACE ";" "\n    " _errors "${_errors}")
+  set(_answer "${_works}")
+  unset(_works CACHE) # it is asked again when the toolchain beside the compiler may be another
+  if(NOT _answer)
+    # The first of them, and no list of CMake's: a line of an error has semicolons.
+    string(REGEX MATCH "[^\n]*error[^\n]*" _errors "${_output}")
     message(FATAL_ERROR "The compiler has not all of C++${TEMPLATE_CPP_VERSION} that is needed.\n"
       "  It is ${_this}. When its version is right, what is old is the C++ library beside it: "
       "Clang on Linux uses the one of the newest GCC installed.\n"

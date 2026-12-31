@@ -507,13 +507,13 @@ CPP_VERSIONS = (20, 23)
 # zig, Emscripten and the NDK are it too. cmake/cpp_version.cmake asks, and `rmp doctor`.
 CPP_MINIMUMS: dict[int, dict[str, tuple[str, str]]] = {
     20: {
-        "GCC": ("10.1", "GCC 10"),
+        "GCC": ("10", "GCC 10"),
         "Clang": ("16", "Clang 16"),
         "Apple Clang": ("15", "Xcode 15"),
         "MSVC": ("19.29", "Visual Studio 2019 16.11"),
     },
     23: {
-        "GCC": ("12.1", "GCC 12"),
+        "GCC": ("12", "GCC 12"),
         "Clang": ("16", "Clang 16"),
         "Apple Clang": ("15", "Xcode 15"),
         "MSVC": ("19.33", "Visual Studio 2022 17.3"),

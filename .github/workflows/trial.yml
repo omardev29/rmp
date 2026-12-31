@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14]
+        os: [macos-15]
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -62,7 +62,7 @@ jobs:
           brew install ninja >/dev/null 2>&1 || true
           sudo ln -sf "$(brew --prefix)/bin/python3" /usr/local/bin/python3 || true
           export PATH="$(brew --prefix)/bin:$PATH"; python3 --version
-          for x in $(ls -d /Applications/Xcode_1[45]*.app); do
+          for x in $(ls -d /Applications/Xcode_1[4567]*.app); do
             [ -L "$x" ] && continue
             export DEVELOPER_DIR=$x/Contents/Developer; rm -rf b
             export CC=$(xcrun -f clang) CXX=$(xcrun -f clang++) SDKROOT=$(xcrun --show-sdk-path)
