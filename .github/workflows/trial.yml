@@ -10,29 +10,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          ls -d /Applications/Xcode*
           brew install ninja >/dev/null 2>&1 || true
-          export PATH="$(brew --prefix)/bin:$PATH"; python3 --version
-          for x in /Applications/Xcode_16.app /Applications/Xcode_16.3.app /Applications/Xcode_26.3.app; do
+          export PATH="$(brew --prefix)/bin:$PATH"
+          for x in /Applications/Xcode_16.app /Applications/Xcode_26.3.app; do
             unset SDKROOT
             export DEVELOPER_DIR=$x/Contents/Developer; rm -rf b
             export CC=$(xcrun -f clang) CXX=$(xcrun -f clang++) SDKROOT=$(xcrun --show-sdk-path) WHAT=unit_test
+            export MACOSX_DEPLOYMENT_TARGET=11.0
             bash trial/try.sh "$(basename $x)" || true
           done
-  windows:
-    runs-on: windows-2022
-    strategy:
-      fail-fast: false
-      matrix:
-        half: ["14.33", "14.34"]
+  analyze:
+    runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
+          python tools/rmp.py new "$env:RUNNER_TEMP/win_game" 2>&1 | Select-Object -Last 5
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
-          $parts = '14.29.16.11','14.30.17.0','14.31.17.1','14.32.17.2','14.33.17.3','14.34.17.4','14.36.17.6' | ? { "${{ matrix.half }}".Contains($_.Substring(0,5)) } | % { '--add'; "Microsoft.VisualStudio.Component.VC.$_.x86.x64" }
-          $p = Start-Process -Wait -PassThru $setup -ArgumentList (@('modify','--installPath',"`"$vs`"",'--quiet','--norestart','--nocache') + $parts)
-          "installer $($p.ExitCode)"; "VS=$vs" >> $env:GITHUB_ENV
-      - shell: cmd
-        run: for %%v in (${{ matrix.half }}) do cmd /c trial\one.cmd %%v cl
+          Set-Content one.cmd "call `"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64`r`ncd /d %RUNNER_TEMP%\win_game`r`ncmake --preset lint`r`necho LINT %ERRORLEVEL%"
+          cmd /c one.cmd
