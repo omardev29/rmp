@@ -97,7 +97,7 @@ BUILD_DIRS = {
     "lint": "the lint preset: the compile database clang-tidy reads",
     "sanitize": "tools/sanitize_check.sh: the unit tests under gcc's ASan and UBSan",
     "coverage": "tools/coverage_check.sh: the tests under clang's coverage, and its report",
-    "coverity": "tools/ci/coverity.sh: a Linux release capture for Coverity Scan",
+    "coverity": "tools/ci/coverity.sh: the framework captured for Coverity Scan",
     "codeql": "tools/ci/codeql.sh: what CodeQL found, for tools/codeql_report.py",
     "pvs-studio": "tools/ci/pvs_studio.sh: PVS-Studio, unpacked for one run, and its report",
     "sast": "tools/ci/sast.sh: the compile database PVS-Studio and SonarQube read",
@@ -2352,7 +2352,13 @@ def cmd_ci(ctx, args):
     if (ctx.root / "tools" / "ci" / f"{job}.ps1").is_file():
         return ctx.run([find_pwsh(), "-NoProfile", "-NonInteractive", "-File",
                         f"tools/ci/{job}.ps1", *args[1:]], check=False).returncode
-    return ctx.run([ctx.bash(), f"tools/ci/{job}.sh", *args[1:]], check=False).returncode
+    script = ctx.root / "tools" / "ci" / f"{job}.sh"
+    # Each by the shell its first line names: a job in POSIX sh runs where there is no bash,
+    # and with bash it would hide what is not POSIX in it.
+    with open(script, encoding="utf-8") as file:
+        posix = file.readline().rstrip() == "#!/bin/sh"
+    shell = (shutil.which("sh") if posix else None) or ctx.bash()
+    return ctx.run([shell, f"tools/ci/{job}.sh", *args[1:]], check=False).returncode
 
 
 def cmd_example(ctx, args):
@@ -3149,7 +3155,7 @@ FRAMEWORK_ONLY = {
     "tools/ci/prove.sh": "CI's prove job: the framework's tests/prove/, with ESBMC; a game's "
                          "is a stage of tools/ci/lint.sh",
     "tools/ci/ikos.sh": "CI's ikos job: what IKOS proves of the framework",
-    "tools/ci/coverity.sh": "the framework release capture and submission to Coverity Scan",
+    "tools/ci/coverity.sh": "the framework captured and submitted to Coverity Scan",
     "tools/ci/codeql.sh": "what the framework's CodeQL workflow builds and says",
     "tools/codeql_report.py": "what CodeQL or PVS-Studio found in the framework, less what is not "
                               "its own",

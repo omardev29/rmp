@@ -4,7 +4,9 @@
 # `rmp ci <job>` runs the same job the same way.
 #
 # Sourced by every tools/ci/*.sh, after `set -euo pipefail`. It runs nothing
-# on its own. bash 3.2, like everything under tools/ (macOS).
+# on its own. bash 3.2, like everything under tools/ (macOS) -- and a script in
+# POSIX sh sources it too (coverity.sh), so every shell can read it whole, and
+# what such a script calls, the stages, a failure and the summary, is POSIX.
 #
 #   ci_stage NAME      the log's next part: a group on GitHub, a section on
 #                      GitLab, a heading here. A failure names the part it was in.
@@ -71,17 +73,16 @@ ci_fail() {
 }
 
 ci_finish() {
-  local code=$1
+  code=$1
   if [ "$code" -eq 0 ]; then
     ci_stage_end
     return 0
   fi
-  local where=${CI_STAGE:-the job}
   ci_stage_end
-  local message=${CI_FAILURE:-a command failed with status $code}
-  echo "FAIL in \"$where\": $message"
+  CI_FAILURE=${CI_FAILURE:-a command failed with status $code}
+  echo "FAIL in \"${CI_STAGE:-the job}\": $CI_FAILURE"
   case "$(ci_provider)" in
-    github) echo "::error title=$where::$message" ;;
+    github) echo "::error title=${CI_STAGE:-the job}::$CI_FAILURE" ;;
     *) ;;
   esac
   return 0
@@ -122,11 +123,14 @@ ci_output() {
 # Every line of a configure.py answer, as outputs: key=value, the value
 # whatever follows the first "=".
 ci_outputs_of() {
-  local line
+  local line lines
+  lines=$(python3 tools/configure.py "$@")
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     ci_output "${line%%=*}" "${line#*=}"
-  done < <(python3 tools/configure.py "$@")
+  done <<EOF
+$lines
+EOF
 }
 
 # Whether this run is a tag's: GitHub's ref type, GitLab's tag, or
