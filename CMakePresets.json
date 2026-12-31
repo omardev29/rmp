@@ -96,6 +96,7 @@
                 "BUILD_UI_TESTS": "ON",
                 "RMP_BUILD_EXAMPLES": "ON",
                 "RMP_PCH": "OFF",
+                "RMP_CPP_VERSION_PROBE": "OFF",
                 "RMP_PERF": "ON"
             }
         }

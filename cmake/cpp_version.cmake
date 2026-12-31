@@ -4,8 +4,11 @@
 #
 # The oldest version of each compiler is CPP_MINIMUMS' (tools/configure.py), and it goes by the
 # compiler and never by the system it runs on. A compiler of a version that is right may have beside
-# it the C++ library of another one -- Clang on Linux takes the GCC's it finds -- so what that
-# version of C++ has is compiled too: cmake/cpp_version_probe.cpp.
+# it the C++ library of another one -- Clang takes the GCC's it finds on Linux and Visual Studio's on
+# Windows -- so what that version of C++ has is compiled too: cmake/cpp_version_probe.cpp. Not in a
+# tree that builds nothing (the `lint` preset): clang-tidy reads what that compiler cannot build.
+option(RMP_CPP_VERSION_PROBE "Compile what [project] cpp_version needs before anything else" ON)
+mark_as_advanced(RMP_CPP_VERSION_PROBE)
 
 # The name of this compiler in CPP_MINIMUMS, in OUT; empty for one that nobody here has tried.
 function(_rmp_cpp_compiler OUT)
@@ -49,6 +52,9 @@ function(rmp_check_cpp_version ROOT)
     endif()
   endif()
 
+  if(NOT RMP_CPP_VERSION_PROBE)
+    return()
+  endif()
   if(DEFINED RMP_CPP_VERSION_WORKS AND RMP_CPP_VERSION_WORKS EQUAL TEMPLATE_CPP_VERSION)
     return()
   endif()
@@ -64,8 +70,8 @@ function(rmp_check_cpp_version ROOT)
     # The first of them, and no list of CMake's: a line of an error has semicolons.
     string(REGEX MATCH "[^\n]*error[^\n]*" _errors "${_output}")
     message(FATAL_ERROR "The compiler has not all of C++${TEMPLATE_CPP_VERSION} that is needed.\n"
-      "  It is ${_this}. When its version is right, what is old is the C++ library beside it: "
-      "Clang on Linux uses the one of the newest GCC installed.\n"
+      "  It is ${_this}. When its version is right, what does not go with it is the C++ library: "
+      "Clang uses the newest GCC's on Linux and Visual Studio's on Windows.\n"
       "    ${_errors}\n${_what_to_do}")
   endif()
   set(RMP_CPP_VERSION_WORKS ${TEMPLATE_CPP_VERSION} CACHE INTERNAL "cmake/cpp_version.cmake asked it")

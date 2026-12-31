@@ -1182,7 +1182,8 @@ class CppVersionTest(unittest.TestCase):
         source = (REPO / "tools/configure.py").read_text(encoding="utf-8")
         self.assertIn('CLANG_CXX_LANGUAGE_STANDARD: c++{cfg["project"]["cpp_version"]}', source)
 
-    def configure(self, version: int, *, compiler=("GNU", "13.2.0"), probe: str | None = None, real=False):
+    def configure(self, version: int, *, compiler=("GNU", "13.2.0"), probe: str | None = None, real=False,
+                  options=()):
         """What CMake says of a project whose compiler says it is COMPILER."""
         cmake = shutil.which("cmake")
         if not cmake or not shutil.which("ninja"):
@@ -1209,7 +1210,7 @@ include(cmake/cpp_version.cmake)
 rmp_check_cpp_version("${{CMAKE_CURRENT_SOURCE_DIR}}")
 message(STATUS "WENT ON")
 """)
-            got = subprocess.run([cmake, "-S", tmp, "-B", f"{tmp}/b", "-G", "Ninja"],
+            got = subprocess.run([cmake, "-S", tmp, "-B", f"{tmp}/b", "-G", "Ninja", *options],
                                  capture_output=True, text=True, stdin=subprocess.DEVNULL)
             return got.returncode, " ".join((got.stdout + got.stderr).split())
 
@@ -1245,8 +1246,23 @@ message(STATUS "WENT ON")
                                     probe="#include <version>\n#error \"no std::expected here\"\n")
         self.assertNotEqual(code, 0)
         self.assertNotIn("WENT ON", said)
-        for word in ("has not all of C++23", "no std::expected here", "the C++ library beside it", "cpp_version = 20"):
+        for word in ("has not all of C++23", "no std::expected here", "is the C++ library", "cpp_version = 20"):
             self.assertIn(word, said)
+
+    def test_a_tree_that_builds_nothing_is_not_asked_of_its_library(self):
+        """`rmp analyze` on Windows: clang-tidy reads the code beside a Visual Studio whose library
+        that Clang cannot build with. A compiler that is too old is still said."""
+        no = "#error \"expected Clang 22 or newer\"\n"
+        presets = {p["name"]: p for p in json.loads((REPO / "CMakePresets.json").read_text())["configurePresets"]}
+        said_so = {name for name, p in presets.items() if "RMP_CPP_VERSION_PROBE" in p.get("cacheVariables", {})}
+        self.assertEqual(said_so, {"lint"})
+        value = presets["lint"]["cacheVariables"]["RMP_CPP_VERSION_PROBE"]
+        off = (f"-DRMP_CPP_VERSION_PROBE={value}",)
+        code, said = self.configure(20, compiler=("Clang", "20.1.8"), probe=no, options=off)
+        self.assertEqual(code, 0, said)
+        self.assertIn("WENT ON", said)
+        self.assertNotEqual(self.configure(20, compiler=("Clang", "20.1.8"), probe=no)[0], 0)
+        self.assertNotEqual(self.configure(20, compiler=("Clang", "15.0.7"), probe=no, options=off)[0], 0)
 
     def test_the_compiler_here_builds_a_game_of_20(self):
         code, said = self.configure(20, real=True)
