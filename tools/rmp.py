@@ -2249,7 +2249,13 @@ def cmd_ci(ctx, args):
     if (ctx.root / "tools" / "ci" / f"{job}.ps1").is_file():
         return ctx.run([find_pwsh(), "-NoProfile", "-NonInteractive", "-File",
                         f"tools/ci/{job}.ps1", *args[1:]], check=False).returncode
-    return ctx.run([ctx.bash(), f"tools/ci/{job}.sh", *args[1:]], check=False).returncode
+    script = ctx.root / "tools" / "ci" / f"{job}.sh"
+    # Each by the shell its first line names: a job in POSIX sh runs where there is no bash,
+    # and with bash it would hide what is not POSIX in it.
+    with open(script, encoding="utf-8") as file:
+        posix = file.readline().rstrip() == "#!/bin/sh"
+    shell = (shutil.which("sh") if posix else None) or ctx.bash()
+    return ctx.run([shell, f"tools/ci/{job}.sh", *args[1:]], check=False).returncode
 
 
 def cmd_example(ctx, args):
