@@ -260,10 +260,14 @@ TEST_SUITE("utils") {
             return 4 -
                 static_cast<int>(at_run_time("{:4}", letter).size() - letter.size());
         };
-        // An accent of its own, an emoji's mark and what joins two of them.
-        for (const std::string_view none :
-             { "\u0300", "\u036F", "\uFE00", "\uFE0F", "\u200D" })
-            CHECK(columns(none) == 0);
+        // An accent of its own, an emoji's mark and what joins two of them: none after a
+        // letter, whose they are, and the first of one with no letter before it.
+        for (const std::string mark :
+             { "\u0300", "\u036F", "\uFE00", "\uFE0F", "\u200D" }) {
+            CHECK(columns("a" + mark) == 1);
+            CHECK(columns("\u65E5" + mark) == 2);
+            CHECK(columns(mark) == 1);
+        }
         for (const std::string_view one :
              { "\u02FF", "\u0370", "\u10FF", "\u1160", "\u200C", "\u200E", "\u2328",
                "\u232B", "\uABFF", "\uD7A4", "\uFFDF", "\uFFE7", "\U0001F2FF",
@@ -274,6 +278,91 @@ TEST_SUITE("utils") {
                "\uD7A3", "\uFE10", "\uFE19", "\uFFE0", "\uFFE6", "\U0001F300",
                "\U0001F64F", "\U00020000", "\U0002FFFD", "\U0003FFFD" })
             CHECK(columns(two) == 2);
+    }
+
+    TEST_CASE("what a person takes for one letter is one, of however many it is made") {
+        // Issue #189. Each is one letter: whole or not at all, as wide as its first.
+        struct One {
+            std::string letter;
+            int columns;
+        };
+        const std::vector<One> ones{
+            { "a", 1 },
+            { "\u00E1", 1 },
+            { "a\u0301", 1 },
+            { "a\u0301\u0323\u0302", 1 },
+            { "\U0001F469\u200D\U0001F4BB", 2 }, // a woman with a laptop
+            { "\U0001F44D\U0001F3FD", 2 }, // a thumb and its skin
+            { "\U0001F468\U0001F3FD\u200D\U0001F469\u200D\U0001F467", 2 }, // a family
+            { "\u2764\uFE0F\u200D\U0001F525", 1 }, // a heart that is a sign, on fire
+            { "\U0001F1EA\U0001F1F8", 1 }, // the two halves of a flag
+            { "1\uFE0F\u20E3", 1 }, // a key of a telephone
+            { "\u1112\u1161\u11AB", 2 }, // Korean, sound by sound
+            { "\uD558\u11AB", 2 }, // ...the first two written already
+            { "\uD55C", 2 },
+            { "\u0E01\u0E33", 1 }, // Thai
+            { "\u0915\u093F", 1 }, // Hindi
+            { "\u0600\u0661", 1 }, // Arabic's sign of a number, before it
+            { "\r\n", 1 },
+        };
+        for (const One &one : ones) {
+            CAPTURE(one.letter);
+            const std::string spaces(static_cast<std::size_t>(6 - one.columns), ' ');
+            CHECK(u::format("{:>6}", one.letter) == spaces + one.letter);
+            CHECK(u::format("{:<6}", one.letter) == one.letter + spaces);
+            for (int width = 0; width < 6; ++width) {
+                const std::string text = one.letter + "bcdef";
+                const std::string cut = width < one.columns
+                    ? std::string()
+                    : text.substr(0,
+                                  one.letter.size() +
+                                      static_cast<std::size_t>(width - one.columns));
+                CHECK(u::format("{:.{}}", text, width) == cut);
+            }
+        }
+        // And side by side none of them takes from the next.
+        for (const One &first : ones) {
+            for (const One &second : ones) {
+                if (first.letter == "\r\n" || second.letter == "\r\n") continue;
+                CAPTURE(first.letter);
+                CAPTURE(second.letter);
+                CHECK(u::format("{:.{}}", first.letter + second.letter, first.columns) ==
+                      first.letter);
+            }
+        }
+    }
+
+    TEST_CASE("what is not one letter is not made one") {
+        const auto first = [](const std::string &text) {
+            return u::format("{:.1}", text);
+        };
+        CHECK(first("a\u200Db") == "a\u200D"); // it joins pictures alone
+        CHECK(first("\u2764\u200Da") == "\u2764\u200D");
+        CHECK(first("\u2764\u2764") == "\u2764");
+        CHECK(first("\u2764\u200D\u0301\u2764") == "\u2764\u200D\u0301");
+        CHECK(first("\u2764\u200D\u200D\u2764") == "\u2764\u200D\u200D");
+        CHECK(first("a\uFFF9\u0301") == "a"); // a control with a place of its own
+        CHECK(first("\U0001F1EA\U0001F1F8\U0001F1EB\U0001F1F7") ==
+              "\U0001F1EA\U0001F1F8"); // two flags
+        CHECK(first("\n\u0301") == "\n"); // nothing goes on the end of a line
+        CHECK(first("\u200B\u0301") == "\u200B");
+        CHECK(first("\u0600\n") == "\u0600");
+        CHECK(first("a\xCC") == "a"); // half an accent
+        CHECK(u::format("{:.2}", "\u1112\u1112") == "\u1112\u1112"); // one syllable begun
+        CHECK(u::format("{:.2}", "\uD55C\u1161") == "\uD55C");
+        CHECK(u::format("{:.2}", "\u11AB\u1161") == "\u11AB\u1161"); // two, of a column
+    }
+
+    TEST_CASE("a list the game may write to is written like any other") {
+        // Issue #187.
+        std::array<int, 2> scores{ 3, 7 };
+        CHECK(u::format("{}", std::span<int>(scores)) == "[3, 7]");
+        CHECK(u::format("{}", std::span<const int>(scores)) == "[3, 7]");
+        CHECK(u::format("{}", std::span<int, 2>(scores)) == "[3, 7]");
+        CHECK(u::format("{}", std::span<const int, 2>(scores)) == "[3, 7]");
+        std::vector<std::string> names{ "a", "b" };
+        CHECK(u::format("{}", std::span(names)) == u::format("{}", names));
+        CHECK(u::format("{}", std::span<int>()) == "[]");
     }
 
     TEST_CASE("a width or a precision that is another argument") {
