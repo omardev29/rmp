@@ -1150,6 +1150,17 @@ void fonts_of_text_files() {
           "a .bdf of 100 dots an inch is of the size its pixels are, and has its letter");
     UnloadFont(bdf);
 
+    // A size no font has is as none: the one asked for. Its atlas was half a gigabyte.
+    std::ofstream(folder / "big.bdf")
+        << "STARTFONT 2.1\nFONT big\nSIZE 21474 75 75\nPIXEL_SIZE 1025\n"
+           "FONTBOUNDINGBOX 8 2 0 0\nCHARS 1\nSTARTCHAR A\nENCODING 65\nDWIDTH 9 0\n"
+           "BBX 8 2 0 0\nBITMAP\nF0\n0F\nENDCHAR\nENDFONT\n";
+    const ::Font big = LoadFontEx((folder / "big.bdf").string().c_str(), 20, nullptr, 0);
+    check(big.baseSize == 20 && big.texture.height <= 1024 &&
+              big.glyphs[GetGlyphIndex(big, 'A')].advanceX == 9,
+          "a .bdf of 21474 points is of the size it is asked for in");
+    UnloadFont(big);
+
     // A letter in each of two pages. The second page was freed before it was drawn into
     // the atlas.
     for (const auto &[name, colour] : { std::pair{ "0.png", RED }, { "1.png", BLUE } }) {
