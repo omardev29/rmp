@@ -301,7 +301,7 @@ TextureOfFile load_watched_texture(const char *name, int watch) {
     TextureOfFile out;
     const unsigned before = detail::watch_loaded(watch);
     out.raw = load_texture_raw(name);
-    if (out.raw.id != 0 && detail::watch_loaded(watch) == before) out.seen = before;
+    if (detail::watch_loaded(watch) == before) out.seen = before;
     return out;
 }
 

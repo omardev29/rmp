@@ -807,6 +807,95 @@ TEST_CASE_FIXTURE(Fixture, "together: an Area resumed after its turn forgets nob
     }
 }
 
+TEST_CASE_FIXTURE(Fixture, "together: an Area that misses its turns loses nobody") {
+    // Two passes with no update between them: who came in one and went in the next is
+    // told out, and who went and came back never left.
+    World world;
+    Told told;
+    rmp::Object &zone = box(world, { 50, 50 }, { 40, 40 });
+    rmp::Object &stays = box(world, { 45, 50 }, { 4, 4 });
+    rmp::Object &passes = box(world, { 500, 50 }, { 4, 4 });
+    const Area &area = told.on(zone);
+    const auto missed_turn = [&] {
+        zone.enable<Area>(false);
+        rmp::input::detail::begin_frame();
+        objects::update(world, STEP);
+        zone.enable<Area>();
+        objects::collide(world);
+        objects::collect();
+    };
+    frames(world, 2);
+    CHECK(told.take() == "enter inside stay ");
+    passes.position = { 55, 50 };
+    missed_turn();
+    CHECK(told.take() == "stay enter inside ");
+    passes.position = { 500, 50 };
+    missed_turn();
+    CHECK(told.take() == "stay ");
+    missed_turn();
+    CHECK(told.take() == "stay ");
+    frame(world);
+    CHECK(told.take() == "outside exit stay ");
+    stays.position = { 500, 90 };
+    missed_turn();
+    CHECK(told.take().empty());
+    stays.position = { 45, 50 };
+    missed_turn();
+    CHECK(told.take() == "stay "); // it was in, and nobody was told that it had left
+    frames(world, 2);
+    CHECK(told.take() == "stay stay ");
+    // One contact a frame, whoever tells of it again.
+    zone.get<Area>()->_collision(zone, stays);
+    CHECK(told.take() == "stay ");
+    zone.get<Area>()->_collision(zone, stays);
+    CHECK(told.take().empty());
+    CHECK(area.overlapping().size() == 1);
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "together: one number that is none is nowhere, wherever it is") {
+    constexpr float NONE = std::numeric_limits<float>::quiet_NaN();
+    constexpr float MOST = std::numeric_limits<float>::max();
+    const std::vector<std::pair<const char *, std::function<void(rmp::Object &)>>> wrong{
+        { "x", [](rmp::Object &o) { o.position.x = NONE; } },
+        { "y", [](rmp::Object &o) { o.position.y = NONE; } },
+        { "width", [](rmp::Object &o) { o.shape.size.x = NONE; } },
+        { "height", [](rmp::Object &o) { o.shape.size.y = NONE; } },
+        { "scale x", [](rmp::Object &o) { o.scale.x = NONE; } },
+        { "scale y", [](rmp::Object &o) { o.scale.y = NONE; } },
+        { "a width past every number",
+          [](rmp::Object &o) { o.shape.size.x = 1 / 0.1e-38f; } },
+        { "an end past every number",
+          [](rmp::Object &o) {
+              o.position.x = MOST;
+              o.shape.size.x = MOST;
+          } },
+        { "a bottom past every number",
+          [](rmp::Object &o) {
+              o.position.y = MOST;
+              o.shape.size.y = MOST;
+          } },
+    };
+    for (const auto &[name, mistake] : wrong) {
+        CAPTURE(name);
+        World world;
+        rmp::Object &zone = box(world, { 50, 50 }, { 40, 40 });
+        rmp::Object &other = box(world, { 50, 50 }, { 4, 4 });
+        int met = 0;
+        zone.on_collision([&](rmp::Object &, rmp::Object &) { ++met; });
+        frame(world);
+        CHECK(met == 1);
+        mistake(other);
+        frame(world);
+        CHECK(met == 1);
+        CHECK(zone.alive());
+        CHECK(zone.position.x == 50);
+        CHECK_FALSE(world.raycast({ .from = { 0, NONE }, .to = { 100, 50 } }));
+        CHECK_FALSE(world.raycast({ .from = { NONE, 0 }, .to = { 100, 50 } }));
+        CHECK(world.raycast({ .from = { 0, 50 }, .to = { 100, 50 } }));
+    }
+}
+
 TEST_CASE_FIXTURE(Fixture, "together: a crowd in an Area costs what the crowd is") {
     const auto comparisons = [](int people, bool weapon) {
         World world;
@@ -1186,7 +1275,8 @@ std::vector<Kit> kits() {
               rmp::Object &ball =
                   world.spawn({ .shape = rmp::circle(4), .velocity = { 200, 35 } });
               ball.bounds = { -100, -60, 200, 120 };
-              ball.add<Ball>();
+              ball.add<Ball>(
+                  { .speed_up = 1 }); // a bounce a contact, and there is one a frame
           } },
         { "StateMachine that turns a Patrol on and off",
           [](World &world) {

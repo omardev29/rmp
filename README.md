@@ -231,7 +231,7 @@ irm https://omardev29.github.io/rmp-docs/install.ps1 | iex          # Windows, i
 ```
 
 Then, in a new terminal, `rmp new my_game`, `cd my_game`, `rmp run`. You need **Python 3.11+**,
-**CMake**, **Ninja** and a C++ compiler (GCC 10, Clang 16, Xcode 15 or Visual Studio 2019 16.11, or
+**CMake**, **Ninja** and a C++ compiler (GCC 10, Clang 16, Xcode 16 or Visual Studio 2019 16.11, or
 a newer one); on Linux the X11 development libraries too:
 
 ```bash

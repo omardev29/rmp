@@ -8470,6 +8470,7 @@ set(CMAKE_EXE_LINKER_FLAGS_INIT "/entry:main /nodefaultlib")
         got = subprocess.run(
             ["cmake", "-S", str(REPO), "-B", str(tmp / "debug"), "-G", "Ninja",
              f"-DCMAKE_TOOLCHAIN_FILE={toolchain}", "-DCMAKE_BUILD_TYPE=Debug",
+             "-DRMP_CPP_VERSION_WORKS=20",  # there is no C++ library beside it, and nothing is built
              "-DPRODUCTION_BUILD=OFF", "-DRMP_DEV_TOOLCHAIN=OFF"],
             capture_output=True, text=True, stdin=subprocess.DEVNULL,
             env={k: v for k, v in os.environ.items() if k != "RMP_REQUIRE_SANITIZERS"})
@@ -9002,7 +9003,9 @@ set(CMAKE_EXE_LINKER_FLAGS_INIT
                                        "-DRMP_DEV_TOOLCHAIN=OFF", "-DRMP_BUILD_EXAMPLES=ON"])):
             got = subprocess.run(
                 ["cmake", "-S", str(REPO), "-B", str(cls.tmp / kind), "-G", "Ninja",
-                 f"-DCMAKE_TOOLCHAIN_FILE={cls.toolchain}", *flags],
+                 f"-DCMAKE_TOOLCHAIN_FILE={cls.toolchain}",
+                 "-DRMP_CPP_VERSION_WORKS=20",  # there is no C++ library beside it, and nothing is built
+                 *flags],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL,
                 # No sanitizer runtime for Windows here either: the probe says
                 # so and the configure goes on, as on a developer's machine.

@@ -25,7 +25,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit> // bit_ceil
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -157,7 +156,9 @@ void put_down(const HandleList &list, std::vector<int> &places, const std::size_
 void index_all(const HandleList &list, std::vector<int> &places) {
     places.clear();
     if (list.size() <= FEW_HANDLES) return;
-    places.assign(std::bit_ceil(list.size() * 4), -1);
+    std::size_t size = FEW_HANDLES * 4; // a power of two, for home_of()
+    while (size < list.size() * 4) size *= 2;
+    places.assign(size, -1);
     for (std::size_t at = 0; at < list.size(); ++at) put_down(list, places, at);
 }
 
@@ -694,8 +695,9 @@ void Draggable::_ready(Object &self) {
 // on_drag, took every press on it, and did nothing with any. One the game gave the
 // object since is the game's.
 void Draggable::_end(Object &self) {
-    const std::shared_ptr<void> mine = ours.handler.lock();
-    if (mine && Storage::drag_handler(self) == mine) Storage::drop_drag_handler(self);
+    if (ours.handler && Storage::drag_handler(self) == ours.handler)
+        Storage::drop_drag_handler(self);
+    ours.handler = nullptr;
 }
 
 void Draggable::_update(Object &self, float delta) {

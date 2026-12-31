@@ -27,11 +27,15 @@
 #include "pack_internal.h"
 
 #include <algorithm>
+#include <climits>
+#include <cstdint>
 #include <cstdlib> // RL_MALLOC/RL_FREE expand to malloc/free; raylib.h does not include this
 #include <cstring>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace rmp::assets::detail {
@@ -53,18 +57,88 @@ bool read_by_its_bytes(const char *file_name) {
     return IsFileExtension(file_name, ".png;.jpg;.jpeg;.bmp;.tga;.gif;.psd");
 }
 
+void put_big(rres::Bytes &out, std::uint32_t value) {
+    for (const unsigned shift : { 24U, 16U, 8U, 0U })
+        out.push_back(static_cast<std::uint8_t>(value >> shift));
+}
+
+void put_chunk(rres::Bytes &out, std::string_view tag, const rres::Bytes &data) {
+    put_big(out, static_cast<std::uint32_t>(data.size()));
+    rres::Bytes counted(tag.begin(), tag.end());
+    counted.insert(counted.end(), data.begin(), data.end());
+    out.insert(out.end(), counted.begin(), counted.end());
+    put_big(out, ComputeCRC32(counted.data(), static_cast<int>(counted.size())));
+}
+
+// A picture as a PNG with nothing compressed: it goes from here to stb_image and no
+// further. raylib's own writer brings its encoder and every conversion of a pixel there
+// is, 218 KB of a release, for this.
+rres::Bytes png_of(const ::Image &image) {
+    // Not GetImageColor(), which makes 248 of the most a colour of 5 bits has.
+    const auto each = static_cast<std::size_t>(GetPixelDataSize(1, 1, image.format));
+    const auto pixels =
+        rmp::detail::counted(static_cast<const std::uint8_t *>(image.data),
+                             GetPixelDataSize(image.width, image.height, image.format));
+    // Each row after a byte that says it is as it is.
+    rres::Bytes rows;
+    rows.reserve(static_cast<std::size_t>(image.height) *
+                 (1 + static_cast<std::size_t>(image.width) * 4));
+    const std::size_t row = static_cast<std::size_t>(image.width) * each;
+    for (std::size_t at = 0; at < pixels.size(); at += each) {
+        if (at % row == 0) rows.push_back(0);
+        const Color c = GetPixelColor(&pixels[at], image.format);
+        rows.insert(rows.end(), { c.r, c.g, c.b, c.a });
+    }
+    // zlib's two bytes, and then blocks that hold up to 65535 as they come.
+    constexpr std::size_t MOST = 65535;
+    rres::Bytes data{ 0x78, 0x01 };
+    std::uint32_t a = 1; // Adler-32, which ends it
+    std::uint32_t b = 0;
+    for (const std::uint8_t byte : rows) {
+        a = (a + byte) % 65521;
+        b = (b + a) % 65521;
+    }
+    for (std::size_t at = 0; at < rows.size(); at += MOST) {
+        const std::span block =
+            std::span(rows).subspan(at, std::min(MOST, rows.size() - at));
+        const auto size = static_cast<std::uint32_t>(block.size());
+        data.push_back(at + MOST >= rows.size() ? 1 : 0);
+        for (const std::uint32_t half : { size, ~size })
+            data.insert(data.end(),
+                        { static_cast<std::uint8_t>(half & 0xFFU),
+                          static_cast<std::uint8_t>((half >> 8U) & 0xFFU) });
+        data.insert(data.end(), block.begin(), block.end());
+    }
+    put_big(data, (b << 16U) | a);
+
+    rres::Bytes head;
+    put_big(head, static_cast<std::uint32_t>(image.width));
+    put_big(head, static_cast<std::uint32_t>(image.height));
+    head.insert(head.end(), { 8, 6, 0, 0, 0 }); // eight bits of each, and it has alpha
+    rres::Bytes out{ 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+    put_chunk(out, "IHDR", head);
+    put_chunk(out, "IDAT", data);
+    put_chunk(out, "IEND", {});
+    return out;
+}
+
 // The pack may hold a picture that is decoded already (an IMGE chunk), and raylib asks
 // for the bytes of a file: they are a PNG's again. rmp::assets takes the picture as it
 // is; this is for LoadTexture() and for the pages of a .fnt.
 unsigned char *picture_as_a_file(const char *name, int *size) {
-    ::Image image = pack_read_decoded(name);
+    const ::Image image = pack_read_decoded(name);
     if (image.data == nullptr) return nullptr;
-    // The one format that is every other's, and the exporter is wrong about most.
-    ImageFormat(&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-    unsigned char *data = image.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
-        ? ExportImageToMemory(image, ".png", size)
-        : nullptr;
+    // What only a graphics card decodes has no pixels to write.
+    const rres::Bytes file =
+        image.format < PIXELFORMAT_COMPRESSED_DXT1_RGB ? png_of(image) : rres::Bytes{};
     UnloadImage(image);
+    if (file.empty() || std::cmp_greater(file.size(), INT_MAX)) return nullptr;
+    // raylib's contract, as pack_read()'s: UnloadFileData() frees it.
+    auto *data =
+        static_cast<unsigned char *>(MemAlloc(static_cast<unsigned int>(file.size())));
+    if (data == nullptr) return nullptr;
+    std::memcpy(data, file.data(), file.size());
+    *size = static_cast<int>(file.size());
     return data;
 }
 

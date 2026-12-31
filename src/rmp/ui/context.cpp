@@ -245,8 +245,9 @@ struct BoundsEntry {
     // when it belongs to it.
     uint32_t clip;
     Clay_BoundingBox box;
-    // It clips, and floats: what is around it does not cut it.
-    bool floating = false;
+    // It clips, and floats: what is around it does not cut it. No `= false` in either
+    // struct: they would have a constructor, and IKOS does not follow the arrays of them.
+    bool floating;
 };
 struct {
     std::array<std::array<BoundsEntry, MAX_BOUNDS>, 2> entries;
@@ -296,7 +297,7 @@ void forget_claims() {
 struct PassId {
     uint32_t id;
     uint32_t clip;
-    bool floating = false;
+    bool floating;
 };
 // The pass being described: which one, whether it takes input, the ids handed
 // out in it -- so that capture_pass_bounds() knows what to ask Clay about when
@@ -883,7 +884,8 @@ namespace {
 void remember_id(uint32_t id) {
     if (this_pass.id_count >= MAX_BOUNDS) return;
     const uint32_t clip = clips.depth > 0 ? clips.stack[clips.depth - 1] : 0u;
-    this_pass.ids[this_pass.id_count++] = PassId{ .id = id, .clip = clip };
+    this_pass.ids[this_pass.id_count++] =
+        PassId{ .id = id, .clip = clip, .floating = false };
 }
 } // namespace
 

@@ -438,7 +438,7 @@ class DoctorTest(unittest.TestCase):
                 ("x86_64-w64-mingw32-g++ (GCC) 12-posix", ""),
                 ("Ubuntu clang version 14.0.0-1ubuntu1.1", "Clang 16"),
                 ("clang version 16.0.6 (https://example.com/llvm 1.2.3)", ""),
-                ("Apple clang version 14.0.3 (clang-1403.0.22.14.1)", "Xcode 15"),
+                ("Apple clang version 14.0.3 (clang-1403.0.22.14.1)", "Xcode 16"),
                 ("Apple clang version 21.0.0 (clang-2100.0.1)", ""),
                 ("a compiler nobody has heard of", "")):
             with self.subTest(said=said):

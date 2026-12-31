@@ -375,6 +375,9 @@ TEST_SUITE("assets: hot reload, textures") {
         CHECK_FALSE(changed_now(texture));
         rmp::detail::watch_slot(slot, watch, 0); // another before and after it was read
         CHECK(changed_now(texture));
+        rmp::detail::watch_slot(slot, 99, first); // a list that was emptied since
+        CHECK_FALSE(changed_now(texture));
+        rmp::detail::watch_slot(slot, watch, first);
         root.remove("a.png");
         CHECK(rmp::assets::detail::watch_loaded(watch) == 0);
         CHECK(rmp::assets::detail::watch_loaded(-1, "first") == 0);
