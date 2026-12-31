@@ -87,6 +87,8 @@ struct {
     // The pointer went down this frame, and on the focused control: a click
     // ON it keeps the keys, a click anywhere else gives them back.
     bool pressed_on = false;
+    // Its control was drawn this frame, in a pass input does not reach.
+    bool covered = false;
 } target;
 
 // A focus() asked for between frames -- a pushed scene's _ready() runs after
@@ -269,6 +271,13 @@ void begin_focus_frame() {
         capture.pointer_id = 0;
         capture.press_id = 0;
     }
+    // Nor does either outlive the press it was of. One that comes right after a
+    // release has no frame of nothing in between: what the last one had begun on was
+    // still kept, and letting go over it was a click nobody had made.
+    if (pointer_went_down()) {
+        capture.pointer_id = 0;
+        capture.press_id = 0;
+    }
 
     // Once per frame, through the provider: see NavState. Everything below is
     // logic on top of those numbers, which is what makes a controller testable
@@ -331,7 +340,11 @@ void end_focus_frame() {
     // A name asked for between frames that this frame's controls did not
     // carry: it named nothing, and it must not lie in wait for a control
     // with that label to turn up much later.
-    if (asked.waiting && lists.current_count > 0) asked.waiting = false;
+    if (asked.waiting && lists.current_count > 0) {
+        asked.waiting = false;
+        // And focused() says so, unless a menu gave the focus to one of its own.
+        if (target.id == 0) drop_focus();
+    }
 
     // A text field that was not drawn this frame -- or was, in a pass input
     // could not reach -- has stopped typing, and must not start again by
@@ -354,18 +367,21 @@ void end_focus_frame() {
     // not land the focus on the HUD underneath, where Space would press it.
     if (target.id != 0 && index_of(target.id) < 0) {
         target.choice = Choice::NONE;
-        if (lists.previous_count > 0) {
-            int open = -1;
-            for (int i = 0; i < lists.previous_count && open < 0; ++i) {
-                if (!lists.previous[i].guarded) open = i;
-            }
-            if (open >= 0) {
-                focus_entry(lists.previous[open]);
-            } else {
-                drop_focus();
-            }
+        int open = -1;
+        for (int i = 0; i < lists.previous_count && open < 0; ++i) {
+            if (!lists.previous[i].guarded) open = i;
+        }
+        // With nothing in its place the focus is nobody's, and focused() says so. But a
+        // menu under one that takes the input keeps its own, and so does one in a
+        // frame that drew no interface at all: it is there when they are back.
+        if (open >= 0) {
+            focus_entry(lists.previous[open]);
+        } else if (lists.previous_count > 0 ||
+                   (ui_ran_this_frame() && !target.covered)) {
+            drop_focus();
         }
     }
+    target.covered = false;
 
     // A game without scenes is judged on the frame's own reads.
     hud.game_keys = false;
@@ -376,7 +392,11 @@ bool focusable(Clay_ElementId id, std::string_view name) {
     // rmp/ui.h has promised set_pass_input() means all along. Without this the
     // arrows walked into the HUD under an open pause menu, and Enter activated
     // something in a scene the player could not even see the cursor in.
-    if (!pass_input()) return false;
+    if (!pass_input()) {
+        // One nobody sees, like what rmp::ui::at() has off the screen, is not there.
+        if (target.id == id.id && !inside_hidden_at()) target.covered = true;
+        return false;
+    }
 
     if (lists.current_count < MAX_FOCUSABLES) {
         Entry &entry = lists.current[lists.current_count];
@@ -394,6 +414,8 @@ bool focusable(Clay_ElementId id, std::string_view name) {
         target.choice = Choice::ASKED;
     }
     if (target.id != id.id) return false;
+    // By an id of its own it is the same control whatever it says now.
+    copy_name(target.name, name);
     // A focus nobody chose, in a HUD over a game being played: the pass it
     // was a menu's focus in has started being played, and this frame's Space
     // is the game's. It goes before the control can be pressed with it.

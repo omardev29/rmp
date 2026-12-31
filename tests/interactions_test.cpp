@@ -1208,7 +1208,7 @@ std::vector<Kit> kits() {
                        return self.get<StateMachine>()->seconds_in_state() > 0.2f;
                    } });
           },
-          15 },
+          20 },
     };
 }
 

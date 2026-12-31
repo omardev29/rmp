@@ -806,6 +806,9 @@ Edges track(Clay_ElementId id, WidgetKind kind, std::string_view name,
     e.blur = !now.focused && m.focused;
     e.click = now.clicked;
     e.change = now.changed;
+    e.over = now.over;
+    e.down = now.down;
+    e.focused = now.focused;
     m.over = now.over;
     m.down = now.down;
     m.focused = now.focused;
