@@ -115,10 +115,16 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TCC_LIBTCC1}")
 # libtcc1.a too, wrong tables and all, and no tcc_fixup ever saw it. None of
 # its functions calls back into code that could throw. objcopy comes with the
 # linker.
+#
+# It is made apart and put in its place only when it is another one: everything
+# links it, so a copy written again at each configure linked the game again at
+# each `rmp run`, with nothing changed. -D writes no dates in it.
 set(TCC_RUNTIME "${CMAKE_BINARY_DIR}/tcc/libtcc1.a")
+set(_made "${CMAKE_BINARY_DIR}/tcc/made/libtcc1.a")
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/tcc/made")
 execute_process(
-  COMMAND "${CMAKE_OBJCOPY}" --remove-section=.eh_frame --remove-section=.rela.eh_frame
-          "${TCC_LIBTCC1}" "${TCC_RUNTIME}"
+  COMMAND "${CMAKE_OBJCOPY}" -D --remove-section=.eh_frame --remove-section=.rela.eh_frame
+          "${TCC_LIBTCC1}" "${_made}"
   RESULT_VARIABLE _rc ERROR_VARIABLE _err)
 if(NOT _rc EQUAL 0)
   message(FATAL_ERROR "objcopy (\"${CMAKE_OBJCOPY}\") could not copy ${TCC_LIBTCC1}: ${_rc} ${_err}")
@@ -127,20 +133,21 @@ endif()
 # tcc 0.9.27's libtcc1.a has no __builtin_clz(), which raylib's DEFLATE
 # decoder calls (sinfl.h, in rcore.c): the game would not link. A newer tcc
 # has it; for 0.9.27, the copy gets one, compiled by tcc itself.
-execute_process(COMMAND "${CMAKE_NM}" "${TCC_RUNTIME}" OUTPUT_VARIABLE _syms ERROR_QUIET)
+execute_process(COMMAND "${CMAKE_NM}" "${_made}" OUTPUT_VARIABLE _syms ERROR_QUIET)
 if(NOT _syms MATCHES " [TW] __builtin_clz\n")
-  file(WRITE "${CMAKE_BINARY_DIR}/tcc/builtin_clz.c"
+  file(WRITE "${CMAKE_BINARY_DIR}/tcc/made/builtin_clz.c"
     "int __builtin_clz(unsigned int x) { int n = 32; while (x) { x >>= 1; n--; } return n; }\n")
   execute_process(COMMAND "${CMAKE_C_COMPILER}" -c builtin_clz.c -o builtin_clz.o
-    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/tcc" RESULT_VARIABLE _rc)
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/tcc/made" RESULT_VARIABLE _rc)
   if(_rc EQUAL 0)
-    execute_process(COMMAND "${CMAKE_AR}" rs libtcc1.a builtin_clz.o
-      WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/tcc" RESULT_VARIABLE _rc)
+    execute_process(COMMAND "${CMAKE_AR}" rsD libtcc1.a builtin_clz.o
+      WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/tcc/made" RESULT_VARIABLE _rc)
   endif()
   if(NOT _rc EQUAL 0)
     message(FATAL_ERROR "Could not add __builtin_clz() to ${TCC_RUNTIME}: ${_rc}")
   endif()
 endif()
+file(COPY_FILE "${_made}" "${TCC_RUNTIME}" ONLY_IF_DIFFERENT)
 
 # Every target from here on links it: raylib, GLFW, your game. As a target,
 # CMake places it after everything that calls into it, where a compiler's

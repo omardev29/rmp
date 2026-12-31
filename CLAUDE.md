@@ -469,7 +469,13 @@ one back.
   No release has one, so a forgotten `#include` is found there. A file of `src/rmp/` includes the
   parts of the `.toml` it reads (`rmp/generated/size.h`) and never counts on `rmp/config.h` for
   them: in the library that one gives none, and a missing value is 0 in an `#if`
-  (`ConfigPartsTest`). No unity builds, no C++ modules, and no precompiled header is downloaded: one
+  (`ConfigPartsTest`). **With nothing changed, `rmp run` starts the game**: a build folder is
+  configured again only when something a configure reads is another -- the `.toml`, the programs
+  installed, the names in `resources/` (`configured_from()`) -- and ninja compiles what changed.
+  So a configure writes no file that is already as it should be: everything links tcc's runtime
+  library, and one written again each time linked the game again at each run
+  (`BuildsOnlyWhatChangedTest`, and `rmp_new.sh` on a real game). What `rmp package` and `rmp deploy` make is always
+  configured. No unity builds, no C++ modules, and no precompiled header is downloaded: one
   is made in a second, and is good for one folder, one compiler and one set of flags.
 - **`rmp doctor` says what this machine has and what it lacks**:
   what a build needs (Python, git, CMake, Ninja, a C++

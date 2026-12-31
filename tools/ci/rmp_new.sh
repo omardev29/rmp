@@ -168,6 +168,35 @@ PY
   RAY_TEST_MAX_FRAMES=10 xvfb-run -a -s "-screen 0 1280x720x24" build/release/ci_warned \
     < /dev/null > "$SCRATCH/warned.log" 2>&1 || { cat "$SCRATCH/warned.log"; ci_fail "it did not run"; }
   ci_boot_check "$SCRATCH/warned.log"
+  # And with nothing changed the next one does nothing: it linked the game again
+  # each time, because each configure wrote again a file that everything links.
+  for KIND in release debug; do
+    if [ "$KIND" = debug ]; then BUILD=(./rmp build); else BUILD=(./rmp build release); fi
+    "${BUILD[@]}" > "$SCRATCH/again.log" 2>&1 || { cat "$SCRATCH/again.log"; ci_fail "rmp build, $KIND"; }
+    "${BUILD[@]}" > "$SCRATCH/again.log" 2>&1 || { cat "$SCRATCH/again.log"; ci_fail "rmp build, $KIND, again"; }
+    grep -q "ninja: no work to do" "$SCRATCH/again.log" \
+      || { cat "$SCRATCH/again.log"; ci_fail "a $KIND build with nothing changed built something"; }
+    if grep -q "Configuring done" "$SCRATCH/again.log"; then ci_fail "a $KIND build with nothing changed configured again"; fi
+    cmake --preset "$KIND" > /dev/null
+    cmake --build --preset "$KIND" --target ci_warned > "$SCRATCH/again.log"
+    grep -q "ninja: no work to do" "$SCRATCH/again.log" \
+      || { cat "$SCRATCH/again.log"; ci_fail "configuring $KIND again made ninja build something"; }
+  done
+  # game.cmake is the game's, and so is whatever it includes: a change in either is built.
+  echo 'include(more.cmake)' >> game.cmake
+  for DEFINE in ONE TWO; do
+    echo "target_compile_definitions(\${RMP_GAME_TARGET} PRIVATE $DEFINE=1)" >> more.cmake
+    ./rmp build > "$SCRATCH/again.log" 2>&1 || { cat "$SCRATCH/again.log"; ci_fail "rmp build, with $DEFINE"; }
+    grep -q "Building CXX object CMakeFiles/ci_warned.dir/src/main.cpp" "$SCRATCH/again.log" \
+      || { cat "$SCRATCH/again.log"; ci_fail "what game.cmake includes changed, and the game was not built"; }
+  done
+  # A game whose C is tcc's has the sanitizers it asks for: they were left out, because the
+  # program that asks the compiler for them did not link with what tcc writes.
+  sed 's/^sanitize *=.*/sanitize = ["address", "undefined"]/' rmp.toml > "$SCRATCH/rmp.toml" && cp "$SCRATCH/rmp.toml" rmp.toml
+  cmake --preset debug > "$SCRATCH/again.log" 2>&1 || { cat "$SCRATCH/again.log"; ci_fail "a game with sanitizers did not configure"; }
+  grep -q "=== C compiler: .*tcc" "$SCRATCH/again.log" || ci_fail "tcc is not this game's C compiler, so the next line asks nothing"
+  grep -q "=== SANITIZERS: address, undefined ===" "$SCRATCH/again.log" \
+    || { cat "$SCRATCH/again.log"; ci_fail "a game with tcc went without its sanitizers"; }
 )
 unset SRC_RMP
 rm -rf "$SCRATCH/ci_warned"

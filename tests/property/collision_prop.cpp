@@ -819,13 +819,9 @@ TEST_SUITE("property: collision") {
                 for (int i = *rc::gen::inRange(0, 4); i > 0; --i) {
                     Mover block = *mover();
                     block.velocity = {};
-                    if (gap_at(block,
-                               Mover{ .width = ball.width,
-                                      .height = ball.height,
-                                      .at = ball.at },
-                               0) > 1) {
-                        walls.push_back(block);
-                    }
+                    // Clear of the ball as it is, round or not: one that begins in a
+                    // block is let out of it the shortest way, into a wall or not.
+                    if (gap_at(block, ball, 0) > 1) walls.push_back(block);
                 }
                 for (Mover &wall : walls) wall.solid = wall.immovable = true;
                 const auto before = *rc::gen::inRange<std::size_t>(0, walls.size());

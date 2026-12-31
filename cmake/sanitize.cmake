@@ -392,7 +392,18 @@ int main(void) {
   if(RMP_MSVC_ABI AND CMAKE_BUILD_TYPE)
     set(CMAKE_TRY_COMPILE_CONFIGURATION "${CMAKE_BUILD_TYPE}")
   endif()
-  foreach(_lang CXX C)
+  # With tcc for the C ([dev] c_compiler) there is no C program to ask about:
+  # tcc has no sanitizers, and the C++ compiler links the game with its own. And
+  # what tcc writes links only once tcc_fixup has mended it (cmake/tcc.cmake),
+  # which is CMake's launcher for the C, and a probe has none unless it is told:
+  # the hooks of the C++ probe did not link, and every game with tcc went
+  # without the sanitizers it asked for.
+  set(_languages CXX C)
+  if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC")
+    set(_languages CXX)
+    list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES CMAKE_C_COMPILER_LAUNCHER)
+  endif()
+  foreach(_lang IN LISTS _languages)
     if(_lang STREQUAL "CXX")
       set(_src "${_dir}/probe.cpp")
     else()

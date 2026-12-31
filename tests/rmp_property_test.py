@@ -50,6 +50,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -63,6 +64,10 @@ _spec = importlib.util.spec_from_file_location("tools.rmp",
                                                hypothesis_profiles.REPO / "tools" / "rmp.py")
 rmp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rmp)
+
+# Python asks `uname -p` once, and remembers it: asked in the middle of a test, the
+# first run of `rmp doctor report` started a program that no other run did.
+rmp.platform.platform()
 
 FRAMEWORK = Path(rmp.__file__).resolve().parents[1]
 
@@ -350,6 +355,24 @@ class IsGameTest(unittest.TestCase):
         self.assertTrue(is_game(["sudo", "--", "/tmp/x/build/debug-drm/0"]))
         self.assertFalse(is_game(["cmake", "--build", "--preset", "debug", "--target", "0"]))
         self.assertFalse(is_game(["/usr/bin/python3", "tools/configure.py", "--print-name"]))
+
+
+class SameMachineTest(unittest.TestCase):
+    def test_what_a_command_starts_is_the_same_the_second_time(self):
+        """`rmp doctor report` names the machine, and Python starts `uname -p` for it, once:
+        the first run of a test drew an answer more than the others (issue #264)."""
+        script = textwrap.dedent("""
+            import subprocess, sys
+            sys.path[:0] = ["tests", "."]
+            from tests import rmp_property_test as t
+            started = []
+            subprocess.run = lambda argv, *a, **k: started.append(argv)
+            t.rmp.platform.platform()
+            sys.exit(f"{started} is started in the middle of a test" if started else 0)
+        """)
+        got = subprocess.run([sys.executable, "-c", script], cwd=hypothesis_profiles.REPO,
+                             capture_output=True, text=True)
+        self.assertEqual(got.returncode, 0, got.stderr)
 
 
 class MainIsTotalTest(unittest.TestCase):

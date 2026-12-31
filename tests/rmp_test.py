@@ -86,14 +86,20 @@ class Recorder:
 
 
 @contextlib.contextmanager
-def recording(answers=None):
+def recording(answers=None, remembers=False):
+    """Every program rmp would start, written down instead. Unless `remembers`, no build
+    folder is taken for configured nor said to be: cwd may be this repository, whose
+    build/debug is a real one."""
     rec = Recorder(answers)
-    original = rmp.Ctx.run
+    original = rmp.Ctx.run, rmp.configured_name, rmp.remember_configured
     rmp.Ctx.run = lambda self, *a, **k: rec(self, *a, **k)
+    if not remembers:
+        rmp.configured_name = lambda ctx, folder: None
+        rmp.remember_configured = lambda ctx, folder, name: None
     try:
         yield rec
     finally:
-        rmp.Ctx.run = original
+        rmp.Ctx.run, rmp.configured_name, rmp.remember_configured = original
 
 
 @contextlib.contextmanager
@@ -1335,6 +1341,140 @@ class CiShellTest(unittest.TestCase):
                     "shutil.which", lambda program, *a, **k: None if program == "sh" else f"/x/{program}"):
                 rmp.main(["ci", "posix"], cwd=root)
                 self.assertEqual(rec.calls[-1][0][0], "/x/bash")
+
+
+def base_4():
+    return ["base 0", "base 1", "base 2", "base 3"]
+
+
+class BuildsOnlyWhatChangedTest(unittest.TestCase):
+    """`rmp run` starts the game when nothing changed: a folder configured from what
+    there is now is not configured again, and ninja has nothing to do. It configured
+    each time, and what a configure wrote again was linked again."""
+
+    CONFIGURE = ["cmake", "--preset", "debug"]
+    BUILD = ["cmake", "--build", "--preset", "debug", "--target", "demo"]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = fake_project(Path(self.tmp.name) / "g")
+        for name in ("CMakePresets.json", "game.cmake", "tools/configure.py", "icon.png",
+                     "resources/a.png", "include/rmp/generated/size.h",
+                     "cmake/generated/project.cmake", "build/debug/build.ninja",
+                     "build/debug/CMakeCache.txt", "build/debug/rmp-degraded.txt"):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text("")
+        (self.root / rmp.TOML).write_text('[project]\nname = "demo"\n[icon]\nsource = "icon.png"\n')
+        self.programs = {"cmake": "/usr/bin/cmake"}
+        env = unittest.mock.patch.dict(os.environ)
+        which = unittest.mock.patch("shutil.which", lambda name, *a, **k: self.programs.get(name))
+        for patch in (env, which):
+            patch.start()
+            self.addCleanup(patch.stop)
+        os.environ.pop("CXX", None)
+
+    def calls(self, *argv, answers=None):
+        said = {"tools/configure.py --print-name": (0, "demo\n"), **(answers or {})}
+        with windows(False), recording(said, remembers=True) as rec, quiet():
+            self.code = rmp.main(list(argv or ("build",)), cwd=self.root)
+        return [c for c, _ in rec.calls]
+
+    def assertConfigures(self, *argv):
+        self.assertIn(self.CONFIGURE, self.calls(*argv))
+        self.assertEqual(self.calls(*argv), [self.BUILD], "and only once")
+
+    def test_the_second_time_only_ninja_is_asked(self):
+        first = self.calls()
+        self.assertEqual((first[0], first[-1]), (self.CONFIGURE, self.BUILD))
+        # Not even the game's name: configure.py is not started.
+        self.assertEqual(self.calls(), [self.BUILD])
+        self.assertEqual(self.calls(), [self.BUILD])
+
+    def test_whatever_a_configure_reads_configures_again(self):
+        def write(name, text="x"):
+            return lambda: (self.root / name).write_text(text)
+        changes = {
+            "the .toml": write(rmp.TOML, '[project]\nname = "demo"\n[icon]\nsource = "icon.png"\n#\n'),
+            "game.cmake": write("game.cmake"), "a preset": write("CMakePresets.json"),
+            "the generator": write("tools/configure.py"), "the icon": write("icon.png"),
+            "a new resource": write("resources/b.mp3"),
+            "a resource gone": (self.root / "resources/a.png").unlink,
+            "a header gone": (self.root / "include/rmp/generated/size.h").unlink,
+            "a program installed": lambda: self.programs.update(ccache="/usr/bin/ccache"),
+            "another one of that name": lambda: self.programs.update(cmake="/opt/cmake"),
+            "a compiler asked for": lambda: os.environ.update(CXX="clang++"),
+            "no build.ninja": (self.root / "build/debug/build.ninja").unlink,
+        }
+        self.calls()
+        for what, change in changes.items():
+            with self.subTest(what=what):
+                self.assertEqual(self.calls(), [self.BUILD])
+                change()
+                self.assertIn(self.CONFIGURE, self.calls())
+                if what == "no build.ninja":
+                    write("build/debug/build.ninja")()
+                self.assertEqual(self.calls(), [self.BUILD])
+
+    def test_what_ninja_sees_by_itself_does_not(self):
+        self.calls()
+        (self.root / "resources/a.png").write_text("another picture")
+        (self.root / "src").mkdir()
+        (self.root / "src/new.cpp").write_text("")
+        self.assertEqual(self.calls(), [self.BUILD])
+
+    def test_a_build_that_left_something_out_looks_for_it_again(self):
+        self.calls()
+        (self.root / "build/debug/rmp-degraded.txt").write_text("debug: wayland: not here\n")
+        installed = self.root / "packages"
+        installed.write_text("a")
+        with unittest.mock.patch.object(rmp, "PACKAGE_LISTS", (str(installed), "/no/such")):
+            self.assertConfigures()
+            os.utime(installed, ns=(1, 1))  # a package more: it may be the one
+            self.assertConfigures()
+        # A system whose packages nobody lists: each time.
+        with unittest.mock.patch.object(rmp, "PACKAGE_LISTS", ("/no/such",)):
+            for _ in range(2):
+                self.assertIn(self.CONFIGURE, self.calls())
+
+    def test_a_build_that_failed_is_not_remembered(self):
+        for _ in range(2):
+            self.assertIn(self.CONFIGURE, self.calls("build", answers={"--build": (1, "")}))
+            self.assertEqual(self.code, 1)
+        self.assertConfigures()
+
+    def test_what_is_written_there_is_read_with_care(self):
+        self.calls()
+        for text in ("", "{", "[]", "null", '{"name": "demo"}', '{"from": 1, "name": "demo"}',
+                     '{"from": "", "name": ""}', '{"from": "x", "name": ["demo"]}'):
+            with self.subTest(text=text):
+                (self.root / "build/debug" / rmp.CONFIGURED).write_text(text)
+                self.assertIn(self.CONFIGURE, self.calls())
+
+    def test_each_folder_is_its_own(self):
+        self.calls()
+        self.assertIn(["cmake", "--preset", "release"], self.calls("build", "release"))
+        self.assertEqual(self.calls(), [self.BUILD])
+
+    def test_a_game_moved_to_another_folder_is_configured_there(self):
+        self.calls()
+        self.root = self.root.rename(self.root.with_name("moved"))
+        self.assertIn(self.CONFIGURE, self.calls())
+
+    def test_what_is_shipped_is_always_configured(self):
+        for name in ("build.ninja", "CMakeCache.txt"):
+            (self.root / "build/release").mkdir(exist_ok=True)
+            (self.root / "build/release" / name).write_text("")
+        ctx = rmp.Ctx(self.root)
+        with windows(False), recording({"--print-name": (0, "demo\n")}, remembers=True) as rec, \
+                quiet():
+            rmp.build(ctx, release=True)
+            rmp.build(ctx, release=True)
+            rmp.build(ctx, release=True, fresh=True)
+            rmp.build(ctx, release=True, extra=("-DX=1",))
+        self.assertEqual([c for c, _ in rec.calls if c[:2] == ["cmake", "--preset"]],
+                         [["cmake", "--preset", "release"], ["cmake", "--preset", "release"],
+                          ["cmake", "--preset", "release", "-DX=1"]])
 
 
 class CommandSequenceTest(unittest.TestCase):
@@ -9205,6 +9345,33 @@ class UpdateTest(unittest.TestCase):
             places(["a", "mine", "=======", "b", "mine too", "c"], ["a", "=======", "b", "c"],
                    ["a", "", "=======", "", "c"], "--diff3"),
             [((2, 1), (2, 1)), ((4, 2), (4, 1))])
+        # Yours has nothing of its own in the first place, and its } and its empty
+        # line are both sides' all around: they were taken for later ones, and the
+        # second place was then nowhere (issue #259).
+        ends = ["base 10", "base 11", "base 12", "base 13"]
+        self.assertEqual(
+            places([*base_4(), "base 4", "}", "", "=======", "base 8", "}", *ends],
+                   [*base_4(), "base 4", "", "}", "=======", "base 8", "}", *ends],
+                   [*base_4(), "}", "", "theirs 4.2", "base 4", "", "theirs 6.0", "}",
+                    "theirs 6.2", "=======", *ends], "--diff3"),
+            [((6, 0), (9, 2)), ((7, 1), (12, 1))])
+
+    def test_the_mark_git_writes_is_told_from_the_ones_of_the_text(self):
+        """Both sides of both places have a line of = of their own."""
+        yours = ["top", "mine", "=======", "mine too", "mid", "=======", "my end"]
+        theirs = ["top", "its", "=======", "its too", "mid", "its end", "======="]
+        marked = ["top", "<<<<<<< HEAD", "mine", "=======", "mine too", "=======", "its",
+                  "=======", "its too", ">>>>>>> abc1234 (Update rmp to x)", "mid",
+                  "<<<<<<< HEAD", "=======", "my end", "=======", "its end", "=======",
+                  ">>>>>>> abc1234 (Update rmp to x)"]
+        self.assertEqual(rmp.marked_places(*([x.encode() for x in side]
+                                             for side in (yours, theirs, marked))),
+                         [(2, 10, (2, 3), (2, 3)), (12, 18, (6, 2), (6, 2))])
+
+    def test_a_place_that_is_in_neither_file_is_not_made_up(self):
+        marked = [b"<<<<<<< HEAD", b"nowhere", b"=======", b"its",
+                  b">>>>>>> abc1234 (Update rmp to x)"]
+        self.assertEqual(rmp.marked_places([b"mine"], [b"its"], marked), [])
 
     def test_what_the_game_removed_stays_removed(self):
         game = self.game()
