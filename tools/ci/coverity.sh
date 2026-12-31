@@ -19,7 +19,6 @@ capture() {
   # A second local run needs real compiler calls even when the release is up to date.
   work=$(mktemp -d "$PWD/$here/run.XXXXXXXX")
   trap 'code=$?; rm -rf "$work"; ci_finish "$code"' EXIT
-  export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}
   RMP_LIBC=glibc RMP_BUILD_TARGETS=raylib bash tools/linux_build.sh "$work/release" \
     -DCCACHE_PROGRAM= -DRMP_PCH=OFF
 
