@@ -509,13 +509,21 @@ CPP_MINIMUMS: dict[int, dict[str, tuple[str, str]]] = {
     20: {
         "GCC": ("10", "GCC 10"),
         "Clang": ("16", "Clang 16"),
+<<<<<<< HEAD
         "Apple Clang": ("15", "Xcode 15"),
+=======
+        "Apple Clang": ("16", "Xcode 16"),
+>>>>>>> ccr-efc98317-t8ebp2-cd
         "MSVC": ("19.29", "Visual Studio 2019 16.11"),
     },
     23: {
         "GCC": ("12", "GCC 12"),
         "Clang": ("16", "Clang 16"),
+<<<<<<< HEAD
         "Apple Clang": ("15", "Xcode 15"),
+=======
+        "Apple Clang": ("16", "Xcode 16"),
+>>>>>>> ccr-efc98317-t8ebp2-cd
         "MSVC": ("19.33", "Visual Studio 2022 17.3"),
     },
 }
@@ -2566,6 +2574,7 @@ Music LoadMusicStreamFromMemory(const char *fileType, const unsigned char *data,
 void UnloadMusicStream(Music music) {{ (void)music; }}
 void PlayMusicStream(Music music) {{ (void)music; }}
 void StopMusicStream(Music music) {{ (void)music; }}
+void StopSound(Sound sound) {{ (void)sound; }}
 void PauseMusicStream(Music music) {{ (void)music; }}
 void ResumeMusicStream(Music music) {{ (void)music; }}
 void UpdateMusicStream(Music music) {{ (void)music; }}

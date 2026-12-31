@@ -12,6 +12,7 @@
 #include <rmp/math.h>
 #include <rmp/utils.h>
 
+#include <algorithm>
 #include <array>
 #include <cfloat>
 #include <climits>
@@ -332,6 +333,67 @@ TEST_SUITE("utils") {
         }
     }
 
+<<<<<<< HEAD
+=======
+    TEST_CASE("Korean's sounds are one syllable in the order they are said") {
+        struct Sound {
+            std::string text;
+            int part; // first, second, third, the first two written, all three
+        };
+        const std::vector<Sound> sounds{
+            { "\u1100", 1 }, { "\u115F", 1 }, { "\uA960", 1 }, { "\uA97C", 1 },
+            { "\u1160", 2 }, { "\u11A7", 2 }, { "\uD7B0", 2 }, { "\uD7C6", 2 },
+            { "\u11A8", 3 }, { "\u11FF", 3 }, { "\uD7CB", 3 }, { "\uD7FB", 3 },
+            { "\uAC00", 4 }, { "\uAC1C", 4 }, { "\uAC01", 5 }, { "\uD7A3", 5 },
+            { "\u1200", 0 }, { "a", 0 },
+        };
+        const auto joined = [](int last, int next) {
+            if (last == 1) return next == 1 || next == 2 || next == 4 || next == 5;
+            if (last == 2 || last == 4) return next == 2 || next == 3;
+            return (last == 3 || last == 5) && next == 3;
+        };
+        for (const Sound &last : sounds) {
+            for (const Sound &next : sounds) {
+                CAPTURE(last.text);
+                CAPTURE(next.text);
+                const std::string both = last.text + next.text;
+                const std::string first = u::format("{:.1}", both);
+                const std::string one = first.empty() ? u::format("{:.2}", both) : first;
+                // Of two letters of one column each, two columns take both.
+                CHECK(one.starts_with(last.text));
+                CHECK((one == both) == joined(last.part, next.part));
+            }
+        }
+    }
+
+    TEST_CASE("a flag is two halves, and a control is nobody's") {
+        // What one column holds of the pieces, one after the other.
+        const auto cut = [](const auto &...pieces) {
+            std::string all;
+            (all.append(pieces), ...);
+            return u::format("{:.1}", all);
+        };
+        const std::string half = "\U0001F1EA";
+        for (int halves = 1; halves < 7; ++halves) {
+            std::string flags;
+            for (int i = 0; i < halves; ++i) flags += half;
+            CHECK(u::format("{:.1}", flags) == (halves == 1 ? half : half + half));
+            // Each flag is a column, and so is a half with no other.
+            CHECK(u::format("[{:<4}]", flags).size() ==
+                  2 + flags.size() +
+                      static_cast<std::size_t>(std::max(0, 4 - (halves + 1) / 2)));
+        }
+        CHECK(cut(half, "a", half) == half);
+        // Behind what goes with the letter after it, a flag is still two halves.
+        const std::string before = "\u0600";
+        CHECK(cut(before, half, half, half) == before + half + half);
+        for (const std::string control : { "\x01", "\x1F", "\x7F", "\u0080", "\u009F" }) {
+            CHECK(cut(control, "\u0301") == control);
+            CHECK(cut("a", control) == "a");
+        }
+    }
+
+>>>>>>> ccr-efc98317-t8ebp2-cd
     TEST_CASE("what is not one letter is not made one") {
         const auto first = [](const std::string &text) {
             return u::format("{:.1}", text);

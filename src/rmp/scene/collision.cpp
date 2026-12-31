@@ -94,7 +94,7 @@ Rectangle aabb_of(const Placed &p);
 // grid was a float-to-int cast of NaN: undefined behaviour, and then a write
 // past the grid's arrays.
 Placed checked(Placed p) {
-    if (p.kind != ShapeKind::NONE && !finite_box(aabb_of(p))) p.kind = ShapeKind::NONE;
+    if (!finite_box(aabb_of(p))) p.kind = ShapeKind::NONE;
     return p;
 }
 

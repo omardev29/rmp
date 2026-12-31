@@ -45,6 +45,7 @@
 // covers: rmp::behavior::Orbit::_late_update(Object &, float)
 // covers: rmp::behavior::Animator::_late_update(Object &, float)
 // covers: rmp::behavior::Animator::playing() const
+// covers: rmp::behavior::Draggable::_end(Object &)
 // covers: rmp::behavior::Draggable::_ready(Object &)
 // covers: rmp::behavior::Draggable::_update(Object &, float)
 // covers: rmp::behavior::Draggable::drop(Object &)
@@ -601,7 +602,11 @@ TEST_SUITE("property: behaviors, second part") {
                     if (const auto r = o->get<b::Orbit>()) r->_late_update(*o, 1.0f / 60);
                     if (const auto a = o->get<b::Animator>())
                         a->_late_update(*o, 1.0f / 60);
-                    if (const auto d = o->get<b::Draggable>()) d->_ready(*o);
+                    if (const auto d = o->get<b::Draggable>()) {
+                        d->_end(*o); // and again: what it gives back it has no more
+                        d->_end(*o);
+                        d->_ready(*o);
+                    }
                     if (const auto c = o->get<b::Chase>()) c->_ready(*o);
                     const rmp::Condition<rmp::Object &> moving = [](rmp::Object &it) {
                         return it.velocity.x != 0;

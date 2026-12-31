@@ -1033,7 +1033,11 @@ struct Draggable {
     // then `{ .speed = 320 }` stops compiling -- which is the whole design. The
     // name is the fence.
     struct {
+<<<<<<< HEAD
         std::weak_ptr<void> handler; // the on_drag it gave the object, while it is that
+=======
+        std::shared_ptr<void> handler; // the on_drag it gave the object
+>>>>>>> ccr-efc98317-t8ebp2-cd
         bool held = false;
         bool moved = false; // a drag event since the last update
         bool going_back = false;

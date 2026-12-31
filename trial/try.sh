@@ -10,7 +10,7 @@ cmake -S . -B b -G Ninja -DPLATFORM=Memory -DBUILD_TESTS=ON -DRMP_DEV_TOOLCHAIN=
   -DRMP_SANITIZE=OFF -DCMAKE_BUILD_TYPE=Debug ${ARGS:-} "-DCMAKE_CXX_FLAGS=${FLAGS:-}" > conf.log 2>&1 || { tail -30 conf.log; echo "RESULT $name configure-failed"; }
 if ninja -C b -k 0 rmp ${WHAT:-unit_test} ${GAME:-ray_test} > build.log 2>&1; then
   echo "RESULT $name cpp20 BUILDS"
-  timeout 600 ./b/unit_test '-tse=audio: device' > run.log 2>&1; echo "RESULT $name cpp20 tests exit $?"; grep "\[doctest\]" run.log | tail -3; grep -A3 "ERROR: CHECK\|ERROR: REQUIRE" run.log | head -30
+  ./b/unit_test '-tse=audio: device' > run.log 2>&1; echo "RESULT $name cpp20 tests exit $?"; grep "\[doctest\]" run.log | tail -3; grep -A3 "ERROR: CHECK\|ERROR: REQUIRE" run.log | head -30
 else
   echo "RESULT $name cpp20 FAILS"; grep -E "undefined|FAILED" build.log | cut -c1-200 | head -20; grep -E "error" build.log | grep -v ' -D' | cut -c1-260 | sort | uniq -c | sort -rn | head -25
 fi

@@ -26,6 +26,10 @@
 #include <rmp/tilemap.h>
 
 #include <algorithm>
+<<<<<<< HEAD
+=======
+#include <array>
+>>>>>>> ccr-efc98317-t8ebp2-cd
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -39,7 +43,28 @@
 
 namespace {
 
+<<<<<<< HEAD
 using namespace rmp::behavior;
+=======
+using rmp::behavior::Animator;
+using rmp::behavior::Area;
+using rmp::behavior::Ball;
+using rmp::behavior::Chase;
+using rmp::behavior::Collectible;
+using rmp::behavior::Draggable;
+using rmp::behavior::Face;
+using rmp::behavior::Health;
+using rmp::behavior::Hitbox;
+using rmp::behavior::kinds;
+using rmp::behavior::Orbit;
+using rmp::behavior::Pathfind;
+using rmp::behavior::Patrol;
+using rmp::behavior::Platformer;
+using rmp::behavior::Runner;
+using rmp::behavior::Shooter;
+using rmp::behavior::StateMachine;
+using rmp::behavior::TopDown;
+>>>>>>> ccr-efc98317-t8ebp2-cd
 namespace objects = rmp::objects::detail;
 namespace scenes = rmp::scenes::detail;
 
@@ -116,8 +141,12 @@ rmp::SpriteSheet sheet_with(const std::vector<std::string> &names, int pictures 
                 { .source = { static_cast<float>((first + i) * 16), 0, 16, 16 },
                   .seconds = 0.125f });
         }
+<<<<<<< HEAD
         data.tags.push_back(
             { .name = name, .from = first, .to = first + pictures - 1 });
+=======
+        data.tags.push_back({ .name = name, .from = first, .to = first + pictures - 1 });
+>>>>>>> ccr-efc98317-t8ebp2-cd
     }
     return rmp::SpriteSheet{ rmp::detail::adopt(rmp::detail::ResourceKind::SHEET,
                                                 std::move(data)) };
@@ -125,8 +154,13 @@ rmp::SpriteSheet sheet_with(const std::vector<std::string> &names, int pictures 
 
 // A map of cells of 16: '#' is solid.
 void give_map(rmp::Tilemap &map, const std::vector<std::string> &rows) {
+<<<<<<< HEAD
     std::string text = R"({"width":)" + std::to_string(rows[0].size()) +
         R"(,"height":)" + std::to_string(rows.size()) +
+=======
+    std::string text = R"({"width":)" + std::to_string(rows[0].size()) + R"(,"height":)" +
+        std::to_string(rows.size()) +
+>>>>>>> ccr-efc98317-t8ebp2-cd
         R"(,"tilewidth":16,"tileheight":16,"orientation":"orthogonal",)"
         R"("renderorder":"right-down","infinite":false,"type":"map","version":"1.10",)"
         R"("tiledversion":"1.11.0","nextlayerid":2,"nextobjectid":1,)"
@@ -162,8 +196,13 @@ void give_map(rmp::Tilemap &map, const std::vector<std::string> &rows) {
 // The pointer over a scene of the stack, as a player moves it: the scene stack
 // drives the frame, so what is pressed goes where it would in a game.
 struct Hand {
+<<<<<<< HEAD
     void at(Vector2 where, bool down, bool pressed_again = false) const {
         rmp::Scene &scene = rmp::Scene::current();
+=======
+    static void at(Vector2 where, bool down, bool pressed_again = false) {
+        const rmp::Scene &scene = rmp::Scene::current();
+>>>>>>> ccr-efc98317-t8ebp2-cd
         fake.devices.pointer = scene.camera.to_screen(where);
         fake.devices.mouse[0] = down;
         fake.devices.clicks[0] = pressed_again ? 1 : 0;
@@ -183,27 +222,46 @@ TEST_CASE_FIXTURE(Fixture, "together: a Chase stops as far off with a Pathfind")
     // Alone, with the Pathfind added after it and before it; from every side.
     for (const float stop : { 0.0f, 10.0f, 25.0f }) {
         for (const int order : { 0, 1, 2 }) {
+<<<<<<< HEAD
             for (const Vector2 from :
                  { Vector2{ 40, 0 }, Vector2{ -40, 0 }, Vector2{ 0, 40 },
                    Vector2{ 30, -30 } }) {
+=======
+            for (const Vector2 from : { Vector2{ 40, 0 }, Vector2{ -40, 0 },
+                                        Vector2{ 0, 40 }, Vector2{ 30, -30 } }) {
+>>>>>>> ccr-efc98317-t8ebp2-cd
                 CAPTURE(stop);
                 CAPTURE(order);
                 CAPTURE(from.x);
                 CAPTURE(from.y);
                 World world;
+<<<<<<< HEAD
                 rmp::Object &player = world.spawn({ .position = from });
                 rmp::Object &guard = world.spawn();
                 if (order == 1) guard.add<Pathfind>();
                 guard.add<Chase>({ .target = player.handle<>(),
                                    .speed = 600,
                                    .stop_distance = stop });
+=======
+                const rmp::Object &player = world.spawn({ .position = from });
+                rmp::Object &guard = world.spawn();
+                if (order == 1) guard.add<Pathfind>();
+                guard.add<Chase>(
+                    { .target = player.handle<>(), .speed = 600, .stop_distance = stop });
+>>>>>>> ccr-efc98317-t8ebp2-cd
                 if (order == 2) guard.add<Pathfind>();
                 float nearest = 1000;
                 for (int i = 0; i < 60; ++i) {
                     frame(world, 1.0f / 30);
+<<<<<<< HEAD
                     nearest = std::min(nearest,
                                        std::hypot(from.x - guard.position.x,
                                                   from.y - guard.position.y));
+=======
+                    nearest = std::min(
+                        nearest,
+                        std::hypot(from.x - guard.position.x, from.y - guard.position.y));
+>>>>>>> ccr-efc98317-t8ebp2-cd
                 }
                 CHECK(nearest == doctest::Approx(stop).epsilon(0.02));
                 CHECK(std::hypot(guard.velocity.x, guard.velocity.y) < 0.01f);
@@ -214,11 +272,18 @@ TEST_CASE_FIXTURE(Fixture, "together: a Chase stops as far off with a Pathfind")
 
 TEST_CASE_FIXTURE(Fixture, "together: a Pathfind goes the whole way once nobody steers") {
     World world;
+<<<<<<< HEAD
     rmp::Object &player = world.spawn({ .position = { 40, 0 } });
     rmp::Object &guard = world.spawn();
     guard.add<Pathfind>({ .speed = 600 });
     guard.add<Chase>(
         { .target = player.handle<>(), .speed = 600, .stop_distance = 10 });
+=======
+    const rmp::Object &player = world.spawn({ .position = { 40, 0 } });
+    rmp::Object &guard = world.spawn();
+    guard.add<Pathfind>({ .speed = 600 });
+    guard.add<Chase>({ .target = player.handle<>(), .speed = 600, .stop_distance = 10 });
+>>>>>>> ccr-efc98317-t8ebp2-cd
     frames(world, 60, 1.0f / 30);
     CHECK(guard.position.x == doctest::Approx(30).epsilon(0.02));
     guard.remove<Chase>();
@@ -280,7 +345,12 @@ TEST_CASE_FIXTURE(Fixture, "together: what is in the way of a goal is not on it"
     CHECK(walker.get<Pathfind>()->arrived());
 }
 
+<<<<<<< HEAD
 TEST_CASE_FIXTURE(Fixture, "together: a monster that reaches the player goes on hurting") {
+=======
+TEST_CASE_FIXTURE(Fixture,
+                  "together: a monster that reaches the player goes on hurting") {
+>>>>>>> ccr-efc98317-t8ebp2-cd
     // It is there, and says so; and it goes on against the player, or nothing would
     // touch and its Hitbox would hit once and never again.
     for (const bool pathfind : { false, true }) {
@@ -317,7 +387,11 @@ TEST_CASE_FIXTURE(Fixture, "together: a Patrol is as fast as it says at any fram
                 CAPTURE(hz);
                 World world;
                 rmp::Object &guard = world.spawn();
+<<<<<<< HEAD
                 Patrol &patrol = guard.add<Patrol>({ .speed = speed });
+=======
+                auto &patrol = guard.add<Patrol>({ .speed = speed });
+>>>>>>> ccr-efc98317-t8ebp2-cd
                 for (int i = 1; i <= 2000; ++i)
                     patrol.waypoints.push_back({ static_cast<float>(i) * apart, 0 });
                 frames(world, hz, 1.0f / static_cast<float>(hz));
@@ -350,7 +424,12 @@ TEST_CASE_FIXTURE(Fixture, "together: a path shorter than a frame's way has an e
     }
 }
 
+<<<<<<< HEAD
 TEST_CASE_FIXTURE(Fixture, "together: a guard stays on its platform however long a frame") {
+=======
+TEST_CASE_FIXTURE(Fixture,
+                  "together: a guard stays on its platform however long a frame") {
+>>>>>>> ccr-efc98317-t8ebp2-cd
     const std::vector<std::string> ledge{
         "............", "............", "............",
         "............", "..######....", "............",
@@ -618,8 +697,13 @@ TEST_CASE_FIXTURE(Fixture, "together: another sheet plays nothing until it is as
     rmp::SheetData data{};
     data.width = data.height = 16;
     for (int i = 0; i < 4; ++i)
+<<<<<<< HEAD
         data.frames.push_back({ .source = { static_cast<float>(i * 16), 0, 16, 16 },
                                 .seconds = 0.125f });
+=======
+        data.frames.push_back(
+            { .source = { static_cast<float>(i * 16), 0, 16, 16 }, .seconds = 0.125f });
+>>>>>>> ccr-efc98317-t8ebp2-cd
     data.tags.push_back({ .name = "attack", .from = 2, .to = 3 });
     const rmp::SpriteSheet b{ rmp::detail::adopt(rmp::detail::ResourceKind::SHEET,
                                                  std::move(data)) };
@@ -652,8 +736,12 @@ TEST_CASE_FIXTURE(Fixture, "together: a tag lasts as long forwards as backwards"
             CAPTURE(backwards);
             rmp::SheetData data{};
             for (int i = 0; i < 4; ++i) // 0.125, 0.25, 0.375, 0.5: 1.25 s
+<<<<<<< HEAD
                 data.frames.push_back(
                     { .seconds = 0.125f * static_cast<float>(i + 1) });
+=======
+                data.frames.push_back({ .seconds = 0.125f * static_cast<float>(i + 1) });
+>>>>>>> ccr-efc98317-t8ebp2-cd
             data.tags.push_back(
                 { .name = "walk", .from = 0, .to = 3, .reverse = backwards });
             World world;
@@ -670,7 +758,12 @@ TEST_CASE_FIXTURE(Fixture, "together: a tag lasts as long forwards as backwards"
     }
 }
 
+<<<<<<< HEAD
 TEST_CASE_FIXTURE(Fixture, "together: a part of a sheet is what is shown and what it is") {
+=======
+TEST_CASE_FIXTURE(Fixture,
+                  "together: a part of a sheet is what is shown and what it is") {
+>>>>>>> ccr-efc98317-t8ebp2-cd
     World world;
     rmp::Object &hero = world.spawn({ .position = { 100, 100 } });
     hero.sprite.sheet = sheet_with({ "idle" }, 2);
@@ -688,8 +781,13 @@ TEST_CASE_FIXTURE(Fixture, "together: a part of a sheet is what is shown and wha
     CHECK(hero.world_bounds().height == 4);
     // A part with no width, or no height, is none.
     hero.sprite.size = {};
+<<<<<<< HEAD
     for (const Rectangle none : { Rectangle{ 1, 1, 0, 4 }, Rectangle{ 1, 1, 6, 0 },
                                   Rectangle{ 1, 1, -6, 4 } }) {
+=======
+    for (const Rectangle none :
+         { Rectangle{ 1, 1, 0, 4 }, Rectangle{ 1, 1, 6, 0 }, Rectangle{ 1, 1, -6, 4 } }) {
+>>>>>>> ccr-efc98317-t8ebp2-cd
         hero.sprite.source = none;
         CHECK(objects::sprite_source(hero.sprite).x == 16);
         CHECK(hero.world_bounds().width == 16);
@@ -704,7 +802,11 @@ namespace {
 
 struct Told {
     std::string said;
+<<<<<<< HEAD
     Area &on(rmp::Object &zone, std::function<void(rmp::Object &)> entered = {}) {
+=======
+    Area &on(rmp::Object &zone, const std::function<void(rmp::Object &)> &entered = {}) {
+>>>>>>> ccr-efc98317-t8ebp2-cd
         return zone.add<Area>(
             { .on_enter =
                   [this, entered](rmp::Object &self, rmp::Object &) {
@@ -714,8 +816,13 @@ struct Told {
               .on_stay = [this](rmp::Object &, rmp::Object &) { said += "stay "; },
               .on_exit = [this](rmp::Object &, rmp::Object &) { said += "exit "; },
               .on_inside = [this](rmp::Object &, rmp::Object &) { said += "inside "; },
+<<<<<<< HEAD
               .on_outside =
                   [this](rmp::Object &, rmp::Object &) { said += "outside "; } });
+=======
+              .on_outside = [this](rmp::Object &,
+                                   rmp::Object &) { said += "outside "; } });
+>>>>>>> ccr-efc98317-t8ebp2-cd
     }
     std::string take() { return std::exchange(said, ""); }
 };
@@ -755,7 +862,11 @@ TEST_CASE_FIXTURE(Fixture, "together: whoever came after the pause has not left"
         Told told;
         rmp::Object &zone = box(world, { 50, 50 }, { 40, 40 });
         rmp::Object &late = box(world, { 500, 50 }, { 4, 4 }); // before the others
+<<<<<<< HEAD
         rmp::Object &one = box(world, { 45, 50 }, { 4, 4 });
+=======
+        const rmp::Object &one = box(world, { 45, 50 }, { 4, 4 });
+>>>>>>> ccr-efc98317-t8ebp2-cd
         rmp::Object &two = box(world, { 55, 50 }, { 4, 4 });
         bool armed = false;
         const Area &area = told.on(zone, [&](rmp::Object &self) {
@@ -809,6 +920,98 @@ TEST_CASE_FIXTURE(Fixture, "together: an Area resumed after its turn forgets nob
     }
 }
 
+<<<<<<< HEAD
+=======
+TEST_CASE_FIXTURE(Fixture, "together: an Area that misses its turns loses nobody") {
+    // Two passes with no update between them: who came in one and went in the next is
+    // told out, and who went and came back never left.
+    World world;
+    Told told;
+    rmp::Object &zone = box(world, { 50, 50 }, { 40, 40 });
+    rmp::Object &stays = box(world, { 45, 50 }, { 4, 4 });
+    rmp::Object &passes = box(world, { 500, 50 }, { 4, 4 });
+    const Area &area = told.on(zone);
+    const auto missed_turn = [&] {
+        zone.enable<Area>(false);
+        rmp::input::detail::begin_frame();
+        objects::update(world, STEP);
+        zone.enable<Area>();
+        objects::collide(world);
+        objects::collect();
+    };
+    frames(world, 2);
+    CHECK(told.take() == "enter inside stay ");
+    passes.position = { 55, 50 };
+    missed_turn();
+    CHECK(told.take() == "stay enter inside ");
+    passes.position = { 500, 50 };
+    missed_turn();
+    CHECK(told.take() == "stay ");
+    missed_turn();
+    CHECK(told.take() == "stay ");
+    frame(world);
+    CHECK(told.take() == "outside exit stay ");
+    stays.position = { 500, 90 };
+    missed_turn();
+    CHECK(told.take().empty());
+    stays.position = { 45, 50 };
+    missed_turn();
+    CHECK(told.take() == "stay "); // it was in, and nobody was told that it had left
+    frames(world, 2);
+    CHECK(told.take() == "stay stay ");
+    // One contact a frame, whoever tells of it again.
+    zone.get<Area>()->_collision(zone, stays);
+    CHECK(told.take() == "stay ");
+    zone.get<Area>()->_collision(zone, stays);
+    CHECK(told.take().empty());
+    CHECK(area.overlapping().size() == 1);
+}
+
+TEST_CASE_FIXTURE(Fixture,
+                  "together: one number that is none is nowhere, wherever it is") {
+    constexpr float NONE = std::numeric_limits<float>::quiet_NaN();
+    constexpr float MOST = std::numeric_limits<float>::max();
+    const std::vector<std::pair<std::string, std::function<void(rmp::Object &)>>> wrong{
+        { "x", [](rmp::Object &o) { o.position.x = NONE; } },
+        { "y", [](rmp::Object &o) { o.position.y = NONE; } },
+        { "width", [](rmp::Object &o) { o.shape.size.x = NONE; } },
+        { "height", [](rmp::Object &o) { o.shape.size.y = NONE; } },
+        { "scale x", [](rmp::Object &o) { o.scale.x = NONE; } },
+        { "scale y", [](rmp::Object &o) { o.scale.y = NONE; } },
+        { "a width past every number",
+          [](rmp::Object &o) { o.shape.size.x = 1 / 0.1e-38f; } },
+        { "an end past every number",
+          [](rmp::Object &o) {
+              o.position.x = MOST;
+              o.shape.size.x = MOST;
+          } },
+        { "a bottom past every number",
+          [](rmp::Object &o) {
+              o.position.y = MOST;
+              o.shape.size.y = MOST;
+          } },
+    };
+    for (const auto &[name, mistake] : wrong) {
+        CAPTURE(name);
+        World world;
+        rmp::Object &zone = box(world, { 50, 50 }, { 40, 40 });
+        rmp::Object &other = box(world, { 50, 50 }, { 4, 4 });
+        int met = 0;
+        zone.on_collision([&](rmp::Object &, rmp::Object &) { ++met; });
+        frame(world);
+        CHECK(met == 1);
+        mistake(other);
+        frame(world);
+        CHECK(met == 1);
+        CHECK(zone.alive());
+        CHECK(zone.position.x == 50);
+        CHECK_FALSE(world.raycast({ .from = { 0, NONE }, .to = { 100, 50 } }));
+        CHECK_FALSE(world.raycast({ .from = { NONE, 0 }, .to = { 100, 50 } }));
+        CHECK(world.raycast({ .from = { 0, 50 }, .to = { 100, 50 } }));
+    }
+}
+
+>>>>>>> ccr-efc98317-t8ebp2-cd
 TEST_CASE_FIXTURE(Fixture, "together: a crowd in an Area costs what the crowd is") {
     const auto comparisons = [](int people, bool weapon) {
         World world;
@@ -821,6 +1024,7 @@ TEST_CASE_FIXTURE(Fixture, "together: a crowd in an Area costs what the crowd is
                 { .once_per_target = true,
                   .on_hit = [&](rmp::Object &, rmp::Object &) { ++enters; } });
         } else {
+<<<<<<< HEAD
             zone.add<Area>(
                 { .on_enter = [&](rmp::Object &, rmp::Object &) { ++enters; },
                   .on_stay = [&](rmp::Object &, rmp::Object &) { ++stays; } });
@@ -828,6 +1032,16 @@ TEST_CASE_FIXTURE(Fixture, "together: a crowd in an Area costs what the crowd is
         for (int i = 0; i < people; ++i) {
             rmp::Object &one =
                 box(world, { static_cast<float>(i - people / 2) * 16, 0 }, { 4, 4 });
+=======
+            zone.add<Area>({ .on_enter = [&](rmp::Object &, rmp::Object &) { ++enters; },
+                             .on_stay = [&](rmp::Object &, rmp::Object &) { ++stays; } });
+        }
+        for (int i = 0; i < people; ++i) {
+            rmp::Object &one =
+                box(world,
+                    { (static_cast<float>(i) - static_cast<float>(people) / 2) * 16, 0 },
+                    { 4, 4 });
+>>>>>>> ccr-efc98317-t8ebp2-cd
             one.collision_layer = 2;
             one.collision_mask = 0;
             if (weapon) one.add<Health>({ .hp = 9, .invulnerable_for = 0 });
@@ -875,7 +1089,12 @@ TEST_CASE_FIXTURE(Fixture, "together: a list of handles finds what a walk of it 
     }
 }
 
+<<<<<<< HEAD
 TEST_CASE_FIXTURE(Fixture, "together: a scale that is no number is nowhere, on any axis") {
+=======
+TEST_CASE_FIXTURE(Fixture,
+                  "together: a scale that is no number is nowhere, on any axis") {
+>>>>>>> ccr-efc98317-t8ebp2-cd
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();
     for (const bool disc : { true, false }) {
@@ -932,6 +1151,7 @@ TEST_CASE_FIXTURE(Fixture, "together: one press holds one thing") {
             a.add<Draggable>({ .return_if_rejected = false,
                                .on_reject = [&](rmp::Object &) { ++rejected; } });
             b.add<Draggable>({ .return_if_rejected = false });
+<<<<<<< HEAD
             const Hand hand;
             hand.at({ 60, 100 }, false);
             hand.at({ 60, 100 }, true, true);
@@ -952,6 +1172,27 @@ TEST_CASE_FIXTURE(Fixture, "together: one press holds one thing") {
             CHECK_FALSE(a.get<Draggable>()->held());
             CHECK(b.get<Draggable>()->held());
             hand.at({ 150, 100 }, false);
+=======
+            Hand::at({ 60, 100 }, false);
+            Hand::at({ 60, 100 }, true, true);
+            Hand::at({ 70, 100 }, true);
+            CHECK(a.get<Draggable>()->held());
+            if (mode == 1) Hand::at({ 70, 100 }, false);
+            if (mode == 2) {
+                rmp::Scene::push<rmp::Scene>();
+                scenes::apply_pending();
+                Hand::at({ 70, 100 }, false);
+                rmp::Scene::pop();
+                scenes::apply_pending();
+            }
+            Hand::at({ 140, 100 }, true, true);
+            CHECK_FALSE(a.get<Draggable>()->held());
+            CHECK(rejected == 1);
+            Hand::at({ 150, 100 }, true);
+            CHECK_FALSE(a.get<Draggable>()->held());
+            CHECK(b.get<Draggable>()->held());
+            Hand::at({ 150, 100 }, false);
+>>>>>>> ccr-efc98317-t8ebp2-cd
             CHECK_FALSE(b.get<Draggable>()->held());
             CHECK(rejected == 1);
             CHECK(a.position.x == doctest::Approx(70).epsilon(0.01));
@@ -970,6 +1211,7 @@ TEST_CASE_FIXTURE(Fixture, "together: put down by hand is put down") {
     int picks = 0;
     int drops = 0;
     int rejects = 0;
+<<<<<<< HEAD
     token.add<Draggable>(
         { .on_pick = [&](rmp::Object &) { ++picks; },
           .on_drop = [&](rmp::Object &, rmp::Object &) { ++drops; },
@@ -983,21 +1225,43 @@ TEST_CASE_FIXTURE(Fixture, "together: put down by hand is put down") {
     CHECK(token.position.x == 100);
     hand.at({ 135, 100 }, true);
     hand.at({ 135, 100 }, false);
+=======
+    token.add<Draggable>({ .on_pick = [&](rmp::Object &) { ++picks; },
+                           .on_drop = [&](rmp::Object &, rmp::Object &) { ++drops; },
+                           .on_reject = [&](rmp::Object &) { ++rejects; } });
+    Hand::at({ 60, 100 }, false);
+    Hand::at({ 60, 100 }, true, true);
+    Hand::at({ 98, 100 }, true);
+    REQUIRE(token.get<Draggable>()->held());
+    token.get<Draggable>()->drop(token);
+    CHECK(token.position.x == 100);
+    Hand::at({ 135, 100 }, true);
+    Hand::at({ 135, 100 }, false);
+>>>>>>> ccr-efc98317-t8ebp2-cd
     CHECK_FALSE(token.get<Draggable>()->held());
     CHECK(token.position.x == 100);
     CHECK(picks == 1);
     CHECK(drops == 1);
     CHECK(rejects == 0);
     // Pressed again, it is picked up again.
+<<<<<<< HEAD
     hand.at({ 100, 100 }, true, true);
     hand.at({ 110, 100 }, true);
+=======
+    Hand::at({ 100, 100 }, true, true);
+    Hand::at({ 110, 100 }, true);
+>>>>>>> ccr-efc98317-t8ebp2-cd
     CHECK(token.get<Draggable>()->held());
     CHECK(picks == 2);
     // Another one put down by hand lets go of nothing this one holds.
     rmp::Object &other = box(scene, { 10, 10 }, { 6, 6 });
     other.add<Draggable>({ .return_if_rejected = false });
     other.get<Draggable>()->drop(other);
+<<<<<<< HEAD
     hand.at({ 120, 100 }, true);
+=======
+    Hand::at({ 120, 100 }, true);
+>>>>>>> ccr-efc98317-t8ebp2-cd
     CHECK(token.get<Draggable>()->held());
 }
 
@@ -1011,6 +1275,7 @@ TEST_CASE_FIXTURE(Fixture, "together: what a Draggable took it gives back") {
     int drags = 0;
     button.on_click([&](rmp::Object &) { ++clicks; });
     button.on_drag([&](rmp::Object &, Vector2) { ++drags; });
+<<<<<<< HEAD
     const Hand hand;
     const auto gesture = [&] {
         clicks = drags = 0;
@@ -1018,6 +1283,14 @@ TEST_CASE_FIXTURE(Fixture, "together: what a Draggable took it gives back") {
         hand.at({ 80, 80 }, true, true);
         hand.at({ 82, 80 }, true);
         hand.at({ 82, 80 }, false);
+=======
+    const auto gesture = [&] {
+        clicks = drags = 0;
+        Hand::at({ 80, 80 }, false);
+        Hand::at({ 80, 80 }, true, true);
+        Hand::at({ 82, 80 }, true);
+        Hand::at({ 82, 80 }, false);
+>>>>>>> ccr-efc98317-t8ebp2-cd
     };
     gesture();
     CHECK(clicks == 1);
@@ -1062,12 +1335,20 @@ TEST_CASE_FIXTURE(Fixture, "together: a Draggable may end from what it tells") {
                 self.remove<Draggable>();
             }
         } });
+<<<<<<< HEAD
         const Hand hand;
         hand.at({ 80, 80 }, false);
         hand.at({ 80, 80 }, true, true);
         hand.at({ 90, 80 }, true);
         hand.at({ 95, 80 }, true);
         hand.at({ 95, 80 }, false);
+=======
+        Hand::at({ 80, 80 }, false);
+        Hand::at({ 80, 80 }, true, true);
+        Hand::at({ 90, 80 }, true);
+        Hand::at({ 95, 80 }, true);
+        Hand::at({ 95, 80 }, false);
+>>>>>>> ccr-efc98317-t8ebp2-cd
         CHECK(objects::live_objects(scene).size() == (destroyed ? 0 : 1));
         scenes::shutdown();
     }
@@ -1081,7 +1362,11 @@ namespace {
 
 // A behavior in a world where it has something to do, with others beside it.
 struct Kit {
+<<<<<<< HEAD
     const char *name;
+=======
+    std::string name;
+>>>>>>> ccr-efc98317-t8ebp2-cd
     std::function<void(World &)> build;
     // How far apart two runs may be when one had more frames than the other: a
     // decision taken in a frame of no time is taken one frame sooner. Nothing, but
@@ -1166,9 +1451,14 @@ std::vector<Kit> kits() {
               rmp::Object &zone = box(world, { 0, 0 }, { 60, 60 });
               zone.add<Area>(
                   { .on_enter = [](rmp::Object &self, rmp::Object &) { ++self.layer; },
+<<<<<<< HEAD
                     .on_exit = [](rmp::Object &self, rmp::Object &) {
                         self.layer += 100;
                     } });
+=======
+                    .on_exit = [](rmp::Object &self,
+                                  rmp::Object &) { self.layer += 100; } });
+>>>>>>> ccr-efc98317-t8ebp2-cd
               box(world, { 0, 0 }, { 6, 6 })
                   .add<Orbit>({ .point = { 30, 0 },
                                 .radius = 40,
@@ -1190,13 +1480,22 @@ std::vector<Kit> kits() {
               rmp::Object &ball =
                   world.spawn({ .shape = rmp::circle(4), .velocity = { 200, 35 } });
               ball.bounds = { -100, -60, 200, 120 };
+<<<<<<< HEAD
               ball.add<Ball>();
+=======
+              ball.add<Ball>(
+                  { .speed_up = 1 }); // a bounce a contact, and there is one a frame
+>>>>>>> ccr-efc98317-t8ebp2-cd
           } },
         { "StateMachine that turns a Patrol on and off",
           [](World &world) {
               rmp::Object &o = box(world, { 0, 0 }, { 8, 8 });
               o.add<Patrol>({ .waypoints = { { 0, 0 }, { 50, 0 } } });
+<<<<<<< HEAD
               StateMachine &brain = o.add<StateMachine>();
+=======
+              auto &brain = o.add<StateMachine>();
+>>>>>>> ccr-efc98317-t8ebp2-cd
               brain.states.push_back({ .name = "walk", .enables = kinds<Patrol>() });
               brain.states.push_back({ .name = "rest" });
               brain.transitions.push_back(
@@ -1220,6 +1519,7 @@ struct Seen {
 
 std::vector<Seen> look_at(const World &world, bool pictures = true) {
     std::vector<Seen> all;
+<<<<<<< HEAD
     char line[200];
     for (const rmp::Object *o : objects::live_objects(world)) {
         const rmp::Ref<Health> health = o->get<Health>();
@@ -1230,6 +1530,18 @@ std::vector<Seen> look_at(const World &world, bool pictures = true) {
                       pictures ? o->sprite.frame_index() : 0,
                       o->sprite.finished() ? 1 : 0);
         all.push_back({ o->position, line });
+=======
+    std::array<char, 200> line{};
+    for (const auto *o : objects::live_objects(world)) {
+        const rmp::Ref<Health> health = o->get<Health>();
+        std::snprintf(line.data(), line.size(), "r%.1f f%d s%.2f l%d hp%d %s %d %d",
+                      static_cast<double>(o->rotation), o->flip_x ? 1 : 0,
+                      static_cast<double>(o->scale.x), o->layer, health ? health->hp : -1,
+                      std::string(o->sprite.playing()).c_str(),
+                      pictures ? o->sprite.frame_index() : 0,
+                      o->sprite.finished() ? 1 : 0);
+        all.push_back({ o->position, line.data() });
+>>>>>>> ccr-efc98317-t8ebp2-cd
     }
     return all;
 }
@@ -1249,7 +1561,12 @@ std::string difference(const std::vector<Seen> &a, const std::vector<Seen> &b,
                 one.how;
         };
         // Not `> apart`: a place that is no number is a difference.
+<<<<<<< HEAD
         const bool near = std::hypot(a[i].at.x - b[i].at.x, a[i].at.y - b[i].at.y) <= apart;
+=======
+        const bool near =
+            std::hypot(a[i].at.x - b[i].at.x, a[i].at.y - b[i].at.y) <= apart;
+>>>>>>> ccr-efc98317-t8ebp2-cd
         if (!near || (!places_only && a[i].how != b[i].how))
             return who + said(a[i]) + " and " + said(b[i]);
     }

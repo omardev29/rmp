@@ -5,6 +5,6 @@
 # 71.13 %.
 kind     cxx
 sources  src/rmp/behavior/behaviors_world.cpp src/rmp/behavior/behaviors_ai.cpp src/rmp/behavior/behaviors_talk.cpp
-tests    unit_test -sf=*behaviors_more_test.cpp
+tests    unit_test -sf=*behaviors_more_test.cpp,*/interactions_test.cpp
 tests    property_test -sf=*behavior_more_prop.cpp
 floor    70

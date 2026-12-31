@@ -86,7 +86,11 @@ private:
 Clay_BoundingBox box_of(std::string_view id) {
     const auto drawn = d::drawn_box(d::peek_element_id(id, 0, 0).id);
     REQUIRE(drawn);
+<<<<<<< HEAD
     return drawn->box;
+=======
+    return drawn.value_or(d::DrawnBox{}).box;
+>>>>>>> ccr-efc98317-t8ebp2-cd
 }
 
 Clay_Vector2 centre(std::string_view id) {
@@ -132,7 +136,12 @@ TEST_CASE_FIXTURE(Ui, "ui together: a click is a press and its own release") {
             const float was = volume;
             frame(NOWHERE, true);
             frame({ NOWHERE.x - 5, NOWHERE.y }, true);
+<<<<<<< HEAD
             CHECK(volume == was); // a slider the last press had is not dragged by this one
+=======
+            CHECK(volume ==
+                  was); // a slider the last press had is not dragged by this one
+>>>>>>> ccr-efc98317-t8ebp2-cd
             frame(on, false);
             CHECK(clicks == 0);
             frame(on, false);
@@ -162,7 +171,11 @@ TEST_CASE_FIXTURE(Ui, "ui together: what an outer list hides takes no press") {
             u::begin({ .focus_first = false });
             u::scroll({ .width = 360, .height = row.outer, .id = "Outer" }, [&] {
                 u::scroll({ .width = 270, .height = row.inner, .id = "Inner" }, [&] {
+<<<<<<< HEAD
                     for (const char *name : { "A", "B", "C" }) u::button(name);
+=======
+                    for (const std::string_view name : { "A", "B", "C" }) u::button(name);
+>>>>>>> ccr-efc98317-t8ebp2-cd
                     if (u::button("Buy")) ++clicks;
                 });
             });
@@ -213,9 +226,15 @@ TEST_CASE_FIXTURE(Ui, "ui together: an open list out of its scroll areas is pres
         const auto item =
             d::drawn_box(d::peek_sub_id(d::peek_element_id("Size", 0, 0), 4).id);
         REQUIRE(item);
+<<<<<<< HEAD
         CHECK(item->box.y > box_of("Outer").y + box_of("Outer").height);
         const Clay_Vector2 last{ item->box.x + item->box.width / 2,
                                  item->box.y + item->box.height / 2 };
+=======
+        const Clay_BoundingBox at = item.value_or(d::DrawnBox{}).box;
+        CHECK(at.y > box_of("Outer").y + box_of("Outer").height);
+        const Clay_Vector2 last{ at.x + at.width / 2, at.y + at.height / 2 };
+>>>>>>> ccr-efc98317-t8ebp2-cd
         frame(last, false);
         CHECK(d::pointer_claimed_now());
         frame(last, true);
@@ -297,7 +316,12 @@ TEST_CASE_FIXTURE(Ui, "ui together: a menu keeps its focus under what covers it"
         const auto menu = [](bool input) {
             d::set_pass_input(input);
             u::begin();
+<<<<<<< HEAD
             for (const char *name : { "Play", "Options", "Quit" }) u::button(name);
+=======
+            for (const std::string_view name : { "Play", "Options", "Quit" })
+                u::button(name);
+>>>>>>> ccr-efc98317-t8ebp2-cd
             u::end();
         };
         const auto frame = [&](bool covered) {
@@ -410,7 +434,11 @@ TEST_CASE_FIXTURE(Ui, "ui together: a list a player moved is left where it is") 
     frame();
     const float brought = box_of("Item0").y;
     // As the wheel does it.
+<<<<<<< HEAD
     Clay_ScrollContainerData list =
+=======
+    const Clay_ScrollContainerData list =
+>>>>>>> ccr-efc98317-t8ebp2-cd
         Clay_GetScrollContainerData(d::peek_element_id("List", 0, 0));
     REQUIRE(list.found);
     list.scrollPosition->y = 0;
@@ -471,7 +499,11 @@ TEST_CASE_FIXTURE(Ui, "ui together: a kept button is what it is when it is shown
         feed.at = NOWHERE;
         feed.down = false;
         scenes::start(std::make_unique<Menu>());
+<<<<<<< HEAD
         u::Button &play = static_cast<Menu &>(rmp::Scene::current()).play;
+=======
+        const u::Button &play = static_cast<Menu &>(rmp::Scene::current()).play;
+>>>>>>> ccr-efc98317-t8ebp2-cd
         run_frame();
         run_frame();
         feed.at = centre("Play");

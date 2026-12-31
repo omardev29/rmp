@@ -13,10 +13,10 @@ jobs:
           ls -d /Applications/Xcode*
           brew install ninja >/dev/null 2>&1 || true
           export PATH="$(brew --prefix)/bin:$PATH"; python3 --version
-          for x in $(ls -d /Applications/Xcode_1[4567]*.app /Applications/Xcode_26*.app); do
-            [ -L "$x" ] && continue
+          for x in /Applications/Xcode_16.app /Applications/Xcode_16.3.app /Applications/Xcode_26.3.app; do
+            unset SDKROOT
             export DEVELOPER_DIR=$x/Contents/Developer; rm -rf b
-            export CC=$(xcrun -f clang) CXX=$(xcrun -f clang++) SDKROOT=$(xcrun --show-sdk-path) WHAT=rmp
+            export CC=$(xcrun -f clang) CXX=$(xcrun -f clang++) SDKROOT=$(xcrun --show-sdk-path) WHAT=unit_test
             bash trial/try.sh "$(basename $x)" || true
           done
   windows:
@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        half: ["14.29 14.30 14.31", "14.32 14.33 14.34 14.36"]
+        half: ["14.33", "14.34"]
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh

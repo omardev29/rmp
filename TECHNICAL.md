@@ -99,6 +99,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       │   ├── ecs_internal.h #    the tests' way to the one-by-one drawing
 │       ├── utils/            #   rmp::utils -- println() and the formatter under it
 │       │   ├── utils.cpp     #     the half that runs: numbers, texts, lists, where a line goes
+│       │   ├── letters.h     #     Unicode's tables of what is one letter with the one before
 │       ├── dialogue/         #   rmp::Dialogue -- Yarn Spinner 3, ported to C++
 │       │   ├── yarn.h        #     the tree, the program, the machine
 │       │   ├── yarn_parse.cpp #    .yarn -> the tree, a line at a time

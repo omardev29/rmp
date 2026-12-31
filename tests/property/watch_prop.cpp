@@ -96,22 +96,17 @@ rc::Gen<Step> step() {
     });
 }
 
-// The watcher as the model sees it: the bytes it last hashed and the
-// generation those moved.
+// The watcher as the model sees it: the bytes it last saw, and the ones the Value was
+// made of. Changed is when they are not the same, whatever came in between.
 struct Watcher {
     std::optional<std::string> file; // what is on disk, nothing when removed
     std::string watched; // the bytes the watcher last saw
-    unsigned generation = 1;
-    unsigned seen = 1; // the generation the Value holds
+    std::string made_of;
     rmp::Value held;
 
-    // What a poll does: a file there whose bytes are not the last seen moves
-    // the generation; a file gone is no change.
+    // What a poll does: a file gone is no change.
     void poll() {
-        if (file && *file != watched) {
-            watched = *file;
-            ++generation;
-        }
+        if (file) watched = *file;
     }
 };
 
@@ -194,6 +189,8 @@ TEST_SUITE("property: hot reload") {
                 Watcher expected;
                 expected.file = rmp::save::detail::to_json(first);
                 expected.watched = *expected.file;
+                expected.made_of = *expected.file;
+                const std::string at_first = *expected.file;
                 folder.put(*expected.file);
                 expected.held = *parsed(*expected.file);
 
@@ -227,15 +224,15 @@ TEST_SUITE("property: hot reload") {
                         RC_ASSERT(value.reload() == now.has_value());
                         if (now) {
                             expected.held = *now;
-                            expected.seen = expected.generation;
+                            expected.made_of = *expected.file;
                         }
                         RC_ASSERT(value == expected.held);
                     }
                     rmp::assets::detail::poll_watched_now();
                     expected.poll();
-                    RC_ASSERT(value.changed() == (expected.generation != expected.seen));
+                    RC_ASSERT(value.changed() == (expected.watched != expected.made_of));
                     RC_ASSERT(value == expected.held);
-                    RC_ASSERT(inner.changed() == (expected.generation != 1));
+                    RC_ASSERT(inner.changed() == (expected.watched != at_first));
                     RC_ASSERT(!taken.changed());
                 }
             });

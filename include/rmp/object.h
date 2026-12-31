@@ -1068,19 +1068,27 @@ struct RayHit {
 // The behavior templates, down here because they need Object to be complete.
 // ---------------------------------------------------------------------------
 
+namespace detail {
+// Named, and not written where they are asked: Visual Studio 2022's 17.3 and 17.4 take a
+// requires-expression in add() for a mistake when a behavior has not what it asks for.
+template <class B>
+concept Updates = requires(B &b, Object &o, float d) { b._update(o, d); };
+template <class B>
+concept LateUpdates = requires(B &b, Object &o, float d) { b._late_update(o, d); };
+template <class B>
+concept Hears = requires(B &b, Object &o, const input::Event &e) { b._input(o, e); };
+} // namespace detail
+
 template <class B> B &Object::add(B value) {
-    static_assert(
-        requires(B &b, Object &o, float d) { b._update(o, d); } ||
-            requires(B &b, Object &o, float d) { b._late_update(o, d); },
-        "a behavior needs `void _update(rmp::Object &self, float delta)`, or "
-        "`_late_update` with the same signature when its whole job is to "
-        "correct where the object ended up (rmp::behavior::GridSnap is the "
-        "one in the catalogue). _ready, _draw, _collision and _end are "
-        "optional and detected the same way.");
-    static_assert(
-        !requires(B &b, Object &o, const input::Event &e) { b._input(o, e); },
-        "a behavior has no _input(): scenes and objects do. Ask "
-        "rmp::input::just_pressed(\"jump\") in the behavior's _update.");
+    static_assert(rmp::detail::Updates<B> || rmp::detail::LateUpdates<B>,
+                  "a behavior needs `void _update(rmp::Object &self, float delta)`, or "
+                  "`_late_update` with the same signature when its whole job is to "
+                  "correct where the object ended up (rmp::behavior::GridSnap is the "
+                  "one in the catalogue). _ready, _draw, _collision and _end are "
+                  "optional and detected the same way.");
+    static_assert(!rmp::detail::Hears<B>,
+                  "a behavior has no _input(): scenes and objects do. Ask "
+                  "rmp::input::just_pressed(\"jump\") in the behavior's _update.");
     static_assert(
         !std::is_polymorphic_v<B>,
         "a behavior must not have virtual functions: a struct with them "
