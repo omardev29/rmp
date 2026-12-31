@@ -578,6 +578,7 @@ TEST_SUITE("ecs: grid") {
                     }
                 });
             }
+            for (std::thread &worker : workers) worker.join();
         }
         for (int w = 0; w < THREADS; ++w) {
             CAPTURE(w);
