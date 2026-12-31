@@ -26,14 +26,20 @@ namespace rmp::ui {
 
 namespace {
 
-// What the edges say the widget is doing now, kept.
-void keep(KeptState &state, const detail::Edges &e) {
-    if (e.hover) state.hovered = true;
-    if (e.unhover) state.hovered = false;
-    if (e.press) state.pressed = true;
-    if (e.release) state.pressed = false;
-    if (e.focus) state.focused = true;
-    if (e.blur) state.focused = false;
+// What the widget is doing now, kept; and what changed, by what it was kept as. The
+// frame's own record of an element goes when it is not drawn for a while, and there is
+// none for one with a new name: by that one a button that was down when its menu was
+// covered stayed down for good, and its on_release never came.
+void keep(KeptState &state, detail::Edges &e) {
+    e.hover = e.over && !state.hovered;
+    e.unhover = !e.over && state.hovered;
+    e.press = e.down && !state.pressed;
+    e.release = !e.down && state.pressed;
+    e.focus = e.focused && !state.focused;
+    e.blur = !e.focused && state.focused;
+    state.hovered = e.over;
+    state.pressed = e.down;
+    state.focused = e.focused;
 }
 
 // The pointer half of the callbacks, in the order the events happened.
@@ -177,7 +183,7 @@ bool open_kept_panel(Panel &panel) {
     if (now.over && pointer_just_pressed()) set_press_id(id.id);
     now.down = now.over && pointer_down() && press_id() == id.id;
     now.clicked = clickable && now.over && pointer_released() && press_id() == id.id;
-    const Edges e = track(id, WidgetKind::PANEL, panel.id, now);
+    Edges e = track(id, WidgetKind::PANEL, panel.id, now);
 
     const PanelOptions o{ .box = panel.box };
     open_panel_with(o, rmp::Ref<const Style>(panel.style), id,

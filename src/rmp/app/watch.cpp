@@ -21,6 +21,7 @@
 
 #include <rmp/object.h> // rmp::Callback
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -44,8 +45,13 @@ struct Watched {
     std::string path; // the loose file, under resources_root()
     std::filesystem::file_time_type time{};
     std::uintmax_t size = 0;
-    std::uint64_t hash = 0;
-    unsigned generation = 1; // what changed() compares; moves with each change
+    // Every content it was seen with, by its hash; a content's number is its place here,
+    // from 1. By what it says and not by how many times it changed: what was loaded
+    // from an edit that is undone again is not what the file says, and what was loaded
+    // before the edit is (#188).
+    std::vector<std::uint64_t> contents;
+    unsigned now = 0; // the number of the one it has
+    bool look_again = false; // whatever its time and its size say
 };
 
 struct {
@@ -83,16 +89,27 @@ bool read_bytes(const std::string &path, std::string &out) {
     return std::fread(out.data(), 1, out.size(), file.get()) == out.size();
 }
 
-// FNV-1a over the file's bytes: 0 for a file that cannot be read.
-std::uint64_t hash_of(const std::string &path) {
-    std::string bytes;
-    if (!read_bytes(path, bytes)) return 0;
+// FNV-1a over the bytes.
+std::uint64_t hash_of(std::string_view bytes) {
     std::uint64_t h = 1469598103934665603ULL;
     for (const char byte : bytes) {
         h ^= static_cast<unsigned char>(byte);
         h *= 1099511628211ULL;
     }
     return h;
+}
+
+// 0 for a file that cannot be read.
+std::uint64_t hash_of_file(const std::string &path) {
+    std::string bytes;
+    return read_bytes(path, bytes) ? hash_of(bytes) : 0;
+}
+
+unsigned number_of(Watched &w, std::uint64_t hash) {
+    const auto found = std::ranges::find(w.contents, hash);
+    const auto place = static_cast<unsigned>(found - w.contents.begin());
+    if (found == w.contents.end()) w.contents.push_back(hash);
+    return place + 1;
 }
 
 // Size and time of `w`'s file, false when it is not there now (being saved:
@@ -137,13 +154,12 @@ void poll() {
     for (Watched &w : watch.files) {
         std::filesystem::file_time_type time{};
         std::uintmax_t size = 0;
-        if (!stat_of(w, time, size) || (time == w.time && size == w.size)) continue;
+        if (!stat_of(w, time, size)) continue;
+        if (!w.look_again && time == w.time && size == w.size) continue;
         w.time = time;
         w.size = size;
-        const std::uint64_t hash = hash_of(w.path);
-        if (hash == w.hash) continue; // saved again, the same bytes
-        w.hash = hash;
-        ++w.generation;
+        w.look_again = false;
+        w.now = number_of(w, hash_of_file(w.path)); // the same for the same bytes
     }
 }
 
@@ -165,7 +181,7 @@ int watch_file(std::string_view name) {
     Watched w;
     w.path = std::move(path);
     if (!stat_of(w, w.time, w.size)) return -1;
-    w.hash = hash_of(w.path);
+    w.now = number_of(w, hash_of_file(w.path));
     watch.files.push_back(std::move(w));
     return static_cast<int>(watch.files.size() - 1);
 #endif
@@ -174,7 +190,24 @@ int watch_file(std::string_view name) {
 unsigned watch_generation(int index) {
     if (index < 0 || static_cast<std::size_t>(index) >= watch.files.size()) return 0;
     poll();
-    return watch.files[static_cast<std::size_t>(index)].generation;
+    return watch.files[static_cast<std::size_t>(index)].now;
+}
+
+unsigned watch_loaded(int index, std::string_view bytes) {
+    if (index < 0 || static_cast<std::size_t>(index) >= watch.files.size()) return 0;
+    Watched &w = watch.files[static_cast<std::size_t>(index)];
+    const unsigned number = number_of(w, hash_of(bytes));
+    if (number != w.now) {
+        // Newer than the last look, or older: the file itself says at the next one.
+        w.now = number;
+        w.look_again = true;
+    }
+    return number;
+}
+
+unsigned watch_loaded(int index) {
+    const std::optional<std::string> bytes = read_watched(index);
+    return bytes ? watch_loaded(index, *bytes) : 0;
 }
 
 std::optional<std::string> read_watched(int index) {

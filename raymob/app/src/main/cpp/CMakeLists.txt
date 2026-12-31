@@ -4,10 +4,18 @@
 cmake_minimum_required(VERSION 3.22.1)
 
 set(CMAKE_C_STANDARD 99)
-set(CMAKE_CXX_STANDARD 20)
+# The project's root: CMAKE_CURRENT_SOURCE_DIR is raymob/app/src/main/cpp.
+get_filename_component(USER_ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../" ABSOLUTE)
+
+# [project] cpp_version. src/ is one library here, so rmp's files are built in it too.
+include("${USER_ROOT_DIR}/cmake/generated/project.cmake")
+set(CMAKE_CXX_STANDARD ${TEMPLATE_CPP_VERSION})
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 project("${APP_LIB_NAME}")
+include("${USER_ROOT_DIR}/cmake/cpp_version.cmake")
+rmp_check_cpp_version("${USER_ROOT_DIR}")
 
 # A release is a build type, not an option. Gradle configures its debug variant
 # as CMAKE_BUILD_TYPE=Debug and its release variant as RelWithDebInfo, and it
@@ -18,9 +26,6 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "")
 else()
   set(PRODUCTION_BUILD ON)
 endif()
-# Define absolute paths to the raylib_cmake_template root directory
-# CMAKE_CURRENT_SOURCE_DIR is raymob/app/src/main/cpp
-get_filename_component(USER_ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../" ABSOLUTE)
 set(USER_SRC_DIR "${USER_ROOT_DIR}/src/")
 set(USER_INCLUDE_DIR "${USER_ROOT_DIR}/include/")
 set(RAYLIB_DIR "${USER_ROOT_DIR}/thirdparty/raylib")
@@ -169,7 +174,6 @@ target_link_libraries(${APP_LIB_NAME} PRIVATE raylib_static raymoblib ${RMP_GL_L
 # Flecs, when rmp.toml's [ecs] flecs asks for it (cmake/flecs.cmake, the same
 # library the desktop and the web build), hidden and in sections like the
 # rest of the release: exported, the linker would keep every function of it.
-include("${USER_ROOT_DIR}/cmake/generated/project.cmake")
 include("${USER_ROOT_DIR}/cmake/flecs.cmake")
 rmp_game_flecs(${APP_LIB_NAME} "${USER_ROOT_DIR}" "${USER_ROOT_DIR}" TRUE)
 if(TARGET flecs)

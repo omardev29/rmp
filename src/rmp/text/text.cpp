@@ -194,10 +194,11 @@ std::optional<std::string> read_resource(const std::string &name,
                                          std::vector<Watched> &watch) {
     if (!rmp::assets::detail::resource_exists(name.c_str())) return std::nullopt;
     const std::vector<unsigned char> bytes = rmp::assets::load_data(name);
+    std::string text(bytes.begin(), bytes.end());
     const int index = rmp::assets::detail::watch_file(name);
     if (index >= 0)
-        watch.push_back({ index, rmp::assets::detail::watch_generation(index) });
-    return std::string(bytes.begin(), bytes.end());
+        watch.push_back({ index, rmp::assets::detail::watch_loaded(index, text) });
+    return text;
 }
 
 bool is_debug() { return RMP_PRODUCTION_BUILD == 0; }

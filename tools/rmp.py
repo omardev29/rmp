@@ -3089,7 +3089,8 @@ INCLUDE = (
     ".github/workflows/_linux.yml", ".github/workflows/_release.yml",
     ".github/workflows/_web.yml", ".github/workflows/_windows.yml",
     "CMakeLists.txt", "CMakePresets.json", "THIRD_PARTY_LICENSES.md", TOML,
-    "branding/", "cmake/build_speed.cmake", "cmake/configure_hook.cmake", "cmake/degraded.cmake", "cmake/find_python.cmake",
+    "branding/", "cmake/build_speed.cmake", "cmake/configure_hook.cmake", "cmake/cpp_version.cmake",
+    "cmake/cpp_version_probe.cpp", "cmake/degraded.cmake", "cmake/find_python.cmake",
     "cmake/flecs.cmake", "cmake/game_resources.cmake", "cmake/game_tests.cmake",
     "cmake/linux_protocols.cmake", "cmake/raylib_check.cmake", "cmake/raylib_check_rules.h",
     "cmake/sanitize.cmake",
@@ -4757,6 +4758,40 @@ class Finding:
         self.purpose = purpose
 
 
+def project_cpp_version(root: Path | None) -> int:
+    """[project] cpp_version of the project at ROOT; rmp's own with none."""
+    project = read_toml_quietly(root).get("project") if root else None
+    version = project.get("cpp_version") if isinstance(project, dict) else None
+    known = load_configure(Path(__file__).resolve().parents[1]).CPP_VERSIONS
+    return version if type(version) is int and version in known else known[0]
+
+
+def compiler_and_version(said: str) -> tuple[str, list[int]] | None:
+    """What a compiler's first line says it is, by the name CPP_MINIMUMS has for it."""
+    for name, words in (("Apple Clang", r"^Apple clang version ([\d.]+)"),
+                        ("Clang", r"\bclang version ([\d.]+)"),
+                        ("MSVC", r"^Microsoft .* Version ([\d.]+)"),
+                        # g++ (Ubuntu 13.3.0-6ubuntu2) 13.3.0: the one after what built it.
+                        ("GCC", r"\((?:[^()]|\([^()]*\))*\) (\d+[\d.]*)")):
+        if found := re.search(words, said):
+            return name, [int(n) for n in found.group(1).split(".") if n]
+    return None
+
+
+def compiler_too_old(said: str | None, cpp_version: int) -> str:
+    """Why a compiler that says SAID is too old for that C++; nothing when it is not, or
+    when nobody knows."""
+    known = compiler_and_version(said or "")
+    if not known:
+        return ""
+    name, version = known
+    oldest, called = load_configure(
+        Path(__file__).resolve().parents[1]).CPP_MINIMUMS[cpp_version][name]
+    if version >= [int(n) for n in oldest.split(".")]:
+        return ""
+    return f"{said}: too old for C++{cpp_version}, which needs {called}"
+
+
 def project_protocols(root: Path | None) -> list[str]:
     """[linux] protocol of the project rmp is in, or the default."""
     if root is not None:
@@ -4771,7 +4806,7 @@ def project_protocols(root: Path | None) -> list[str]:
     return ["x11"]
 
 
-def doctor_findings(system: str, session: Session, protocols: list[str]):
+def doctor_findings(system: str, session: Session, protocols: list[str], cpp_version: int):
     """(required, optional): what a build here needs, and what some commands
     or speed-ups need."""
     windows = system == "Windows" or system.startswith(("MSYS_NT", "MINGW", "CYGWIN"))
@@ -4797,9 +4832,10 @@ def doctor_findings(system: str, session: Session, protocols: list[str]):
     names = ("cl", "clang++", "g++", "x86_64-w64-mingw32-g++") if windows \
         else ("c++", "clang++", "g++")
     cxx = first_tool(names)
-    required.append(Finding("a C++ compiler", cxx is not None,
-                            cxx and f"{tool_version([cxx] if Path(cxx).stem.lower() == 'cl' else [cxx, '--version']) or '?'}, {cxx}",
-                            "cxx"))
+    said = cxx and tool_version([cxx] if Path(cxx).stem.lower() == "cl" else [cxx, "--version"])
+    oldest = cxx and compiler_too_old(said, cpp_version)
+    required.append(Finding("a C++ compiler", cxx is not None and not oldest,
+                            cxx and (oldest or f"{said or '?'}, {cxx}"), "cxx"))
     if session.drm:
         required.append(Finding("DRM/KMS headers (libdrm, gbm, EGL, GLES)",
                                 headers_present(["libdrm", "gbm", "egl", "glesv2"],
@@ -5022,7 +5058,8 @@ def cmd_doctor(ctx, args):
     terminal = terminal_name() if system == "Linux" else None
     session = session_of(os.environ, system, terminal)
     required, optional = doctor_findings(system, session,
-                                         project_protocols(ctx.root if ctx else None))
+                                         project_protocols(ctx.root if ctx else None),
+                                         project_cpp_version(ctx.root if ctx else None))
     manager = package_manager(system)
     colour = colours_on(sys.stdout)
 

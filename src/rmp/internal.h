@@ -331,10 +331,15 @@ bool pack_is_open();
 
 // Files of resources/ watched for changes while a Debug build runs on the
 // desktop (watch.cpp): the index of `name`'s file, or -1 where nothing is
-// watched -- a release, a phone, the web, an open pack, a file not there. Its
-// generation moves each time the file's bytes change; what loaded it compares.
+// watched -- a release, a phone, the web, an open pack, a file not there. Each
+// content the file has had is a generation, the same whenever it has it again; what
+// loaded it compares.
 int watch_file(std::string_view name);
 unsigned watch_generation(int index);
+// The generation of these bytes, which were loaded from it -- of what the file has now
+// where they are not to be had. 0, which is no generation, when it cannot be read.
+unsigned watch_loaded(int index, std::string_view bytes);
+unsigned watch_loaded(int index);
 // The watched file's bytes now; nothing when it cannot be read (gone, for now).
 std::optional<std::string> read_watched(int index);
 void forget_watched(); // for the tests: watch nothing again
@@ -371,6 +376,8 @@ bool resource_exists(const char *name);
 //
 // Inside rmp::, a raylib type we shadow is always written with ::.
 ::Image pack_read_image(const char *name);
+// Only when it is packed decoded, and nothing said when it is not.
+::Image pack_read_decoded(std::string_view name);
 
 // --- loader_hook.cpp -------------------------------------------------------
 // Routing raylib's own LoadFileData/LoadFileText through the pack.
@@ -505,6 +512,9 @@ std::size_t texture_bytes(const Texture2D &texture);
 // unloads what it held and takes `payload` in its place, its name, count and
 // handles kept; false, and nothing changed, for an empty or released slot.
 void watch_slot(SlotKey key, int watch);
+// ...which holds what the file said in that generation; in 0, nobody knows which.
+void watch_slot(SlotKey key, int watch, unsigned seen);
+int slot_watch(SlotKey key); // the index, -1 for none
 bool slot_watched(SlotKey key); // held, and with a file
 int sheet_tag_index(SlotKey key, std::string_view name);
 // Which payload a slot holds, by a number no other one has had: a slot is used

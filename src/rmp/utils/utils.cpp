@@ -16,6 +16,7 @@
 
 #include "../internal.h"
 #include "../save/number_internal.h" // CNumbers, shortest_digits
+#include "letters.h"
 
 #include <algorithm>
 #include <array>
@@ -85,13 +86,7 @@ constexpr std::array<CodeRange, 14> TWO_COLUMNS{ {
     { 0x30000, 0x3FFFD },
 } };
 
-int columns_of(const Letter &letter) {
-    const std::uint32_t code = letter.code;
-    // What is written over the letter before it: an accent of its own, the mark
-    // that makes an emoji of a sign, the one that joins two.
-    if ((code >= 0x300 && code <= 0x36F) || (code >= 0xFE00 && code <= 0xFE0F) ||
-        code == 0x200D)
-        return 0;
+int columns_of(std::uint32_t code) {
     return std::ranges::any_of(TWO_COLUMNS,
                                [code](const CodeRange &range) {
                                    return code >= range.first && code <= range.last;
@@ -100,11 +95,104 @@ int columns_of(const Letter &letter) {
         : 1;
 }
 
+constexpr std::uint32_t JOINER = 0x200D;
+
+// What Unicode's rules ask of a code point (UAX #29). The three sounds are Korean's,
+// which are written as one syllable; OPEN and SHUT are the syllables written already,
+// that a third sound still goes into and that it does not.
+enum class Part : std::uint8_t {
+    OTHER,
+    BREAKS, // a control, or no UTF-8: alone, whatever is beside it
+    ONTO_THE_LAST,
+    ONTO_THE_NEXT,
+    FLAG, // half of one
+    FIRST_SOUND,
+    SECOND_SOUND,
+    THIRD_SOUND,
+    OPEN,
+    SHUT,
+};
+
+bool within(std::uint32_t code, std::uint32_t first, std::uint32_t last) {
+    return code >= first && code <= last;
+}
+
+Part korean(std::uint32_t code) {
+    if (within(code, 0x1100, 0x115F) || within(code, 0xA960, 0xA97C))
+        return Part::FIRST_SOUND;
+    if (within(code, 0x1160, 0x11A7) || within(code, 0xD7B0, 0xD7C6))
+        return Part::SECOND_SOUND;
+    if (within(code, 0x11A8, 0x11FF) || within(code, 0xD7CB, 0xD7FB))
+        return Part::THIRD_SOUND;
+    if (within(code, 0xAC00, 0xD7A3))
+        return (code - 0xAC00) % 28 == 0 ? Part::OPEN : Part::SHUT;
+    return Part::OTHER;
+}
+
+Part part_of(const Letter &letter) {
+    const std::uint32_t code = letter.code;
+    if (!letter.valid || code < 0x20 || within(code, 0x7F, 0x9F)) return Part::BREAKS;
+    if (code < 0xAD) return Part::OTHER;
+    if (is_in(ONTO_THE_LAST, code)) return Part::ONTO_THE_LAST;
+    if (within(code, 0x1F1E6, 0x1F1FF)) return Part::FLAG;
+    if (is_in(ONTO_THE_NEXT, code)) return Part::ONTO_THE_NEXT;
+    return is_in(CONTROLS, code) ? Part::BREAKS : korean(code);
+}
+
+bool one_syllable(Part last, Part next) {
+    if (last == Part::FIRST_SOUND)
+        return next == Part::FIRST_SOUND || next == Part::SECOND_SOUND ||
+            next == Part::OPEN || next == Part::SHUT;
+    if (last == Part::SECOND_SOUND || last == Part::OPEN)
+        return next == Part::SECOND_SOUND || next == Part::THIRD_SOUND;
+    return (last == Part::THIRD_SOUND || last == Part::SHUT) && next == Part::THIRD_SOUND;
+}
+
+// What a person takes for one letter, of however many code points, and its columns:
+// its first one's, as C++ counts them.
+struct Seen {
+    std::string_view bytes;
+    int columns = 0;
+};
+
+Seen seen_at(std::string_view text, std::size_t at) {
+    const Letter first = letter_at(text, at);
+    Seen out{ .bytes = first.bytes, .columns = columns_of(first.code) };
+    Part last = part_of(first);
+    if (last == Part::BREAKS) {
+        // Two of them are one all the same: the end of a line, on Windows.
+        if (text.substr(at, 2) == "\r\n") out.bytes = text.substr(at, 2);
+        return out;
+    }
+    bool picture = is_in(PICTURES, first.code); // with nothing but marks since
+    bool joined = false; // ...and the joiner the last of them
+    bool half_a_flag = last == Part::FLAG;
+    std::size_t end = at + first.bytes.size();
+    while (end < text.size()) {
+        const Letter letter = letter_at(text, end);
+        const Part next = part_of(letter);
+        const bool is_picture = next == Part::OTHER && is_in(PICTURES, letter.code);
+        const bool same = next == Part::ONTO_THE_LAST ||
+            (last == Part::ONTO_THE_NEXT && next != Part::BREAKS) ||
+            (joined && is_picture) || (half_a_flag && next == Part::FLAG) ||
+            one_syllable(last, next);
+        if (!same) break;
+        joined = picture && letter.code == JOINER;
+        // A second joiner joins nothing.
+        if (next != Part::ONTO_THE_LAST || joined) picture = is_picture;
+        half_a_flag = next == Part::FLAG && last != Part::FLAG;
+        last = next;
+        end += letter.bytes.size();
+    }
+    out.bytes = text.substr(at, end - at);
+    return out;
+}
+
 int columns_of(std::string_view text) {
     int columns = 0;
     for (std::size_t at = 0; at < text.size();) {
-        const Letter letter = letter_at(text, at);
-        columns += columns_of(letter);
+        const Seen letter = seen_at(text, at);
+        columns += letter.columns;
         at += letter.bytes.size();
     }
     return columns;
@@ -114,8 +202,8 @@ int columns_of(std::string_view text) {
 std::string_view cut(std::string_view text, int columns) {
     std::size_t at = 0;
     while (at < text.size()) {
-        const Letter letter = letter_at(text, at);
-        columns -= columns_of(letter);
+        const Seen letter = seen_at(text, at);
+        columns -= letter.columns;
         if (columns < 0) break;
         at += letter.bytes.size();
     }

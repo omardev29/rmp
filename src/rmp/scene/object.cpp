@@ -33,6 +33,7 @@
 #include <rmp/generated/size.h>
 
 #include "../assets/animation_internal.h"
+#include "../behavior/behavior_internal.h" // RuleIdentity
 #include "../input/input_internal.h"
 #include "../internal.h"
 #include "object_internal.h"
@@ -46,7 +47,6 @@
 #include <cstdlib>
 #include <memory>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -347,6 +347,12 @@ bool Storage::has_pointer_callback(const Object &object) {
     return object.has_pointer_callback();
 }
 
+std::shared_ptr<void> Storage::drag_handler(const Object &object) {
+    return RuleIdentity::of(object.drag_handler());
+}
+
+void Storage::drop_drag_handler(Object &object) { object.drop_drag_handler(); }
+
 bool Storage::entered_bounds(const Object &object) { return object.entered_bounds(); }
 void Storage::set_entered_bounds(Object &object, bool entered) {
     object.set_entered_bounds(entered);
@@ -466,6 +472,21 @@ Picture picture_of(const Object &object, const float w, const float h) {
     return picture;
 }
 
+bool has_source(const Sprite &sprite) {
+    return sprite.source.width > 0 && sprite.source.height > 0;
+}
+
+// How big a sheet's picture is before the object's scale: what `size` says, or the
+// part of it that `source` is, or a frame.
+Vector2 sheet_size(const Sprite &sprite) {
+    const SheetData &data = sprite.sheet.raw();
+    const bool part = has_source(sprite);
+    const Vector2 own{ part ? sprite.source.width : static_cast<float>(data.width),
+                       part ? sprite.source.height : static_cast<float>(data.height) };
+    return Vector2{ sprite.size.x > 0 ? sprite.size.x : own.x,
+                    sprite.size.y > 0 ? sprite.size.y : own.y };
+}
+
 Rectangle box_of(const Object &object, const float w, const float h) {
     const Picture picture = picture_of(object, w, h);
     return Rectangle{ object.position.x - picture.origin.x,
@@ -478,10 +499,8 @@ Rectangle box_of(const Object &object, const float w, const float h) {
 Rectangle Object::world_bounds() const {
     // A sheet wins over a loose texture, the same way it does when drawing.
     if (sprite.sheet.valid()) {
-        const SheetData &data = sprite.sheet.raw();
-        return box_of(
-            *this, sprite.size.x > 0 ? sprite.size.x : static_cast<float>(data.width),
-            sprite.size.y > 0 ? sprite.size.y : static_cast<float>(data.height));
+        const Vector2 size = sheet_size(sprite);
+        return box_of(*this, size.x, size.y);
     }
     // The sprite wins, the same way it wins when drawing.
     if (sprite.texture.valid()) {
@@ -1033,8 +1052,10 @@ void input(const Scene &scene, const rmp::input::detail::Delivery &turn) {
     for (const unsigned index : entry->listeners)
         pool.hearing.push_back(pool.slots.at(index).get());
     sort_by_layer(pool.hearing);
-    // The one drawn last is in front of the others.
-    for (const auto &object : std::views::reverse(pool.hearing)) {
+    // The one drawn last is in front of the others. Turned round, and not walked with
+    // std::views::reverse, which Visual Studio 2019's C++20 leaves out.
+    std::ranges::reverse(pool.hearing);
+    for (const auto &object : pool.hearing) {
         if (object->alive()) object->_input(turn.event());
         if (turn.consumed()) return;
     }
@@ -1333,11 +1354,12 @@ void draw(const Scene &scene) {
     pool.draw_order.swap(order);
 }
 
-// The rectangle the sprite is showing right now: the sheet's current frame when
-// there is a sheet, the explicit `source` when there is one, and the whole
-// texture otherwise. One place, because the draw pass and world_bounds have to
-// agree or the picture and the collider drift apart.
+// The rectangle the sprite is showing right now: the explicit `source` when there is
+// one, the sheet's current frame when there is a sheet, and the whole texture
+// otherwise. One place, because the draw pass, world_bounds and rmp::ui::Picture have
+// to agree, or a portrait in the HUD is not who is in the world.
 Rectangle sprite_source(const Sprite &sprite) {
+    if (has_source(sprite)) return sprite.source;
     if (sprite.sheet.valid()) {
         const SheetData &data = sprite.sheet.raw();
         if (data.frame_count() > 0) {
@@ -1348,7 +1370,6 @@ Rectangle sprite_source(const Sprite &sprite) {
             return data.frame(index).source;
         }
     }
-    if (sprite.source.width > 0 && sprite.source.height > 0) return sprite.source;
     if (sprite.texture.valid()) {
         const Texture2D &tex = sprite.texture;
         return Rectangle{ 0, 0, static_cast<float>(tex.width),
@@ -1367,12 +1388,8 @@ void draw_one(const Object &object) {
         if (mirrored_x) source.width = -source.width;
         if (mirrored_y) source.height = -source.height;
 
-        const Picture picture =
-            picture_of(object,
-                       object.sprite.size.x > 0 ? object.sprite.size.x
-                                                : static_cast<float>(data.width),
-                       object.sprite.size.y > 0 ? object.sprite.size.y
-                                                : static_cast<float>(data.height));
+        const Vector2 size = sheet_size(object.sprite);
+        const Picture picture = picture_of(object, size.x, size.y);
         const Rectangle dest{ object.position.x, object.position.y, picture.size.x,
                               picture.size.y };
         DrawTexturePro(data.texture, source, dest, picture.origin, object.rotation,

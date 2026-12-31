@@ -164,6 +164,7 @@ Clay_Vector2 pointer_position();
 bool pointer_down();
 bool pointer_present();
 bool pointer_just_pressed();
+bool pointer_went_down();
 bool pointer_released();
 
 // The box an element ended up with LAST FRAME, by id. Immediate mode has no
@@ -211,6 +212,8 @@ void claim_pointer_over_painted(Clay_RenderCommandArray commands);
 // A clipping container is open: everything declared inside it can only be
 // hovered where the container itself is. Paired, and reset per pass.
 void push_clip(Clay_ElementId id);
+// The same of one that floats over what it was declared inside, which does not cut it.
+void push_floating_clip(Clay_ElementId id);
 void pop_clip();
 
 // This element is in FRONT of the rest of its pass and takes the pointer — an
@@ -1006,6 +1009,9 @@ struct Interaction {
 struct Edges {
     bool hover = false, unhover = false, press = false, release = false;
     bool click = false, focus = false, blur = false, change = false;
+    // What it is now, whatever it was: a widget that was not there for a while, or that
+    // goes by another name, changed with nobody looking.
+    bool over = false, down = false, focused = false;
 };
 
 // Skin, shadow and motion onto a declaration, from look(): sets its userData

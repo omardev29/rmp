@@ -37,7 +37,9 @@ unset(_rmp_binary_dir)
 include(cmake/configure_hook.cmake)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/generated/project.cmake")
 
-set(CMAKE_CXX_STANDARD 20)
+# The game's own C++, [project] cpp_version. rmp's library and what tests it say 20 each.
+set(CMAKE_CXX_STANDARD ${TEMPLATE_CPP_VERSION})
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # i bet you don't want modules here, but if you want, turn this on
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
@@ -117,6 +119,10 @@ set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build Raylib as static libraries" FORCE)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON CACHE BOOL "Generate compile_commands.json" FORCE)
 
 project(${TEMPLATE_PROJECT_NAME})
+
+# Before anything is asked of the compiler or built with it.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/cpp_version.cmake")
+rmp_check_cpp_version("${CMAKE_CURRENT_SOURCE_DIR}")
 
 # What this tree gave up to get built: every degradation says so through
 # rmp_degraded(), which also writes it down for CI's warnings zip.
@@ -1387,7 +1393,7 @@ function(rmp_add_game NAME DIR)
         "examples/plain_c/src/main.c.")
     endif()
     add_executable(${NAME} ${_game_sources} "${CMAKE_CURRENT_SOURCE_DIR}/src/rmp/app/app.cpp")
-    set_property(TARGET ${NAME} PROPERTY CXX_STANDARD 20)
+    set_property(TARGET ${NAME} PROPERTY CXX_STANDARD ${TEMPLATE_CPP_VERSION})
     target_link_libraries(${NAME} PRIVATE rmp)
     rmp_game_speed(${NAME})
   endif()
@@ -1594,7 +1600,7 @@ if(RMP_BUILD_EXAMPLES)
     string(REPLACE "/" "_" _name "${_rel}")
     set(_target "example_${_name}")
     add_library(${_target} OBJECT ${_srcs})
-    set_property(TARGET ${_target} PROPERTY CXX_STANDARD 20)
+    set_property(TARGET ${_target} PROPERTY CXX_STANDARD ${TEMPLATE_CPP_VERSION})
     target_link_libraries(${_target} PRIVATE rmp)
     rmp_apply_compile_flags(${_target})
     rmp_apply_warnings(${_target})

@@ -229,7 +229,8 @@ class VerdictTest(Game):
         code, out = self.run_it()
         self.assertEqual(code, 1, out)
         self.assertIn("none of the files the game compiles is in src/ or tests/game/", out)
-        self.stand_in("cmake", 'echo "CMake Error: no such preset"; exit 1')
+        # A dash in Windows' own code page, which is no UTF-8.
+        self.stand_in("cmake", 'printf "game \\227 "; echo "CMake Error: no such preset"; exit 1')
         code, out = self.run_it()
         self.assertEqual(code, 1, out)
         self.assertIn("no such preset", out)

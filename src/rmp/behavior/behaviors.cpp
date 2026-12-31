@@ -230,7 +230,11 @@ bool standing_on_something(const Object &self, float reach) {
                           .mask = self.collision_mask,
                           .ignore = self.handle(),
                           .solid_only = true };
-    return static_cast<bool>(scene->raycast(query));
+    if (scene->raycast(query)) return true;
+    // And under the rest of the feet, by the rule that holds the player up: a ray
+    // from the middle of them missed a platform they stood on the edge of, and one
+    // whose mask is what makes the two meet.
+    return objects::detail::held_up(self, reach);
 }
 
 } // namespace

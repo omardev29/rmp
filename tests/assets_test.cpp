@@ -808,6 +808,101 @@ TEST_SUITE("assets: pack") {
         CHECK(memory_image(picture({ 65536, 65536, 7, 1 }, 16), "p.png").data == nullptr);
     }
 
+    TEST_CASE("raylib's own LoadImage() reads a picture that is packed decoded") {
+        // Issue #232: LoadTexture(), and the page of a .fnt, ask for a file.
+        struct Pixel {
+            std::uint32_t format;
+            int raylibs;
+            pack::Bytes bytes;
+            Color seen;
+        };
+        for (const Pixel &pixel :
+             { Pixel{ 7,
+                      PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+                      { 10, 200, 30, 128 },
+                      { 10, 200, 30, 128 } },
+               Pixel{ 4,
+                      PIXELFORMAT_UNCOMPRESSED_R8G8B8,
+                      { 10, 200, 30 },
+                      { 10, 200, 30, 255 } },
+               Pixel{
+                   1, PIXELFORMAT_UNCOMPRESSED_GRAYSCALE, { 77 }, { 77, 77, 77, 255 } },
+               Pixel{
+                   2, PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA, { 77, 9 }, { 77, 77, 77, 9 } },
+               Pixel{ 3,
+                      PIXELFORMAT_UNCOMPRESSED_R5G6B5,
+                      { 0, 0xF8 },
+                      { 255, 0, 0, 255 } } }) {
+            CAPTURE(pixel.format);
+            pack::Bytes data;
+            for (int i = 0; i < 3 * 5; ++i)
+                data.insert(data.end(), pixel.bytes.begin(), pixel.bytes.end());
+            const auto chunk = [&](const std::string &name) {
+                pack::Bytes text = pack::plain({ 3, 5, pixel.format, 1 }, data);
+                const auto size = static_cast<std::uint32_t>(text.size());
+                return pack::Chunk{ name, "IMGE", 0, 0, std::move(text), size };
+            };
+            const Scratch release("imge-hook");
+            release.put_pack(pack::write_chunks({ chunk("ui/a.png"), chunk("b.txt") }));
+            const AtRoot at(release.root());
+            rmp::assets::init();
+            REQUIRE(rmp::assets::using_pack());
+            const ::Image image = LoadImage((release.root() + "ui/a.png").c_str());
+            REQUIRE(image.data != nullptr);
+            CHECK(image.width == 3);
+            CHECK(image.height == 5);
+            for (int y = 0; y < 5; ++y) {
+                for (int x = 0; x < 3; ++x) {
+                    const Color c = GetImageColor(image, x, y);
+                    REQUIRE(ColorIsEqual(c, pixel.seen));
+                }
+            }
+            UnloadImage(image);
+            // Not of a file that is no picture's, nor of one that is not there.
+            CHECK_FALSE(raylib_read(release.root() + "b.txt").has_value());
+            CHECK_FALSE(raylib_read(release.root() + "ui/c.png").has_value());
+            // rmp::assets reads it as it is packed.
+            const rmp::Image ours = rmp::assets::load_image("ui/a.png");
+            CHECK(ours.raw().format == pixel.raylibs);
+            rmp::assets::shutdown();
+        }
+    }
+
+    TEST_CASE("a packed picture of any size is a file to raylib, and a card's is none") {
+        // Over 65535 bytes is more than one block of the file it is made.
+        for (const auto &[width, height, format] :
+             { std::array{ 1, 1, 7 }, std::array{ 200, 82, 7 }, std::array{ 127, 129, 7 },
+               std::array{ 300, 300, 7 }, std::array{ 16, 16, 14 } }) {
+            CAPTURE(width);
+            CAPTURE(format);
+            const bool card = format == 14; // DXT5
+            const std::size_t bytes = static_cast<std::size_t>(width) *
+                static_cast<std::size_t>(height) * (card ? 1 : 4);
+            pack::Bytes data;
+            for (std::size_t i = 0; i < bytes; ++i)
+                data.push_back(static_cast<std::uint8_t>(i * 7 + i / 251));
+            pack::Bytes text = pack::plain({ static_cast<std::uint32_t>(width),
+                                             static_cast<std::uint32_t>(height),
+                                             static_cast<std::uint32_t>(format), 1 },
+                                           data);
+            const auto size = static_cast<std::uint32_t>(text.size());
+            const Scratch release("imge-size");
+            release.put_pack(
+                pack::write_chunks({ { "a.png", "IMGE", 0, 0, std::move(text), size } }));
+            const AtRoot at(release.root());
+            rmp::assets::init();
+            const ::Image image = LoadImage((release.root() + "a.png").c_str());
+            CHECK((image.data == nullptr) == card);
+            if (image.data != nullptr) {
+                CHECK(image.width == width);
+                CHECK(image.height == height);
+                CHECK(std::memcmp(image.data, data.data(), data.size()) == 0);
+            }
+            UnloadImage(image);
+            rmp::assets::shutdown();
+        }
+    }
+
     TEST_CASE("every pixel format rres names is raylib's of that name") {
         // By name, not by number: raylib 6 put formats in the middle of its enum.
         const std::vector<std::pair<std::uint32_t, int>> formats = {

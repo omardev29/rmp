@@ -62,6 +62,7 @@ constexpr int VOICES = 4;
 struct Voice {
     ::Sound sound{};
     bool paused = false; // by pause_all(), and only that
+    bool waits = false; // asked for while everything is paused: it starts after
     std::uint64_t started = 0; // the play it last started for; 0 = never
     float volume = 1.0f; // this play's own volume, before the SFX bus
 };
@@ -83,6 +84,7 @@ struct Track {
     ::Music music{};
     bool loaded = false;
     bool paused = false; // by pause_all(), and only that
+    bool waits = false; // asked for while everything is paused: it starts after
 };
 
 struct State {
@@ -174,8 +176,9 @@ Effect *find_effect(std::string_view name) {
 Voice &pick_voice(Effect &e RMP_LIFETIMEBOUND) {
     for (int i = 0; i < e.voice_count; ++i) {
         Voice &v = e.voices[static_cast<std::size_t>(i)];
-        // One that pause_all() stopped is not free: it goes on when that is over.
-        if (!v.paused && !IsSoundPlaying(v.sound)) return v;
+        // One that pause_all() stopped is not free: it goes on when that is over. Nor
+        // is one that waits for it.
+        if (!v.paused && !v.waits && !IsSoundPlaying(v.sound)) return v;
     }
     if (e.voice_count < VOICES) {
         Voice &v = e.voices[static_cast<std::size_t>(e.voice_count++)];
@@ -183,6 +186,13 @@ Voice &pick_voice(Effect &e RMP_LIFETIMEBOUND) {
         return v;
     }
     return *std::ranges::min_element(e.voices, {}, &Voice::started);
+}
+
+// Now, or when what pause_all() did is over.
+void start_track() {
+    State &s = state();
+    s.track.waits = s.paused_all;
+    if (!s.track.waits) PlayMusicStream(s.track.music);
 }
 
 float &bus_ref(Bus bus) {
@@ -324,12 +334,22 @@ void resume_all() {
     for (Effect &e : s.effects) {
         for (int i = 0; i < e.voice_count; ++i) {
             Voice &v = e.voices[static_cast<std::size_t>(i)];
-            if (v.paused) ResumeSound(v.sound);
-            v.paused = false;
+            if (v.waits) {
+                PlaySound(v.sound);
+            } else if (v.paused) {
+                ResumeSound(v.sound);
+            }
+            v.paused = v.waits = false;
         }
     }
-    if (s.track.paused && s.track.loaded) ResumeMusicStream(s.track.music);
-    s.track.paused = false;
+    if (s.track.loaded) {
+        if (s.track.waits) {
+            PlayMusicStream(s.track.music);
+        } else if (s.track.paused) {
+            ResumeMusicStream(s.track.music);
+        }
+    }
+    s.track.paused = s.track.waits = false;
 }
 
 bool paused_all() { return state().paused_all; }
@@ -423,7 +443,13 @@ void play(std::string_view name, const PlayOptions &options) {
     SetSoundVolume(voice.sound, detail::effect_volume(voice.volume, state().sfx));
     SetSoundPitch(voice.sound, detail::raylib_pitch(options.pitch));
     SetSoundPan(voice.sound, detail::raylib_pan(options.pan));
-    PlaySound(voice.sound);
+    voice.waits = state().paused_all;
+    if (voice.waits) {
+        // The one it may have been, which waited to go on, does not.
+        StopSound(voice.sound);
+    } else {
+        PlaySound(voice.sound);
+    }
 }
 
 void music(std::string_view name, bool loop) {
@@ -438,9 +464,10 @@ void music(std::string_view name, bool loop) {
     // looping -- starts again, which is what asking for it means.
     if (s.track.loaded && s.track.name == name) {
         s.track.music.looping = loop;
-        if (s.ready && !IsMusicStreamPlaying(s.track.music)) {
+        // Nor has one finished that pause_all() stopped half way.
+        if (s.ready && !s.track.paused && !IsMusicStreamPlaying(s.track.music)) {
             StopMusicStream(s.track.music); // rewinds
-            PlayMusicStream(s.track.music);
+            start_track();
         }
         return;
     }
@@ -489,7 +516,7 @@ void music(std::string_view name, bool loop) {
     next.music.looping = loop;
     s.track = std::move(next);
     SetMusicVolume(s.track.music, s.music);
-    PlayMusicStream(s.track.music);
+    start_track();
 }
 
 void stop_music() { unload_track(state().track); }
@@ -517,7 +544,7 @@ void set_volume(Bus bus, float volume) {
                 const Voice &v = e.voices[static_cast<std::size_t>(i)];
                 // One that waits is not playing to raylib, and comes back at the
                 // volume it was last given.
-                if (v.paused || IsSoundPlaying(v.sound)) {
+                if (v.paused || v.waits || IsSoundPlaying(v.sound)) {
                     SetSoundVolume(v.sound, detail::effect_volume(v.volume, s.sfx));
                 }
             }
