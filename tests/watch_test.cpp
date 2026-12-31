@@ -30,6 +30,7 @@
 
 #include <raylib.h>
 
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <fstream>
@@ -292,7 +293,96 @@ TEST_SUITE("assets: hot reload, values") {
     }
 }
 
+// Issue #188. What each of two values says of its file, whatever the order of an edit,
+// its undoing, a load, a reload and a look at the disk: changed() is whether the value
+// is another than the file.
+TEST_SUITE("assets: hot reload, two of one file") {
+    TEST_CASE("a value is changed when the file says something else, and only then") {
+        for (int order = 0; order < 6 * 6 * 6 * 6; ++order) {
+            const Root root("orders");
+            const auto text = [](int speed) {
+                return R"({"speed": )" + std::to_string(speed) + "}";
+            };
+            int disk = 1;
+            root.put("v.json", text(disk));
+            std::array<rmp::Value, 2> values{ rmp::assets::load_value("v.json"),
+                                              rmp::assets::load_value("v.json") };
+            int rest = order;
+            for (int step = 0; step < 4; ++step, rest /= 6) {
+                // Another length: a file system may give two writes one time.
+                if (rest % 6 == 0) root.put("v.json", text(disk = 222));
+                if (rest % 6 == 1) root.put("v.json", text(disk = 1));
+                if (rest % 6 == 2) values[0] = rmp::assets::load_value("v.json");
+                if (rest % 6 == 3) values[1] = rmp::assets::load_value("v.json");
+                if (rest % 6 == 4) (void)values[0].reload();
+                if (rest % 6 == 5) (void)changed_now(values[1]);
+            }
+            CAPTURE(order);
+            for (rmp::Value &value : values) {
+                const bool stale = value["speed"].as_int() != disk;
+                REQUIRE(changed_now(value) == stale);
+            }
+            for (rmp::Value &value : values) {
+                REQUIRE(value.reload());
+                REQUIRE(value["speed"].as_int() == disk);
+                REQUIRE_FALSE(value.changed());
+                REQUIRE_FALSE(changed_now(value));
+            }
+        }
+    }
+
+    TEST_CASE("what was loaded a moment ago is not changed before the next look") {
+        const Root root("moment");
+        double now = 1;
+        rmp::assets::detail::set_watch_clock_for_tests([&now](double &t) { t = now; });
+        root.put("v.json", "[1]");
+        const rmp::Value first = rmp::assets::load_value("v.json");
+        CHECK_FALSE(first.changed());
+        now += 0.05;
+        root.put("v.json", "[1, 2]");
+        const rmp::Value second = rmp::assets::load_value("v.json");
+        CHECK_FALSE(second.changed()); // it is the file
+        CHECK(first.changed()); // ...and it is known already
+        now += 1;
+        CHECK_FALSE(second.changed());
+        CHECK(first.changed());
+        rmp::assets::detail::set_watch_clock_for_tests({});
+    }
+}
+
 TEST_SUITE("assets: hot reload, textures") {
+    TEST_CASE("a texture is of the bytes it was made of, and of none when unknown") {
+        using rmp::detail::ResourceKind;
+        const Root root("made-of");
+        rmp::detail::release_all();
+        root.put("a.png", "first");
+        // NOLINTNEXTLINE(custom-rmp-raw-pointer): the table's handle, as watch_slot() takes it
+        const auto slot =
+            rmp::detail::adopt_named(ResourceKind::TEXTURE, "a.png", 0, Texture2D{});
+        REQUIRE(slot);
+        const int watch = rmp::assets::detail::watch_file("a.png");
+        const unsigned first = rmp::assets::detail::watch_loaded(watch);
+        CHECK(first != 0);
+        rmp::detail::watch_slot(slot, watch, first);
+        CHECK(rmp::detail::slot_watch(slot) == watch);
+        const rmp::Texture texture{ slot };
+        CHECK_FALSE(changed_now(texture));
+        root.put("a.png", "second, longer");
+        const unsigned second = rmp::assets::detail::watch_loaded(watch);
+        CHECK(second != first);
+        root.put("a.png", "first");
+        CHECK(rmp::assets::detail::watch_loaded(watch) == first); // the same again
+        CHECK_FALSE(changed_now(texture));
+        rmp::detail::watch_slot(slot, watch, 0); // another before and after it was read
+        CHECK(changed_now(texture));
+        root.remove("a.png");
+        CHECK(rmp::assets::detail::watch_loaded(watch) == 0);
+        CHECK(rmp::assets::detail::watch_loaded(-1, "first") == 0);
+        CHECK(rmp::assets::detail::watch_loaded(99, "first") == 0);
+        rmp::detail::release_all();
+        CHECK(rmp::detail::slot_watch(slot) == -1);
+    }
+
     TEST_CASE("a texture's slot sees its file change; an adopted one has no file") {
         using rmp::detail::ResourceKind;
         const Root root("texture");

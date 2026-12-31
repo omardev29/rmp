@@ -289,6 +289,22 @@ Texture2D load_texture_raw(const char *name) {
     return tex;
 }
 
+// A texture and the generation of its file it was made of (watch_loaded()): raylib reads
+// the file itself, so what it says is read before and after. When the two are not the
+// same it is 0, which changed() says, and the game loads it again.
+struct TextureOfFile {
+    Texture2D raw{};
+    unsigned seen = 0;
+};
+
+TextureOfFile load_watched_texture(const char *name, int watch) {
+    TextureOfFile out;
+    const unsigned before = detail::watch_loaded(watch);
+    out.raw = load_texture_raw(name);
+    if (out.raw.id != 0 && detail::watch_loaded(watch) == before) out.seen = before;
+    return out;
+}
+
 ::Sound load_sound_raw(const char *name) {
     ++detail::loads.requested;
     if (detail::pack_is_open()) {
@@ -419,14 +435,15 @@ rmp::Texture load_texture(std::string_view name_view) {
     using rmp::detail::ResourceKind;
     if (const auto hit = rmp::detail::acquire_named(ResourceKind::TEXTURE, name, 0))
         return rmp::Texture{ hit };
-    const Texture2D raw = load_texture_raw(name);
+    const int watch = detail::watch_file(name_view);
+    const auto [raw, seen] = load_watched_texture(name, watch);
     if (raw.id == 0) return rmp::Texture{};
     const auto slot = rmp::detail::adopt_named(ResourceKind::TEXTURE, name, 0, raw);
     if (!slot) {
         UnloadTexture(raw);
         return rmp::Texture{};
     }
-    rmp::detail::watch_slot(slot, detail::watch_file(name_view));
+    rmp::detail::watch_slot(slot, watch, seen);
     return rmp::Texture{ slot };
 }
 
@@ -637,12 +654,14 @@ namespace rmp::detail {
 bool reload_texture(SlotKey key) {
     if (!slot_watched(key)) return false;
     const std::string name(name_of(key));
-    const Texture2D raw = rmp::assets::load_texture_raw(name.c_str());
+    const int watch = slot_watch(key);
+    const auto [raw, seen] = rmp::assets::load_watched_texture(name.c_str(), watch);
     if (raw.id == 0) return false; // half saved: changed() stays true, try again
     if (!replace_payload(key, std::make_shared<Texture2D>(raw))) {
         UnloadTexture(raw);
         return false;
     }
+    watch_slot(key, watch, seen);
     return true;
 }
 
@@ -663,7 +682,7 @@ rmp::Value load_value(std::string_view name) {
         return rmp::Value{};
     }
     const int watch = detail::watch_file(name);
-    rmp::detail::ValueAccess::set_watch(value, watch, detail::watch_generation(watch));
+    rmp::detail::ValueAccess::set_watch(value, watch, detail::watch_loaded(watch, text));
     return value;
 }
 

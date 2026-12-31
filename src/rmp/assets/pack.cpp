@@ -598,6 +598,13 @@ unsigned char *pack_read(const char *name, int *size) {
     return data.release();
 }
 
+::Image pack_read_decoded(const char *name) {
+    if (name == nullptr) return ::Image{};
+    const std::optional<rres::Contents> contents = open_named(name);
+    if (!contents || !rres::is_type(contents->type, "IMGE")) return ::Image{};
+    return rres::image_of(*contents);
+}
+
 // Images are the one thing the pack can hold as a *decoded* resource rather
 // than as the original file: rrespacker stores them as an IMGE chunk. So this
 // cannot go through pack_read(), which hands out bytes. Everything else

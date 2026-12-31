@@ -254,16 +254,22 @@ std::string_view name_of(SlotKey key) {
 }
 
 void watch_slot(SlotKey key, int watch) {
+    watch_slot(key, watch, rmp::assets::detail::watch_generation(watch));
+}
+
+void watch_slot(SlotKey key, int watch, unsigned seen) {
     SlotData *data = find(key);
     if (data == nullptr) return;
     data->watch = watch;
-    data->seen = rmp::assets::detail::watch_generation(watch);
+    data->seen = seen;
 }
 
-bool slot_watched(SlotKey key) {
+int slot_watch(SlotKey key) {
     const SlotData *data = find(key);
-    return data != nullptr && data->watch >= 0;
+    return data != nullptr ? data->watch : -1;
 }
+
+bool slot_watched(SlotKey key) { return slot_watch(key) >= 0; }
 
 bool slot_changed(SlotKey key) {
     const SlotData *data = find(key);

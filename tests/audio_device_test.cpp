@@ -526,6 +526,103 @@ TEST_SUITE("audio: device") {
         CHECK(both > alone * 20); // a hundred times the energy, if it is there
     }
 
+    TEST_CASE("what is asked for while everything is paused is heard after") {
+        // Issue #191. A scene that comes while the window has no focus asks for its
+        // music and plays its first sound: both were heard, in a game that was paused.
+        const Device device;
+        if (!device.ok) return;
+        const auto quiet = [] {
+            wait(0.05); // what the mixer already had
+            (void)take();
+            wait(0.1);
+            return take().total() == 0;
+        };
+        for (const bool music : { true, false }) {
+            CAPTURE(music);
+            rmp::audio::detail::pause_all();
+            if (music) {
+                rmp::audio::music("long", true);
+            } else {
+                for (int i = 0; i < 6; ++i) rmp::audio::play("long"); // more than voices
+            }
+            CHECK_FALSE(rmp::audio::music_playing());
+            CHECK(quiet());
+            CHECK(rmp::audio::detail::music_time() == 0);
+            rmp::audio::detail::resume_all();
+            CHECK(rmp::audio::music_playing() == music);
+            CHECK_FALSE(quiet());
+            // And a pause after that is one like any other.
+            rmp::audio::detail::pause_all();
+            CHECK(quiet());
+            rmp::audio::detail::resume_all();
+            CHECK_FALSE(quiet());
+            rmp::audio::detail::shutdown();
+            CHECK(quiet());
+        }
+    }
+
+    TEST_CASE("a song that is paused and asked for again goes on from where it was") {
+        const Device device;
+        if (!device.ok) return;
+        rmp::audio::music("long", true);
+        wait(0.3);
+        rmp::audio::detail::pause_all();
+        const float held = rmp::audio::detail::music_time();
+        REQUIRE(held > 0.1f);
+        rmp::audio::music("long", true); // the next level asks for the same one
+        rmp::audio::music("long", true);
+        wait(0.05);
+        CHECK_FALSE(rmp::audio::music_playing());
+        CHECK(rmp::audio::detail::music_time() == held);
+        rmp::audio::detail::resume_all();
+        CHECK(rmp::audio::music_playing());
+        CHECK(rmp::audio::detail::music_time() >= held);
+    }
+
+    TEST_CASE("one that was over when everything was paused starts again after") {
+        const Device device;
+        if (!device.ok) return;
+        rmp::audio::music("jingle", false);
+        wait(0.6);
+        REQUIRE_FALSE(rmp::audio::music_playing());
+        rmp::audio::detail::pause_all();
+        rmp::audio::music("jingle", false);
+        rmp::audio::music("jingle", false);
+        CHECK_FALSE(rmp::audio::music_playing());
+        rmp::audio::detail::resume_all();
+        CHECK(rmp::audio::music_playing());
+    }
+
+    TEST_CASE("the last thing asked for while paused is what there is after") {
+        const Device device;
+        if (!device.ok) return;
+        rmp::audio::detail::pause_all();
+        rmp::audio::music("long", true);
+        rmp::audio::stop_music();
+        rmp::audio::detail::resume_all();
+        CHECK_FALSE(rmp::audio::music_playing());
+        rmp::audio::detail::pause_all();
+        rmp::audio::music("long", true);
+        rmp::audio::music("jingle", false);
+        rmp::audio::detail::resume_all();
+        CHECK(rmp::audio::music_playing());
+        wait(0.6);
+        CHECK_FALSE(rmp::audio::music_playing()); // the jingle, once
+    }
+
+    TEST_CASE("an effect that waits to start does it at the volume of then") {
+        const Device device;
+        if (!device.ok) return;
+        rmp::audio::detail::pause_all();
+        rmp::audio::play("long");
+        rmp::audio::set_volume(rmp::audio::Bus::SFX, 0);
+        rmp::audio::detail::resume_all();
+        wait(0.05);
+        (void)take();
+        wait(0.1);
+        CHECK(take().total() == 0);
+    }
+
     TEST_CASE("pause_all() with nothing playing resumes nothing") {
         const Device device;
         if (!device.ok) return;

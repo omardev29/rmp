@@ -484,16 +484,15 @@ bool Value::changed() const {
 
 bool Value::reload() {
     if (_watch < 0) return false;
-    const unsigned generation = rmp::assets::detail::watch_generation(_watch);
-    if (generation == 0) return false;
     const std::optional<std::string> text = rmp::assets::detail::read_watched(_watch);
-    if (!text) return false; // gone for a moment: an editor saving it
+    // Gone for a moment: an editor saving it. Or the watch list was cleared.
+    if (!text) return false;
     Value parsed;
     if (!save::detail::from_json(*text, &parsed))
         return false; // half saved: try again later
     const int watch = _watch;
     *this = std::move(parsed);
-    set_watch(watch, generation);
+    set_watch(watch, rmp::assets::detail::watch_loaded(watch, *text));
     return true;
 }
 
