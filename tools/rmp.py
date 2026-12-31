@@ -36,6 +36,7 @@ import base64
 import contextlib
 import difflib
 import hashlib
+import itertools
 import json
 import os
 import platform
@@ -471,19 +472,121 @@ def remove_tree(path: Path) -> None:
         path.unlink()
 
 
-def build(ctx: Ctx, release: bool = False, extra: tuple[str, ...] = ()) -> str:
-    """Configure and build the game: debug in DEBUG_DIR, release in
-    RELEASE_DIR (on a Linux console, DEBUG_DRM_DIR and RELEASE_DRM_DIR).
-    None ever configures another's folder, so a release never inherits the
-    [dev] compiler a debug configure FORCEd into its cache, and switching
-    between them rebuilds nothing. `extra` is handed to the configure."""
+# What a build folder was configured from, and the game's name: beside its
+# CMakeCache.txt, written by build() and read by the next one.
+CONFIGURED = "rmp-configured.json"
+# The programs a configure looks for, and the variables it reads. A ccache or a
+# linker installed since then is taken by the next build, as it always was.
+CONFIGURE_PROGRAMS = ("cmake", "ninja", "ninja-build", "samu", "cc", "c++", "gcc", "g++",
+                      "clang", "clang++", "cl", "clang-cl", "tcc", "ccache", "mold", "ld.lld",
+                      "ld64.lld", "lld-link", "pkg-config", "wayland-scanner", "paxctl")
+CONFIGURE_VARIABLES = ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "PKG_CONFIG_PATH",
+                       "CMAKE_PREFIX_PATH", "CMAKE_GENERATOR", "CMAKE_TOOLCHAIN_FILE",
+                       "MACOSX_DEPLOYMENT_TARGET", "SDKROOT", "GITHUB_REF_TYPE",
+                       "GITHUB_REF_NAME", "RMP_REQUIRE_SANITIZERS", "RMP_REQUIRE_PROTOCOLS")
+
+
+# Where a system writes when a package is installed: each package manager's own
+# list, and Homebrew's folder of them.
+PACKAGE_LISTS = ("/var/lib/dpkg/status", "/var/lib/pacman/local", "/var/lib/rpm",
+                 "/usr/lib/sysimage/rpm", "/lib/apk/db/installed", "/var/db/pkg",
+                 "/usr/pkg/pkgdb", "/opt/homebrew/Cellar", "/usr/local/Cellar")
+
+
+def packages_changed() -> list[int]:
+    """When the packages of this machine last changed, by each list there is."""
+    out = []
+    for path in PACKAGE_LISTS:
+        with contextlib.suppress(OSError):
+            out.append(os.stat(path).st_mtime_ns)
+    return out
+
+
+def configured_from(ctx: Ctx, folder: Path) -> str | None:
+    """One number for everything a configure reads that the build does not look
+    at by itself. ninja does look at every CMake file and at the files each
+    folder of sources has, and configures again when one is another. None when
+    `folder` left something out for want of it here, and nothing says whether
+    it has been installed since."""
+    root, said = ctx.root, hashlib.sha256()
+    degraded = folder / "rmp-degraded.txt"
+    if degraded.is_file() and degraded.stat().st_size > 0:
+        installed = packages_changed()
+        if not installed:
+            return None
+        said.update(repr(installed).encode())
+
+    def add(*what) -> None:
+        said.update(repr(what).encode("utf-8", "surrogateescape"))
+
+    add(str(root), ctx.python)
+    for name in (TOML, "game.cmake", "CMakePresets.json", "tools/configure.py"):
+        path = root / name
+        add(name, path.read_bytes() if path.is_file() else None)
+    icon = read_toml_quietly(root).get("icon")
+    icon = icon.get("source") if isinstance(icon, dict) else None
+    if isinstance(icon, str) and (root / icon).is_file():
+        stat = (root / icon).stat()
+        add(icon, stat.st_size, stat.st_mtime_ns)
+    # configure.py says which files no [raylib.formats] reads, and writes the
+    # headers of the .toml: their names, since ninja sees what is in them.
+    for folder in ("resources", "cmake/generated", "include/rmp/generated"):
+        for where, folders, files in os.walk(root / folder):
+            folders.sort()
+            add(where, sorted(files))
+    for program in CONFIGURE_PROGRAMS:
+        found = shutil.which(program)
+        add(program, found and os.path.realpath(found))
+    for variable in CONFIGURE_VARIABLES:
+        add(variable, os.environ.get(variable))
+    return said.hexdigest()
+
+
+def configured_name(ctx: Ctx, folder: Path) -> str | None:
+    """The game's name when `folder` is configured from what there is now, and
+    None when it has to be configured."""
+    try:
+        if not (folder / "build.ninja").is_file() or not (folder / "CMakeCache.txt").is_file():
+            return None
+        said = json.loads((folder / CONFIGURED).read_text(encoding="utf-8"))
+        name, now = said["name"], configured_from(ctx, folder)
+        return name if isinstance(name, str) and name and now and said["from"] == now else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def remember_configured(ctx: Ctx, folder: Path, name: str) -> None:
+    """For the next configured_name(). A folder that cannot be written is
+    configured each time."""
+    with contextlib.suppress(OSError):
+        (folder / CONFIGURED).write_text(json.dumps({"from": configured_from(ctx, folder),
+                                                      "name": name}),
+                                         encoding="utf-8")
+
+
+def build(ctx: Ctx, release: bool = False, extra: tuple[str, ...] = (),
+          fresh: bool = False) -> str:
+    """Build the game: debug in DEBUG_DIR, release in RELEASE_DIR (on a Linux
+    console, DEBUG_DRM_DIR and RELEASE_DRM_DIR). None ever configures another's
+    folder, so a release never inherits the [dev] compiler a debug configure
+    FORCEd into its cache, and switching between them rebuilds nothing.
+
+    A folder configured from what there is now is not configured again, unless
+    `fresh`, or `extra` is to be handed to the configure: ninja compiles what
+    changed, and nothing when nothing did."""
     preset = ctx.preset(release)
-    configure(ctx, preset, *extra)
-    name = ctx.name()
+    folder = ctx.root / ctx.build_dir(release)
+    refuse_building_as_root(os.environ)
+    name = None if fresh or extra else configured_name(ctx, folder)
+    if name is None:
+        configure(ctx, preset, *extra)
+        name = ctx.name()
     # --target is not a detail: without it this builds whatever else the
     # directory has configured -- the tests `rmp test` asked for -- and a test
     # binary in a release tree cannot read raylib's LTO archive.
     ctx.run(["cmake", "--build", "--preset", preset, "--target", name])
+    # After the build and not before it: only what worked is not done again.
+    remember_configured(ctx, folder, name)
     return name
 
 
@@ -1970,7 +2073,7 @@ def package_desktop(ctx: Ctx, as_ci: bool = False) -> None:
         built = build_as_ci(ctx, where)
     else:
         universal = (MACOS_UNIVERSAL,) if system_name() == "Darwin" else ()
-        built = f"{ctx.build_dir(release=True)}/{build(ctx, release=True, extra=universal)}"
+        built = f"{ctx.build_dir(release=True)}/{build(ctx, release=True, extra=universal, fresh=True)}"
     exe = ctx.exe(built)
     if not exe.is_file():
         raise Refused(f"{exe.relative_to(ctx.root)} is not there: the build wrote no such file")
@@ -4097,51 +4200,86 @@ def old_line(changes: list[tuple[int, int, int, int]], line: int) -> int:
     return line + shift
 
 
-def nearest(text: list[bytes], part: list[bytes], line: int, first: int) -> int | None:
+def nearest(text: list[bytes], part: list[bytes], line: int, first: int, last: int) -> int | None:
     """The first line of `part` in `text`: of the places it is at from line
-    `first` on, the one closest to `line`."""
+    `first` on and over before `last`, the one closest to `line`."""
     if not part:
-        return max(line, first)
-    places = [i + 1 for i in range(first - 1, len(text) - len(part) + 1)
+        return min(max(line, first), last)
+    places = [i + 1 for i in range(first - 1, last - len(part))
               if text[i:i + len(part)] == part]
     return min(places, key=lambda at: abs(at - line), default=None)
+
+
+def in_its_file(text: list[bytes], marked: list[bytes], blocks, sides: list[list[bytes]]):
+    """Where each side is in the file it came from: ([its first line], how many
+    lines differ), or None when they are not all there, in order.
+
+    The file is compared with what git wrote as that file alone has it: each
+    place its own side, with no marks and nothing of the other's. With all of it
+    in the way, a line both files repeat was taken for another one like it, and
+    the place after it was found nowhere."""
+    whole, starts, past = [], [], 0
+    for (first, last), side in zip(blocks, sides):
+        whole += marked[past:first]
+        starts.append(len(whole) + 1)
+        whole += side
+        past = last + 1
+    changes = hunks(text, whole + marked[past:])
+    said = [old_line(changes, at) for at in starts]
+    # One whose lines are not there is looked for between the ones that are.
+    there = [text[at - 1:at - 1 + len(side)] == side for at, side in zip(said, sides)]
+    found, first = [], 1
+    for k, side in enumerate(sides):
+        last = next((said[n] for n in range(k + 1, len(sides)) if there[n] and sides[n]),
+                    len(text) + 1)
+        at = nearest(text, side, said[k], first, last)
+        if at is None:
+            at = nearest(text, side, said[k], first, len(text) + 1)
+        if at is None:
+            return None
+        found.append(at)
+        first = at + len(side)
+    return found, sum(b + d for _a, b, _c, d in changes)
+
+
+# How many ways of telling the = git wrote from the ones of the text are tried.
+SPLITS = 64
 
 
 def marked_places(yours: list[bytes], theirs: list[bytes], marked: list[bytes]):
     """Each conflict git marked in a file: (its first line there, its last,
     (line, how many) of yours, (line, how many) of the framework's)."""
-    out = []
-    from_yours, from_theirs = hunks(yours, marked), hunks(theirs, marked)
-    first = None
-    # In each file, past the place before: two that read the same are two places,
-    # in the order git marked them.
-    mine_from = its_from = 1
+    blocks, first = [], None
     for i, line in enumerate(marked):
         if first is None and line.startswith(b"<<<<<<< HEAD"):
             first = i
         elif first is not None and line.startswith(b">>>>>>> ") and b"(Update rmp to " in line:
-            block = marked[first + 1:i]
-            mine_at, its_at = old_line(from_yours, first + 1), old_line(from_theirs, first + 1)
-            # The line of = between the two sides, and not one of a heading in
-            # either: the one that leaves on each side what that side's file has,
-            # nearest to where the two files say this is.
-            best = None
-            for middle in (k for k, inside in enumerate(block) if inside == b"======="):
-                mine = block[:middle]
-                base = next((k for k, inside in enumerate(mine)
-                             if inside.startswith(b"||||||| ")), len(mine))
-                mine, other = mine[:base], block[middle + 1:]
-                at = nearest(yours, mine, mine_at, mine_from)
-                its = nearest(theirs, other, its_at, its_from)
-                if at is not None and its is not None:
-                    off = abs(at - mine_at) + abs(its - its_at)
-                    if best is None or off < best[0]:
-                        best = (off, (at, len(mine)), (its, len(other)))
-            if best is not None:
-                out.append((first + 1, i + 1, *best[1:]))
-                mine_from, its_from = sum(best[1]), sum(best[2])
+            blocks.append((first, i))
             first = None
-    return out
+    # The line of = between the two sides may be any of them that reads so: a
+    # heading has one too.
+    splits = []
+    for first, last in blocks:
+        block, ways = marked[first + 1:last], []
+        for middle in (k for k, inside in enumerate(block) if inside == b"======="):
+            mine = block[:middle]
+            base = next((k for k, inside in enumerate(mine)
+                         if inside.startswith(b"||||||| ")), len(mine))
+            ways.append((mine[:base], block[middle + 1:]))
+        splits.append(ways)
+    # The right ones leave on each side what that side's file has: the fewest
+    # lines of the two files differ from it.
+    best = None
+    for sides in itertools.islice(itertools.product(*splits), SPLITS):
+        mine = in_its_file(yours, marked, blocks, [side[0] for side in sides])
+        its = in_its_file(theirs, marked, blocks, [side[1] for side in sides])
+        if mine is not None and its is not None \
+                and (best is None or mine[1] + its[1] < best[0]):
+            best = (mine[1] + its[1], mine[0], its[0], sides)
+    if best is None:
+        return []
+    return [(first + 1, last + 1, (at, len(side[0])), (its_at, len(side[1])))
+            for (first, last), at, its_at, side in zip(blocks, *best[1:])]
 
 
 def span(line: int, count: int) -> str:
