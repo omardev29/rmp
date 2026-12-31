@@ -25,10 +25,10 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -141,7 +141,9 @@ bool same_handle(const Handle<Object> &a, const Handle<Object> &b) {
 
 std::size_t home_of(const Handle<Object> &who, const std::size_t places) {
     static_assert(sizeof(Handle<Object>) == sizeof(std::uint64_t));
-    const std::uint64_t mixed = std::bit_cast<std::uint64_t>(who) * 0x9E3779B97F4A7C15u;
+    std::uint64_t mixed = 0; // std::bit_cast is not in GCC 10's library
+    std::memcpy(&mixed, &who, sizeof mixed);
+    mixed *= 0x9E3779B97F4A7C15u;
     return static_cast<std::size_t>(mixed >> 32) & (places - 1);
 }
 

@@ -136,6 +136,52 @@ unset CCACHE_DIR
 echo "PASS: a game's builds are short, and what they make starts"
 
 # ---------------------------------------------------------------------------
+# [project] cpp_version = 23: the game's files have std::expected, the framework's are C++20 as
+# they always are, and it starts. A compiler that has not got it is said in the configure, with
+# nothing built: the image's Clang is one, beside its GCC's library.
+ci_stage "A game in C++23"
+cp rmp.toml "$SCRATCH/cpp20.toml"
+in_cpp23() {  # in_cpp23 COMPILER: rmp.toml, in C++23 with that [dev] compiler
+  sed -e 's/^cpp_version *=.*/cpp_version = 23/' -e "s/^compiler *=.*/compiler = \"$1\"/" \
+      -e '0,/^disabled *=.*/s//disabled = ["netbsd-x64"]/' "$SCRATCH/cpp20.toml" > rmp.toml
+}
+cat > src/cpp23.cpp <<'CPP'
+#include <rmp/scene.h>
+#include <rmp/ui.h>
+#include <expected>
+#include <string>
+static_assert(__cplusplus > 202002L);
+std::expected<int, std::string> lives(int asked) {
+    if (asked < 1) return std::unexpected("none");
+    return asked;
+}
+CPP
+in_cpp23 gcc
+speed_build "$SCRATCH/cpp23" -DRMP_PCH=ON
+python3 - "$SCRATCH/cpp23/compile_commands.json" <<'PY' || ci_fail "the game's files and the framework's are not in the C++ they should"
+import json, re, sys
+said = {"game": set(), "framework": set()}
+for one in json.load(open(sys.argv[1])):
+    file, standard = one["file"], re.search(r"-std=gnu\+\+(\w+)", one["command"])
+    if "/thirdparty/" in file or not standard:
+        continue
+    whose = "framework" if "/rmp.dir/" in one["output"] else "game"
+    said[whose].add({"2a": "20", "2b": "23"}.get(standard[1], standard[1]))
+print(f"  {said}")
+sys.exit(said != {"game": {"23"}, "framework": {"20"}})
+PY
+in_cpp23 clang
+if OUT=$(cmake --preset memory -B "$SCRATCH/no23" 2>&1); then
+  printf '%s\n' "$OUT"; ci_fail "a compiler with no std::expected was let by"
+fi
+grep -q 'has not all of C++23' <<< "$OUT" || {
+  printf '%s\n' "$OUT"; ci_fail "it was not said that the compiler has not got C++23"; }
+rm -rf src/cpp23.cpp "$SCRATCH/cpp23" "$SCRATCH/no23"
+cp "$SCRATCH/cpp20.toml" rmp.toml
+git diff --quiet || ci_fail "the game is not as it was"
+echo "PASS: a game is built in the C++ it says, or is told why not"
+
+# ---------------------------------------------------------------------------
 # A warning is not a mistake: a game whose .toml sets off every one it can is built for release,
 # under its own name, and starts. The name was read together with the warnings once, and then
 # `rmp build release` built nothing.

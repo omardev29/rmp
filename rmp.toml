@@ -13,6 +13,16 @@
 # Binary name, CMake target, Xcode scheme, artifact names. Letters, digits,
 # `_` and `-` only — no spaces, because it becomes a filename on five OSes.
 name = "ray_test"
+# The C++ of your game's code: 20 or 23, which has std::expected and more. The
+# compiler has to know it, and one that is too old is said before anything is built:
+#
+#            GCC and MinGW-w64   Clang and clang-cl   Xcode   Visual Studio
+#   C++20    10                  16                   15      2019 16.11
+#   C++23    12                  16                   15      2022 17.3
+#
+# On Linux, Clang uses the C++ library of the newest GCC installed: for C++23 with
+# that one it takes Clang 19. NetBSD's own compiler has no C++23.
+cpp_version = 20
 
 # There is deliberately no `version` here. It comes from the git tag: `v1.2.3`
 # becomes versionName 1.2.3 everywhere, and Android's versionCode is derived
