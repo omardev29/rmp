@@ -5,6 +5,20 @@ on:
 permissions:
   contents: read
 jobs:
+  mac:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          brew install ninja >/dev/null 2>&1 || true
+          export PATH="$(brew --prefix)/bin:$PATH"
+          for x in /Applications/Xcode_16.app /Applications/Xcode_26.3.app; do
+            unset SDKROOT
+            export DEVELOPER_DIR=$x/Contents/Developer; rm -rf b
+            export CC=$(xcrun -f clang) CXX=$(xcrun -f clang++) SDKROOT=$(xcrun --show-sdk-path) WHAT=unit_test
+            export MACOSX_DEPLOYMENT_TARGET=11.0
+            bash trial/try.sh "$(basename $x)" || true
+          done
   analyze:
     runs-on: windows-2025
     steps:
