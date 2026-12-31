@@ -163,9 +163,9 @@ import json, re, sys
 said = {"game": set(), "framework": set()}
 for one in json.load(open(sys.argv[1])):
     file, standard = one["file"], re.search(r"-std=gnu\+\+(\w+)", one["command"])
-    if "/thirdparty/" in file or not standard:
-        continue
     whose = "framework" if "/rmp.dir/" in one["output"] else "game"
+    if not standard or (whose == "game" and not re.search(r"/(src/(?!rmp/)|tests/game/)", file)):
+        continue
     said[whose].add({"2a": "20", "2b": "23"}.get(standard[1], standard[1]))
 print(f"  {said}")
 sys.exit(said != {"game": {"23"}, "framework": {"20"}})

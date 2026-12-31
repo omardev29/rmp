@@ -1172,6 +1172,11 @@ class CppVersionTest(unittest.TestCase):
             for later in ("add_subdirectory(", "add_library(", "add_executable("):
                 self.assertNotIn(later, text[:check], name)
         self.assertIn("CXX_STANDARD ${TEMPLATE_CPP_VERSION}", (REPO / "cmake/game_tests.cmake").read_text())
+        # The game, and an example, which is one, and a game's tests; nothing else of ours.
+        lists = (REPO / "CMakeLists.txt").read_text()
+        self.assertEqual(sorted(re.findall(r"TARGET (\S+) PROPERTY CXX_STANDARD \$\{TEMPLATE_CPP_VERSION\}", lists)),
+                         ["${NAME}", "${_target}"])
+        self.assertEqual(set(re.findall(r"PROPERTY CXX_STANDARD ([^)]+)\)", lists)), {"20", "${TEMPLATE_CPP_VERSION}"})
         # The library is C++20 whatever the game is.
         self.assertIn("set_property(TARGET rmp PROPERTY CXX_STANDARD 20)", (REPO / "CMakeLists.txt").read_text())
         source = (REPO / "tools/configure.py").read_text(encoding="utf-8")

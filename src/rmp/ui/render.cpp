@@ -327,7 +327,10 @@ float Motions::alpha() const {
 bool Motions::enter(Clay_BoundingBox box, const DrawRecord &r) {
     const bool matrix = r.scale != 1.0f || r.offset.x != 0.0f || r.offset.y != 0.0f;
     if ((!matrix && r.alpha == 1.0f) || _depth >= MAX_MOTIONS) return false;
-    _boxes[static_cast<std::size_t>(_depth++)] = Moving{ box, alpha() * r.alpha, matrix };
+    // In two steps: GCC 10 adds one to the depth before it asks alpha(), and a fade in
+    // another was its own.
+    _boxes[static_cast<std::size_t>(_depth)] = Moving{ box, alpha() * r.alpha, matrix };
+    ++_depth;
     return matrix;
 }
 
