@@ -47,7 +47,6 @@
 #include <cstdlib>
 #include <memory>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1054,7 +1053,9 @@ void input(const Scene &scene, const rmp::input::detail::Delivery &turn) {
         pool.hearing.push_back(pool.slots.at(index).get());
     sort_by_layer(pool.hearing);
     // The one drawn last is in front of the others.
-    for (const auto &object : std::views::reverse(pool.hearing)) {
+    // Not std::views::reverse, which Visual Studio 2019's C++20 leaves out.
+    for (auto heard = pool.hearing.rbegin(); heard != pool.hearing.rend(); ++heard) {
+        const auto &object = *heard;
         if (object->alive()) object->_input(turn.event());
         if (turn.consumed()) return;
     }
