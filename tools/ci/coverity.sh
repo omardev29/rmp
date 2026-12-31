@@ -17,6 +17,23 @@ ci_trap
 here=build/coverity
 archive=$here/rmp.tgz
 
+# What Coverity's server asks of an upload before it analyses it, asked here of the very archive
+# that goes: the last count of cov-int/build-log.txt. It refuses one under 85 % by e-mail, hours
+# after a green job; here anything but all of them is red.
+ready_to_analyse() {
+  said=$(tar -xzOf "$archive" cov-int/build-log.txt 2> /dev/null \
+    | grep 'compilation units ([0-9]*%) are ready for analysis' | tail -n 1) || said=
+  case $said in
+    *" 0 C/C++ compilation units"* | "0 C/C++ compilation units"*) ;;
+    *"(100%) are ready for analysis"*)
+      echo "cov-int/build-log.txt says: $said"
+      return 0
+      ;;
+  esac
+  rm -f "$archive"
+  ci_fail "Coverity would refuse this capture: its build-log.txt says \"${said:-nothing of what is ready}\""
+}
+
 leave() {
   code=$?
   rm -rf "$work"
@@ -69,6 +86,7 @@ capture() {
   [ -z "$missing" ] || ci_fail "Coverity did not capture$missing"
   [ "$captured" -gt 0 ] || ci_fail "src/rmp has no source to capture"
   tar -C "$work" -czf "$archive" cov-int
+  ready_to_analyse
   echo "Captured $captured files of src/rmp in $archive"
 }
 
@@ -77,6 +95,7 @@ submit() {
   : "${COVERITY_SCAN_TOKEN:?Set COVERITY_SCAN_TOKEN}"
   : "${COVERITY_SCAN_EMAIL:?Set COVERITY_SCAN_EMAIL}"
   [ -s "$archive" ] || ci_fail "Run rmp ci coverity first"
+  ready_to_analyse
   revision=${GITHUB_SHA:-${CI_COMMIT_SHA:-$(git rev-parse HEAD)}}
   # Its words and then its status, on a line of its own. No -f, which keeps to
   # itself what a refusal says.

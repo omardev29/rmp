@@ -204,7 +204,9 @@ echo "configure $*" >> "$SAID"
 touch "$2"
 """,
     # What the real ones print, read off Actions runs 52953683490 (0 %) and 52958307625.
-    "cov-build": 'mkdir "$4"; shift 4; "$@"; printf "%b" "${FAKE_EMIT:-Emitted 2 C/C++ compilation units (100%) '
+    # The last lines are in its build-log.txt too, which is what the server reads.
+    "cov-build": 'mkdir "$4"; printf "%b" "${FAKE_LOG-2 C/C++ compilation units (100%) are ready for analysis\\n}" '
+                 '> "$4/build-log.txt"; shift 4; "$@"; printf "%b" "${FAKE_EMIT:-Emitted 2 C/C++ compilation units (100%) '
                  'successfully}\\n"; exit "${FAKE_COV_STATUS:-0}"',
     "cov-manage-emit": 'for unit in ${FAKE_UNITS:-src/rmp/a.cpp src/rmp/save/b.c}; do\n'
                        '  printf "Translation unit:\\n1 -> %s\\n" "$PWD/$unit"\ndone',
@@ -304,7 +306,8 @@ class ScriptsTest(unittest.TestCase):
         self.assertTrue(release[1].endswith("--target raylib") and release[2].endswith("--target demo"), said)
         self.assertRegex(said, r"(?m)^configure --config \S+ --clang$")
         with tarfile.open(archive) as capture:
-            self.assertEqual(capture.getnames(), ["cov-int"])
+            self.assertEqual(sorted(capture.getnames()), ["cov-int", "cov-int/build-log.txt"])
+        self.assertIn("build-log.txt says: 2 C/C++ compilation units (100%) are ready for analysis", out)
         self.assertEqual([p.name for p in archive.parent.iterdir()], ["rmp.tgz"], "what it built is taken away")
 
     def test_coverity_is_red_when_a_file_of_ours_is_not_captured(self):
@@ -321,6 +324,15 @@ class ScriptsTest(unittest.TestCase):
                 (dict(FAKE_UNITS="src/rmp/a.cpp"), "did not capture src/rmp/save/b.c"),
                 (dict(FAKE_UNITS="other/src/rmp/a.cpp.old src/rmp/save/b.c"), "did not capture src/rmp/a.cpp"),
                 (dict(FAKE_UNITS="thirdparty/raylib/example.cpp"), "did not capture src/rmp"),
+                # The server goes by the archive's own log, whatever was printed.
+                (dict(FAKE_LOG="0 C/C++ compilation units (0%) are ready for analysis"), "would refuse this capture"),
+                (dict(FAKE_LOG="0 C/C++ compilation units (100%) are ready for analysis"), "would refuse this capture"),
+                (dict(FAKE_LOG="[STATUS] 0 C/C++ compilation units (100%) are ready for analysis"),
+                 "would refuse this capture"),
+                (dict(FAKE_LOG="9 C/C++ compilation units (85%) are ready for analysis"), "would refuse this capture"),
+                (dict(FAKE_LOG="2 C/C++ compilation units (100%) are ready for analysis\\n"
+                               "1 C/C++ compilation units (50%) are ready for analysis\\n"), "would refuse this capture"),
+                (dict(FAKE_LOG=""), "nothing of what is ready"),
                 (dict(FAKE_COV_STATUS="3"), "cov-build failed")):
             with self.subTest(env=env):
                 archive.parent.mkdir(parents=True, exist_ok=True)
@@ -340,10 +352,23 @@ class ScriptsTest(unittest.TestCase):
                 self.assertEqual(got.returncode, 0, f"{shell} {name.name}: {got.stderr}")
         self.assertNotIn("shell: bash", (REPO / ".github/workflows/coverity.yml").read_text())
 
-    def submitted(self, answer: str, status: str, exits: int = 0) -> tuple[int, str, str]:
+    def test_coverity_is_sent_nothing_it_would_refuse(self):
+        for log in ("0 C/C++ compilation units (0%) are ready for analysis\n", "", None):
+            with self.subTest(log=log):
+                code, out, said = self.submitted("Build successfully submitted.", "200", log=log)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn("would refuse this capture", out)
+                self.assertEqual(said, "", "curl was started")
+
+    def submitted(self, answer: str, status: str, exits: int = 0,
+                  log: str | None = "65 C/C++ compilation units (100%) are ready for analysis\n") -> tuple[int, str, str]:
         archive = self.root / "build/coverity/rmp.tgz"
         archive.parent.mkdir(parents=True, exist_ok=True)
-        archive.write_bytes(b"capture")
+        with tarfile.open(archive, "w:gz") as capture:
+            if log is not None:
+                entry = tarfile.TarInfo("cov-int/build-log.txt")
+                entry.size = len(log.encode())
+                capture.addfile(entry, io.BytesIO(log.encode()))
         # The words, and then what -w asks for: the real one's order.
         (self.bin / "curl").write_text('#!/bin/bash\necho "$*" > "$SAID"\n'
                                        'printf "%s\\n%s" "$ANSWER" "$STATUS"\nexit "$EXITS"\n')
