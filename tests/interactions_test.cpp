@@ -1323,7 +1323,7 @@ struct Seen {
 std::vector<Seen> look_at(const World &world, bool pictures = true) {
     std::vector<Seen> all;
     std::array<char, 200> line{};
-    for (const auto *o : objects::live_objects(world)) {
+    for (const auto &o : objects::live_objects(world)) {
         const rmp::Ref<Health> health = o->get<Health>();
         std::snprintf(line.data(), line.size(), "r%.1f f%d s%.2f l%d hp%d %s %d %d",
                       static_cast<double>(o->rotation), o->flip_x ? 1 : 0,

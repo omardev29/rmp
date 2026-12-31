@@ -384,7 +384,7 @@ TEST_SUITE("utils") {
         CHECK(cut(half, "a", half) == half);
         // Behind what goes with the letter after it, a flag is still two halves.
         const std::string before = "\u0600";
-        CHECK(cut(before, half, half, half) == before + half + half);
+        CHECK(cut(before, half, half, half) == "\u0600\U0001F1EA\U0001F1EA");
         for (const std::string control : { "\x01", "\x1F", "\x7F", "\u0080", "\u009F" }) {
             CHECK(cut(control, "\u0301") == control);
             CHECK(cut("a", control) == "a");

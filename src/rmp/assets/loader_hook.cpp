@@ -69,8 +69,9 @@ void put_chunk(rres::Bytes &out, std::string_view tag, const rres::Bytes &data) 
 rres::Bytes png_of(const ::Image &image) {
     // Not GetImageColor(), which makes 248 of the most a colour of 5 bits has.
     const auto each = static_cast<std::size_t>(GetPixelDataSize(1, 1, image.format));
+    // Not const bytes: the raylib iOS is built with takes no pointer to those.
     const auto pixels =
-        rmp::detail::counted(static_cast<const std::uint8_t *>(image.data),
+        rmp::detail::counted(static_cast<std::uint8_t *>(image.data),
                              GetPixelDataSize(image.width, image.height, image.format));
     // Each row after a byte that says it is as it is.
     rres::Bytes rows;
