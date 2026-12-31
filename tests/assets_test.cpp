@@ -1205,6 +1205,59 @@ TEST_SUITE("resources: table") {
         CHECK(find().raw().width == newer.raw().width);
     }
 
+    TEST_CASE("of three with one name the oldest is found, wherever each is kept") {
+        using rmp::detail::ResourceKind;
+        rmp::detail::release_all();
+        const auto make = [](int width) {
+            ::Image image{};
+            image.width = width;
+            return rmp::Image{ rmp::detail::adopt_named(ResourceKind::IMAGE, "same.png",
+                                                        0, image) };
+        };
+        const auto found = [] {
+            const rmp::Image image{ rmp::detail::acquire_named(ResourceKind::IMAGE,
+                                                               "same.png", 0) };
+            return image.raw().width;
+        };
+        // The places of the first two are used again, by younger ones.
+        rmp::Image first = make(1);
+        rmp::Image second = make(2);
+        rmp::Image oldest = make(3);
+        first = {};
+        first = make(4);
+        second = {};
+        second = make(5);
+        CHECK(found() == 3);
+        oldest = {};
+        CHECK(found() == 4);
+        first = {};
+        CHECK(found() == 5);
+        second = {};
+        CHECK(found() == 0);
+    }
+
+    TEST_CASE("a key to what is gone answers no to every question, and changes nothing") {
+        using rmp::detail::ResourceKind;
+        rmp::detail::release_all();
+        const auto gone =
+            rmp::detail::adopt_named(ResourceKind::IMAGE, "gone.png", 0, ::Image{});
+        rmp::detail::release(gone);
+        for (const rmp::detail::SlotKey key : { gone, rmp::detail::SlotKey{} }) {
+            CHECK_FALSE(rmp::detail::slot_watched(key));
+            CHECK_FALSE(rmp::detail::slot_changed(key));
+            CHECK_FALSE(rmp::detail::reload_texture(key));
+            CHECK(rmp::detail::sheet_tag_index(key, "run") == -1);
+            CHECK(rmp::detail::name_of(key).empty());
+            CHECK(rmp::detail::slot_serial(key) == 0);
+            CHECK_FALSE(
+                rmp::detail::replace_payload(key, std::make_shared<::Image>(::Image{})));
+            rmp::detail::watch_slot(key, 0);
+            rmp::detail::retain(key);
+            rmp::detail::release(key);
+        }
+        CHECK(rmp::detail::live_count() == 0);
+    }
+
     TEST_CASE("a handle that outlives release_all() is harmless, and reads as empty") {
         // rmp::assets::shutdown() runs before the window closes; a global holding
         // an rmp::Texture is destroyed after. Its slot must still exist -- emptied,
