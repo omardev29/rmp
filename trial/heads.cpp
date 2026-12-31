@@ -1,0 +1,19 @@
+#include <rmp/ads.h>
+#include <rmp/app.h>
+#include <rmp/assets.h>
+#include <rmp/audio.h>
+#include <rmp/behavior.h>
+#include <rmp/config.h>
+#include <rmp/dialogue.h>
+#include <rmp/ecs.h>
+#include <rmp/input.h>
+#include <rmp/math.h>
+#include <rmp/object.h>
+#include <rmp/random.h>
+#include <rmp/save.h>
+#include <rmp/scene.h>
+#include <rmp/text.h>
+#include <rmp/tilemap.h>
+#include <rmp/ui.h>
+#include <rmp/utils.h>
+int main() {}
