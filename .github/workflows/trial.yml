@@ -5,66 +5,34 @@ on:
 permissions:
   contents: read
 jobs:
-  linux:
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: gcc-10, image: "gcc:10", cc: gcc, cxx: g++, flags: "" }
-          - { name: gcc-11, image: "gcc:11", cc: gcc, cxx: g++, flags: "" }
-          - { name: clang-13-libstdcxx, image: "silkeh/clang:13", cc: clang, cxx: clang++, flags: "" }
-          - { name: clang-14-libstdcxx, image: "silkeh/clang:14", cc: clang, cxx: clang++, flags: "" }
-    name: ${{ matrix.name }}
-    container: ${{ matrix.image }}
-    env: { CC: "${{ matrix.cc }}", CXX: "${{ matrix.cxx }}", FLAGS: "${{ matrix.flags }}" }
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          grep -q bullseye\\\|buster /etc/os-release && sed -i 's/deb.debian.org/archive.debian.org/;s/security.debian.org/archive.debian.org/;/updates/d' /etc/apt/sources.list; command -v curl >/dev/null || { apt-get update; apt-get install -y curl ca-certificates; }
-          command -v git >/dev/null || { apt-get update; apt-get install -y git; }
-          git config --global --add safe.directory '*'
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          export PATH=$HOME/.local/bin:$PATH
-          uv python install 3.12 --default --preview 2>/dev/null || uv python install 3.12
-          uv tool install cmake; uv tool install ninja
-          ln -sf "$(uv python find 3.12)" $HOME/.local/bin/python3
-          bash trial/try.sh ${{ matrix.name }}
-  mingw:
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ["ubuntu:22.04", "debian:bookworm"]
-    container: ${{ matrix.image }}
-    steps:
-      - run: apt-get update && apt-get install -y git curl ca-certificates g++-mingw-w64-x86-64-posix
-      - uses: actions/checkout@v4
-      - run: |
-          git config --global --add safe.directory '*'
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          export PATH=$HOME/.local/bin:$PATH
-          uv python install 3.12; uv tool install cmake; uv tool install ninja
-          ln -sf "$(uv python find 3.12)" $HOME/.local/bin/python3
-          export WHAT=rmp CC=x86_64-w64-mingw32-gcc-posix CXX=x86_64-w64-mingw32-g++-posix ARGS="-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres"
-          bash trial/try.sh mingw-${{ matrix.image }}
-        shell: bash
   mac:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15]
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - run: |
           ls -d /Applications/Xcode*
           brew install ninja >/dev/null 2>&1 || true
-          sudo ln -sf "$(brew --prefix)/bin/python3" /usr/local/bin/python3 || true
           export PATH="$(brew --prefix)/bin:$PATH"; python3 --version
-          for x in $(ls -d /Applications/Xcode_1[4567]*.app); do
+          for x in $(ls -d /Applications/Xcode_1[4567]*.app /Applications/Xcode_26*.app); do
             [ -L "$x" ] && continue
             export DEVELOPER_DIR=$x/Contents/Developer; rm -rf b
-            export CC=$(xcrun -f clang) CXX=$(xcrun -f clang++) SDKROOT=$(xcrun --show-sdk-path)
+            export CC=$(xcrun -f clang) CXX=$(xcrun -f clang++) SDKROOT=$(xcrun --show-sdk-path) WHAT=rmp
             bash trial/try.sh "$(basename $x)" || true
           done
+  windows:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        half: ["14.29 14.30 14.31", "14.32 14.33 14.34 14.36"]
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
+          $parts = '14.29.16.11','14.30.17.0','14.31.17.1','14.32.17.2','14.33.17.3','14.34.17.4','14.36.17.6' | ? { "${{ matrix.half }}".Contains($_.Substring(0,5)) } | % { '--add'; "Microsoft.VisualStudio.Component.VC.$_.x86.x64" }
+          $p = Start-Process -Wait -PassThru $setup -ArgumentList (@('modify','--installPath',"`"$vs`"",'--quiet','--norestart','--nocache') + $parts)
+          "installer $($p.ExitCode)"; "VS=$vs" >> $env:GITHUB_ENV
+      - shell: cmd
+        run: for %%v in (${{ matrix.half }}) do cmd /c trial\one.cmd %%v cl
