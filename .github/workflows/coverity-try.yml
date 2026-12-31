@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        compiler: [clang, gcc]
+        case: [whole, stale, gcc]
     container:
       image: ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7
       options: --init
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: omardev29/rmp
-          ref: main
+          ref: ccr-efc98317-t8ebp2-bx
           path: rmp
           persist-credentials: false
       - name: Download
@@ -42,4 +42,4 @@ jobs:
           mkdir coverity; tar -xzf coverity.tgz --strip-components=1 -C coverity; rm coverity.tgz
           echo "$RUNNER_TEMP/coverity/bin" >> "$GITHUB_PATH"
       - name: Try
-        run: sh try.sh ${{ matrix.compiler }}
+        run: sh try.sh ${{ matrix.case }}
