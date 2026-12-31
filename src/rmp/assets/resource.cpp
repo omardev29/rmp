@@ -237,7 +237,9 @@ void retain(SlotKey key) {
 
 void release(SlotKey key) {
     SlotData *data = find(key);
-    if (data != nullptr && --data->refs == 0) let_go(key.index);
+    if (data == nullptr) return;
+    --data->refs;
+    if (data->refs == 0) let_go(key.index);
 }
 
 const std::shared_ptr<void> &payload(SlotKey key) {

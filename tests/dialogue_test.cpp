@@ -319,7 +319,7 @@ TEST_SUITE("dialogue: rmp::Dialogue") {
         CHECK_FALSE(with(12 + 4 + 5 + 4 + 4, 200));
         // The one variable's kind: after its name, before the number, whether it
         // is so, the text's length and how many smart ones there are.
-        CHECK_FALSE(with(bytes.size() - 5 * 4, 200));
+        CHECK_FALSE(with(bytes.size() - 20, 200));
     }
 
     TEST_CASE_FIXTURE(Clean,

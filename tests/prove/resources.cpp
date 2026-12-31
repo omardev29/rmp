@@ -71,7 +71,7 @@ void prove_a_texture_goes_once_with_its_last_handle() { every_step_after(-1); }
 // PROVES include/rmp/assets.h: Resource, trade, slot
 // WITH TEXT 4 ITEMS 3 UNWIND 10
 // BREAKS include/rmp/assets.h: `Resource(const Resource &other) : _slot(other.slot()) { retain(_slot); }` -> `Resource(const Resource &other) : _slot(other.slot()) {}`
-// BREAKS src/rmp/assets/resource.cpp: `if (data != nullptr && --data->refs == 0) let_go(key.index);` -> `if (data != nullptr) let_go(key.index);`
+// BREAKS src/rmp/assets/resource.cpp: `    if (data->refs == 0) let_go(key.index);` -> `    let_go(key.index);`
 void prove_it_goes_once_with_two_handles_on_it() { every_step_after(0); }
 
 // with none,

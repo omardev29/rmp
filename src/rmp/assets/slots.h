@@ -32,21 +32,20 @@ template <class T> class Slots {
 public:
     // A place for something new, its value a T{}, and the key to it.
     SlotKey take() {
-        unsigned index = 0;
-        if (_free.empty()) {
-            index = static_cast<unsigned>(_cells.size());
+        const unsigned index =
+            _free < _cells.size() ? _free : static_cast<unsigned>(_cells.size());
+        if (index == _cells.size()) {
             _cells.emplace_back();
         } else {
-            index = _free.back();
-            _free.pop_back();
+            _free = _cells[index].place;
         }
-        _cells[index].state = State::TAKEN;
+        _cells[index].place = TAKEN;
         return SlotKey{ index, _cells[index].generation };
     }
 
     // Whether something is in that place, and whether it is the one the key is to.
     [[nodiscard]] bool taken(unsigned index) const {
-        return index < _cells.size() && _cells[index].state == State::TAKEN;
+        return index < _cells.size() && _cells[index].place == TAKEN;
     }
     [[nodiscard]] bool holds(SlotKey key) const {
         return taken(key.index) && _cells[key.index].generation == key.generation;
@@ -65,24 +64,25 @@ public:
         if (!taken(index)) return T{};
         Cell &cell = _cells[index];
         if (cell.generation == LAST) {
-            cell.state = State::SPENT;
+            cell.place = SPENT;
         } else {
             ++cell.generation;
-            cell.state = State::DROPPED;
+            cell.place = DROPPED;
         }
         return std::exchange(cell.value, T{});
     }
-    // And its place may be taken again, when whoever dropped it says so.
+    // And its place may be taken again, when whoever dropped it says so. It asks for
+    // no memory: the last handle to a texture goes in a destructor, which may not fail.
     void give_back(unsigned index) {
-        if (index >= _cells.size() || _cells[index].state != State::DROPPED) return;
-        _cells[index].state = State::FREE;
-        _free.push_back(index);
+        if (index >= _cells.size() || _cells[index].place != DROPPED) return;
+        _cells[index].place = _free;
+        _free = index;
     }
 
     [[nodiscard]] unsigned size() const { return static_cast<unsigned>(_cells.size()); }
     void clear() {
         _cells.clear();
-        _free.clear();
+        _free = END;
     }
     // For tests: how near its end the place is, and the key it has now.
     SlotKey set_generation(unsigned index, unsigned generation) {
@@ -93,14 +93,19 @@ public:
 
 private:
     static constexpr unsigned LAST = std::numeric_limits<unsigned>::max();
-    enum class State : unsigned char { FREE, TAKEN, DROPPED, SPENT };
+    // What a place is, in one number: one of these, or, when it is free, the next
+    // free one after it, END after the last.
+    static constexpr unsigned TAKEN = LAST;
+    static constexpr unsigned DROPPED = LAST - 1;
+    static constexpr unsigned SPENT = LAST - 2;
+    static constexpr unsigned END = LAST - 3;
     struct Cell {
         T value{};
         unsigned generation = 1; // never 0: the key of nothing is { 0, 0 }
-        State state = State::FREE;
+        unsigned place = END;
     };
     std::vector<Cell> _cells;
-    std::vector<unsigned> _free;
+    unsigned _free = END; // the first free one: the last given back
 };
 
 } // namespace rmp::detail

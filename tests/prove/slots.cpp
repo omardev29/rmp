@@ -10,9 +10,9 @@
 // WITH ITEMS 4 UNWIND 6
 // BREAKS src/rmp/assets/slots.h: `            ++cell.generation;` -> `            ;`
 // BREAKS src/rmp/assets/slots.h: `        if (cell.generation == LAST) {` -> `        if (cell.generation == 0) {`
-// BREAKS src/rmp/assets/slots.h: `_cells[index].state != State::DROPPED) return;` -> `_cells[index].state == State::SPENT) return;`
+// BREAKS src/rmp/assets/slots.h: `_cells[index].place != DROPPED) return;` -> `_cells[index].place == SPENT) return;`
 // BREAKS src/rmp/assets/slots.h: `return taken(key.index) && _cells[key.index].generation == key.generation;` -> `return taken(key.index);`
-// BREAKS src/rmp/assets/slots.h: `return index < _cells.size() && _cells[index].state == State::TAKEN;` -> `return _cells[index].state == State::TAKEN;`
+// BREAKS src/rmp/assets/slots.h: `return index < _cells.size() && _cells[index].place == TAKEN;` -> `return _cells[index].place == TAKEN;`
 void prove_a_key_finds_its_own_or_nothing() {
     rmp::detail::Slots<int> slots;
     rmp::detail::SlotKey mine = slots.take();
@@ -57,4 +57,39 @@ void prove_a_key_finds_its_own_or_nothing() {
         if (there) RMP_HOLDS(slots.at(mine.index) == 7, "as it was left");
         RMP_HOLDS(!slots.holds({}), "and the key of nothing finds nothing");
     }
+}
+
+// Whichever of three things go, and whoever's place is given back first: the next three are put in
+// three places, none of them one that is in use, and what goes is put there again before any more
+// room is made.
+// PROVES src/rmp/assets/slots.h: take, taken, holds, drop, give_back, size
+// WITH ITEMS 6 UNWIND 8
+// BREAKS src/rmp/assets/slots.h: `            _free = _cells[index].place;` -> `            ;`
+// BREAKS src/rmp/assets/slots.h: `        _cells[index].place = _free;` -> `        _cells[index].place = END;`
+void prove_a_place_is_given_to_one_at_a_time() {
+    rmp::detail::Slots<int> slots;
+    rmp::detail::SlotKey first[3];
+    for (rmp::detail::SlotKey &key : first) key = slots.take();
+    bool gone[3] = {};
+    unsigned many = 0;
+    for (int i = 0; i < 3; ++i) {
+        gone[i] = any<bool>();
+        if (!gone[i]) continue;
+        slots.drop(first[i].index);
+        ++many;
+    }
+    const bool backwards = any<bool>();
+    for (unsigned i = 0; i < 3; ++i) slots.give_back(backwards ? 2 - i : i);
+    rmp::detail::SlotKey next[3];
+    for (rmp::detail::SlotKey &key : next) key = slots.take();
+    for (int i = 0; i < 3; ++i) {
+        RMP_HOLDS(slots.holds(next[i]), "each finds its own");
+        RMP_HOLDS(slots.holds(first[i]) == !gone[i], "and so do those that stayed");
+        for (int j = 0; j < 3; ++j) {
+            RMP_HOLDS(i == j || next[i].index != next[j].index,
+                      "no place is given twice");
+            RMP_HOLDS(gone[j] || next[i].index != first[j].index, "nor one in use");
+        }
+    }
+    RMP_HOLDS(slots.size() == 6 - many, "and no more room is made than is missing");
 }
