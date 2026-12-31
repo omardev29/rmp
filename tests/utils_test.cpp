@@ -365,6 +365,12 @@ TEST_SUITE("utils") {
     }
 
     TEST_CASE("a flag is two halves, and a control is nobody's") {
+        // What one column holds of the pieces, one after the other.
+        const auto cut = [](const auto &...pieces) {
+            std::string all;
+            (all.append(pieces), ...);
+            return u::format("{:.1}", all);
+        };
         const std::string half = "\U0001F1EA";
         for (int halves = 1; halves < 7; ++halves) {
             std::string flags;
@@ -375,10 +381,13 @@ TEST_SUITE("utils") {
                   2 + flags.size() +
                       static_cast<std::size_t>(std::max(0, 4 - (halves + 1) / 2)));
         }
-        CHECK(u::format("{:.1}", half + "a" + half) == half);
+        CHECK(cut(half, "a", half) == half);
+        // Behind what goes with the letter after it, a flag is still two halves.
+        const std::string before = "\u0600";
+        CHECK(cut(before, half, half, half) == before + half + half);
         for (const std::string control : { "\x01", "\x1F", "\x7F", "\u0080", "\u009F" }) {
-            CHECK(u::format("{:.1}", control + "\u0301") == control);
-            CHECK(u::format("{:.1}", "a" + control) == "a");
+            CHECK(cut(control, "\u0301") == control);
+            CHECK(cut("a", control) == "a");
         }
     }
 

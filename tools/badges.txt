@@ -9,8 +9,8 @@
 #                    each name once a file, a template once, a lambda with the function it is in
 #   tests            the tests of what goes into a game, and not the ones of the tools
 #   code             the lines of code of src/rmp and include/rmp, no comment and no empty line
-lines            94
-mcdc             69
-functions        2101
-tests            1879
-code             30754
+lines            95
+mcdc             70
+functions        2144
+tests            1939
+code             31423

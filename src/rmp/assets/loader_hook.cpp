@@ -27,7 +27,6 @@
 #include "pack_internal.h"
 
 #include <algorithm>
-#include <climits>
 #include <cstdint>
 #include <cstdlib> // RL_MALLOC/RL_FREE expand to malloc/free; raylib.h does not include this
 #include <cstring>
@@ -35,7 +34,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace rmp::assets::detail {
@@ -50,11 +48,6 @@ struct {
 // rres::packed_name() against the resources folder.
 std::optional<std::string> packed_name(std::string_view path) {
     return rres::packed_name(rmp::assets::detail::resources_root(), path);
-}
-
-// Whether raylib hands a file of that name to stb_image, which goes by what is in it.
-bool read_by_its_bytes(const char *file_name) {
-    return IsFileExtension(file_name, ".png;.jpg;.jpeg;.bmp;.tga;.gif;.psd");
 }
 
 void put_big(rres::Bytes &out, std::uint32_t value) {
@@ -125,21 +118,15 @@ rres::Bytes png_of(const ::Image &image) {
 // The pack may hold a picture that is decoded already (an IMGE chunk), and raylib asks
 // for the bytes of a file: they are a PNG's again. rmp::assets takes the picture as it
 // is; this is for LoadTexture() and for the pages of a .fnt.
-unsigned char *picture_as_a_file(const char *name, int *size) {
+rres::Bytes picture_as_a_file(std::string_view name) {
     const ::Image image = pack_read_decoded(name);
-    if (image.data == nullptr) return nullptr;
-    // What only a graphics card decodes has no pixels to write.
-    const rres::Bytes file =
-        image.format < PIXELFORMAT_COMPRESSED_DXT1_RGB ? png_of(image) : rres::Bytes{};
+    // What only a graphics card decodes has no pixels to write. The size fits an int: the
+    // pack has no picture of more than INT_MAX / 16 pixels, and each is four bytes here.
+    rres::Bytes file;
+    if (image.data != nullptr && image.format < PIXELFORMAT_COMPRESSED_DXT1_RGB)
+        file = png_of(image);
     UnloadImage(image);
-    if (file.empty() || std::cmp_greater(file.size(), INT_MAX)) return nullptr;
-    // raylib's contract, as pack_read()'s: UnloadFileData() frees it.
-    auto *data =
-        static_cast<unsigned char *>(MemAlloc(static_cast<unsigned int>(file.size())));
-    if (data == nullptr) return nullptr;
-    std::memcpy(data, file.data(), file.size());
-    *size = static_cast<int>(file.size());
-    return data;
+    return file;
 }
 
 unsigned char *hooked_load_file_data(const char *file_name, int *data_size) {
@@ -152,8 +139,17 @@ unsigned char *hooked_load_file_data(const char *file_name, int *data_size) {
                 UnloadFileData(data);
                 data = nullptr;
             }
-            if (data == nullptr && read_by_its_bytes(file_name))
-                data = picture_as_a_file(name->c_str(), &size);
+            // Those raylib hands to stb_image, which goes by what is in the file.
+            if (data == nullptr &&
+                IsFileExtension(file_name, ".png;.jpg;.jpeg;.bmp;.tga;.gif;.psd")) {
+                const rres::Bytes file = picture_as_a_file(*name);
+                size = static_cast<int>(file.size());
+                if (size > 0) {
+                    data = static_cast<unsigned char *>(
+                        MemAlloc(static_cast<unsigned int>(size)));
+                }
+                if (data != nullptr) std::memcpy(data, file.data(), file.size());
+            }
             if (data != nullptr) {
                 if (data_size != nullptr) *data_size = size;
                 return data;

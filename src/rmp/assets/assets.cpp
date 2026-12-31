@@ -297,10 +297,10 @@ struct TextureOfFile {
     unsigned seen = 0;
 };
 
-TextureOfFile load_watched_texture(const char *name, int watch) {
+TextureOfFile load_watched_texture(const std::string &name, int watch) {
     TextureOfFile out;
     const unsigned before = detail::watch_loaded(watch);
-    out.raw = load_texture_raw(name);
+    out.raw = load_texture_raw(name.c_str());
     if (detail::watch_loaded(watch) == before) out.seen = before;
     return out;
 }
@@ -436,7 +436,7 @@ rmp::Texture load_texture(std::string_view name_view) {
     if (const auto hit = rmp::detail::acquire_named(ResourceKind::TEXTURE, name, 0))
         return rmp::Texture{ hit };
     const int watch = detail::watch_file(name_view);
-    const auto [raw, seen] = load_watched_texture(name, watch);
+    const auto [raw, seen] = load_watched_texture(key, watch);
     if (raw.id == 0) return rmp::Texture{};
     const auto slot = rmp::detail::adopt_named(ResourceKind::TEXTURE, name, 0, raw);
     if (!slot) {
@@ -655,7 +655,7 @@ bool reload_texture(SlotKey key) {
     if (!slot_watched(key)) return false;
     const std::string name(name_of(key));
     const int watch = slot_watch(key);
-    const auto [raw, seen] = rmp::assets::load_watched_texture(name.c_str(), watch);
+    const auto [raw, seen] = rmp::assets::load_watched_texture(name, watch);
     if (raw.id == 0) return false; // half saved: changed() stays true, try again
     if (!replace_payload(key, std::make_shared<Texture2D>(raw))) {
         UnloadTexture(raw);

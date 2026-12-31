@@ -26,6 +26,7 @@
 #include <rmp/tilemap.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -39,7 +40,24 @@
 
 namespace {
 
-using namespace rmp::behavior;
+using rmp::behavior::Animator;
+using rmp::behavior::Area;
+using rmp::behavior::Ball;
+using rmp::behavior::Chase;
+using rmp::behavior::Collectible;
+using rmp::behavior::Draggable;
+using rmp::behavior::Face;
+using rmp::behavior::Health;
+using rmp::behavior::Hitbox;
+using rmp::behavior::kinds;
+using rmp::behavior::Orbit;
+using rmp::behavior::Pathfind;
+using rmp::behavior::Patrol;
+using rmp::behavior::Platformer;
+using rmp::behavior::Runner;
+using rmp::behavior::Shooter;
+using rmp::behavior::StateMachine;
+using rmp::behavior::TopDown;
 namespace objects = rmp::objects::detail;
 namespace scenes = rmp::scenes::detail;
 
@@ -161,8 +179,8 @@ void give_map(rmp::Tilemap &map, const std::vector<std::string> &rows) {
 // The pointer over a scene of the stack, as a player moves it: the scene stack
 // drives the frame, so what is pressed goes where it would in a game.
 struct Hand {
-    void at(Vector2 where, bool down, bool pressed_again = false) const {
-        rmp::Scene &scene = rmp::Scene::current();
+    static void at(Vector2 where, bool down, bool pressed_again = false) {
+        const rmp::Scene &scene = rmp::Scene::current();
         fake.devices.pointer = scene.camera.to_screen(where);
         fake.devices.mouse[0] = down;
         fake.devices.clicks[0] = pressed_again ? 1 : 0;
@@ -189,7 +207,7 @@ TEST_CASE_FIXTURE(Fixture, "together: a Chase stops as far off with a Pathfind")
                 CAPTURE(from.x);
                 CAPTURE(from.y);
                 World world;
-                rmp::Object &player = world.spawn({ .position = from });
+                const rmp::Object &player = world.spawn({ .position = from });
                 rmp::Object &guard = world.spawn();
                 if (order == 1) guard.add<Pathfind>();
                 guard.add<Chase>(
@@ -211,7 +229,7 @@ TEST_CASE_FIXTURE(Fixture, "together: a Chase stops as far off with a Pathfind")
 
 TEST_CASE_FIXTURE(Fixture, "together: a Pathfind goes the whole way once nobody steers") {
     World world;
-    rmp::Object &player = world.spawn({ .position = { 40, 0 } });
+    const rmp::Object &player = world.spawn({ .position = { 40, 0 } });
     rmp::Object &guard = world.spawn();
     guard.add<Pathfind>({ .speed = 600 });
     guard.add<Chase>({ .target = player.handle<>(), .speed = 600, .stop_distance = 10 });
@@ -314,7 +332,7 @@ TEST_CASE_FIXTURE(Fixture, "together: a Patrol is as fast as it says at any fram
                 CAPTURE(hz);
                 World world;
                 rmp::Object &guard = world.spawn();
-                Patrol &patrol = guard.add<Patrol>({ .speed = speed });
+                auto &patrol = guard.add<Patrol>({ .speed = speed });
                 for (int i = 1; i <= 2000; ++i)
                     patrol.waypoints.push_back({ static_cast<float>(i) * apart, 0 });
                 frames(world, hz, 1.0f / static_cast<float>(hz));
@@ -702,7 +720,7 @@ namespace {
 
 struct Told {
     std::string said;
-    Area &on(rmp::Object &zone, std::function<void(rmp::Object &)> entered = {}) {
+    Area &on(rmp::Object &zone, const std::function<void(rmp::Object &)> &entered = {}) {
         return zone.add<Area>(
             { .on_enter =
                   [this, entered](rmp::Object &self, rmp::Object &) {
@@ -753,7 +771,7 @@ TEST_CASE_FIXTURE(Fixture, "together: whoever came after the pause has not left"
         Told told;
         rmp::Object &zone = box(world, { 50, 50 }, { 40, 40 });
         rmp::Object &late = box(world, { 500, 50 }, { 4, 4 }); // before the others
-        rmp::Object &one = box(world, { 45, 50 }, { 4, 4 });
+        const rmp::Object &one = box(world, { 45, 50 }, { 4, 4 });
         rmp::Object &two = box(world, { 55, 50 }, { 4, 4 });
         bool armed = false;
         const Area &area = told.on(zone, [&](rmp::Object &self) {
@@ -856,7 +874,7 @@ TEST_CASE_FIXTURE(Fixture,
                   "together: one number that is none is nowhere, wherever it is") {
     constexpr float NONE = std::numeric_limits<float>::quiet_NaN();
     constexpr float MOST = std::numeric_limits<float>::max();
-    const std::vector<std::pair<const char *, std::function<void(rmp::Object &)>>> wrong{
+    const std::vector<std::pair<std::string, std::function<void(rmp::Object &)>>> wrong{
         { "x", [](rmp::Object &o) { o.position.x = NONE; } },
         { "y", [](rmp::Object &o) { o.position.y = NONE; } },
         { "width", [](rmp::Object &o) { o.shape.size.x = NONE; } },
@@ -913,7 +931,9 @@ TEST_CASE_FIXTURE(Fixture, "together: a crowd in an Area costs what the crowd is
         }
         for (int i = 0; i < people; ++i) {
             rmp::Object &one =
-                box(world, { static_cast<float>(i - people / 2) * 16, 0 }, { 4, 4 });
+                box(world,
+                    { (static_cast<float>(i) - static_cast<float>(people) / 2) * 16, 0 },
+                    { 4, 4 });
             one.collision_layer = 2;
             one.collision_mask = 0;
             if (weapon) one.add<Health>({ .hp = 9, .invulnerable_for = 0 });
@@ -1019,26 +1039,25 @@ TEST_CASE_FIXTURE(Fixture, "together: one press holds one thing") {
             a.add<Draggable>({ .return_if_rejected = false,
                                .on_reject = [&](rmp::Object &) { ++rejected; } });
             b.add<Draggable>({ .return_if_rejected = false });
-            const Hand hand;
-            hand.at({ 60, 100 }, false);
-            hand.at({ 60, 100 }, true, true);
-            hand.at({ 70, 100 }, true);
+            Hand::at({ 60, 100 }, false);
+            Hand::at({ 60, 100 }, true, true);
+            Hand::at({ 70, 100 }, true);
             CHECK(a.get<Draggable>()->held());
-            if (mode == 1) hand.at({ 70, 100 }, false);
+            if (mode == 1) Hand::at({ 70, 100 }, false);
             if (mode == 2) {
                 rmp::Scene::push<rmp::Scene>();
                 scenes::apply_pending();
-                hand.at({ 70, 100 }, false);
+                Hand::at({ 70, 100 }, false);
                 rmp::Scene::pop();
                 scenes::apply_pending();
             }
-            hand.at({ 140, 100 }, true, true);
+            Hand::at({ 140, 100 }, true, true);
             CHECK_FALSE(a.get<Draggable>()->held());
             CHECK(rejected == 1);
-            hand.at({ 150, 100 }, true);
+            Hand::at({ 150, 100 }, true);
             CHECK_FALSE(a.get<Draggable>()->held());
             CHECK(b.get<Draggable>()->held());
-            hand.at({ 150, 100 }, false);
+            Hand::at({ 150, 100 }, false);
             CHECK_FALSE(b.get<Draggable>()->held());
             CHECK(rejected == 1);
             CHECK(a.position.x == doctest::Approx(70).epsilon(0.01));
@@ -1060,30 +1079,29 @@ TEST_CASE_FIXTURE(Fixture, "together: put down by hand is put down") {
     token.add<Draggable>({ .on_pick = [&](rmp::Object &) { ++picks; },
                            .on_drop = [&](rmp::Object &, rmp::Object &) { ++drops; },
                            .on_reject = [&](rmp::Object &) { ++rejects; } });
-    const Hand hand;
-    hand.at({ 60, 100 }, false);
-    hand.at({ 60, 100 }, true, true);
-    hand.at({ 98, 100 }, true);
+    Hand::at({ 60, 100 }, false);
+    Hand::at({ 60, 100 }, true, true);
+    Hand::at({ 98, 100 }, true);
     REQUIRE(token.get<Draggable>()->held());
     token.get<Draggable>()->drop(token);
     CHECK(token.position.x == 100);
-    hand.at({ 135, 100 }, true);
-    hand.at({ 135, 100 }, false);
+    Hand::at({ 135, 100 }, true);
+    Hand::at({ 135, 100 }, false);
     CHECK_FALSE(token.get<Draggable>()->held());
     CHECK(token.position.x == 100);
     CHECK(picks == 1);
     CHECK(drops == 1);
     CHECK(rejects == 0);
     // Pressed again, it is picked up again.
-    hand.at({ 100, 100 }, true, true);
-    hand.at({ 110, 100 }, true);
+    Hand::at({ 100, 100 }, true, true);
+    Hand::at({ 110, 100 }, true);
     CHECK(token.get<Draggable>()->held());
     CHECK(picks == 2);
     // Another one put down by hand lets go of nothing this one holds.
     rmp::Object &other = box(scene, { 10, 10 }, { 6, 6 });
     other.add<Draggable>({ .return_if_rejected = false });
     other.get<Draggable>()->drop(other);
-    hand.at({ 120, 100 }, true);
+    Hand::at({ 120, 100 }, true);
     CHECK(token.get<Draggable>()->held());
 }
 
@@ -1097,13 +1115,12 @@ TEST_CASE_FIXTURE(Fixture, "together: what a Draggable took it gives back") {
     int drags = 0;
     button.on_click([&](rmp::Object &) { ++clicks; });
     button.on_drag([&](rmp::Object &, Vector2) { ++drags; });
-    const Hand hand;
     const auto gesture = [&] {
         clicks = drags = 0;
-        hand.at({ 80, 80 }, false);
-        hand.at({ 80, 80 }, true, true);
-        hand.at({ 82, 80 }, true);
-        hand.at({ 82, 80 }, false);
+        Hand::at({ 80, 80 }, false);
+        Hand::at({ 80, 80 }, true, true);
+        Hand::at({ 82, 80 }, true);
+        Hand::at({ 82, 80 }, false);
     };
     gesture();
     CHECK(clicks == 1);
@@ -1148,12 +1165,11 @@ TEST_CASE_FIXTURE(Fixture, "together: a Draggable may end from what it tells") {
                 self.remove<Draggable>();
             }
         } });
-        const Hand hand;
-        hand.at({ 80, 80 }, false);
-        hand.at({ 80, 80 }, true, true);
-        hand.at({ 90, 80 }, true);
-        hand.at({ 95, 80 }, true);
-        hand.at({ 95, 80 }, false);
+        Hand::at({ 80, 80 }, false);
+        Hand::at({ 80, 80 }, true, true);
+        Hand::at({ 90, 80 }, true);
+        Hand::at({ 95, 80 }, true);
+        Hand::at({ 95, 80 }, false);
         CHECK(objects::live_objects(scene).size() == (destroyed ? 0 : 1));
         scenes::shutdown();
     }
@@ -1167,7 +1183,7 @@ namespace {
 
 // A behavior in a world where it has something to do, with others beside it.
 struct Kit {
-    const char *name;
+    std::string name;
     std::function<void(World &)> build;
     // How far apart two runs may be when one had more frames than the other: a
     // decision taken in a frame of no time is taken one frame sooner. Nothing, but
@@ -1282,7 +1298,7 @@ std::vector<Kit> kits() {
           [](World &world) {
               rmp::Object &o = box(world, { 0, 0 }, { 8, 8 });
               o.add<Patrol>({ .waypoints = { { 0, 0 }, { 50, 0 } } });
-              StateMachine &brain = o.add<StateMachine>();
+              auto &brain = o.add<StateMachine>();
               brain.states.push_back({ .name = "walk", .enables = kinds<Patrol>() });
               brain.states.push_back({ .name = "rest" });
               brain.transitions.push_back(
@@ -1306,16 +1322,16 @@ struct Seen {
 
 std::vector<Seen> look_at(const World &world, bool pictures = true) {
     std::vector<Seen> all;
-    char line[200];
-    for (const rmp::Object *o : objects::live_objects(world)) {
+    std::array<char, 200> line{};
+    for (const auto *o : objects::live_objects(world)) {
         const rmp::Ref<Health> health = o->get<Health>();
-        std::snprintf(line, sizeof line, "r%.1f f%d s%.2f l%d hp%d %s %d %d",
+        std::snprintf(line.data(), line.size(), "r%.1f f%d s%.2f l%d hp%d %s %d %d",
                       static_cast<double>(o->rotation), o->flip_x ? 1 : 0,
                       static_cast<double>(o->scale.x), o->layer, health ? health->hp : -1,
                       std::string(o->sprite.playing()).c_str(),
                       pictures ? o->sprite.frame_index() : 0,
                       o->sprite.finished() ? 1 : 0);
-        all.push_back({ o->position, line });
+        all.push_back({ o->position, line.data() });
     }
     return all;
 }

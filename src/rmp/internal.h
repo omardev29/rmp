@@ -377,7 +377,7 @@ bool resource_exists(const char *name);
 // Inside rmp::, a raylib type we shadow is always written with ::.
 ::Image pack_read_image(const char *name);
 // Only when it is packed decoded, and nothing said when it is not.
-::Image pack_read_decoded(const char *name);
+::Image pack_read_decoded(std::string_view name);
 
 // --- loader_hook.cpp -------------------------------------------------------
 // Routing raylib's own LoadFileData/LoadFileText through the pack.
