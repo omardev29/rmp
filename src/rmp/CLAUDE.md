@@ -281,6 +281,20 @@ collectors a mask; past that, the full scan.
   scene-walk counter (`RMP_TEST_SCENE_WALKS`, in the test build alone) that
   says how many full scans a frame made.
 
+## Who was in an Area or hit already (`behavior/behaviors_world.cpp`, `HandleList`)
+
+A list of handles that is asked "is this one in it?" for every contact of the frame: a
+crowd of a thousand in one Area was a million comparisons. Past `FEW_HANDLES` the list
+has places by the handle's own hash beside it; below, it is walked.
+
+- **The invariant:** the places say where in the list each one is, so what changes the
+  list keeps them (`add_to()`) or makes them again (`index_all()`), and the ORDER of the
+  list is the order things are told in, which no hash decides.
+- **Breaks it:** a `push_back` or an `erase` on the list by itself; walking the places
+  to tell anything.
+- **Holds it:** "together: a crowd in an Area costs what the crowd is"
+  (`tests/interactions_test.cpp`), which counts the comparisons.
+
 ## Animator's tag (`behavior/behaviors_world.cpp`)
 
 `Animator::_late_update()` assigns the chosen tag only when it changed

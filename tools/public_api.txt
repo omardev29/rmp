@@ -392,6 +392,7 @@ rmp/behavior.h: function rmp::behavior::Draggable::held: [[nodiscard]] bool held
 rmp/behavior.h: function rmp::behavior::Draggable::drop: void drop(Object &self)
 rmp/behavior.h: function rmp::behavior::Draggable::_ready: void _ready(Object &self)
 rmp/behavior.h: function rmp::behavior::Draggable::_update: void _update(Object &self, float delta)
+rmp/behavior.h: function rmp::behavior::Draggable::_end: void _end(Object &self)
 rmp/behavior.h: type rmp::behavior::State: struct State
 rmp/behavior.h: field rmp::behavior::State::name: std::string name
 rmp/behavior.h: field rmp::behavior::State::on_enter: Callback<Object &> on_enter
@@ -1653,6 +1654,7 @@ rmp.toml: key [linux.backend]: "glfw"
 rmp.toml: key [linux.glibc]: "2.28"
 rmp.toml: key [linux.protocol]: ["x11"]
 rmp.toml: key [macos.backend]: "glfw"
+rmp.toml: key [project.cpp_version]: 20
 rmp.toml: key [project.name]: "ray_test"
 rmp.toml: key [raylib.batch.buffers]: 1
 rmp.toml: key [raylib.batch.draw_calls]: 256

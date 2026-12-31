@@ -493,8 +493,7 @@ float before_a_drop(const Tilemap &map, const Rectangle &box, const float way,
     // A step that ends with some of it on the ground and its front past the edge is
     // what the next look is for, and always was.
     if (!floor_at(travel) &&
-        map.solid_in(
-            Rectangle{ box.x + way * travel, box.y + box.height, box.width, 2 }))
+        map.solid_in(Rectangle{ box.x + way * travel, box.y + box.height, box.width, 2 }))
         return travel;
     // A cell is a unit wide at the least.
     const float step = std::max(1.0f, travel / MOST_PROBES);
@@ -539,8 +538,7 @@ void Patrol::_update(Object &self, float delta) {
         const float travel = speed * seconds;
         if (turn_at_ledges && travel > 1 && std::isfinite(travel) && scene &&
             scene->map.valid() && box.width > 0 && box.height > 2 &&
-            scene->map.solid_in(
-                Rectangle{ box.x, box.y + box.height, box.width, 2 })) {
+            scene->map.solid_in(Rectangle{ box.x, box.y + box.height, box.width, 2 })) {
             const float free = before_a_drop(scene->map, box, ours.way, travel);
             if (free < travel) pace = free / seconds;
         }
@@ -596,8 +594,8 @@ void Pathfind::_update(Object &self, float delta) {
     // often than it looks while it walks: a crowd at one goal pushes itself about.
     const bool freed = ours.held_off && ours.since >= repath_every &&
         !objects::detail::kept_from(self, *where);
-    const bool settled = ours.arrived && !freed && !ours.pressing &&
-        same_place(*where, ours.aimed);
+    const bool settled =
+        ours.arrived && !freed && !ours.pressing && same_place(*where, ours.aimed);
     const bool moved = length_of(minus(self.position, ours.rested)) > NEAR_ENOUGH &&
         ours.since >= repath_every;
     if (settled && !moved) {
@@ -657,8 +655,8 @@ void Pathfind::_update(Object &self, float delta) {
         ++ours.next;
     }
     const Vector2 to = ahead();
-    const float left = ours.next == last ? std::max(length_of(to) - stop, 0.0f)
-                                         : length_of(to);
+    const float left =
+        ours.next == last ? std::max(length_of(to) - stop, 0.0f) : length_of(to);
     const float pace = seconds > 0 ? std::min(speed, left / seconds) : speed;
     if (ours.next == last) {
         // On it, or as near as whatever stands there lets it: it got no nearer.

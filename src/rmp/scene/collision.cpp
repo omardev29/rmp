@@ -2001,8 +2001,8 @@ bool holds_up(const Placed &under, const Placed &feet, const float reach) {
     const Rectangle mine = aabb_of(feet);
     if (under.kind == ShapeKind::RECTANGLE && feet.kind == ShapeKind::RECTANGLE) {
         const Rectangle top = aabb_of(under);
-        const float shared = std::min(mine.x + mine.width, top.x + top.width) -
-            std::max(mine.x, top.x);
+        const float shared =
+            std::min(mine.x + mine.width, top.x + top.width) - std::max(mine.x, top.x);
         const float gap = top.y - (mine.y + mine.height);
         return shared > FOOTHOLD && gap >= -1 && gap <= reach;
     }
@@ -2053,7 +2053,8 @@ bool held_up(const Object &object, const float reach) {
 }
 
 bool keeps_off(const Object &other, const Object &object, const Vector2 where) {
-    if (&other == &object || !other.alive() || !other.solid || !object.solid) return false;
+    if (&other == &object || !other.alive() || !other.solid || !object.solid)
+        return false;
     if (!layers_interact(object, other)) return false;
     const Placed there = placed_of(other);
     Placed here = placed_of(object);

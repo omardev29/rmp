@@ -349,10 +349,10 @@ bool Storage::has_pointer_callback(const Object &object) {
 }
 
 std::shared_ptr<void> Storage::drag_handler(const Object &object) {
-    return RuleIdentity::of(object._drag_handler);
+    return RuleIdentity::of(object.drag_handler());
 }
 
-void Storage::drop_drag_handler(Object &object) { object._drag_handler.clear(); }
+void Storage::drop_drag_handler(Object &object) { object.drop_drag_handler(); }
 
 bool Storage::entered_bounds(const Object &object) { return object.entered_bounds(); }
 void Storage::set_entered_bounds(Object &object, bool entered) {

@@ -145,8 +145,7 @@ bool one_syllable(Part last, Part next) {
             next == Part::OPEN || next == Part::SHUT;
     if (last == Part::SECOND_SOUND || last == Part::OPEN)
         return next == Part::SECOND_SOUND || next == Part::THIRD_SOUND;
-    return (last == Part::THIRD_SOUND || last == Part::SHUT) &&
-        next == Part::THIRD_SOUND;
+    return (last == Part::THIRD_SOUND || last == Part::SHUT) && next == Part::THIRD_SOUND;
 }
 
 // What a person takes for one letter, of however many code points, and its columns:

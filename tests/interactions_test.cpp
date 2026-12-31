@@ -116,8 +116,7 @@ rmp::SpriteSheet sheet_with(const std::vector<std::string> &names, int pictures 
                 { .source = { static_cast<float>((first + i) * 16), 0, 16, 16 },
                   .seconds = 0.125f });
         }
-        data.tags.push_back(
-            { .name = name, .from = first, .to = first + pictures - 1 });
+        data.tags.push_back({ .name = name, .from = first, .to = first + pictures - 1 });
     }
     return rmp::SpriteSheet{ rmp::detail::adopt(rmp::detail::ResourceKind::SHEET,
                                                 std::move(data)) };
@@ -125,8 +124,8 @@ rmp::SpriteSheet sheet_with(const std::vector<std::string> &names, int pictures 
 
 // A map of cells of 16: '#' is solid.
 void give_map(rmp::Tilemap &map, const std::vector<std::string> &rows) {
-    std::string text = R"({"width":)" + std::to_string(rows[0].size()) +
-        R"(,"height":)" + std::to_string(rows.size()) +
+    std::string text = R"({"width":)" + std::to_string(rows[0].size()) + R"(,"height":)" +
+        std::to_string(rows.size()) +
         R"(,"tilewidth":16,"tileheight":16,"orientation":"orthogonal",)"
         R"("renderorder":"right-down","infinite":false,"type":"map","version":"1.10",)"
         R"("tiledversion":"1.11.0","nextlayerid":2,"nextobjectid":1,)"
@@ -183,9 +182,8 @@ TEST_CASE_FIXTURE(Fixture, "together: a Chase stops as far off with a Pathfind")
     // Alone, with the Pathfind added after it and before it; from every side.
     for (const float stop : { 0.0f, 10.0f, 25.0f }) {
         for (const int order : { 0, 1, 2 }) {
-            for (const Vector2 from :
-                 { Vector2{ 40, 0 }, Vector2{ -40, 0 }, Vector2{ 0, 40 },
-                   Vector2{ 30, -30 } }) {
+            for (const Vector2 from : { Vector2{ 40, 0 }, Vector2{ -40, 0 },
+                                        Vector2{ 0, 40 }, Vector2{ 30, -30 } }) {
                 CAPTURE(stop);
                 CAPTURE(order);
                 CAPTURE(from.x);
@@ -194,16 +192,15 @@ TEST_CASE_FIXTURE(Fixture, "together: a Chase stops as far off with a Pathfind")
                 rmp::Object &player = world.spawn({ .position = from });
                 rmp::Object &guard = world.spawn();
                 if (order == 1) guard.add<Pathfind>();
-                guard.add<Chase>({ .target = player.handle<>(),
-                                   .speed = 600,
-                                   .stop_distance = stop });
+                guard.add<Chase>(
+                    { .target = player.handle<>(), .speed = 600, .stop_distance = stop });
                 if (order == 2) guard.add<Pathfind>();
                 float nearest = 1000;
                 for (int i = 0; i < 60; ++i) {
                     frame(world, 1.0f / 30);
-                    nearest = std::min(nearest,
-                                       std::hypot(from.x - guard.position.x,
-                                                  from.y - guard.position.y));
+                    nearest = std::min(
+                        nearest,
+                        std::hypot(from.x - guard.position.x, from.y - guard.position.y));
                 }
                 CHECK(nearest == doctest::Approx(stop).epsilon(0.02));
                 CHECK(std::hypot(guard.velocity.x, guard.velocity.y) < 0.01f);
@@ -217,8 +214,7 @@ TEST_CASE_FIXTURE(Fixture, "together: a Pathfind goes the whole way once nobody 
     rmp::Object &player = world.spawn({ .position = { 40, 0 } });
     rmp::Object &guard = world.spawn();
     guard.add<Pathfind>({ .speed = 600 });
-    guard.add<Chase>(
-        { .target = player.handle<>(), .speed = 600, .stop_distance = 10 });
+    guard.add<Chase>({ .target = player.handle<>(), .speed = 600, .stop_distance = 10 });
     frames(world, 60, 1.0f / 30);
     CHECK(guard.position.x == doctest::Approx(30).epsilon(0.02));
     guard.remove<Chase>();
@@ -280,7 +276,8 @@ TEST_CASE_FIXTURE(Fixture, "together: what is in the way of a goal is not on it"
     CHECK(walker.get<Pathfind>()->arrived());
 }
 
-TEST_CASE_FIXTURE(Fixture, "together: a monster that reaches the player goes on hurting") {
+TEST_CASE_FIXTURE(Fixture,
+                  "together: a monster that reaches the player goes on hurting") {
     // It is there, and says so; and it goes on against the player, or nothing would
     // touch and its Hitbox would hit once and never again.
     for (const bool pathfind : { false, true }) {
@@ -350,7 +347,8 @@ TEST_CASE_FIXTURE(Fixture, "together: a path shorter than a frame's way has an e
     }
 }
 
-TEST_CASE_FIXTURE(Fixture, "together: a guard stays on its platform however long a frame") {
+TEST_CASE_FIXTURE(Fixture,
+                  "together: a guard stays on its platform however long a frame") {
     const std::vector<std::string> ledge{
         "............", "............", "............",
         "............", "..######....", "............",
@@ -618,8 +616,8 @@ TEST_CASE_FIXTURE(Fixture, "together: another sheet plays nothing until it is as
     rmp::SheetData data{};
     data.width = data.height = 16;
     for (int i = 0; i < 4; ++i)
-        data.frames.push_back({ .source = { static_cast<float>(i * 16), 0, 16, 16 },
-                                .seconds = 0.125f });
+        data.frames.push_back(
+            { .source = { static_cast<float>(i * 16), 0, 16, 16 }, .seconds = 0.125f });
     data.tags.push_back({ .name = "attack", .from = 2, .to = 3 });
     const rmp::SpriteSheet b{ rmp::detail::adopt(rmp::detail::ResourceKind::SHEET,
                                                  std::move(data)) };
@@ -652,8 +650,7 @@ TEST_CASE_FIXTURE(Fixture, "together: a tag lasts as long forwards as backwards"
             CAPTURE(backwards);
             rmp::SheetData data{};
             for (int i = 0; i < 4; ++i) // 0.125, 0.25, 0.375, 0.5: 1.25 s
-                data.frames.push_back(
-                    { .seconds = 0.125f * static_cast<float>(i + 1) });
+                data.frames.push_back({ .seconds = 0.125f * static_cast<float>(i + 1) });
             data.tags.push_back(
                 { .name = "walk", .from = 0, .to = 3, .reverse = backwards });
             World world;
@@ -670,7 +667,8 @@ TEST_CASE_FIXTURE(Fixture, "together: a tag lasts as long forwards as backwards"
     }
 }
 
-TEST_CASE_FIXTURE(Fixture, "together: a part of a sheet is what is shown and what it is") {
+TEST_CASE_FIXTURE(Fixture,
+                  "together: a part of a sheet is what is shown and what it is") {
     World world;
     rmp::Object &hero = world.spawn({ .position = { 100, 100 } });
     hero.sprite.sheet = sheet_with({ "idle" }, 2);
@@ -688,8 +686,8 @@ TEST_CASE_FIXTURE(Fixture, "together: a part of a sheet is what is shown and wha
     CHECK(hero.world_bounds().height == 4);
     // A part with no width, or no height, is none.
     hero.sprite.size = {};
-    for (const Rectangle none : { Rectangle{ 1, 1, 0, 4 }, Rectangle{ 1, 1, 6, 0 },
-                                  Rectangle{ 1, 1, -6, 4 } }) {
+    for (const Rectangle none :
+         { Rectangle{ 1, 1, 0, 4 }, Rectangle{ 1, 1, 6, 0 }, Rectangle{ 1, 1, -6, 4 } }) {
         hero.sprite.source = none;
         CHECK(objects::sprite_source(hero.sprite).x == 16);
         CHECK(hero.world_bounds().width == 16);
@@ -714,8 +712,8 @@ struct Told {
               .on_stay = [this](rmp::Object &, rmp::Object &) { said += "stay "; },
               .on_exit = [this](rmp::Object &, rmp::Object &) { said += "exit "; },
               .on_inside = [this](rmp::Object &, rmp::Object &) { said += "inside "; },
-              .on_outside =
-                  [this](rmp::Object &, rmp::Object &) { said += "outside "; } });
+              .on_outside = [this](rmp::Object &,
+                                   rmp::Object &) { said += "outside "; } });
     }
     std::string take() { return std::exchange(said, ""); }
 };
@@ -821,9 +819,8 @@ TEST_CASE_FIXTURE(Fixture, "together: a crowd in an Area costs what the crowd is
                 { .once_per_target = true,
                   .on_hit = [&](rmp::Object &, rmp::Object &) { ++enters; } });
         } else {
-            zone.add<Area>(
-                { .on_enter = [&](rmp::Object &, rmp::Object &) { ++enters; },
-                  .on_stay = [&](rmp::Object &, rmp::Object &) { ++stays; } });
+            zone.add<Area>({ .on_enter = [&](rmp::Object &, rmp::Object &) { ++enters; },
+                             .on_stay = [&](rmp::Object &, rmp::Object &) { ++stays; } });
         }
         for (int i = 0; i < people; ++i) {
             rmp::Object &one =
@@ -875,7 +872,8 @@ TEST_CASE_FIXTURE(Fixture, "together: a list of handles finds what a walk of it 
     }
 }
 
-TEST_CASE_FIXTURE(Fixture, "together: a scale that is no number is nowhere, on any axis") {
+TEST_CASE_FIXTURE(Fixture,
+                  "together: a scale that is no number is nowhere, on any axis") {
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();
     for (const bool disc : { true, false }) {
@@ -970,10 +968,9 @@ TEST_CASE_FIXTURE(Fixture, "together: put down by hand is put down") {
     int picks = 0;
     int drops = 0;
     int rejects = 0;
-    token.add<Draggable>(
-        { .on_pick = [&](rmp::Object &) { ++picks; },
-          .on_drop = [&](rmp::Object &, rmp::Object &) { ++drops; },
-          .on_reject = [&](rmp::Object &) { ++rejects; } });
+    token.add<Draggable>({ .on_pick = [&](rmp::Object &) { ++picks; },
+                           .on_drop = [&](rmp::Object &, rmp::Object &) { ++drops; },
+                           .on_reject = [&](rmp::Object &) { ++rejects; } });
     const Hand hand;
     hand.at({ 60, 100 }, false);
     hand.at({ 60, 100 }, true, true);
@@ -1166,9 +1163,8 @@ std::vector<Kit> kits() {
               rmp::Object &zone = box(world, { 0, 0 }, { 60, 60 });
               zone.add<Area>(
                   { .on_enter = [](rmp::Object &self, rmp::Object &) { ++self.layer; },
-                    .on_exit = [](rmp::Object &self, rmp::Object &) {
-                        self.layer += 100;
-                    } });
+                    .on_exit = [](rmp::Object &self,
+                                  rmp::Object &) { self.layer += 100; } });
               box(world, { 0, 0 }, { 6, 6 })
                   .add<Orbit>({ .point = { 30, 0 },
                                 .radius = 40,
@@ -1225,8 +1221,8 @@ std::vector<Seen> look_at(const World &world, bool pictures = true) {
         const rmp::Ref<Health> health = o->get<Health>();
         std::snprintf(line, sizeof line, "r%.1f f%d s%.2f l%d hp%d %s %d %d",
                       static_cast<double>(o->rotation), o->flip_x ? 1 : 0,
-                      static_cast<double>(o->scale.x), o->layer,
-                      health ? health->hp : -1, std::string(o->sprite.playing()).c_str(),
+                      static_cast<double>(o->scale.x), o->layer, health ? health->hp : -1,
+                      std::string(o->sprite.playing()).c_str(),
                       pictures ? o->sprite.frame_index() : 0,
                       o->sprite.finished() ? 1 : 0);
         all.push_back({ o->position, line });
@@ -1249,7 +1245,8 @@ std::string difference(const std::vector<Seen> &a, const std::vector<Seen> &b,
                 one.how;
         };
         // Not `> apart`: a place that is no number is a difference.
-        const bool near = std::hypot(a[i].at.x - b[i].at.x, a[i].at.y - b[i].at.y) <= apart;
+        const bool near =
+            std::hypot(a[i].at.x - b[i].at.x, a[i].at.y - b[i].at.y) <= apart;
         if (!near || (!places_only && a[i].how != b[i].how))
             return who + said(a[i]) + " and " + said(b[i]);
     }

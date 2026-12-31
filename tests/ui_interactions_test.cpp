@@ -132,7 +132,8 @@ TEST_CASE_FIXTURE(Ui, "ui together: a click is a press and its own release") {
             const float was = volume;
             frame(NOWHERE, true);
             frame({ NOWHERE.x - 5, NOWHERE.y }, true);
-            CHECK(volume == was); // a slider the last press had is not dragged by this one
+            CHECK(volume ==
+                  was); // a slider the last press had is not dragged by this one
             frame(on, false);
             CHECK(clicks == 0);
             frame(on, false);

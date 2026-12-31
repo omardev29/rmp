@@ -1111,7 +1111,7 @@ class CppVersionTest(unittest.TestCase):
         return str(caught.exception)
 
     def test_it_is_20_or_23_and_a_number(self):
-        self.assertEqual(cfgmod.DEFAULTS["project"]["cpp_version"], 20)
+        self.assertEqual(cfgmod.DEFAULTS["project"]["cpp_version"], cfgmod.CPP_VERSIONS[0])
         self.assertEqual(cfgmod.load_config()["project"]["cpp_version"], 20)
         for good, targets in ((20, ["all"]), (23, ["linux-x64-glibc", "web", "android", "ios"])):
             with self.subTest(cpp_version=good), quiet():
@@ -8784,7 +8784,7 @@ endfunction()
             self.skipTest("no cmake")
         stubs = REPO / "cmake" / "generated" / "module_stubs.c"
         for cfg, wanted in (
-                (base_config(project={"name": "one"}, resources={"rres_password": ""},
+                (base_config(project={"name": "one", "cpp_version": 20}, resources={"rres_password": ""},
                              web={"memory": 64, "grow": True, "backend": "web", "threads": False},
                              windows={"backend": "glfw"},
                              linux={"backend": "glfw", "protocol": ["x11", "wayland"]},
@@ -8793,7 +8793,7 @@ endfunction()
                              raylib={"disabled_modules": []}),
                  ["one", "", "67108864", "1", "web", "OFF", "glfw", "glfw", "glfw", "x11;wayland", "auto",
                   "OFF", "ON", "OFF", "address;undefined", ""]),
-                (base_config(project={"name": "two"}, resources={"rres_password": "a b"},
+                (base_config(project={"name": "two", "cpp_version": 23}, resources={"rres_password": "a b"},
                              web={"memory": 100, "grow": False, "backend": "rgfw", "threads": True},
                              windows={"backend": "win32"},
                              linux={"backend": "rgfw", "protocol": ["x11"]}, macos={"backend": "sdl"},
@@ -8834,6 +8834,12 @@ endfunction()
                 read = dict(line.split("=", 1) for line in (root / "out").read_text().splitlines())
                 self.assertEqual(read, {
                     **dict(zip(names, (text.replace("@", root.as_posix()) for text in wanted))),
+                    "TEMPLATE_CPP_VERSION": str(cfg["project"]["cpp_version"]),
+                    "TEMPLATE_CPP_COMPILERS": "GCC;Clang;Apple Clang;MSVC",
+                    "TEMPLATE_CPP_MINIMUMS": ";".join(
+                        oldest for oldest, _ in cfgmod.CPP_MINIMUMS[cfg["project"]["cpp_version"]].values()),
+                    "TEMPLATE_CPP_MINIMUMS_SAID": ";".join(
+                        said for _, said in cfgmod.CPP_MINIMUMS[cfg["project"]["cpp_version"]].values()),
                     "TEMPLATE_FLECS_ADDONS": ";".join(cfgmod.FLECS_ADDONS),
                     "TEMPLATE_FLECS_DEBUG_ADDONS": ";".join(cfgmod.FLECS_DEBUG_ADDONS),
                     "RAYLIB_CONFIG_DEFS": ";".join(cfgmod.raylib_defs(cfg)[0])})
