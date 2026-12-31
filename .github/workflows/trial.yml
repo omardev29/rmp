@@ -5,26 +5,13 @@ on:
 permissions:
   contents: read
 jobs:
-  mac:
-    runs-on: macos-15-intel
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          brew install ninja >/dev/null 2>&1 || true
-          export PATH="$(brew --prefix)/bin:$PATH"
-          for x in /Applications/Xcode_16.app /Applications/Xcode_26.3.app; do
-            unset SDKROOT
-            export DEVELOPER_DIR=$x/Contents/Developer; rm -rf b
-            export CC=$(xcrun -f clang) CXX=$(xcrun -f clang++) SDKROOT=$(xcrun --show-sdk-path) WHAT=unit_test
-            export MACOSX_DEPLOYMENT_TARGET=11.0
-            bash trial/try.sh "$(basename $x)" || true
-          done
   analyze:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
+          git rm -rq trial .github/workflows/trial.yml; git -c user.name=x -c user.email=x@x.x commit -qm x
           python tools/rmp.py new "$env:RUNNER_TEMP/win_game" 2>&1 | Select-Object -Last 5
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           Set-Content one.cmd "call `"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64`r`ncd /d %RUNNER_TEMP%\win_game`r`nset RMP_REQUIRE_CLANG_TIDY=1`r`npython tools\rmp.py analyze tidy`r`necho LINT %ERRORLEVEL%"
