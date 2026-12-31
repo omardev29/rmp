@@ -582,6 +582,13 @@ struct Area {
         std::vector<bool> inside; // beside `touching`: wholly inside, then
         std::vector<Handle<Object>> now; // the pass under way
         std::vector<bool> now_inside;
+        // Who touched it before the last pass, until its next update says who left.
+        std::vector<Handle<Object>> before;
+        std::vector<bool> before_inside;
+        // Where each is in the three lists, once they are long; see HandleList.
+        std::vector<int> touching_places;
+        std::vector<int> now_places;
+        std::vector<int> before_places;
     } ours;
 };
 
@@ -617,6 +624,7 @@ struct Hitbox {
     // name is the fence.
     struct {
         std::vector<Handle<Object>> struck; // for once_per_target
+        std::vector<int> struck_places; // where each is in it, once it is long
     } ours;
 };
 
@@ -859,6 +867,10 @@ struct Pathfind {
         bool arrived = false;
         Vector2 rested{}; // where it stopped, there or with no way there
         float left = 0; // how far the goal was a frame ago, on the last stretch
+        float stop = 0; // how near to come, from who steers it; for its next update
+        float kept = 0; // ...and what its last one was told
+        bool held_off = false; // it arrived because something stands on the goal
+        bool pressing = false; // ...and it is the target, whom it goes on pushing
     } ours;
 };
 
@@ -982,11 +994,12 @@ struct Animator {
     // name is the fence.
     struct {
         std::string chosen;
+        bool once = false; // it was the death, played once
     } ours;
 };
 
 // Picked up with the pointer and put down somewhere. It takes the object's
-// on_drag. Let go over an object with an Area -- on a layer of `drop_on`, and
+// on_drag, and gives it up when it is removed. Let go over an object with an Area -- on a layer of `drop_on`, and
 // `accepts` saying yes -- it is dropped there: on_drop, and centred on it with
 // `centre_on_drop`. Let go anywhere else it goes back where it was picked up,
 // with `return_if_rejected`, or stays, snapped to `snap`, and with `throwable`
@@ -1012,6 +1025,7 @@ struct Draggable {
 
     void _ready(Object &self);
     void _update(Object &self, float delta);
+    void _end(Object &self);
 
     // What it is keeping track of. Readable, because sometimes you want it;
     // not yours to write. It is one PUBLIC member and not a private block
@@ -1019,6 +1033,7 @@ struct Draggable {
     // then `{ .speed = 320 }` stops compiling -- which is the whole design. The
     // name is the fence.
     struct {
+        std::weak_ptr<void> handler; // the on_drag it gave the object, while it is that
         bool held = false;
         bool moved = false; // a drag event since the last update
         bool going_back = false;

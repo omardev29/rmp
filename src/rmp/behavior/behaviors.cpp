@@ -230,7 +230,11 @@ bool standing_on_something(const Object &self, float reach) {
                           .mask = self.collision_mask,
                           .ignore = self.handle(),
                           .solid_only = true };
-    return static_cast<bool>(scene->raycast(query));
+    if (scene->raycast(query)) return true;
+    // And under the rest of the feet, by the rule that holds the player up: a ray
+    // from the middle of them missed a platform they stood on the edge of, and one
+    // whose mask is what makes the two meet.
+    return objects::detail::held_up(self, reach);
 }
 
 } // namespace
@@ -475,6 +479,12 @@ void Ball::_collision(Object &self, Object &other) {
     // Worked out on a copy, and written once: what comes out of a collider
     // that is not a number is not written at all.
     Vector2 velocity = self.velocity;
+    // Already on its way out of what it hit: this is the bounce of a frame ago, and
+    // not another. The two are still in each other when a frame lasts nothing, or
+    // less than the one that brought them together.
+    const bool leaving = overlap_x < overlap_y
+        ? (my_x < their_x ? velocity.x < 0 : velocity.x > 0)
+        : (my_y < their_y ? velocity.y < 0 : velocity.y > 0);
     if (overlap_x < overlap_y) {
         velocity.x = my_x < their_x ? -std::fabs(velocity.x) : std::fabs(velocity.x);
         // Where along the face it landed, -1..1, tilts the bounce. This is half
@@ -503,7 +513,8 @@ void Ball::_collision(Object &self, Object &other) {
 
     // Its own field: a pace that overflowed would be a velocity of NaN on the
     // next update, so it stops climbing at float's end instead.
-    if (other.solid && speed_up != 1.0f) put(speed, speed * speed_up, "Ball");
+    if (other.solid && !leaving && speed_up != 1.0f)
+        put(speed, speed * speed_up, "Ball");
 }
 
 void Ball::_update(Object &self, float delta) {

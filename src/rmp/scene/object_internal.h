@@ -12,6 +12,9 @@
 // the GPU, and the test drives everything except it.
 // ---------------------------------------------------------------------------
 
+#include <cmath>
+#include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
@@ -25,6 +28,7 @@ namespace rmp {
 
 class Object;
 class Scene;
+struct Sprite;
 namespace input::detail {
 class Delivery;
 } // namespace input::detail
@@ -48,6 +52,9 @@ struct Storage {
     static void notify_click(Object &self);
     static void notify_drag(Object &self, Vector2 moved);
     static bool has_pointer_callback(const Object &object);
+    // Which on_drag it has, for as long as it has it; and to have none.
+    static std::shared_ptr<void> drag_handler(const Object &object);
+    static void drop_drag_handler(Object &object);
 
     // The behavior engine's index into its own records, kept in the object so
     // that every lookup is one subscript instead of a scan. src/rmp/behavior/behavior.cpp
@@ -76,7 +83,11 @@ struct Storage {
 // collider and in the drawing alike, or a coin with scale {1, 1.5} draws one
 // size, collides at a second and reports a third. It took the larger of the two
 // rather than x so that the picture never pokes out of the box that clamps it.
+// A scale that is not two numbers is no scale at all, whichever of the two it is:
+// compared, a NaN in x lost to y and was a circle all the same.
 inline float circle_scale(Vector2 scale) {
+    if (!std::isfinite(scale.x) || !std::isfinite(scale.y))
+        return std::numeric_limits<float>::quiet_NaN();
     const float x = scale.x < 0 ? -scale.x : scale.x;
     const float y = scale.y < 0 ? -scale.y : scale.y;
     return x > y ? x : y;
@@ -141,6 +152,9 @@ const std::vector<Object *> &draw_order(const Scene &scene);
 // place a single object by hand can, and so the draw pass reads as a loop.
 void draw_one(const Object &object);
 
+// The part of its texture or of its sheet a sprite shows now.
+Rectangle sprite_source(const Sprite &sprite);
+
 // Every live object of one scene, in creation order. By value, because the
 // caller may destroy objects while walking it and a raycast can be issued from
 // inside a _collision that is itself walking one.
@@ -180,9 +194,29 @@ void aim_pointer(std::span<const Ref<const Scene>> reached);
 // before the objects' _update, so a press is acted on in the frame it happened.
 void pointer(const Scene &scene);
 
+// Whether the press that is down now landed on `object`: what holds it, until the
+// button comes up, another press begins or something else takes the pointer.
+bool pointer_holds(const Object &object);
+// ...and lets go of it, with the button still down: nothing more is told of this
+// press to anybody.
+void let_pointer_go(const Object &object);
+
+// Whether something solid holds `object` up: under any part of its feet, and no
+// more than `reach` below them. Solid for it, by the same rule the collision pass
+// goes by: either one's mask meets the other's layer. The map's cells apart.
+bool held_up(const Object &object, float reach);
+
+// Whether `other` is what keeps `object` from getting to `where`: solid, standing
+// on it, and touching the object.
+bool keeps_off(const Object &other, const Object &object, Vector2 where);
+// The same of anything in the object's scene.
+bool kept_from(const Object &object, Vector2 where);
+
 // The pointer capture is global and outlives a scene, so a test that presses
 // and never releases would leak into the next one.
 void reset_pointer_for_tests();
+// As a press that landed on it, for a test that hands over the drags itself.
+void hold_pointer_for_tests(const Object &object);
 
 // The touching pairs detect() found, with the grid or with the O(n^2) loop it
 // is an optimisation of, in the order the pass found them.

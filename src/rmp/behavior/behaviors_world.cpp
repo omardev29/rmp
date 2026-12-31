@@ -25,9 +25,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -111,9 +114,73 @@ bool holds(const Object &area, const Vector2 point) {
     return !around || reaches(*around, point.x, point.y, 0);
 }
 
-template <class T> std::ptrdiff_t index_of(const std::vector<T> &list, const T &value) {
-    const auto at = std::ranges::find(list, value);
-    return at == list.end() ? -1 : at - list.begin();
+// ---------------------------------------------------------------------------
+// A list of handles in the order they came, and where each one is in it. Who an
+// Area touches is asked of three such lists for every contact of every frame, and
+// looked for from the first one on, two thousand people in one room were six
+// million comparisons a frame. A short list is still walked. `places` is a table
+// of the places by handle, open addressing, -1 where there is none: empty while
+// the list is short, never more than half full.
+// ---------------------------------------------------------------------------
+constexpr std::size_t FEW_HANDLES = 16;
+
+#if defined(RMP_TEST_SCENE_WALKS)
+struct {
+    std::size_t compared = 0;
+} looks;
+#endif
+
+using HandleList = std::vector<Handle<Object>>;
+
+bool same_handle(const Handle<Object> &a, const Handle<Object> &b) {
+#if defined(RMP_TEST_SCENE_WALKS)
+    ++looks.compared;
+#endif
+    return a == b;
+}
+
+std::size_t home_of(const Handle<Object> &who, const std::size_t places) {
+    static_assert(sizeof(Handle<Object>) == sizeof(std::uint64_t));
+    const std::uint64_t mixed = std::bit_cast<std::uint64_t>(who) * 0x9E3779B97F4A7C15u;
+    return static_cast<std::size_t>(mixed >> 32) & (places - 1);
+}
+
+void put_down(const HandleList &list, std::vector<int> &places, const std::size_t at) {
+    std::size_t i = home_of(list[at], places.size());
+    while (places[i] >= 0) i = (i + 1) & (places.size() - 1);
+    places[i] = static_cast<int>(at);
+}
+
+void index_all(const HandleList &list, std::vector<int> &places) {
+    places.clear();
+    if (list.size() <= FEW_HANDLES) return;
+    places.assign(std::bit_ceil(list.size() * 4), -1);
+    for (std::size_t at = 0; at < list.size(); ++at) put_down(list, places, at);
+}
+
+void add_to(HandleList &list, std::vector<int> &places, const Handle<Object> &who) {
+    list.push_back(who);
+    if (places.empty() ? list.size() > FEW_HANDLES : places.size() < list.size() * 2)
+        index_all(list, places);
+    else if (!places.empty())
+        put_down(list, places, list.size() - 1);
+}
+
+// Where `who` is in the list, or -1.
+std::ptrdiff_t index_of(const HandleList &list, const std::vector<int> &places,
+                        const Handle<Object> &who) {
+    if (places.empty()) {
+        const auto at = std::ranges::find_if(
+            list, [&](const Handle<Object> &one) { return same_handle(one, who); });
+        return at == list.end() ? -1 : at - list.begin();
+    }
+    for (std::size_t i = home_of(who, places.size()); places[i] >= 0;
+         i = (i + 1) & (places.size() - 1)) {
+        const auto at = static_cast<std::size_t>(places[i]);
+        // `ours` is public: a list somebody made shorter by hand has fewer.
+        if (at < list.size() && same_handle(list[at], who)) return places[i];
+    }
+    return -1;
 }
 
 // The opacity an object is drawn with: its sprite's tint when it has a
@@ -149,6 +216,10 @@ Vector2 facing_of(const Object &self) {
 
 } // namespace
 
+#if defined(RMP_TEST_SCENE_WALKS)
+std::size_t detail::handles_compared_for_tests() { return looks.compared; }
+#endif
+
 // ---------------------------------------------------------------------------
 // Area
 // ---------------------------------------------------------------------------
@@ -159,59 +230,102 @@ namespace {
 // the pass just counted in `now` becomes `touching`, what overlapping() and
 // contains() answer from then on -- Scene::_update() included, which runs
 // before every object of the next frame (issue #89) -- and the pass before it
-// is kept in `now`, for _update() to tell who left. A paused Area keeps what
-// it knew, as every paused behavior does.
+// goes to `before`, for _update() to tell who left.
+//
+// An Area that was paused before the pass was told of nobody, and keeps what it
+// knew, as every paused behavior does. One paused in the middle of it, by its own
+// on_enter say, was told of some: they count, and of whoever came after it knows
+// what it knew. Thrown away, the one it had just let in was let out and in again
+// the day it was resumed, and whatever on_enter gives was given twice.
 // NOLINTNEXTLINE(misc-const-correctness): a PassEnded, whose type is its own
 void publish_pass(Object &object) {
     const Ref<Area> area = object.get<Area>();
-    if (!area || !object.enabled<Area>()) return;
-    area->ours.touching.swap(area->ours.now);
-    area->ours.inside.swap(area->ours.now_inside);
+    if (!area) return;
+    auto &ours = area->ours;
+    if (!object.enabled<Area>()) {
+        if (ours.now.empty()) return;
+        for (std::size_t i = 0; i < ours.touching.size(); ++i) {
+            if (index_of(ours.now, ours.now_places, ours.touching[i]) >= 0) continue;
+            add_to(ours.now, ours.now_places, ours.touching[i]);
+            ours.now_inside.push_back(ours.inside[i]);
+        }
+    }
+    if (ours.before.empty()) {
+        ours.before.swap(ours.touching);
+        ours.before_inside.swap(ours.inside);
+        ours.before_places.swap(ours.touching_places);
+    } else {
+        // Resumed since its last update, which is what tells who left: nobody was
+        // told yet, and those of this pass join them.
+        for (std::size_t i = 0; i < ours.touching.size(); ++i) {
+            const std::ptrdiff_t at =
+                index_of(ours.before, ours.before_places, ours.touching[i]);
+            if (at >= 0) {
+                ours.before_inside[static_cast<std::size_t>(at)] = ours.inside[i];
+                continue;
+            }
+            add_to(ours.before, ours.before_places, ours.touching[i]);
+            ours.before_inside.push_back(ours.inside[i]);
+        }
+    }
+    ours.touching.swap(ours.now);
+    ours.inside.swap(ours.now_inside);
+    ours.touching_places.swap(ours.now_places);
+    ours.now.clear();
+    ours.now_inside.clear();
+    ours.now_places.clear();
 }
 
 } // namespace
 
 bool Area::contains(const Object &other) const {
-    return index_of(ours.touching, other.handle()) >= 0;
+    return index_of(ours.touching, ours.touching_places, other.handle()) >= 0;
 }
 
 void Area::_update(Object &self, float delta) {
     (void)seconds_of(delta);
     rmp::objects::detail::on_pass_ended(&publish_pass);
     // The pass that ended last frame was published when it ended; the one
-    // before it is in `now`. Whoever touched in that one and not in the last
+    // before it is in `before`. Whoever touched in that one and not in the last
     // has left: on_exit is the frame after the first one it no longer touches.
     // One the game destroyed meanwhile is gone, and is told nothing -- there is
     // no object left to hand over.
-    for (std::size_t i = 0; i < ours.now.size(); ++i) {
-        if (index_of(ours.touching, ours.now[i]) >= 0) continue;
-        const Ref<Object> gone = ours.now[i].get();
+    for (std::size_t i = 0; i < ours.before.size(); ++i) {
+        if (index_of(ours.touching, ours.touching_places, ours.before[i]) >= 0) continue;
+        const Ref<Object> gone = ours.before[i].get();
         if (!gone || !gone->alive()) continue;
-        if (ours.now_inside[i]) on_outside(self, *gone);
+        if (ours.before_inside[i]) on_outside(self, *gone);
         if (!self.alive()) break;
         on_exit(self, *gone);
         if (!self.alive()) break;
     }
-    ours.now.clear();
-    ours.now_inside.clear();
+    ours.before.clear();
+    ours.before_inside.clear();
+    ours.before_places.clear();
 }
 
 void Area::_collision(Object &self, Object &other) {
     rmp::objects::detail::on_pass_ended(&publish_pass);
     const Handle<Object> who = other.handle();
-    if (index_of(ours.now, who) >= 0) return; // once per pair per frame already
+    if (index_of(ours.now, ours.now_places, who) >= 0)
+        return; // once per pair per frame already
     const bool inside = holds(self, other);
-    ours.now.push_back(who);
+    add_to(ours.now, ours.now_places, who);
     ours.now_inside.push_back(inside);
 
-    const std::ptrdiff_t before = index_of(ours.touching, who);
-    if (before < 0) {
+    bool was = false;
+    if (const auto at = index_of(ours.touching, ours.touching_places, who); at >= 0) {
+        was = ours.inside[static_cast<std::size_t>(at)];
+    } else if (const auto left = index_of(ours.before, ours.before_places, who);
+               left >= 0) {
+        // Gone and back before anybody was told that it had left.
+        was = ours.before_inside[static_cast<std::size_t>(left)];
+    } else {
         on_enter(self, other);
         if (inside && self.alive() && other.alive()) on_inside(self, other);
         return;
     }
     on_stay(self, other);
-    const bool was = ours.inside[static_cast<std::size_t>(before)];
     if (!self.alive() || !other.alive()) return;
     if (inside && !was) on_inside(self, other);
     if (!inside && was) on_outside(self, other);
@@ -234,7 +348,8 @@ void Hitbox::_update(Object &self, float delta) {
     (void)seconds_of(delta);
     // What it struck and is gone cannot be struck again; the list keeps only
     // the living.
-    std::erase_if(ours.struck, [](const Handle<Object> &h) { return !h; });
+    if (std::erase_if(ours.struck, [](const Handle<Object> &h) { return !h; }) > 0)
+        index_all(ours.struck, ours.struck_places);
 }
 
 void Hitbox::_collision(Object &self, Object &other) {
@@ -243,11 +358,11 @@ void Hitbox::_collision(Object &self, Object &other) {
     const Ref<Health> health = other.get<Health>();
     if (!health) return;
     const Handle<Object> who = other.handle();
-    if (once_per_target && index_of(ours.struck, who) >= 0) return;
+    if (once_per_target && index_of(ours.struck, ours.struck_places, who) >= 0) return;
 
     const Vector2 from = self.position;
     if (health->damage(other, damage)) {
-        if (once_per_target) ours.struck.push_back(who);
+        if (once_per_target) add_to(ours.struck, ours.struck_places, who);
         if (knockback > 0 && std::isfinite(knockback) && other.alive()) {
             Vector2 away = normalised(minus(other.position, from));
             if (away.x == 0 && away.y == 0) away = normalised(self.velocity);
@@ -487,6 +602,7 @@ void Animator::_late_update(Object &self, float delta) {
 
     std::string_view chosen;
     bool once = false;
+    bool again = false;
     const bool attached = !rules.empty() && self.get<Animator>() == Ref<Animator>(*this);
     for (std::size_t i = 0; i < rules.size(); ++i) {
         const auto key = RuleIdentity::of(rules[i].when);
@@ -504,14 +620,22 @@ void Animator::_late_update(Object &self, float delta) {
     }
     if (chosen.empty()) {
         const Ref<Health> health = self.get<Health>();
-        const bool airborne = self.gravity_scale != 0 && [&] {
-            if (const Ref<Platformer> p = self.get<Platformer>()) return !p->grounded();
-            if (const Ref<Runner> r = self.get<Runner>()) return !r->ours.grounded;
-            return std::fabs(self.velocity.y) > moving_at;
+        // Platformer and Runner have a gravity of their own, and the object's at 0:
+        // asked first, that one said that nobody with either of them was ever in the
+        // air. Of anybody else a speed along y is a fall where there is gravity, and a
+        // way to walk where there is none.
+        const bool airborne = [&] {
+            if (const Ref<Platformer> p = self.get<Platformer>();
+                p && self.enabled<Platformer>())
+                return !p->grounded();
+            if (const Ref<Runner> r = self.get<Runner>(); r && self.enabled<Runner>())
+                return !r->ours.grounded;
+            return self.gravity_scale != 0 && std::fabs(self.velocity.y) > moving_at;
         }();
         const bool moving = length_of(self.velocity) > moving_at;
+        const bool dead = health && health->dead();
         const std::array<std::string_view, 6> order{
-            health && health->dead() ? std::string_view(die) : std::string_view(),
+            dead ? std::string_view(die) : std::string_view(),
             health && health->invulnerable() ? std::string_view(hurt)
                                              : std::string_view(),
             airborne && self.velocity.y < 0 ? std::string_view(jump) : std::string_view(),
@@ -526,13 +650,19 @@ void Animator::_late_update(Object &self, float delta) {
                 break;
             }
         }
-        once = !chosen.empty() && chosen == die;
+        once = dead && !chosen.empty() && chosen == die;
+        // The tag is the one it plays already, and the way is not: a rule played the
+        // death in a loop and is gone, or somebody died of nothing and lives again
+        // with one tag for both. play() starts nothing that is already playing.
+        again = (once && self.sprite.ours.loop) || (!once && ours.once);
+        ours.once = once;
     }
     if (chosen.empty()) {
         ours.chosen.clear();
         return;
     }
-    if (self.sprite.playing() != chosen) self.sprite.play(chosen, !once);
+    if (again) self.sprite.stop();
+    if (again || self.sprite.playing() != chosen) self.sprite.play(chosen, !once);
     // WARNING -- OPTIMISED (src/rmp/CLAUDE.md, "Animator's tag"): no string
     // built a frame; `chosen` must stay the tag play() was handed.
     if (ours.chosen != chosen) ours.chosen.assign(chosen);
@@ -554,6 +684,15 @@ void Draggable::_ready(Object &self) {
             d->ours.moved = true;
         }
     });
+    ours.handler = Storage::drag_handler(self);
+}
+
+// What it gave the object goes with it: left there, the object was one with an
+// on_drag, took every press on it, and did nothing with any. One the game gave the
+// object since is the game's.
+void Draggable::_end(Object &self) {
+    const std::shared_ptr<void> mine = ours.handler.lock();
+    if (mine && Storage::drag_handler(self) == mine) Storage::drop_drag_handler(self);
 }
 
 void Draggable::_update(Object &self, float delta) {
@@ -588,7 +727,10 @@ void Draggable::_update(Object &self, float delta) {
         ours.moved = false;
         return;
     }
-    if (ours.held && !rmp::input::pointer_down()) {
+    // The press that picked it up, and not any that is down: let go of and pressed
+    // again on something else between two frames, or in a scene over this one, the
+    // button is down and holds another.
+    if (ours.held && !objects::detail::pointer_holds(self)) {
         drop(self);
         return;
     }
@@ -627,6 +769,9 @@ void Draggable::_update(Object &self, float delta) {
 }
 
 void Draggable::drop(Object &self) {
+    // By hand the button is still down, and the pointer moving on would pick it up
+    // again with nobody having pressed it.
+    objects::detail::let_pointer_go(self);
     ours.held = false;
     ours.moved = false;
     ours.dragged = Vector2{};

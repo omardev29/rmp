@@ -1971,7 +1971,109 @@ void pointer(const Scene &scene) {
     Storage::notify_drag(*press.captured.get(), Vector2{ at.x - was.x, at.y - was.y });
 }
 
+bool pointer_holds(const Object &object) {
+    return press.captured == object.handle() && rmp::input::pointer_down();
+}
+
+void hold_pointer_for_tests(const Object &object) { press.captured = object.handle(); }
+
+void let_pointer_go(const Object &object) {
+    if (press.captured == object.handle()) press.captured = Handle<Object>();
+}
+
 void reset_pointer_for_tests() { press = {}; }
+
+// ---------------------------------------------------------------------------
+// What something stands on, and what stands in its way
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// How much of a push has to be upwards for what gives it to be the ground: the
+// slope of a round top a player still stands on, and does not slide off.
+constexpr float STEEPEST = 0.7f;
+// How much of the feet has to be over it: less is a wall beside them, and what the
+// arithmetic of being pushed out of one leaves.
+constexpr float FOOTHOLD = 0.01f;
+
+// Whether `under` holds up `feet`, which is no more than `reach` over it.
+bool holds_up(const Placed &under, const Placed &feet, const float reach) {
+    const Rectangle mine = aabb_of(feet);
+    if (under.kind == ShapeKind::RECTANGLE && feet.kind == ShapeKind::RECTANGLE) {
+        const Rectangle top = aabb_of(under);
+        const float shared = std::min(mine.x + mine.width, top.x + top.width) -
+            std::max(mine.x, top.x);
+        const float gap = top.y - (mine.y + mine.height);
+        return shared > FOOTHOLD && gap >= -1 && gap <= reach;
+    }
+    // One of the two is round: where it would be after coming down that much, and
+    // which way it would be pushed out from there.
+    Placed down = feet;
+    down.centre.y += reach;
+    Vector2 out{};
+    if (!overlap(down, under, &out)) return false;
+    const float length = std::sqrt(out.x * out.x + out.y * out.y);
+    return length > 0 && -out.y >= STEEPEST * length;
+}
+
+} // namespace
+
+bool held_up(const Object &object, const float reach) {
+    const Ref<Scene> scene = Storage::spawned_in(object);
+    const Placed feet = placed_of(object);
+    if (!scene || feet.kind == ShapeKind::NONE) return false;
+    // The entries a ray reads, and the grid over them: what the pass saw.
+    const std::vector<Entry> &entries = index_for(*scene).entries;
+    if (entries.empty()) return false;
+    const auto holds = [&](const Entry &e) {
+        const Object &other = *e.object;
+        return &other != &object && other.alive() && other.solid &&
+            layers_interact(object, other) && holds_up(e.shape, feet, reach);
+    };
+    const Grid &grid = built_grid();
+    const Rectangle box = aabb_of(feet);
+    const std::optional<CellSpan> cells = grid.empty()
+        ? std::nullopt
+        : span_of(box.x, box.y + box.height - 1, box.x + box.width,
+                  box.y + box.height + reach, grid.cell);
+    if (!cells) return std::ranges::any_of(entries, holds);
+    const int last_x = std::min(cells->x1, grid.min_x + grid.cols - 1);
+    const int last_y = std::min(cells->y1, grid.min_y + grid.rows - 1);
+    for (int cy = std::max(cells->y0, grid.min_y); cy <= last_y; ++cy) {
+        for (int cx = std::max(cells->x0, grid.min_x); cx <= last_x; ++cx) {
+            const auto c = static_cast<std::size_t>(grid.index_of(cx, cy));
+            const auto from = static_cast<std::size_t>(grid.starts[c]);
+            const auto to = static_cast<std::size_t>(grid.starts[c + 1]);
+            for (std::size_t i = from; i < to; ++i) {
+                if (holds(entries[static_cast<std::size_t>(grid.items[i])])) return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool keeps_off(const Object &other, const Object &object, const Vector2 where) {
+    if (&other == &object || !other.alive() || !other.solid || !object.solid) return false;
+    if (!layers_interact(object, other)) return false;
+    const Placed there = placed_of(other);
+    Placed here = placed_of(object);
+    if (there.kind == ShapeKind::NONE || here.kind == ShapeKind::NONE) return false;
+    Vector2 ignored{};
+    if (!overlap(point_at(where), there, &ignored)) return false;
+    // Pushed out of each other the two are edge to edge: a unit more is touching.
+    here.half = Vector2{ here.half.x + 1, here.half.y + 1 };
+    here.radius += 1;
+    return overlap(here, there, &ignored);
+}
+
+bool kept_from(const Object &object, const Vector2 where) {
+    const Ref<Scene> scene = Storage::spawned_in(object);
+    if (!scene) return false;
+    return std::ranges::any_of(scene_indices(*scene), [&](const unsigned index) {
+        const Ref<Object> other = live_object(index);
+        return other && keeps_off(*other, object, where);
+    });
+}
 
 } // namespace objects::detail
 

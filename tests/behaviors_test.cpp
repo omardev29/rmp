@@ -228,10 +228,13 @@ TEST_CASE_FIXTURE(Fixture,
     CHECK(player.velocity.y == doctest::Approx(20).epsilon(0.001));
 }
 
-TEST_CASE_FIXTURE(Fixture, "Platformer: the ground is what the collision mask can see") {
+TEST_CASE_FIXTURE(Fixture, "Platformer: the ground is what holds the player up") {
+    // The collision pass's rule for a pair, whichever of the two masks says it: a
+    // floor whose own mask meets the player holds the player up.
     World world;
     rmp::Object &floor = solid_floor(world);
     floor.collision_layer = 1u << 4;
+    floor.collision_mask = 0;
     rmp::Object &player = stander(world);
     player.collision_mask = 1u; // not the floor's layer
     const auto &platformer = player.add<rmp::behavior::Platformer>({});
@@ -239,6 +242,12 @@ TEST_CASE_FIXTURE(Fixture, "Platformer: the ground is what the collision mask ca
     tick(player, 1.0f / 60);
     CHECK_FALSE(platformer.grounded());
 
+    floor.collision_mask = player.collision_layer;
+    tick(player, 1.0f / 60);
+    CHECK(platformer.grounded());
+
+    floor.collision_mask = 0;
+    player.velocity = { 0, 0 };
     player.collision_mask = 1u << 4;
     tick(player, 1.0f / 60);
     CHECK(platformer.grounded());

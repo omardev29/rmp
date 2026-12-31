@@ -143,7 +143,7 @@ struct Sprite {
         int tag = -1; // an index into the sheet's tags, -1 = none
         std::uint64_t sheet = 0; // whose tags those are: the sheet play() was asked of
         int frame = 0; // an index into the sheet's frames
-        float elapsed = 0; // seconds spent on this frame
+        double elapsed = 0; // seconds spent on this frame
         bool loop = true;
         bool done = false;
         bool back = false; // ping-pong, on the way back
