@@ -3095,14 +3095,15 @@ static GlyphInfo *LoadFontDataBDF(const unsigned char *fileData, int dataSize, c
                 break;
             }
 
-            // PATCHED (rmp): a size no font has is as one that is not there. And PIXEL_SIZE is asked
-            // for first: it has SIZE in it, so it was taken for that line and never read
+            // PATCHED (rmp): a size no font has is as one that is not there: a file of 300 bytes
+            // that said 21474 had an atlas of half a gigabyte made. And PIXEL_SIZE is asked for
+            // first: it has SIZE in it, so it was taken for that line and never read
             // PIXEL_SIZE
             if (strstr(buffer, "PIXEL_SIZE") != NULL)
             {
                 int pixelSize = 0;
                 readVars = sscanf(buffer, "PIXEL_SIZE %i", &pixelSize);
-                if ((outFontSize != NULL) && (pixelSize > 0) && (pixelSize <= 32768)) *outFontSize = pixelSize;
+                if ((outFontSize != NULL) && (pixelSize > 0) && (pixelSize <= 1024)) *outFontSize = pixelSize;
                 continue;
             }
 
@@ -3111,7 +3112,7 @@ static GlyphInfo *LoadFontDataBDF(const unsigned char *fileData, int dataSize, c
             {
                 int pointSize = 0;
                 readVars = sscanf(buffer, "SIZE %i", &pointSize);
-                if ((outFontSize != NULL) && (pointSize > 0) && (pointSize <= 32768)) *outFontSize = pointSize;
+                if ((outFontSize != NULL) && (pointSize > 0) && (pointSize <= 1024)) *outFontSize = pointSize;
                 continue;
             }
 
