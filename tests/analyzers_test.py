@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 import unittest.mock
@@ -62,6 +63,10 @@ class AnalyzersTest(unittest.TestCase):
                 ("tools/ci/lint.sh", "bash tools/cppcheck_check.sh", "true", "cppcheck: nothing in tools/ci"),
                 ("tools/ci/pvs_studio.sh", "-t sarif", "-t html", "PVS-Studio: nothing in tools/ci"),
                 (".github/workflows/pvs-studio.yml", "upload-sarif", "init", "PVS-Studio: nothing in "),
+                (".github/workflows/coverity.yml", "./rmp ci coverity submit", "true", "Coverity Scan: nothing"),
+                ("tools/ci/coverity.sh", "cov-build --config", "echo --config", "Coverity Scan: nothing"),
+                ("tools/ci/coverity.sh", "--target rmp", "--target raylib", "Coverity Scan: nothing"),
+                ("tools/ci/coverity.sh", "builds?project=rmp", "builds?project=other", "Coverity Scan: nothing"),
                 ("sonar-project.properties", "\nsonar.cfamily", "\n# sonar.cfamily", "SonarQube: nothing"),
                 ("sonar-project.properties", "=build/sast/coverage-cxx.xml", "=build/cxx.xml", "SonarQube: nothing"),
                 ("tools/ci/sonarqube.sh", "sonar_coverage.py python", "sonar_coverage.py", "SonarQube: nothing")):
@@ -95,8 +100,8 @@ class AnalyzersTest(unittest.TestCase):
         for old, new, said in (
                 (line, "- ", ["README.md, `## SAST Tools`: cppcheck is missing"]),
                 (line, f"{line}\n{line}", ["README.md, `## SAST Tools`: cppcheck is there twice"]),
-                (line, f"{line}\n- [Coverity](x) - y",
-                 ["README.md, `## SAST Tools`: Coverity is not one CI runs"]),
+                (line, f"{line}\n- [Infer](x) - y",
+                 ["README.md, `## SAST Tools`: Infer is not one CI runs"]),
                 (valgrind, f"{valgrind}\n- [IKOS](x) - y",
                  ["README.md, `## Dynamic Analysis`: IKOS is not one CI runs"]),
                 ("## Dynamic Analysis", "## Something", ["README.md has no `## Dynamic Analysis`"]),
@@ -191,6 +196,9 @@ class AnalyzersTest(unittest.TestCase):
 
 FAKES = {
     "curl": 'while [ "$1" != -o ]; do shift; done; echo "${FAKE_DEB:-a package}" > "$2"; echo "$3" >> "$SAID"',
+    "cov-configure": 'echo "configure $*" >> "$SAID"; touch "$2"',
+    "cov-build": 'mkdir "$4"; shift 4; "$@"',
+    "cov-manage-emit": 'echo "${FAKE_UNIT:-src/rmp/scene/object.cpp}"',
     "dpkg": 'mkdir -p "$3/usr/bin"',
     "cmake": 'echo "cmake $*" >> "$SAID"; mkdir -p build/debug; echo \'[{"directory": "\'"$PWD"\'", "command": '
              '"c++", "file": "\'"$PWD"\'/src/a.cpp"}]\' > build/debug/compile_commands.json',
@@ -215,14 +223,14 @@ esac""",
 
 
 class ScriptsTest(unittest.TestCase):
-    """tools/ci/pvs_studio.sh and sonarqube.sh, run in a small tree with stand-ins for what they start:
+    """The analyzer scripts run in a small tree with stand-ins for what they start:
     the real PVS-Studio does nothing without a licence, and the real SonarQube without a token."""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve() / "tree"
-        for name in ("tools/ci/pvs_studio.sh", "tools/ci/sonarqube.sh", "tools/ci/sast.sh", "tools/ci/lib.sh",
+        for name in ("tools/ci/coverity.sh", "tools/ci/pvs_studio.sh", "tools/ci/sonarqube.sh", "tools/ci/sast.sh", "tools/ci/lib.sh",
                      "tools/analyzers.py", "tools/codeql_report.py", "thirdparty/FROZEN_VERSIONS.md"):
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / name, self.root / name)
@@ -248,14 +256,47 @@ class ScriptsTest(unittest.TestCase):
         file.write_text(re.sub(r"(?ms)^NOT_YET = \{.*?\}$", "NOT_YET = " + repr(
             {name: "its secret" for name in names}), file.read_text()))
 
-    def job(self, name: str, **env: str) -> tuple[int, str, str]:
+    def job(self, name: str, *args: str, **env: str) -> tuple[int, str, str]:
         self.said.unlink(missing_ok=True)
         base = {k: v for k, v in os.environ.items()
                 if not k.startswith(("GITHUB_", "GIT_CONFIG", "CI_", "GITLAB")) and k not in tool.NEEDS.values()}
-        run = subprocess.run(["bash", f"tools/ci/{name}.sh"], cwd=self.root, capture_output=True, text=True,
+        run = subprocess.run(["bash", f"tools/ci/{name}.sh", *args], cwd=self.root, capture_output=True, text=True,
                              timeout=60, env={**base, "SAID": str(self.said), **env,
                                               "PATH": f"{self.bin}:{os.environ['PATH']}"})
         return run.returncode, run.stdout + run.stderr, self.said.read_text() if self.said.exists() else ""
+
+    def test_coverity_captures_the_release_and_rejects_a_dependencies_only_capture(self):
+        (self.root / "tools/configure.py").write_text("print('2.28')")
+        (self.root / "tools/linux_build.sh").write_text(
+            'echo "$RMP_LIBC $RMP_BUILD_TARGETS" >> "$SAID"\n'
+            'mkdir -p "$1"\n'
+            'echo "CMAKE_CXX_COMPILER:FILEPATH=$PWD/bin/cmake" > "$1/CMakeCache.txt"\n')
+        archive = self.root / "build/coverity/rmp.tgz"
+        code, out, said = self.job("coverity", FAKE_UNIT="thirdparty/raylib/example.cpp")
+        self.assertNotEqual(code, 0)
+        self.assertIn("Coverity captured no framework", out)
+        self.assertFalse(archive.exists())
+        code, out, said = self.job("coverity")
+        self.assertEqual(code, 0, out)
+        self.assertIn("glibc raylib", said)
+        self.assertIn(f"--compiler {self.bin}/cmake --comptype clangxx", said)
+        self.assertIn("--target rmp", said)
+        with tarfile.open(archive) as capture:
+            self.assertEqual(capture.getnames(), ["cov-int"])
+
+    def test_coverity_submit_uses_the_gitlab_revision_and_rejects_redirects(self):
+        archive = self.root / "build/coverity/rmp.tgz"
+        archive.parent.mkdir(parents=True)
+        archive.write_bytes(b"capture")
+        (self.bin / "curl").write_text('#!/bin/bash\necho "$*" > "$SAID"\necho "$STATUS"\n')
+        env = dict(COVERITY_SCAN_TOKEN="test", COVERITY_SCAN_EMAIL="test@example.org", CI_COMMIT_SHA="abc")
+        code, out, said = self.job("coverity", "submit", STATUS="201", **env)
+        self.assertEqual(code, 0, out)
+        self.assertIn("version=abc", said)
+        self.assertIn("file=@build/coverity/rmp.tgz", said)
+        code, out, _ = self.job("coverity", "submit", STATUS="302", **env)
+        self.assertNotEqual(code, 0)
+        self.assertIn("Unexpected response from Coverity: 302", out)
 
     def test_without_its_secret_nothing_is_started(self):
         for name, whose in (("pvs_studio", "PVS-Studio"), ("sonarqube", "SonarQube")):
