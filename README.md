@@ -3,6 +3,7 @@
 [![CI](https://github.com/omardev29/rmp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/ci.yml?query=branch%3Amain)
 [![Nightly tests](https://github.com/omardev29/rmp/actions/workflows/deep.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/deep.yml?query=branch%3Amain)
 [![CodeQL](https://github.com/omardev29/rmp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/codeql.yml?query=branch%3Amain)
+<a href="https://scan.coverity.com/projects/rmp"><img alt="Coverity Scan Build Status" src="https://scan.coverity.com/projects/33458/badge.svg"/></a>
 [![Docs](https://github.com/omardev29/rmp-docs/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp-docs/actions/workflows/pages.yml?query=branch%3Amain)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/omardev29/rmp?label=OpenSSF%20Scorecard&cacheSeconds=86400)](https://scorecard.dev/viewer/?uri=github.com/omardev29/rmp)
 [![Licence: MIT](.github/img/badges/licence.svg)](LICENSE)
