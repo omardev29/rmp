@@ -147,9 +147,12 @@ def main(argv: list[str]) -> int:
             return 1
         print("  skip  clang-tidy is not installed: `rmp doctor` says what gives it")
         return 0
-    got = subprocess.run(["cmake", "--preset", "lint"], cwd=REPO, capture_output=True, text=True)
+    # Shown only when it fails, whatever they are written in: on Windows what CMake runs may use
+    # the machine's code page, and a letter of it hid why there was no build.
+    got = subprocess.run(["cmake", "--preset", "lint"], cwd=REPO, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT)
     if got.returncode != 0:
-        print(got.stdout + got.stderr)
+        print(got.stdout.decode("utf-8", "replace"))
         print("FAIL: cmake --preset lint, which says how each file is compiled")
         return 1
     files = commands(DATABASE.read_text(encoding="utf-8"))

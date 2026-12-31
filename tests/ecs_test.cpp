@@ -557,7 +557,7 @@ TEST_SUITE("ecs: grid") {
         std::vector<int> wrong(THREADS, 0);
         std::vector<int> found(THREADS, 0);
         {
-            std::vector<std::jthread> workers;
+            std::vector<std::thread> workers; // Xcode has no std::jthread
             workers.reserve(THREADS);
             for (int w = 0; w < THREADS; ++w) {
                 workers.emplace_back([&, w] {
@@ -578,6 +578,7 @@ TEST_SUITE("ecs: grid") {
                     }
                 });
             }
+            for (std::thread &worker : workers) worker.join();
         }
         for (int w = 0; w < THREADS; ++w) {
             CAPTURE(w);
