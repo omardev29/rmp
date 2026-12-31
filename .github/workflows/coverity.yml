@@ -70,11 +70,11 @@ jobs:
 
       - name: Build dependencies before capture, then capture the framework
         run: |
-          cmake --preset debug -B build/coverity -DRMP_DEV_TOOLCHAIN=OFF -DRMP_SANITIZE=OFF \
+          cmake --preset debug -DRMP_DEV_TOOLCHAIN=OFF -DRMP_SANITIZE=OFF \
             -DRMP_PCH=OFF -DCCACHE_PROGRAM= -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-          cmake --build build/coverity --target raylib raymoblib --parallel "$(nproc)"
+          cmake --build build/debug --target raylib raymoblib --parallel "$(nproc)"
           "$RUNNER_TEMP/coverity/bin/cov-build" --dir "$RUNNER_TEMP/cov-int" \
-            cmake --build build/coverity --target rmp --parallel "$(nproc)"
+            cmake --build build/debug --target rmp --parallel "$(nproc)"
           tar -C "$RUNNER_TEMP" -cf - cov-int | gzip -1 > "$RUNNER_TEMP/rmp.tgz"
 
       - name: Submit the capture to Coverity Scan

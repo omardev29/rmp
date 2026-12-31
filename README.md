@@ -311,6 +311,8 @@ when either still waits for it. Beside it, each for what the others do not see:
 
 - [SonarQube](https://www.sonarsource.com/products/sonarqube/) - bugs, security holes and code that is
   hard to follow, in our C++, our Python and our scripts, and how they change with time.
+- [Coverity Scan](https://scan.coverity.com/projects/rmp) - checks the framework's C++ for defects
+  such as resource leaks. The workflow submits new revisions of `main` at 02:17 UTC or on request.
 - [CodeQL](https://codeql.github.com/) - GitHub's analyzer. It follows a value from where it comes in to
   where it is used, through functions and files, in the C++, the Python and the workflows.
 - [clang-tidy](https://clang.llvm.org/extra/clang-tidy/) - hundreds of checks on every file, for bugs

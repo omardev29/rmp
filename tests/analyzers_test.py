@@ -62,6 +62,9 @@ class AnalyzersTest(unittest.TestCase):
                 ("tools/ci/lint.sh", "bash tools/cppcheck_check.sh", "true", "cppcheck: nothing in tools/ci"),
                 ("tools/ci/pvs_studio.sh", "-t sarif", "-t html", "PVS-Studio: nothing in tools/ci"),
                 (".github/workflows/pvs-studio.yml", "upload-sarif", "init", "PVS-Studio: nothing in "),
+                (".github/workflows/coverity.yml", "bin/cov-build", "bin/echo", "Coverity Scan: nothing"),
+                (".github/workflows/coverity.yml", "--target rmp ", "--target raylib ", "Coverity Scan: nothing"),
+                (".github/workflows/coverity.yml", "builds?project=rmp", "builds?project=other", "Coverity Scan: nothing"),
                 ("sonar-project.properties", "\nsonar.cfamily", "\n# sonar.cfamily", "SonarQube: nothing"),
                 ("sonar-project.properties", "=build/sast/coverage-cxx.xml", "=build/cxx.xml", "SonarQube: nothing"),
                 ("tools/ci/sonarqube.sh", "sonar_coverage.py python", "sonar_coverage.py", "SonarQube: nothing")):
@@ -95,8 +98,8 @@ class AnalyzersTest(unittest.TestCase):
         for old, new, said in (
                 (line, "- ", ["README.md, `## SAST Tools`: cppcheck is missing"]),
                 (line, f"{line}\n{line}", ["README.md, `## SAST Tools`: cppcheck is there twice"]),
-                (line, f"{line}\n- [Coverity](x) - y",
-                 ["README.md, `## SAST Tools`: Coverity is not one CI runs"]),
+                (line, f"{line}\n- [Infer](x) - y",
+                 ["README.md, `## SAST Tools`: Infer is not one CI runs"]),
                 (valgrind, f"{valgrind}\n- [IKOS](x) - y",
                  ["README.md, `## Dynamic Analysis`: IKOS is not one CI runs"]),
                 ("## Dynamic Analysis", "## Something", ["README.md has no `## Dynamic Analysis`"]),
