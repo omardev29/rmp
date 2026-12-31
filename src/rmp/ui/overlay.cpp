@@ -203,7 +203,7 @@ void open_overlay(const OverlayOptions &o) {
             // hovered through it, and what is inside it -- layers in it
             // included -- can.
             block_pointer(id);
-            push_clip(id);
+            push_floating_clip(id);
             opened = Opened::FRONT_LAYER;
         }
         ++overlays.layers;

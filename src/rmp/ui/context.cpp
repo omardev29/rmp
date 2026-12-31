@@ -245,6 +245,8 @@ struct BoundsEntry {
     // when it belongs to it.
     uint32_t clip;
     Clay_BoundingBox box;
+    // It clips, and floats: what is around it does not cut it.
+    bool floating = false;
 };
 struct {
     std::array<std::array<BoundsEntry, MAX_BOUNDS>, 2> entries;
@@ -294,6 +296,7 @@ void forget_claims() {
 struct PassId {
     uint32_t id;
     uint32_t clip;
+    bool floating = false;
 };
 // The pass being described: which one, whether it takes input, the ids handed
 // out in it -- so that capture_pass_bounds() knows what to ask Clay about when
@@ -880,7 +883,7 @@ namespace {
 void remember_id(uint32_t id) {
     if (this_pass.id_count >= MAX_BOUNDS) return;
     const uint32_t clip = clips.depth > 0 ? clips.stack[clips.depth - 1] : 0u;
-    this_pass.ids[this_pass.id_count++] = PassId{ id, clip };
+    this_pass.ids[this_pass.id_count++] = PassId{ .id = id, .clip = clip };
 }
 } // namespace
 
@@ -946,11 +949,21 @@ void capture_pass_bounds() {
         const Clay_ElementData d = Clay_GetElementData(key);
         if (!d.found) continue;
         bounds.entries[bounds.front][count++] =
-            BoundsEntry{ this_pass.ids[i].id, this_pass.ids[i].clip, d.boundingBox };
+            BoundsEntry{ .id = this_pass.ids[i].id,
+                         .clip = this_pass.ids[i].clip,
+                         .box = d.boundingBox,
+                         .floating = this_pass.ids[i].floating };
     }
 }
 
 // --- clipping and occlusion, declared by the containers -------------------
+
+void push_floating_clip(Clay_ElementId id) {
+    for (int i = 0; i < this_pass.id_count; ++i) {
+        if (this_pass.ids[i].id == id.id) this_pass.ids[i].floating = true;
+    }
+    push_clip(id);
+}
 
 void push_clip(Clay_ElementId id) {
     // Paired even when it overflows, the way the grid stack learned to be: a
@@ -1058,7 +1071,8 @@ void prepare_frame() {
 namespace {
 
 struct {
-    uint32_t id = 0; // the focus last brought into view
+    uint32_t id = 0; // the focus of the last frame
+    bool shown = false; // ...and whether it was brought into view since it is there
 } revealed;
 
 // THIS frame's box: at the frame boundary the front buffer is the frame that
@@ -1082,10 +1096,16 @@ float into_view(float start, float size, float outer_start, float outer_size) {
 
 void reveal_focus() {
     const uint32_t id = focused_id();
-    if (id == 0 || id == revealed.id || !focus_visible()) return;
+    // By when it came and not by which it is: one that lost the focus and has it again
+    // is somewhere new, and its list may have moved meanwhile.
+    if (id != revealed.id) {
+        revealed.id = id;
+        revealed.shown = false;
+    }
+    if (id == 0 || revealed.shown || !focus_visible()) return;
     const std::optional<BoundsEntry> at = drawn_this_frame(id);
     if (!at) return; // not drawn this frame: when it is
-    revealed.id = id;
+    revealed.shown = true;
     Clay_BoundingBox box = at->box;
     uint32_t clip = at->clip;
     // Innermost first, and each move carries the box with it into the next
@@ -1549,6 +1569,8 @@ void update_pointer() {
 Clay_Vector2 pointer_position() { return pointer.position; }
 bool pointer_down() { return pass_input() && pointer.down; }
 bool pointer_present() { return pass_input() && pointer.present; }
+// The pointer's own, whichever pass is asking.
+bool pointer_went_down() { return pointer.down && !pointer.was_down; }
 bool pointer_just_pressed() { return pass_input() && pointer.down && !pointer.was_down; }
 bool pointer_released() { return pass_input() && !pointer.down && pointer.was_down; }
 
@@ -1580,6 +1602,19 @@ bool descends_from(const BoundsEntry *e, uint32_t ancestor) {
         clip = c->clip;
     }
     return false;
+}
+
+// Whether `p` is in all of the containers that cut `e` where it is drawn.
+bool in_every_clip(const BoundsEntry &e, const Clay_Vector2 p) {
+    uint32_t clip = e.clip;
+    for (int depth = 0; clip != 0 && depth <= MAX_CLIP_DEPTH; ++depth) {
+        const BoundsEntry *around = entry_of(clip);
+        if (around == nullptr) return true;
+        if (!inside_box(p, around->box)) return false;
+        if (around->floating) return true;
+        clip = around->clip;
+    }
+    return true;
 }
 } // namespace
 
@@ -1623,15 +1658,11 @@ bool pointer_over(Clay_ElementId id, float slop_y) {
     box.height += slop_y * 2.0f;
     if (!inside_box(p, box)) return false;
 
-    // Clipped out of the container it lives in: on screen it is not there at
-    // all, and the box it remembers is wherever it was pushed to. The innermost
-    // one only — a floating list escapes the clipping of whatever it was
-    // declared inside, so walking the whole chain would stop the items of a
-    // dropdown that lives in a scroll area from being clickable.
-    if (e->clip != 0) {
-        const BoundsEntry *clip = entry_of(e->clip);
-        if (clip != nullptr && !inside_box(p, clip->box)) return false;
-    }
+    // Clipped out of a container it lives in: on screen it is not there at all, and
+    // the box it remembers is wherever it was pushed to. Of every one around it, as
+    // it is drawn, out to one that floats: a dropdown's open list escapes the
+    // clipping of whatever it was declared inside, and its items with it.
+    if (!in_every_clip(*e, p)) return false;
 
     // Something in front of it has the pointer.
     const int back = 1 - bounds.front;
@@ -1678,9 +1709,12 @@ void claim_control(uint32_t id) {
     const std::optional<BoundsEntry> at = drawn_this_frame(id);
     if (!at) return;
     Clay_BoundingBox box = at->box;
-    if (at->clip != 0) {
-        const std::optional<BoundsEntry> area = drawn_this_frame(at->clip);
-        if (area) box = cut_to(box, area->box);
+    uint32_t clip = at->clip;
+    for (int depth = 0; clip != 0 && depth <= MAX_CLIP_DEPTH; ++depth) {
+        const std::optional<BoundsEntry> area = drawn_this_frame(clip);
+        if (!area) break;
+        box = cut_to(box, area->box);
+        clip = area->floating ? 0 : area->clip;
     }
     claim(box);
 }

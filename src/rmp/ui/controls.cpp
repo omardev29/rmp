@@ -599,7 +599,7 @@ bool detail::dropdown_with(std::string_view label, int &selected,
                 Clay__ConfigureOpenElement(menu);
                 // Everything in the list belongs to the list, which is what
                 // makes the items themselves exempt from the block above.
-                detail::push_clip(menu_id);
+                detail::push_floating_clip(menu_id);
                 for (int i = 0; i < count; ++i) {
                     const Clay_ElementId item_at =
                         detail::sub_id(id, static_cast<uint32_t>(i) + 1);
