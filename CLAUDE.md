@@ -477,6 +477,28 @@ one back.
   (`BuildsOnlyWhatChangedTest`, and `rmp_new.sh` on a real game). What `rmp package` and `rmp deploy` make is always
   configured. No unity builds, no C++ modules, and no precompiled header is downloaded: one
   is made in a second, and is good for one folder, one compiler and one set of flags.
+- **A game chooses its C++: `[project] cpp_version`, 20 or 23.** rmp itself is
+  written in C++20 and its library is built in it, whatever the game says, on
+  every target but Android and iOS, whose projects build `src/` whole; so
+  every header of `include/rmp/` compiles in both (`tools/header_check.sh`).
+  A version is added when compilers people have can build a game in it, and
+  taken out when rmp stops being written in it.
+  - **What is asked of a compiler is its version, never the system it is on**:
+    `CPP_MINIMUMS` in `tools/configure.py` has the oldest GCC (MinGW-w64's
+    too), Clang (clang-cl, zig and Emscripten too), Apple's Clang and MSVC for
+    each C++. `cmake/cpp_version.cmake` asks right after `project()`, before
+    anything is built, and says which compiler it is, which one it takes and
+    what to do; `rmp doctor` says it too. A number there is a compiler that
+    was seen building the library and passing its tests, not one a table on
+    the internet says.
+  - **The version is not enough**, because Clang on Linux takes the C++ library
+    of whatever GCC is there: Clang 18 beside GCC 13's has no `std::expected`.
+    So `cmake/cpp_version_probe.cpp` is compiled too, once a build folder.
+  - A target whose compiler in CI is older than that is refused at the `.toml`'s
+    line (`CPP_TARGETS_WITHOUT`): NetBSD 10.1 has GCC 10.5, with no C++23.
+  - `CppVersionTest` gives CMake a compiler of each version, and `rmp_new.sh`
+    builds a real game in C++23 (`src/rmp` stays in what GCC 10 knows: no
+    `using enum`, no `std::bit_cast`).
 - **`rmp doctor` says what this machine has and what it lacks**:
   what a build needs (Python, git, CMake, Ninja, a C++
   compiler, a Linux desktop's display headers) and what some commands or a

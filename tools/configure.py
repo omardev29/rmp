@@ -27,6 +27,7 @@ Usage:
     tools/configure.py --check             validate only, write nothing
     tools/configure.py --print-name        the project name
     tools/configure.py --print-sanitize    [dev] sanitize, one name a line
+    tools/configure.py --print-cpp-version [project] cpp_version
     tools/configure.py --print-targets     JSON array of enabled targets
     tools/configure.py --print-upx         JSON array of targets that get UPX'd
     tools/configure.py --print-upx-max-bytes  [upx] max_size_mb, in bytes
@@ -497,8 +498,35 @@ def admob_on(cfg: dict, targets: list[str]) -> bool:
 # Defaults + load
 # ---------------------------------------------------------------------------
 
+# [project] cpp_version: the C++ of a game's own code. rmp is written in the first of them,
+# which is the one a game has when it says nothing.
+CPP_VERSIONS = (20, 23)
+# The oldest version of each compiler that builds rmp and a game in that C++, as the compiler
+# says its own version, and how a person knows it. By the compiler and not by the system: a
+# GCC is the same one on Linux, on NetBSD and in MinGW-w64; Clang is Clang and clang-cl, and
+# zig, Emscripten and the NDK are it too. cmake/cpp_version.cmake asks, and `rmp doctor`.
+CPP_MINIMUMS: dict[int, dict[str, tuple[str, str]]] = {
+    20: {
+        "GCC": ("10", "GCC 10"),
+        "Clang": ("16", "Clang 16"),
+        "Apple Clang": ("15", "Xcode 15"),
+        "MSVC": ("19.29", "Visual Studio 2019 16.11"),
+    },
+    23: {
+        "GCC": ("12", "GCC 12"),
+        "Clang": ("16", "Clang 16"),
+        "Apple Clang": ("15", "Xcode 15"),
+        "MSVC": ("19.33", "Visual Studio 2022 17.3"),
+    },
+}
+# The targets CI builds with a compiler of its own that is older than that, and with which.
+CPP_TARGETS_WITHOUT: dict[int, dict[str, str]] = {
+    23: {"netbsd-x64": "NetBSD 10.1's compiler is GCC 10.5"},
+}
+
+
 DEFAULTS: dict = {
-    "project": {"name": "ray_test"},
+    "project": {"name": "ray_test", "cpp_version": 20},
     # stretch "none": a .toml written before there was a choice keeps what it
     # had. The framework's own .toml -- and every game `rmp new` makes from
     # it -- says "letterbox".
@@ -1150,6 +1178,30 @@ def validate_project(cfg: dict) -> None:
         raise ConfigError(
             f"[project] name = {name!r} is a device name on Windows, which will not create\n"
             "  a file called that with any extension. Call it anything else.")
+    validate_cpp_version(cfg)
+
+
+def validate_cpp_version(cfg: dict) -> None:
+    """[project] cpp_version. validate_targets() asks the targets of it."""
+    version = cfg["project"]["cpp_version"]
+    known = " or ".join(str(v) for v in CPP_VERSIONS)
+    # A bool is an int to Python, and 20.0 is equal to 20.
+    if type(version) is not int or version not in CPP_VERSIONS:
+        raise ConfigError(
+            f"[project] cpp_version = {version!r} has to be the number {known}: the C++ "
+            "your game's code is written in.")
+
+
+def validate_targets_cpp(cfg: dict, targets: list[str]) -> None:
+    """The enabled targets whose compiler has not got [project] cpp_version."""
+    version = cfg["project"]["cpp_version"]
+    for target, why in CPP_TARGETS_WITHOUT.get(version, {}).items():
+        if target in targets:
+            raise ConfigError(
+                f"[project] cpp_version = {version} cannot be built for {target}, which [targets] "
+                f"enables: {why}, and C++{version} needs "
+                f"{CPP_MINIMUMS[version]['GCC'][1]}.\n"
+                f"Write \"{target}\" in [targets] disabled, or cpp_version = {CPP_VERSIONS[0]}.")
 
 
 def validate_window(cfg: dict) -> None:
@@ -2183,6 +2235,7 @@ def validate_targets(cfg: dict, strict_release: bool) -> None:
     appid = cfg["android"]["application_id"]
     bundle = cfg["ios"]["bundle_id"]
     targets = expand_targets(cfg["targets"]["enabled"], cfg["targets"]["disabled"])
+    validate_targets_cpp(cfg, targets)
 
     if cfg["raylib"]["disabled_modules"] and "ios" in targets:
         warn("[raylib] disabled_modules has no effect on iOS: it links the prebuilt "
@@ -2552,8 +2605,13 @@ def gen_cmake(cfg: dict) -> None:
     # happens here rather than in anyone's head.
     total_memory = int(web["memory"]) * 1024 * 1024
     grow = "1" if web["grow"] else "0"
+    minimums = CPP_MINIMUMS[cfg["project"]["cpp_version"]]
     write(REPO / "cmake" / "generated" / "project.cmake", f"""# {GEN_HEADER}
 set(TEMPLATE_PROJECT_NAME "{cmake_escape(name)}")
+set(TEMPLATE_CPP_VERSION {cfg["project"]["cpp_version"]})
+set(TEMPLATE_CPP_COMPILERS "{";".join(minimums)}")
+set(TEMPLATE_CPP_MINIMUMS "{";".join(oldest for oldest, _ in minimums.values())}")
+set(TEMPLATE_CPP_MINIMUMS_SAID "{";".join(said for _, said in minimums.values())}")
 set(TEMPLATE_RRES_PASSWORD "{cmake_escape(cfg['resources']['rres_password'])}")
 set(TEMPLATE_WEB_TOTAL_MEMORY {total_memory})
 set(TEMPLATE_WEB_ALLOW_MEMORY_GROWTH {grow})
@@ -3344,7 +3402,7 @@ targets:
         INFOPLIST_KEY_UIRequiredDeviceCapabilities: arm64
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         {'ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon' if icon else '# no app icon generated'}
-        CLANG_CXX_LANGUAGE_STANDARD: c++20
+        CLANG_CXX_LANGUAGE_STANDARD: c++{cfg["project"]["cpp_version"]}
         CLANG_CXX_LIBRARY: libc++
         OTHER_CFLAGS: {yaml_scalar(c_flags)}
         OTHER_CPLUSPLUSFLAGS: {yaml_scalar(cxx_flags)}
@@ -4298,6 +4356,8 @@ def argument_parser() -> argparse.ArgumentParser:
     ap.add_argument("--print-sanitize", action="store_true",
                     help="[dev] sanitize, one name a line: what rmp and "
                          "tools/examples_build.sh read to start a program under valgrind")
+    ap.add_argument("--print-cpp-version", action="store_true",
+                    help="[project] cpp_version, for what reads the game's code by itself")
     ap.add_argument("--print-targets", action="store_true")
     ap.add_argument("--only", metavar="GROUP_OR_TARGET[,...]",
                     help="narrow the printed targets to groups or targets, separated by "
@@ -4355,6 +4415,9 @@ def answer(args: argparse.Namespace, cfg: dict, targets: list[str]) -> int | Non
 
     if args.print_name:
         print(cfg["project"]["name"])
+        return 0
+    if args.print_cpp_version:
+        print(cfg["project"]["cpp_version"])
         return 0
     if args.print_sanitize:
         for name in cfg["dev"]["sanitize"]:

@@ -52,7 +52,7 @@ extern \"C\" void rmp_entry_point_is_declared_exactly_once() {}
   add_executable(game_test ${_rmp_game_test_all} ${_rmp_game_tests} ${_rmp_game_test_sources}
     "${CMAKE_BINARY_DIR}/game_test_main.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/rmp/app/app.cpp")
-  set_property(TARGET game_test PROPERTY CXX_STANDARD 20)
+  set_property(TARGET game_test PROPERTY CXX_STANDARD ${TEMPLATE_CPP_VERSION})
   # SYSTEM for doctest, as for unit_test. src/ so a test includes a scene the
   # way src/main.cpp does: "scenes/main_menu.h".
   target_include_directories(game_test SYSTEM PRIVATE

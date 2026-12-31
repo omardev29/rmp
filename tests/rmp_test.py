@@ -430,6 +430,48 @@ class DoctorTest(unittest.TestCase):
         self.assertIn("get it: sudo apt install ccache", out)
         self.assertIn("get it: https://emscripten.org/", out)
 
+    def test_a_compiler_that_is_too_old_is_missing_and_says_which_is_not(self):
+        for said, wrong in (
+                ("c++ (GCC) 9.5.0", "GCC 10"),
+                ("c++ (Debian 9.3.0-10) 9.3.0", "GCC 10"),
+                ("c++ (Ubuntu 10.5.0-1ubuntu1) 10.5.0", ""),
+                ("x86_64-w64-mingw32-g++ (GCC) 12-posix", ""),
+                ("Ubuntu clang version 14.0.0-1ubuntu1.1", "Clang 16"),
+                ("clang version 16.0.6 (https://example.com/llvm 1.2.3)", ""),
+                ("Apple clang version 14.0.3 (clang-1403.0.22.14.1)", "Xcode 15"),
+                ("Apple clang version 21.0.0 (clang-2100.0.1)", ""),
+                ("a compiler nobody has heard of", "")):
+            with self.subTest(said=said):
+                self.a_machine_that_builds()
+                self.tool("c++", said)
+                code, out, _ = self.doctor()
+                self.assertEqual(code, rmp.FAILED if wrong else rmp.OK, out)
+                self.assertIn(said, out)
+                if wrong:
+                    self.assertIn("MISSING a C++ compiler", out)
+                    self.assertIn(f"too old for C++20, which needs {wrong}", out)
+        for said, name, version in (
+                ("Microsoft (R) C/C++ Optimizing Compiler Version 19.44.35207 for x64", "MSVC", [19, 44, 35207]),
+                ("g++ (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0", "GCC", [13, 3, 0]),
+                ("g++-10 (Ubuntu 10.5.0-4ubuntu2) 10.5.0", "GCC", [10, 5, 0])):
+            self.assertEqual(rmp.compiler_and_version(said), (name, version))
+
+    def test_what_a_project_is_in_decides_the_compiler(self):
+        project = self.root / "game"
+        project.mkdir()
+        for text, wanted in (("[project]\ncpp_version = 23\n", 23), ("[project]\ncpp_version = 20\n", 20),
+                             ("[project]\nname = 'x'\n", 20), ("", 20), ("[project]\ncpp_version = '23'\n", 20),
+                             ("[project]\ncpp_version = 99\n", 20), ("project = 3\n", 20), ("[", 20)):
+            with self.subTest(toml=text):
+                (project / "rmp.toml").write_text(text)
+                self.assertEqual(rmp.project_cpp_version(project), wanted)
+        self.assertEqual(rmp.project_cpp_version(None), 20)
+        self.assertEqual(rmp.project_cpp_version(self.root / "nothing"), 20)
+        self.assertEqual(rmp.compiler_too_old("g++ (GCC) 11.4.0", 20), "")
+        self.assertIn("needs GCC 12", rmp.compiler_too_old("g++ (GCC) 11.4.0", 23))
+        self.assertEqual(rmp.compiler_too_old("g++ (GCC) 12.0.0", 23), "")
+        self.assertEqual(rmp.compiler_too_old(None, 23), "")
+
     def test_what_is_there_is_said_with_its_version_and_where_it_is(self):
         self.a_machine_that_builds()
         names = {"podman": "podman or docker", "ccache": "ccache", "mold": "mold", "ld.lld": "lld", "tcc": "tcc",

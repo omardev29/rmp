@@ -1099,6 +1099,166 @@ rmp_game_speed(game)
         self.assertEqual(sorted(readers), ["app.cpp", "assets.cpp"])
 
 
+class CppVersionTest(unittest.TestCase):
+    """[project] cpp_version: the C++ of the game's code, and the oldest compiler of each kind
+    that has it, asked before anything is built (cmake/cpp_version.cmake)."""
+
+    def said(self, value, **more) -> str:
+        cfg = base_config(project__cpp_version=value, **more)
+        with self.assertRaises(cfgmod.ConfigError) as caught, quiet():
+            cfgmod.validate(cfg, False)
+        self.assertIsNotNone(cfgmod.locate_from(caught.exception), str(caught.exception))
+        return str(caught.exception)
+
+    def test_it_is_20_or_23_and_a_number(self):
+        self.assertEqual(cfgmod.DEFAULTS["project"]["cpp_version"], cfgmod.CPP_VERSIONS[0])
+        self.assertEqual(cfgmod.load_config()["project"]["cpp_version"], 20)
+        for good, targets in ((20, ["all"]), (23, ["linux-x64-glibc", "web", "android", "ios"])):
+            with self.subTest(cpp_version=good), quiet():
+                cfgmod.validate(base_config(project__cpp_version=good, targets__enabled=targets,
+                                            targets__disabled=[]), False)
+        for bad in (17, 21, 26, 0, -20, 2023, 20.0, 23.0, True, False, "20", "c++23", "", [], [23], {}, None):
+            with self.subTest(cpp_version=bad):
+                said = self.said(bad)
+                self.assertTrue(said.startswith("[project] cpp_version = "), said)
+                self.assertIn("20 or 23", said)
+
+    def test_a_target_whose_compiler_has_not_got_it_is_refused(self):
+        said = self.said(23, targets__enabled=["all"], targets__disabled=[])
+        for word in ("netbsd-x64", "GCC 10.5", "GCC 12", "[targets] disabled", "cpp_version = 20"):
+            self.assertIn(word, said)
+        with quiet():
+            cfgmod.validate(base_config(project__cpp_version=23, targets__enabled=["all"],
+                                        targets__disabled=["netbsd-x64"]), False)
+        for version, targets in cfgmod.CPP_TARGETS_WITHOUT.items():
+            self.assertIn(version, cfgmod.CPP_VERSIONS)
+            self.assertLessEqual(set(targets), set(cfgmod.TARGETS))
+
+    def test_every_version_has_a_minimum_of_every_compiler(self):
+        self.assertEqual(tuple(cfgmod.CPP_MINIMUMS), cfgmod.CPP_VERSIONS)
+        for version, minimums in cfgmod.CPP_MINIMUMS.items():
+            self.assertEqual(list(minimums), ["GCC", "Clang", "Apple Clang", "MSVC"], version)
+        # A later C++ never asks for an older compiler.
+        def numbers(text):
+            return [int(n) for n in text.split(".")]
+        for name in cfgmod.CPP_MINIMUMS[20]:
+            self.assertGreaterEqual(numbers(cfgmod.CPP_MINIMUMS[23][name][0]),
+                                    numbers(cfgmod.CPP_MINIMUMS[20][name][0]), name)
+        # And rmp.toml, where a person reads them, says the same.
+        text = (REPO / "rmp.toml").read_text(encoding="utf-8")
+        for version, minimums in cfgmod.CPP_MINIMUMS.items():
+            row = re.search(rf"(?m)^#   C\+\+{version} +(.+)$", text)
+            self.assertIsNotNone(row, f"rmp.toml has no row for C++{version}")
+            self.assertEqual(re.split(r" {2,}", row.group(1).strip()),
+                             [said.split(" ", 1)[1] if name != "MSVC" else said.replace("Visual Studio ", "")
+                              for name, (_, said) in minimums.items()], version)
+
+    def test_every_build_is_given_it(self):
+        for version in cfgmod.CPP_VERSIONS:
+            written = {}
+            with quiet(), unittest.mock.patch.object(cfgmod, "write", written.__setitem__):
+                cfgmod.gen_cmake(base_config(project__cpp_version=version))
+            text = written[REPO / "cmake" / "generated" / "project.cmake"]
+            self.assertIn(f"set(TEMPLATE_CPP_VERSION {version})\n", text)
+            self.assertIn("set(TEMPLATE_CPP_COMPILERS \"GCC;Clang;Apple Clang;MSVC\")\n", text)
+            self.assertIn(";".join(o for o, _ in cfgmod.CPP_MINIMUMS[version].values()), text)
+        for name in ("CMakeLists.txt", "raymob/app/src/main/cpp/CMakeLists.txt"):
+            text = (REPO / name).read_text()
+            self.assertIn("set(CMAKE_CXX_STANDARD ${TEMPLATE_CPP_VERSION})", text, name)
+            # Between project(), which finds the compiler, and whatever is built with it.
+            project = re.search(r"(?m)^project\(", text).start()
+            check = text.index("\nrmp_check_cpp_version(")
+            self.assertLess(project, check, name)
+            for later in ("add_subdirectory(", "add_library(", "add_executable("):
+                self.assertNotIn(later, text[:check], name)
+        self.assertIn("CXX_STANDARD ${TEMPLATE_CPP_VERSION}", (REPO / "cmake/game_tests.cmake").read_text())
+        # The game, and an example, which is one, and a game's tests; nothing else of ours.
+        lists = (REPO / "CMakeLists.txt").read_text()
+        self.assertEqual(sorted(re.findall(r"TARGET (\S+) PROPERTY CXX_STANDARD \$\{TEMPLATE_CPP_VERSION\}", lists)),
+                         ["${NAME}", "${_target}"])
+        self.assertEqual(set(re.findall(r"PROPERTY CXX_STANDARD ([^)]+)\)", lists)), {"20", "${TEMPLATE_CPP_VERSION}"})
+        # The library is C++20 whatever the game is.
+        self.assertIn("set_property(TARGET rmp PROPERTY CXX_STANDARD 20)", (REPO / "CMakeLists.txt").read_text())
+        source = (REPO / "tools/configure.py").read_text(encoding="utf-8")
+        self.assertIn('CLANG_CXX_LANGUAGE_STANDARD: c++{cfg["project"]["cpp_version"]}', source)
+
+    def configure(self, version: int, *, compiler=("GNU", "13.2.0"), probe: str | None = None, real=False):
+        """What CMake says of a project whose compiler says it is COMPILER."""
+        cmake = shutil.which("cmake")
+        if not cmake or not shutil.which("ninja"):
+            self.skipTest("no cmake or no ninja")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "cmake").mkdir()
+            for name in ("cpp_version.cmake", "cpp_version_probe.cpp"):
+                shutil.copy(REPO / "cmake" / name, root / "cmake" / name)
+            if probe is not None:
+                (root / "cmake" / "cpp_version_probe.cpp").write_text(probe)
+            written = {}
+            with quiet(), unittest.mock.patch.object(cfgmod, "write", written.__setitem__):
+                cfgmod.gen_cmake(base_config(project__cpp_version=version))
+            (root / "project.cmake").write_text(written[REPO / "cmake/generated/project.cmake"])
+            named = "" if real else (f'set(CMAKE_CXX_COMPILER_ID "{compiler[0]}")\n'
+                                     f'set(CMAKE_CXX_COMPILER_VERSION "{compiler[1]}")\n')
+            (root / "CMakeLists.txt").write_text(f"""
+cmake_minimum_required(VERSION 3.25)
+include(project.cmake)
+project(version CXX)
+{named}
+include(cmake/cpp_version.cmake)
+rmp_check_cpp_version("${{CMAKE_CURRENT_SOURCE_DIR}}")
+message(STATUS "WENT ON")
+""")
+            got = subprocess.run([cmake, "-S", tmp, "-B", f"{tmp}/b", "-G", "Ninja"],
+                                 capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            return got.returncode, " ".join((got.stdout + got.stderr).split())
+
+    def test_a_compiler_that_is_too_old_is_said_and_stops_there(self):
+        ids = {"GCC": "GNU", "Clang": "Clang", "Apple Clang": "AppleClang", "MSVC": "MSVC"}
+        probe = "int nothing() { return 0; }\n"
+        for version, minimums in cfgmod.CPP_MINIMUMS.items():
+            for name, (oldest, called) in minimums.items():
+                parts = [int(n) for n in oldest.split(".")]
+                older = [*parts[:-1], parts[-1] - 1] if parts[-1] else [parts[0] - 1]
+                older = ".".join(map(str, older)) + ".9"
+                with self.subTest(cpp_version=version, compiler=name, version=older):
+                    code, said = self.configure(version, compiler=(ids[name], older), probe=probe)
+                    self.assertNotEqual(code, 0, said)
+                    self.assertNotIn("WENT ON", said)
+                    for word in (f"too old for C++{version}", older, called, "[dev] compiler", "rmp clean"):
+                        self.assertIn(word, said)
+                    self.assertEqual("cpp_version = 20" in said, version != 20)
+                with self.subTest(cpp_version=version, compiler=name, version=oldest):
+                    code, said = self.configure(version, compiler=(ids[name], oldest), probe=probe)
+                    self.assertEqual(code, 0, said)
+                    self.assertIn("WENT ON", said)
+
+    def test_one_nobody_has_tried_is_said_and_asked(self):
+        code, said = self.configure(20, compiler=("Fujitsu", "4.1"), probe="int nothing() { return 0; }\n")
+        self.assertEqual(code, 0, said)
+        self.assertIn("Fujitsu 4.1", said)
+        self.assertIn("never been built with", said)
+
+    def test_a_library_that_has_not_got_it_is_said(self):
+        # Clang 18 beside GCC 13's library, in C++23.
+        code, said = self.configure(23, compiler=("Clang", "18.1.3"),
+                                    probe="#include <version>\n#error \"no std::expected here\"\n")
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("WENT ON", said)
+        for word in ("has not all of C++23", "no std::expected here", "the C++ library beside it", "cpp_version = 20"):
+            self.assertIn(word, said)
+
+    def test_the_compiler_here_builds_a_game_of_20(self):
+        code, said = self.configure(20, real=True)
+        self.assertEqual(code, 0, said)
+
+    def test_the_probe_asks_for_std_expected_in_23_alone(self):
+        text = (REPO / "cmake" / "cpp_version_probe.cpp").read_text()
+        before, _, after = text.partition("#if __cplusplus > 202002L")
+        self.assertNotIn("expected", before)
+        self.assertIn("#include <expected>", after)
+
+
 class ProductionBuildEverywhereTest(unittest.TestCase):
     """RMP_PRODUCTION_BUILD and RMP_RESOURCES_PATH are defined by every build
     system, and none of them still defines the names they replaced.
@@ -8629,7 +8789,7 @@ endfunction()
             self.skipTest("no cmake")
         stubs = REPO / "cmake" / "generated" / "module_stubs.c"
         for cfg, wanted in (
-                (base_config(project={"name": "one"}, resources={"rres_password": ""},
+                (base_config(project={"name": "one", "cpp_version": 20}, resources={"rres_password": ""},
                              web={"memory": 64, "grow": True, "backend": "web", "threads": False},
                              windows={"backend": "glfw"},
                              linux={"backend": "glfw", "protocol": ["x11", "wayland"]},
@@ -8638,7 +8798,7 @@ endfunction()
                              raylib={"disabled_modules": []}),
                  ["one", "", "67108864", "1", "web", "OFF", "glfw", "glfw", "glfw", "x11;wayland", "auto",
                   "OFF", "ON", "OFF", "address;undefined", ""]),
-                (base_config(project={"name": "two"}, resources={"rres_password": "a b"},
+                (base_config(project={"name": "two", "cpp_version": 23}, resources={"rres_password": "a b"},
                              web={"memory": 100, "grow": False, "backend": "rgfw", "threads": True},
                              windows={"backend": "win32"},
                              linux={"backend": "rgfw", "protocol": ["x11"]}, macos={"backend": "sdl"},
@@ -8679,6 +8839,12 @@ endfunction()
                 read = dict(line.split("=", 1) for line in (root / "out").read_text().splitlines())
                 self.assertEqual(read, {
                     **dict(zip(names, (text.replace("@", root.as_posix()) for text in wanted))),
+                    "TEMPLATE_CPP_VERSION": str(cfg["project"]["cpp_version"]),
+                    "TEMPLATE_CPP_COMPILERS": "GCC;Clang;Apple Clang;MSVC",
+                    "TEMPLATE_CPP_MINIMUMS": ";".join(
+                        oldest for oldest, _ in cfgmod.CPP_MINIMUMS[cfg["project"]["cpp_version"]].values()),
+                    "TEMPLATE_CPP_MINIMUMS_SAID": ";".join(
+                        said for _, said in cfgmod.CPP_MINIMUMS[cfg["project"]["cpp_version"]].values()),
                     "TEMPLATE_FLECS_ADDONS": ";".join(cfgmod.FLECS_ADDONS),
                     "TEMPLATE_FLECS_DEBUG_ADDONS": ";".join(cfgmod.FLECS_DEBUG_ADDONS),
                     "RAYLIB_CONFIG_DEFS": ";".join(cfgmod.raylib_defs(cfg)[0])})

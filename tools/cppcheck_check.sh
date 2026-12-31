@@ -111,7 +111,13 @@ fi
 cppcheck --version
 
 jobs=$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 2)
-flags=(--std=c++20 -D__cplusplus=202002L --inline-suppr -q "-j$jobs"
+# The C++ the code is in: rmp's own, and in a game what its .toml says.
+cpp=$(python3 tools/configure.py --print-cpp-version 2> /dev/null) || cpp=20
+case "$cpp" in
+  23) cplusplus=202302L ;;
+  *) cpp=20 cplusplus=202002L ;;
+esac
+flags=("--std=c++$cpp" "-D__cplusplus=$cplusplus" --inline-suppr -q "-j$jobs"
        "--enable=warning,style,performance,portability,information"
        --template='{file}:{line}:{column}: {severity}: {message} [{id}]')
 # A game's copy reads none of src/rmp, and what the framework's headers say
