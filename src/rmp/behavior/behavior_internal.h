@@ -14,6 +14,7 @@
 #include <raylib.h>
 #include <memory>
 
+#include <cstddef>
 #include <initializer_list>
 #include <string_view>
 
@@ -22,6 +23,7 @@ namespace rmp {
 // a callback reallocates the vector or erases an earlier entry.
 struct RuleIdentity {
     static std::shared_ptr<void> of(const Condition<Object &> &condition);
+    static std::shared_ptr<void> of(const Callback<Object &, Vector2> &callback);
 };
 } // namespace rmp
 
@@ -30,6 +32,11 @@ namespace rmp::behavior::detail {
 // The arithmetic every behavior shares, defined in src/rmp/behavior/behaviors.cpp.
 
 inline constexpr float NEAR_ZERO = 0.0001f;
+
+#if defined(RMP_TEST_SCENE_WALKS)
+// How many handles an Area or a Hitbox compared to find somebody in their lists.
+std::size_t handles_compared_for_tests();
+#endif
 
 float length_of(Vector2 v);
 bool finite(Vector2 v);

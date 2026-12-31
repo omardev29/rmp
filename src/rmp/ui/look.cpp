@@ -19,6 +19,7 @@
 #include "internal.h"
 #include "recycled.h"
 #include "../internal.h" // RMP_REPORT_ONCE
+#include "../scene/object_internal.h" // sprite_source()
 
 #include <algorithm>
 #include <cmath>
@@ -41,8 +42,7 @@ Picture::Picture(rmp::Texture atlas, Rectangle part)
 Picture::Picture(const rmp::Sprite &sprite) {
     if (sprite.sheet.valid()) {
         sheet = sprite.sheet;
-        const bool own = sprite.source.width > 0 && sprite.source.height > 0;
-        source = own ? sprite.source : sheet.raw().frame(sprite.frame_index()).source;
+        source = objects::detail::sprite_source(sprite);
         return;
     }
     texture = sprite.texture;
@@ -806,6 +806,9 @@ Edges track(Clay_ElementId id, WidgetKind kind, std::string_view name,
     e.blur = !now.focused && m.focused;
     e.click = now.clicked;
     e.change = now.changed;
+    e.over = now.over;
+    e.down = now.down;
+    e.focused = now.focused;
     m.over = now.over;
     m.down = now.down;
     m.focused = now.focused;

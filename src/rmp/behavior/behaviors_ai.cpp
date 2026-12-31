@@ -67,6 +67,9 @@ constexpr float SAME_PLACE = 0.5f;
 constexpr float ON_IT = 0.01f;
 constexpr float NEAR_ENOUGH = 2;
 
+// How many places along one step a walker of the floor looks for its end.
+constexpr float MOST_PROBES = 256;
+
 Vector2 minus(Vector2 a, Vector2 b) { return Vector2{ a.x - b.x, a.y - b.y }; }
 
 Vector2 times(Vector2 v, float k) { return Vector2{ v.x * k, v.y * k }; }
@@ -426,6 +429,83 @@ Patrol Patrol::from(const MapObject &object) {
     return made;
 }
 
+namespace {
+
+// As far along its waypoints as it gets in `seconds`, its waits included: onto each
+// one it reaches, and what is left of the frame is the way to the next. It used to
+// stand on any that was a unit away, which on a path of close ones was a unit a
+// frame whatever its speed; and to stay there until the next frame, which made a
+// path of many slower than its speed. True while it is on its way.
+bool walk_waypoints(Patrol &patrol, Object &self, const float seconds) {
+    auto &ours = patrol.ours;
+    self.velocity = Vector2{};
+    float time = seconds;
+    // Whether the wait it has left is over with some of the frame to spare.
+    const auto waited = [&] {
+        const float left = std::max(ours.waited, 0.0f);
+        ours.waited = left > time ? left - time : 0.0f;
+        time = left > time ? 0.0f : time - left;
+        return !(ours.waited > 0);
+    };
+    if (!waited()) return false;
+    const int count = static_cast<int>(patrol.waypoints.size());
+    // Once round at most: on a path shorter than a frame's way there is no end.
+    for (int reached = 0; reached <= count; ++reached) {
+        const Vector2 goal = patrol.waypoints[static_cast<std::size_t>(ours.index)];
+        const Vector2 to = minus(goal, self.position);
+        const float left = length_of(to);
+        // A sum of steps ends a few units in the last place short of what it is
+        // the sum of.
+        if (!(left <= std::max(patrol.speed * time, 0.0f) + ON_IT * 0.1f)) {
+            const float share = seconds > 0 ? time / seconds : 1.0f;
+            put(self.velocity, times(normalised(to), patrol.speed * share), "Patrol");
+            return true;
+        }
+        put(self.position, goal, "Patrol");
+        if (patrol.speed > 0) time = std::max(time - left / patrol.speed, 0.0f);
+        if (count == 1) return false;
+        if (patrol.ping_pong) {
+            if (ours.index + ours.step < 0 || ours.index + ours.step >= count) {
+                ours.step = -ours.step;
+            }
+            ours.index += ours.step;
+        } else {
+            ours.index = (ours.index + 1) % count;
+        }
+        ours.waited = patrol.wait > 0 ? patrol.wait : 0;
+        if (!waited()) return false;
+    }
+    return true;
+}
+
+// How far it may go along the floor before the ground in front of it ends: all of
+// `travel`, or to the first place with nothing under it when a step that long
+// would take it past. One probe a unit past its front was enough only for steps
+// shorter than itself, and a longer one put all of it over the edge between two
+// looks.
+float before_a_drop(const Tilemap &map, const Rectangle &box, const float way,
+                    const float travel) {
+    const float front = way > 0 ? box.x + box.width + 1 : box.x - 1;
+    const float under = box.y + box.height + 2;
+    const auto floor_at = [&](const float further) {
+        return map.solid_at(Vector2{ front + way * further, under });
+    };
+    // A step that ends with some of it on the ground and its front past the edge is
+    // what the next look is for, and always was.
+    if (!floor_at(travel) &&
+        map.solid_in(Rectangle{ box.x + way * travel, box.y + box.height, box.width, 2 }))
+        return travel;
+    // A cell is a unit wide at the least.
+    const float step = std::max(1.0f, travel / MOST_PROBES);
+    for (float further = 0;; further += step) {
+        const float here = std::min(further, travel);
+        if (!floor_at(here)) return std::clamp(further - step + 1, 0.0f, travel);
+        if (here >= travel) return travel;
+    }
+}
+
+} // namespace
+
 void Patrol::_update(Object &self, float delta) {
     const float seconds = seconds_of(delta);
     say_nan("Patrol", { { "speed", speed }, { "wait", wait } });
@@ -433,30 +513,7 @@ void Patrol::_update(Object &self, float delta) {
     if (!waypoints.empty()) {
         const int count = static_cast<int>(waypoints.size());
         ours.index = std::clamp(ours.index, 0, count - 1);
-        if (ours.waited > 0) {
-            ours.waited -= seconds;
-            self.velocity = Vector2{};
-        } else {
-            const Vector2 goal = waypoints[static_cast<std::size_t>(ours.index)];
-            const Vector2 to = minus(goal, self.position);
-            const float reach = std::max(1.0f, speed * seconds);
-            if (length_of(to) <= reach) {
-                put(self.position, goal, "Patrol");
-                self.velocity = Vector2{};
-                ours.waited = wait > 0 ? wait : 0;
-                if (count > 1 && ping_pong) {
-                    if (ours.index + ours.step < 0 || ours.index + ours.step >= count) {
-                        ours.step = -ours.step;
-                    }
-                    ours.index += ours.step;
-                } else if (count > 1) {
-                    ours.index = (ours.index + 1) % count;
-                }
-            } else {
-                put(self.velocity, times(normalised(to), speed), "Patrol");
-                moving = true;
-            }
-        }
+        moving = walk_waypoints(*this, self, seconds);
     } else {
         // Along the floor: turn at a wall, before a drop, or when something
         // stopped it -- a solid object the map does not know.
@@ -477,9 +534,21 @@ void Patrol::_update(Object &self, float delta) {
             turn = wall || ledge;
         }
         if (turn) ours.way = -ours.way;
-        ours.was_x = self.position.x;
-        put(self.velocity.x, ours.way * speed, "Patrol");
-        ours.walked = speed != 0;
+        float pace = speed;
+        const float travel = speed * seconds;
+        if (turn_at_ledges && travel > 1 && std::isfinite(travel) && scene &&
+            scene->map.valid() && box.width > 0 && box.height > 2 &&
+            scene->map.solid_in(Rectangle{ box.x, box.y + box.height, box.width, 2 })) {
+            const float free = before_a_drop(scene->map, box, ours.way, travel);
+            if (free < travel) pace = free / seconds;
+        }
+        // In a frame of no time nobody walks, and what the last one asked for is
+        // still what the next one looks at.
+        if (seconds > 0) {
+            ours.was_x = self.position.x;
+            ours.walked = speed != 0;
+        }
+        put(self.velocity.x, ours.way * pace, "Patrol");
         moving = speed != 0;
     }
     ours.started = true;
@@ -494,6 +563,13 @@ void Patrol::_update(Object &self, float delta) {
 
 void Pathfind::_update(Object &self, float delta) {
     const float seconds = seconds_of(delta);
+    // Whoever steers it says at each of its own updates how near to come; the one
+    // who no longer does leaves it with the whole way to go.
+    const float stop = std::exchange(ours.stop, 0.0f);
+    if (stop != ours.kept) {
+        ours.kept = stop;
+        ours.arrived = false;
+    }
     say_nan("Pathfind",
             { { "speed", speed },
               { "clearance", clearance },
@@ -516,7 +592,10 @@ void Pathfind::_update(Object &self, float delta) {
     // It is there, or there is no way there from here, and it stays -- until
     // something moves it, which is a new place to look for a way from. No more
     // often than it looks while it walks: a crowd at one goal pushes itself about.
-    const bool settled = ours.arrived && same_place(*where, ours.aimed);
+    const bool freed = ours.held_off && ours.since >= repath_every &&
+        !objects::detail::kept_from(self, *where);
+    const bool settled =
+        ours.arrived && !freed && !ours.pressing && same_place(*where, ours.aimed);
     const bool moved = length_of(minus(self.position, ours.rested)) > NEAR_ENOUGH &&
         ours.since >= repath_every;
     if (settled && !moved) {
@@ -549,6 +628,8 @@ void Pathfind::_update(Object &self, float delta) {
         ours.aimed = *where;
         ours.left = std::numeric_limits<float>::infinity();
         ours.arrived = ours.path.empty();
+        ours.held_off = false;
+        ours.pressing = false;
         if (ours.arrived) {
             ours.rested = self.position;
             self.velocity = Vector2{};
@@ -574,21 +655,34 @@ void Pathfind::_update(Object &self, float delta) {
         ++ours.next;
     }
     const Vector2 to = ahead();
-    const float left = length_of(to);
+    const float left =
+        ours.next == last ? std::max(length_of(to) - stop, 0.0f) : length_of(to);
     const float pace = seconds > 0 ? std::min(speed, left / seconds) : speed;
     if (ours.next == last) {
         // On it, or as near as whatever stands there lets it: it got no nearer.
         const bool stopped = left <= NEAR_ENOUGH && left >= ours.left;
-        if (left <= ON_IT || stopped) {
+        // Of something bigger than that, only when it is what is on the goal: one
+        // in the way of it may move, and is no arrival.
+        const bool stalled =
+            seconds > 0 && left > ours.left - std::min(ON_IT, speed * seconds / 100);
+        // Whom it goes after is the exception: it is there, and goes on against them.
+        // Held still it would touch them no more, and a Hitbox of its would hit nobody.
+        ours.pressing =
+            stalled && target && objects::detail::keeps_off(*target, self, *where);
+        const bool held_off =
+            stalled && !ours.pressing && objects::detail::kept_from(self, *where);
+        if (left <= ON_IT || (stopped && !ours.pressing) || held_off) {
             ++ours.next;
             ours.arrived = true;
+            ours.held_off = held_off;
             ours.rested = self.position;
             self.velocity = Vector2{};
             return;
         }
         ours.left = seconds > 0 ? left : std::numeric_limits<float>::infinity();
     }
-    ours.arrived = false;
+    if (ours.next != last) ours.pressing = false;
+    ours.arrived = ours.pressing;
     put(self.velocity, times(normalised(to), pace), "Pathfind");
 }
 
@@ -631,6 +725,7 @@ void head_for(Object &self, const Heading &to, float seconds) {
         path->speed = to.speed;
         path->target = to.follow;
         path->goal = to.where;
+        path->ours.stop = std::isfinite(to.stop) ? std::max(to.stop, 0.0f) : 0.0f;
         return;
     }
     const Vector2 way = minus(to.where, self.position);

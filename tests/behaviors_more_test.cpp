@@ -1306,6 +1306,7 @@ namespace {
 
 void drag(rmp::Object &object, Vector2 moved) {
     fake.devices.mouse[0] = true;
+    rmp::objects::detail::hold_pointer_for_tests(object);
     rmp::Storage::notify_drag(object, moved);
 }
 

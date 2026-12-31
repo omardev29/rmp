@@ -43,6 +43,10 @@
 
 namespace rmp {
 
+std::shared_ptr<void> RuleIdentity::of(const Callback<Object &, Vector2> &callback) {
+    return callback.identity();
+}
+
 std::shared_ptr<void> RuleIdentity::of(const Condition<Object &> &condition) {
     return condition.test().identity();
 }

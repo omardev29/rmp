@@ -190,7 +190,9 @@ void advance(Sprite &sprite, float delta) {
     if (!sprite.sheet.valid()) return;
     const SheetData &sheet = sprite.sheet.raw();
     if (sheet.frame_count() <= 0) return;
-    if (sprite.ours.tag < 0 || sprite.ours.tag >= sheet.tag_count()) return;
+    // Nothing asked for, or asked of another sheet: a number is a tag of the one play()
+    // was asked of, and on one put in its place since, whatever tag has that number.
+    if (sprite.playing().empty()) return;
     if (sprite.ours.done) return;
     // No time, or not a time: nothing to do. A negative delta does not run
     // the clock back -- the sign of speed is the direction.
@@ -205,7 +207,12 @@ void advance(Sprite &sprite, float delta) {
     // has documented `-1 = backwards` since the field existed, and the clock
     // took the absolute value of both -- so -1 ran forwards at normal speed,
     // the one setting of the three that did not do what it said.
-    const float owed = sprite.ours.elapsed + delta * std::fabs(sprite.speed);
+    //
+    // In doubles: the time of a frame is added and that of a picture taken away, and
+    // in floats what was left depended on the order of the pictures -- a tag ended a
+    // tick later than the same one backwards.
+    const double owed = sprite.ours.elapsed +
+        static_cast<double>(delta) * std::fabs(static_cast<double>(sprite.speed));
     if (!std::isfinite(owed)) {
         // A NaN speed made the clock NaN, and every step after it spun
         // through frames: no hold is ever more than NaN. The game's mistake,
@@ -235,7 +242,10 @@ void advance(Sprite &sprite, float delta) {
             ? first
             : (sprite.ours.frame >= sheet.frame_count() ? last : sprite.ours.frame);
         const float hold = sheet.frame(index).seconds;
-        if (!(hold > 0) || sprite.ours.elapsed < hold) break;
+        // A whole number of ticks can be a hair under what it is a sum of, because
+        // the tick itself is a float: a millionth of the picture's time is that.
+        const double due = static_cast<double>(hold) * (1 - 1e-6);
+        if (!(hold > 0) || sprite.ours.elapsed < due) break;
         // Still owing after a lap's worth of steps -- a long pause, a huge
         // speed: a whole lap brings the run back to the frame it is on, so
         // only what is left after the whole laps shows. Without this the
@@ -246,11 +256,12 @@ void advance(Sprite &sprite, float delta) {
             sprite.ours.frame <= last) {
             const float lap = lap_of(sheet, first, last, bounces);
             if (lap > 0 && std::isfinite(lap)) {
-                sprite.ours.elapsed = std::fmod(sprite.ours.elapsed, lap);
-                if (sprite.ours.elapsed < hold) break;
+                sprite.ours.elapsed =
+                    std::fmod(sprite.ours.elapsed, static_cast<double>(lap));
+                if (sprite.ours.elapsed < due) break;
             }
         }
-        sprite.ours.elapsed -= hold;
+        sprite.ours.elapsed = std::max(sprite.ours.elapsed - hold, 0.0);
 
         // In 64 bits: set_frame() takes any int, and INT_MAX + 1 is undefined.
         const bool backwards = going_back();
