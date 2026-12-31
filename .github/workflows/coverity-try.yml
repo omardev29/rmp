@@ -1,0 +1,45 @@
+# A trial, on a branch of its own: which compiler Coverity follows. It submits nothing.
+name: Coverity trial
+on:
+  push:
+    branches: [ccr-efc98317-t8ebp2-by]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [clang, gcc]
+    container:
+      image: ghcr.io/omardev29/rmp-image-build@sha256:9dec95147c41c9a0358227f5ae9bf6a9035ec7282f878f7784aff853653472e7
+      options: --init
+    defaults:
+      run:
+        shell: sh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: omardev29/rmp
+          ref: main
+          path: rmp
+          persist-credentials: false
+      - name: Download
+        env:
+          TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}
+        run: |
+          set -eu
+          (apt-get update -q && apt-get install -y -q file) > /dev/null 2>&1; command -v file
+          cd "$RUNNER_TEMP"
+          curl -fsSL --proto '=https' --retry 4 --retry-all-errors --max-time 600 \
+            --data-urlencode "token=$TOKEN" --data project=rmp -o coverity.tgz https://scan.coverity.com/download/cxx/linux64
+          mkdir coverity; tar -xzf coverity.tgz --strip-components=1 -C coverity; rm coverity.tgz
+          echo "$RUNNER_TEMP/coverity/bin" >> "$GITHUB_PATH"
+      - name: Try
+        run: sh try.sh ${{ matrix.compiler }}
