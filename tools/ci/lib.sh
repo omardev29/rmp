@@ -73,12 +73,13 @@ ci_fail() {
 }
 
 ci_finish() {
-  if [ "$1" -eq 0 ]; then
+  code=$1
+  if [ "$code" -eq 0 ]; then
     ci_stage_end
     return 0
   fi
   ci_stage_end
-  CI_FAILURE=${CI_FAILURE:-a command failed with status $1}
+  CI_FAILURE=${CI_FAILURE:-a command failed with status $code}
   echo "FAIL in \"${CI_STAGE:-the job}\": $CI_FAILURE"
   case "$(ci_provider)" in
     github) echo "::error title=${CI_STAGE:-the job}::$CI_FAILURE" ;;
