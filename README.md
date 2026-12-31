@@ -3,6 +3,7 @@
 [![CI](https://github.com/omardev29/rmp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/ci.yml?query=branch%3Amain)
 [![Nightly tests](https://github.com/omardev29/rmp/actions/workflows/deep.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/deep.yml?query=branch%3Amain)
 [![CodeQL](https://github.com/omardev29/rmp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/codeql.yml?query=branch%3Amain)
+<a href="https://scan.coverity.com/projects/rmp"><img alt="Coverity Scan Build Status" src="https://scan.coverity.com/projects/33458/badge.svg"/></a>
 [![Docs](https://github.com/omardev29/rmp-docs/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp-docs/actions/workflows/pages.yml?query=branch%3Amain)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/omardev29/rmp?label=OpenSSF%20Scorecard&cacheSeconds=86400)](https://scorecard.dev/viewer/?uri=github.com/omardev29/rmp)
 [![Licence: MIT](.github/img/badges/licence.svg)](LICENSE)
@@ -310,6 +311,10 @@ when either still waits for it. Beside it, each for what the others do not see:
 
 - [SonarQube](https://www.sonarsource.com/products/sonarqube/) - bugs, security holes and code that is
   hard to follow, in our C++, our Python and our scripts, and how they change with time.
+- [Coverity Scan](https://scan.coverity.com/projects/rmp) - checks the framework's Linux release for
+  resource leaks and invalid memory access. With `file` and Coverity's tools on `PATH`, `./rmp ci coverity`
+  captures the C++ compiled by Zig for the project's glibc target. The workflow submits new revisions
+  of `main` at 02:17 UTC or on request. Only `./rmp ci coverity submit` sends the archive.
 - [CodeQL](https://codeql.github.com/) - GitHub's analyzer. It follows a value from where it comes in to
   where it is used, through functions and files, in the C++, the Python and the workflows.
 - [clang-tidy](https://clang.llvm.org/extra/clang-tidy/) - hundreds of checks on every file, for bugs
