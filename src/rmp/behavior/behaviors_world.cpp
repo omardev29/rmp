@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit> // bit_ceil
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
