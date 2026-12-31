@@ -329,7 +329,9 @@ template <class T>
 concept HoldsItsItems = requires(const T &value) {
     value.size();
     value.end();
-    { *value.begin() } -> std::same_as<const typename T::value_type &>;
+    // Of a std::span<int> it is one the game may write to.
+    requires std::same_as<decltype(*value.begin()), const typename T::value_type &> ||
+        std::same_as<decltype(*value.begin()), typename T::value_type &>;
 };
 // A std::vector<bool>, which holds bits.
 template <class T>

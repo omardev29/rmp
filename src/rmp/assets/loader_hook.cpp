@@ -48,6 +48,26 @@ std::optional<std::string> packed_name(std::string_view path) {
     return rres::packed_name(rmp::assets::detail::resources_root(), path);
 }
 
+// Whether raylib hands a file of that name to stb_image, which goes by what is in it.
+bool read_by_its_bytes(const char *file_name) {
+    return IsFileExtension(file_name, ".png;.jpg;.jpeg;.bmp;.tga;.gif;.psd");
+}
+
+// The pack may hold a picture that is decoded already (an IMGE chunk), and raylib asks
+// for the bytes of a file: they are a PNG's again. rmp::assets takes the picture as it
+// is; this is for LoadTexture() and for the pages of a .fnt.
+unsigned char *picture_as_a_file(const char *name, int *size) {
+    ::Image image = pack_read_decoded(name);
+    if (image.data == nullptr) return nullptr;
+    // The one format that is every other's, and the exporter is wrong about most.
+    ImageFormat(&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    unsigned char *data = image.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
+        ? ExportImageToMemory(image, ".png", size)
+        : nullptr;
+    UnloadImage(image);
+    return data;
+}
+
 unsigned char *hooked_load_file_data(const char *file_name, int *data_size) {
     if (file_name != nullptr) {
         if (const std::optional<std::string> name = packed_name(file_name)) {
@@ -58,6 +78,8 @@ unsigned char *hooked_load_file_data(const char *file_name, int *data_size) {
                 UnloadFileData(data);
                 data = nullptr;
             }
+            if (data == nullptr && read_by_its_bytes(file_name))
+                data = picture_as_a_file(name->c_str(), &size);
             if (data != nullptr) {
                 if (data_size != nullptr) *data_size = size;
                 return data;

@@ -81,7 +81,9 @@ void update();
 // has closed is a free on a torn-down mixer. And only if the framework opened
 // the device: a game that opened it closes it.
 // Every effect voice that is playing, and the music, paused -- and back where
-// they were. What pause_all() did not pause, resume_all() does not start.
+// they were. What pause_all() did not pause, resume_all() does not start -- but for
+// what is asked for in between, which is heard then: a scene that was to come next
+// comes while the window has no focus, and asks for its music.
 // For [window] pause_unfocused. A raw ::Sound the game plays itself is its own.
 void pause_all();
 void resume_all();
