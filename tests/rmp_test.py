@@ -1314,6 +1314,29 @@ class DelegationTest(unittest.TestCase):
         self.assertIsNone(rmp.delegate(REPO, ["help"]))
 
 
+class CiShellTest(unittest.TestCase):
+    """`rmp ci` starts a job with the shell its first line names: it was bash for all."""
+
+    def test_each_by_its_first_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fake_project(Path(tmp) / "g")
+            (root / "tools/ci").mkdir()
+            for name, first in (("posix", "#!/bin/sh"), ("bashed", "#!/usr/bin/env bash"),
+                                ("neither", "# no first line of that kind"), ("empty", "")):
+                (root / f"tools/ci/{name}.sh").write_text(first + "\n")
+            for name, shell in (("posix", "/x/sh"), ("bashed", "/x/bash"), ("neither", "/x/bash"),
+                                ("empty", "/x/bash")):
+                with self.subTest(name=name), windows(False), recording() as rec, quiet(), \
+                        unittest.mock.patch("shutil.which", lambda program, *a, **k: f"/x/{program}"):
+                    self.assertEqual(rmp.main(["ci", name, "one"], cwd=root), 0)
+                    self.assertEqual(rec.calls[-1][0], [shell, f"tools/ci/{name}.sh", "one"])
+            # Git's bash on Windows is all there may be, and it reads sh.
+            with windows(False), recording() as rec, quiet(), unittest.mock.patch(
+                    "shutil.which", lambda program, *a, **k: None if program == "sh" else f"/x/{program}"):
+                rmp.main(["ci", "posix"], cwd=root)
+                self.assertEqual(rec.calls[-1][0][0], "/x/bash")
+
+
 class CommandSequenceTest(unittest.TestCase):
     """What each command runs, exactly, on POSIX and on Windows."""
 

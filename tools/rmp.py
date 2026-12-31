@@ -96,7 +96,7 @@ BUILD_DIRS = {
     "lint": "the lint preset: the compile database clang-tidy reads",
     "sanitize": "tools/sanitize_check.sh: the unit tests under gcc's ASan and UBSan",
     "coverage": "tools/coverage_check.sh: the tests under clang's coverage, and its report",
-    "coverity": "tools/ci/coverity.sh: a Linux release capture for Coverity Scan",
+    "coverity": "tools/ci/coverity.sh: the framework captured for Coverity Scan",
     "codeql": "tools/ci/codeql.sh: what CodeQL found, for tools/codeql_report.py",
     "pvs-studio": "tools/ci/pvs_studio.sh: PVS-Studio, unpacked for one run, and its report",
     "sast": "tools/ci/sast.sh: the compile database PVS-Studio and SonarQube read",
@@ -3052,7 +3052,7 @@ FRAMEWORK_ONLY = {
     "tools/ci/prove.sh": "CI's prove job: the framework's tests/prove/, with ESBMC; a game's "
                          "is a stage of tools/ci/lint.sh",
     "tools/ci/ikos.sh": "CI's ikos job: what IKOS proves of the framework",
-    "tools/ci/coverity.sh": "the framework release capture and submission to Coverity Scan",
+    "tools/ci/coverity.sh": "the framework captured and submitted to Coverity Scan",
     "tools/ci/codeql.sh": "what the framework's CodeQL workflow builds and says",
     "tools/codeql_report.py": "what CodeQL or PVS-Studio found in the framework, less what is not "
                               "its own",

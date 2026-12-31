@@ -32,7 +32,7 @@ jobs:
             -H "Authorization: Bearer $GH_TOKEN" \
             "$url?head_sha=$GITHUB_SHA&status=success&per_page=1" | jq -er '.total_count')
           echo "submitted=$count" >> "$GITHUB_OUTPUT"
-        shell: bash
+        shell: sh
 
   scan:
     needs: check
@@ -47,7 +47,7 @@ jobs:
       options: --init
     defaults:
       run:
-        shell: bash
+        shell: sh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -79,7 +79,7 @@ jobs:
           rm coverity.tgz
           echo "$RUNNER_TEMP/coverity/bin" >> "$GITHUB_PATH"
 
-      - name: Capture the Linux release
+      - name: Capture the framework
         run: ./rmp ci coverity
 
       - name: Submit the capture to Coverity Scan

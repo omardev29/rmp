@@ -65,7 +65,8 @@ class AnalyzersTest(unittest.TestCase):
                 (".github/workflows/pvs-studio.yml", "upload-sarif", "init", "PVS-Studio: nothing in "),
                 (".github/workflows/coverity.yml", "./rmp ci coverity submit", "true", "Coverity Scan: nothing"),
                 ("tools/ci/coverity.sh", "cov-build --config", "echo --config", "Coverity Scan: nothing"),
-                ("tools/ci/coverity.sh", "--target rmp", "--target raylib", "Coverity Scan: nothing"),
+                ("tools/ci/coverity.sh", '--target "$game" >', "--target raylib >", "Coverity Scan: nothing"),
+                ("tools/ci/coverity.sh", 'ci_fail "Coverity did not capture', 'echo "not captured', "Coverity Scan: nothing"),
                 ("tools/ci/coverity.sh", "builds?project=rmp", "builds?project=other", "Coverity Scan: nothing"),
                 ("sonar-project.properties", "\nsonar.cfamily", "\n# sonar.cfamily", "SonarQube: nothing"),
                 ("sonar-project.properties", "=build/sast/coverage-cxx.xml", "=build/cxx.xml", "SonarQube: nothing"),
@@ -197,17 +198,18 @@ class AnalyzersTest(unittest.TestCase):
 FAKES = {
     "curl": 'while [ "$1" != -o ]; do shift; done; echo "${FAKE_DEB:-a package}" > "$2"; echo "$3" >> "$SAID"',
     "file": 'exit "${FAKE_FILE_STATUS:-0}"',
-    # The LLVM C++ entry from cov-configure's supported types in Actions run 52944419062.
     "cov-configure": """
 echo "configure $*" >> "$SAID"
-if [ "$5" != --comptype ] || [ "$6" != clangcxx:llvm ]; then
-  echo "Unknown compiler type $6"
-  exit 2
-fi
+[ "$3" = --clang ] || { echo "Unknown compiler type $3"; exit 2; }
 touch "$2"
 """,
-    "cov-build": 'mkdir "$4"; shift 4; "$@"',
-    "cov-manage-emit": 'echo "${FAKE_UNIT:-src/rmp/scene/object.cpp}"',
+    # What the real ones print, read off Actions runs 52953683490 (0 %) and 52958307625.
+    "cov-build": 'mkdir "$4"; shift 4; "$@"; printf "%b" "${FAKE_EMIT:-Emitted 2 C/C++ compilation units (100%) '
+                 'successfully}\\n"; exit "${FAKE_COV_STATUS:-0}"',
+    "cov-manage-emit": 'for unit in ${FAKE_UNITS:-src/rmp/a.cpp src/rmp/save/b.c}; do\n'
+                       '  printf "Translation unit:\\n1 -> %s\\n" "$PWD/$unit"\ndone',
+    "clang": "exit 0",
+    "clang++": "exit 0",
     "dpkg": 'mkdir -p "$3/usr/bin"',
     "cmake": 'echo "cmake $*" >> "$SAID"; mkdir -p build/debug; echo \'[{"directory": "\'"$PWD"\'", "command": '
              '"c++", "file": "\'"$PWD"\'/src/a.cpp"}]\' > build/debug/compile_commands.json',
@@ -269,7 +271,9 @@ class ScriptsTest(unittest.TestCase):
         self.said.unlink(missing_ok=True)
         base = {k: v for k, v in os.environ.items()
                 if not k.startswith(("GITHUB_", "GIT_CONFIG", "CI_", "GITLAB")) and k not in tool.NEEDS.values()}
-        run = subprocess.run(["bash", f"tools/ci/{name}.sh", *args], cwd=self.root, capture_output=True, text=True,
+        # By the shell its first line names, as `rmp ci` starts it.
+        shell = "sh" if (self.root / f"tools/ci/{name}.sh").read_text().startswith("#!/bin/sh\n") else "bash"
+        run = subprocess.run([shell, f"tools/ci/{name}.sh", *args], cwd=self.root, capture_output=True, text=True,
                              timeout=60, env={**base, "SAID": str(self.said), **env,
                                               "PATH": f"{self.bin}:{os.environ['PATH']}"})
         return run.returncode, run.stdout + run.stderr, self.said.read_text() if self.said.exists() else ""
@@ -280,24 +284,61 @@ class ScriptsTest(unittest.TestCase):
         self.assertIn("Install the file utility required by cov-build", out)
         self.assertEqual(said, "")
 
-    def test_coverity_captures_the_release_and_rejects_a_dependencies_only_capture(self):
-        (self.root / "tools/configure.py").write_text("print('2.28')")
-        (self.root / "tools/linux_build.sh").write_text(
-            'echo "$RMP_LIBC $RMP_BUILD_TARGETS" >> "$SAID"\n'
-            'mkdir -p "$1"\n'
-            'echo "CMAKE_CXX_COMPILER:FILEPATH=$PWD/bin/cmake" > "$1/CMakeCache.txt"\n')
-        archive = self.root / "build/coverity/rmp.tgz"
-        code, out, said = self.job("coverity", FAKE_UNIT="thirdparty/raylib/example.cpp")
-        self.assertNotEqual(code, 0)
-        self.assertIn("Coverity captured no framework", out)
-        self.assertFalse(archive.exists())
+    def small_framework(self) -> Path:
+        """Two files of src/rmp, one of them C, and the game's name."""
+        (self.root / "tools/configure.py").write_text("print('demo')\n")
+        for name in ("src/rmp/a.cpp", "src/rmp/save/b.c", "src/rmp/a.h"):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text("")
+        return self.root / "build/coverity/rmp.tgz"
+
+    def test_coverity_captures_the_game_and_the_framework_with_clang(self):
+        archive = self.small_framework()
         code, out, said = self.job("coverity")
         self.assertEqual(code, 0, out)
-        self.assertIn("glibc raylib", said)
-        self.assertIn(f"--compiler {self.bin}/cmake --comptype ", said)
-        self.assertIn("--target rmp", said)
+        self.assertIn("Captured 2 files of src/rmp", out)
+        release = [line for line in said.splitlines() if line.startswith("cmake")]
+        self.assertEqual(len(release), 3, said)
+        for option in ("-DCMAKE_BUILD_TYPE=Release", "-DPRODUCTION_BUILD=ON", "-DCCACHE_PROGRAM= ", "-DRMP_PCH=OFF"):
+            self.assertIn(option, release[0])
+        self.assertTrue(release[1].endswith("--target raylib") and release[2].endswith("--target demo"), said)
+        self.assertRegex(said, r"(?m)^configure --config \S+ --clang$")
         with tarfile.open(archive) as capture:
             self.assertEqual(capture.getnames(), ["cov-int"])
+        self.assertEqual([p.name for p in archive.parent.iterdir()], ["rmp.tgz"], "what it built is taken away")
+
+    def test_coverity_is_red_when_a_file_of_ours_is_not_captured(self):
+        """The job was green having captured none: cov-build ends with 0, and lists what it could not read."""
+        archive = self.small_framework()
+        whole = "Emitted 2 C/C++ compilation units (100%) successfully"
+        for env, said in (
+                (dict(FAKE_EMIT="[WARNING] Emitted 0 C/C++ compilation units (0%) successfully"), "could not read every"),
+                (dict(FAKE_EMIT="Emitted 1 C/C++ compilation units (50%) successfully"), "could not read every"),
+                (dict(FAKE_EMIT="Emitted 0 C/C++ compilation units (100%) successfully"), "could not read every"),
+                (dict(FAKE_EMIT="No files were emitted"), "could not read every"),
+                (dict(FAKE_EMIT=whole + "\\n[WARNING] Recoverable errors were encountered during 1 of these C/C++ "
+                                "compilation units."), "read a file with errors"),
+                (dict(FAKE_UNITS="src/rmp/a.cpp"), "did not capture src/rmp/save/b.c"),
+                (dict(FAKE_UNITS="other/src/rmp/a.cpp.old src/rmp/save/b.c"), "did not capture src/rmp/a.cpp"),
+                (dict(FAKE_UNITS="thirdparty/raylib/example.cpp"), "did not capture src/rmp"),
+                (dict(FAKE_COV_STATUS="3"), "cov-build failed")):
+            with self.subTest(env=env):
+                archive.parent.mkdir(parents=True, exist_ok=True)
+                archive.write_bytes(b"of another day")
+                code, out, _ = self.job("coverity", **env)
+                self.assertNotEqual(code, 0, out)
+                self.assertRegex(out, rf"FAIL in .*{said}")
+                self.assertFalse(archive.exists(), "an old capture is not there to be sent")
+
+    def test_coverity_is_posix_sh_from_its_first_line(self):
+        script = REPO / "tools/ci/coverity.sh"
+        self.assertTrue(script.read_text().startswith("#!/bin/sh\n"))
+        for shell in filter(shutil.which, ("dash", "busybox", "bash")):
+            command = [shell, "sh"] if shell == "busybox" else [shell]
+            for name in (script, REPO / "tools/ci/lib.sh"):
+                got = subprocess.run([*command, "-n", str(name)], capture_output=True, text=True)
+                self.assertEqual(got.returncode, 0, f"{shell} {name.name}: {got.stderr}")
+        self.assertNotIn("shell: bash", (REPO / ".github/workflows/coverity.yml").read_text())
 
     def test_coverity_submit_uses_the_gitlab_revision_and_rejects_redirects(self):
         archive = self.root / "build/coverity/rmp.tgz"
