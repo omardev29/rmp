@@ -98,6 +98,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       ├── ecs/              #   rmp::ecs -- a crowd outside the object model
 │       │   ├── ecs.cpp       #     instanced sprites, the grid, move_box()
 │       │   ├── ecs_internal.h #    the tests' way to the one-by-one drawing
+│       ├── container/        #   rmp::container -- how a full one stops, and where a text is cut
 │       ├── utils/            #   rmp::utils -- println() and the formatter under it
 │       │   ├── utils.cpp     #     the half that runs: numbers, texts, lists, where a line goes
 │       │   ├── letters.h     #     Unicode's tables of what is one letter with the one before
@@ -150,6 +151,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       ├── text.h            #   rmp::Text and rmp::lang -- the game in more than one language
 │       ├── dialogue.h        #   rmp::Dialogue -- conversations written in Yarn
 │       ├── ecs.h             #   rmp::ecs -- instanced sprites, a grid, move_box(), for a game's own ECS
+│       ├── container.h       #   rmp::container -- FixedVector, FixedString
 │       ├── utils.h           #   rmp::utils -- print(), println(), printerr(), format()
 │       ├── random.h          #   rmp::random -- seeded, reproducible
 │       ├── ads.h             #   rmp::ads -- interstitial and rewarded ads; no-ops off Android

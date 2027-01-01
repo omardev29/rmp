@@ -1733,8 +1733,9 @@ void claim_pointer_over_painted(Clay_RenderCommandArray commands) {
     auto shown_under_pointer = [&](const Clay_BoundingBox &b) {
         // No area, nothing to be over: see pointer_over().
         if (b.width <= 0.0f || b.height <= 0.0f || !inside_box(p, b)) return false;
-        return std::ranges::all_of(
-            open_clips, [&](const Clay_BoundingBox &clip) { return inside_box(p, clip); });
+        return std::ranges::all_of(open_clips, [&](const Clay_BoundingBox &clip) {
+            return inside_box(p, clip);
+        });
     };
 
     // What of `b` the open clips let show.

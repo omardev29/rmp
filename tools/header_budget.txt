@@ -7,6 +7,7 @@ app.h            38100
 assets.h         41070
 audio.h          13082
 behavior.h       42528
+container.h      37162
 dialogue.h       42400
 ecs.h            40975
 input.h          15496
@@ -15,7 +16,7 @@ object.h         41425
 random.h         1371
 save.h           25626
 scene.h          42334
-text.h           26600
+text.h           40151
 tilemap.h        41488
 ui.h             44027
 utils.h          27725

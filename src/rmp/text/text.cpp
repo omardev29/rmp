@@ -303,7 +303,6 @@ bool as_written(std::string_view text, std::span<const TextArg> args) {
     return args.empty() && text.find_first_of("{}") == std::string_view::npos;
 }
 
-
 } // namespace
 
 namespace {

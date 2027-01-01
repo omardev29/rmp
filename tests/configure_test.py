@@ -11912,7 +11912,8 @@ class DocumentedTreeTest(unittest.TestCase):
                "object.h": ["rmp::Object"], "behavior.h": ["rmp::behavior"],
                "input.h": ["rmp::input"], "ui.h": ["rmp::ui"], "assets.h": ["rmp::assets"],
                "tilemap.h": ["rmp::Tilemap"], "audio.h": ["rmp::audio"], "save.h": ["rmp::save"],
-               "random.h": ["rmp::random"], "ads.h": ["rmp::ads"],
+               "random.h": ["rmp::random"], "container.h": ["rmp::container"],
+               "ads.h": ["rmp::ads"],
                "text.h": ["rmp::lang"], "dialogue.h": ["rmp::Dialogue"], "ecs.h": ["rmp::ecs"],
                "utils.h": ["rmp::utils"],
                "math.h": [], "config.h": []}  # math and config are not modules with a row

@@ -195,12 +195,12 @@ TEST_SUITE("container") {
         FixedVector<int, 2> full{ 1, 2 };
         FixedVector<int, 2> none;
         const std::initializer_list<std::function<void()>> mistakes = {
-            [&] { full.push_back(3); },      [&] { full.emplace_back(3); },
-            [&] { full.insert(0, 3); },      [&] { full.resize(3); },
-            [&] { full[2] = 0; },            [&] { (void)std::as_const(full)[2]; },
-            [&] { full.erase(2); },          [&] { none.pop_back(); },
-            [&] { (void)none.front(); },     [&] { (void)none.back(); },
-            [&] { none.insert(1, 3); },      [&] { (void)FixedVector<int, 1>{ 1, 2 }; },
+            [&] { full.push_back(3); },  [&] { full.emplace_back(3); },
+            [&] { full.insert(0, 3); },  [&] { full.resize(3); },
+            [&] { full[2] = 0; },        [&] { (void)std::as_const(full)[2]; },
+            [&] { full.erase(2); },      [&] { none.pop_back(); },
+            [&] { (void)none.front(); }, [&] { (void)none.back(); },
+            [&] { none.insert(1, 3); },  [&] { (void)FixedVector<int, 1>{ 1, 2 }; },
         };
         for (const auto &mistake : mistakes) {
             const pid_t child = fork();

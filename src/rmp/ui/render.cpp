@@ -321,9 +321,7 @@ int Motions::leave(Clay_BoundingBox box) {
     return left;
 }
 
-float Motions::alpha() const {
-    return _boxes.empty() ? 1.0f : _boxes.back().alpha;
-}
+float Motions::alpha() const { return _boxes.empty() ? 1.0f : _boxes.back().alpha; }
 
 bool Motions::enter(Clay_BoundingBox box, const DrawRecord &r) {
     const bool matrix = r.scale != 1.0f || r.offset.x != 0.0f || r.offset.y != 0.0f;

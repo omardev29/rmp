@@ -20,33 +20,39 @@
 #include <utility>
 #include <vector>
 
-// covers: rmp::container::FixedVector::back
-// covers: rmp::container::FixedVector::begin
-// covers: rmp::container::FixedVector::capacity
-// covers: rmp::container::FixedVector::clear
-// covers: rmp::container::FixedVector::emplace_back
-// covers: rmp::container::FixedVector::empty
-// covers: rmp::container::FixedVector::end
-// covers: rmp::container::FixedVector::erase
-// covers: rmp::container::FixedVector::front
-// covers: rmp::container::FixedVector::full
-// covers: rmp::container::FixedVector::insert
-// covers: rmp::container::FixedVector::items
-// covers: rmp::container::FixedVector::pop_back
-// covers: rmp::container::FixedVector::push_back
-// covers: rmp::container::FixedVector::resize
-// covers: rmp::container::FixedVector::size
-// covers: rmp::container::FixedVector::try_push_back
-// covers: rmp::container::FixedString::append_cut
-// covers: rmp::container::FixedString::assign_cut
-// covers: rmp::container::FixedString::capacity
-// covers: rmp::container::FixedString::clear
-// covers: rmp::container::FixedString::cut
-// covers: rmp::container::FixedString::empty
-// covers: rmp::container::FixedString::size
-// covers: rmp::container::FixedString::try_append
-// covers: rmp::container::FixedString::try_assign
-// covers: rmp::container::FixedString::view
+// covers: rmp::container::FixedString::FixedString [template]
+// covers: rmp::container::FixedString::append_cut [template]
+// covers: rmp::container::FixedString::assign_cut [template]
+// covers: rmp::container::FixedString::capacity [template]
+// covers: rmp::container::FixedString::clear [template]
+// covers: rmp::container::FixedString::cut [template]
+// covers: rmp::container::FixedString::empty [template]
+// covers: rmp::container::FixedString::operator basic_string_view [template]
+// covers: rmp::container::FixedString::size [template]
+// covers: rmp::container::FixedString::try_append [template]
+// covers: rmp::container::FixedString::try_assign [template]
+// covers: rmp::container::FixedString::view [template]
+// covers: rmp::container::FixedVector::FixedVector [template]
+// covers: rmp::container::FixedVector::back [template]
+// covers: rmp::container::FixedVector::begin [template]
+// covers: rmp::container::FixedVector::capacity [template]
+// covers: rmp::container::FixedVector::clear [template]
+// covers: rmp::container::FixedVector::emplace_back [template]
+// covers: rmp::container::FixedVector::empty [template]
+// covers: rmp::container::FixedVector::end [template]
+// covers: rmp::container::FixedVector::erase [template]
+// covers: rmp::container::FixedVector::front [template]
+// covers: rmp::container::FixedVector::full [template]
+// covers: rmp::container::FixedVector::insert [template]
+// covers: rmp::container::FixedVector::items [template]
+// covers: rmp::container::FixedVector::operator[] [template]
+// covers: rmp::container::FixedVector::pop_back [template]
+// covers: rmp::container::FixedVector::push_back [template]
+// covers: rmp::container::FixedVector::resize [template]
+// covers: rmp::container::FixedVector::size [template]
+// covers: rmp::container::FixedVector::try_push_back [template]
+// covers: rmp::container::operator<=> [template]
+// covers: rmp::container::operator== [template]
 
 namespace {
 
@@ -113,7 +119,11 @@ void same(const FixedVector<T, N> &ours, const std::vector<T> &theirs) {
     RC_ASSERT(ours.size() == theirs.size());
     RC_ASSERT(ours.empty() == theirs.empty());
     RC_ASSERT(ours.full() == (theirs.size() == ours.capacity()));
-    RC_ASSERT(std::ranges::equal(ours, theirs));
+    RC_ASSERT(std::equal(ours.begin(), ours.end(), theirs.begin(), theirs.end()));
+    for (std::size_t i = 0; i < theirs.size(); ++i) RC_ASSERT(ours[i] == theirs[i]);
+    FixedVector<T, N> again;
+    for (const T &one : theirs) again.push_back(one);
+    RC_ASSERT(again == ours);
     RC_ASSERT(std::ranges::equal(ours.items(), theirs));
     if (theirs.empty()) return;
     RC_ASSERT(ours.front() == theirs.front());
@@ -167,7 +177,8 @@ TEST_SUITE("container: properties") {
                     case 2: {
                         const bool whole = ours.append_cut(more);
                         RC_ASSERT(whole == (theirs.size() + more.size() <= 24));
-                        RC_ASSERT(std::string_view(theirs + more).starts_with(ours.view()));
+                        RC_ASSERT(
+                            std::string_view(theirs + more).starts_with(ours.view()));
                         RC_ASSERT(ours.size() >= theirs.size());
                         theirs = ours.view();
                         break;
@@ -190,6 +201,10 @@ TEST_SUITE("container: properties") {
                 RC_ASSERT(ours.empty() == theirs.empty());
                 RC_ASSERT(ours.size() <= ours.capacity());
                 RC_ASSERT(ours.view().data()[ours.size()] == '\0');
+                // In the order of their texts.
+                const FixedString<24> other = FixedString<24>::cut(more);
+                RC_ASSERT((ours < other) == (theirs < std::string(other.view())));
+                RC_ASSERT((ours == other) == (theirs == std::string(other.view())));
             }
         });
     }

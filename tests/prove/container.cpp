@@ -72,14 +72,16 @@ template <class T> void do_one(FixedVector<T, 3> &real, Plain &plain) {
         case 2:
             if (plain.size == 3 || at > plain.size) break;
             real.insert(at, T(value));
-            for (std::size_t i = plain.size; i > at; --i) plain.values[i] = plain.values[i - 1];
+            for (std::size_t i = plain.size; i > at; --i)
+                plain.values[i] = plain.values[i - 1];
             plain.values[at] = value;
             ++plain.size;
             break;
         case 3:
             if (at >= plain.size) break;
             real.erase(at);
-            for (std::size_t i = at; i + 1 < plain.size; ++i) plain.values[i] = plain.values[i + 1];
+            for (std::size_t i = at; i + 1 < plain.size; ++i)
+                plain.values[i] = plain.values[i + 1];
             --plain.size;
             break;
         case 4:
@@ -95,7 +97,8 @@ template <class T> void do_one(FixedVector<T, 3> &real, Plain &plain) {
 
 template <class T> void same(const FixedVector<T, 3> &real, const Plain &plain) {
     RMP_HOLDS(real.size() == plain.size, "as many");
-    RMP_HOLDS(real.empty() == (plain.size == 0) && real.full() == (plain.size == 3), "and it says so");
+    RMP_HOLDS(real.empty() == (plain.size == 0) && real.full() == (plain.size == 3),
+              "and it says so");
     for (std::size_t i = 0; i < plain.size; ++i)
         RMP_HOLDS(value_of(real[i]) == plain.values[i], "and the same ones");
 }
@@ -159,13 +162,15 @@ void prove_a_text_is_cut_between_two_letters() {
     const auto room = any<std::size_t>();
     const std::size_t whole = whole_letters(text, room);
     RMP_HOLDS(whole <= room && whole <= text.size(), "it fits, and it is of the text");
-    if (text.size() <= room) RMP_HOLDS(whole == text.size(), "all of it when all of it fits");
+    if (text.size() <= room)
+        RMP_HOLDS(whole == text.size(), "all of it when all of it fits");
     // Of a text whose letters are four bytes at most, which is UTF-8, no letter is cut.
     const auto goes_on = [&](std::size_t at) {
         return (static_cast<unsigned char>(bytes[at]) & 0xC0U) == 0x80U;
     };
     if (whole < text.size() && whole >= 3)
-        RMP_HOLDS(!goes_on(whole) || (goes_on(whole - 1) && goes_on(whole - 2) && goes_on(whole - 3)),
+        RMP_HOLDS(!goes_on(whole) ||
+                      (goes_on(whole - 1) && goes_on(whole - 2) && goes_on(whole - 3)),
                   "the next byte starts a letter");
 }
 
@@ -181,8 +186,8 @@ void prove_a_string_never_leaves_its_room() {
     for (int i = 0; i < 3; ++i) {
         // Of somebody else's text, or of its own.
         const auto length = any_of<std::size_t>(0, 6);
-        const std::string_view more = any<bool>() ? std::string_view(bytes, length)
-                                                  : text.view().substr(0, length);
+        const std::string_view more =
+            any<bool>() ? std::string_view(bytes, length) : text.view().substr(0, length);
         const std::size_t had = text.size();
         const std::size_t many = more.size();
         switch (any_of(0, 3)) {
@@ -194,11 +199,13 @@ void prove_a_string_never_leaves_its_room() {
             }
             case 1: {
                 const bool put = text.try_assign(more);
-                RMP_HOLDS(text.size() == (put ? many : had), "in place of what there was");
+                RMP_HOLDS(text.size() == (put ? many : had),
+                          "in place of what there was");
                 break;
             }
             case 2:
-                RMP_HOLDS(text.append_cut(more) == (many <= 5 - had), "it says when it cut");
+                RMP_HOLDS(text.append_cut(more) == (many <= 5 - had),
+                          "it says when it cut");
                 break;
             default:
                 RMP_HOLDS(text.assign_cut(more) == (many <= 5), "and so does the other");

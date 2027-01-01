@@ -418,7 +418,8 @@ private:
     // keeps a short one.
     void texts() {
         rmp::ui::begin({ .gap = 2 });
-        for (int i = 0; i < _n; ++i) rmp::ui::text("A line of a menu, long enough to read");
+        for (int i = 0; i < _n; ++i)
+            rmp::ui::text("A line of a menu, long enough to read");
         rmp::ui::end();
     }
 

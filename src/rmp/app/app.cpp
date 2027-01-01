@@ -376,7 +376,8 @@ void after_ready() {
     // A RAY_TEST_WINDOW start() could not read: no boot. read_test_window()
     // said why, with RAY_TEST_BOOT_FAIL.
     if (test_window.refused) return;
-    rmp::smoke_test::report_boot(rmp::assets::failed_loads(), rmp::assets::requested_loads());
+    rmp::smoke_test::report_boot(rmp::assets::failed_loads(),
+                                 rmp::assets::requested_loads());
     if (const auto &missing = rmp::assets::detail::loads.missing)
         TraceLog(LOG_WARNING, "ASSETS: '%s' is not in %s", missing->c_str(),
                  rmp::assets::using_pack() ? "the pack, nor beside it" : "resources/");

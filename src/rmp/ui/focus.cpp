@@ -178,7 +178,8 @@ constexpr float REPEAT_INTERVAL = 0.09f;
 // Where last frame's list has `id`, or -1.
 int index_of(uint32_t id) {
     const auto at = std::ranges::find(lists.previous, id, &Entry::id);
-    return at == lists.previous.end() ? -1 : static_cast<int>(at - lists.previous.begin());
+    return at == lists.previous.end() ? -1
+                                      : static_cast<int>(at - lists.previous.begin());
 }
 
 // Nothing has the focus, and the keys are nobody's.

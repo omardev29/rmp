@@ -122,9 +122,7 @@ inline void report_boot(const int assets_failed, const int assets_requested) {
 // Which frame to read back. Not frame 0: the first frames of a fresh swap
 // chain are legitimately blank on some drivers, and a flaky gate is worse than
 // no gate. Short runs fall back to their last frame.
-inline int capture_at() {
-    return run.max_frames > 6 ? 5 : run.max_frames - 1;
-}
+inline int capture_at() { return run.max_frames > 6 ? 5 : run.max_frames - 1; }
 
 // ---------------------------------------------------------------------------
 // A frame read back with LoadImageFromScreen(), the way a person sees it.
@@ -257,18 +255,18 @@ inline void capture_frame() {
     // itself the anomaly (a fully garbage or fully overdrawn frame reads as
     // ~100% differing and is just as broken as a blank one).
     if (ratio > 0.0005 && ratio < 0.98) {
-        TraceLog(LOG_INFO,
-                 "RAY_TEST_RENDER_OK frame=%d Size=%dx%d pixels=%lld ratio=%.5f hash=%08x",
-                 run.frame, image.width, image.height, static_cast<long long>(differing), ratio,
-                 hash);
+        TraceLog(
+            LOG_INFO,
+            "RAY_TEST_RENDER_OK frame=%d Size=%dx%d pixels=%lld ratio=%.5f hash=%08x",
+            run.frame, image.width, image.height, static_cast<long long>(differing),
+            ratio, hash);
     } else {
         TraceLog(
             LOG_WARNING,
             "RAY_TEST_RENDER_FAIL frame=%d Size=%dx%d pixels=%lld ratio=%.5f hash=%08x "
             "reason=%s",
-            run.frame, image.width, image.height, static_cast<long long>(differing), ratio,
-                 hash,
-            (ratio <= 0.0005) ? "blank-frame" : "no-background-visible");
+            run.frame, image.width, image.height, static_cast<long long>(differing),
+            ratio, hash, (ratio <= 0.0005) ? "blank-frame" : "no-background-visible");
     }
 }
 

@@ -1,0 +1,8 @@
+# rmp::container: how one that is full ends the program, and where a text is cut. The
+# header's own code is in every test that includes it, and its proofs plant the mistakes
+# by hand (tests/prove/container.cpp, BREAKS).
+kind     cxx
+sources  src/rmp/container/container.cpp
+tests    unit_test -ts=container
+tests    property_test -ts=container:*properties
+floor    75

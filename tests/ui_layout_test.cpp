@@ -2945,7 +2945,8 @@ void run_scissor_stack() {
           "one inside it clips to both");
     std::optional<Clay_BoundingBox> back = pop_scissor(s);
     check(back.has_value() && same(*back, outer), "its end puts the outer clip back");
-    check(!pop_scissor(s).has_value() && s.boxes.empty(), "and the outer one's end, none");
+    check(!pop_scissor(s).has_value() && s.boxes.empty(),
+          "and the outer one's end, none");
 
     (void)push_scissor(s, Clay_BoundingBox{ 0, 0, 10, 10 });
     const Clay_BoundingBox apart = push_scissor(s, Clay_BoundingBox{ 20, 20, 5, 5 });

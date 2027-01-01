@@ -53,7 +53,8 @@ constexpr std::size_t MOST_BYTES = std::size_t{ 16 } * 1024;
 template <class T, std::size_t N, bool PLAIN = std::is_trivially_copyable_v<T>>
 struct Room {
     union Places {
-        constexpr Places() {} // NOLINT(modernize-use-equals-default): nothing is made, and it would be deleted
+        constexpr Places() {
+        } // NOLINT(modernize-use-equals-default): nothing is made, and it would be deleted
         std::array<T, N> all;
     };
     Places places;
@@ -119,8 +120,9 @@ private:
 // program, in a release too; try_push_back() says so instead. So does [] outside of what is in it.
 template <class T, std::size_t N> class FixedVector {
     static_assert(N > 0, "a FixedVector of nothing");
-    static_assert(sizeof(T) * N <= detail::MOST_BYTES,
-                  "a FixedVector of more than 16 KB does not belong on the stack: std::vector");
+    static_assert(
+        sizeof(T) * N <= detail::MOST_BYTES,
+        "a FixedVector of more than 16 KB does not belong on the stack: std::vector");
     static constexpr bool PLAIN = std::is_trivially_copyable_v<T>;
 
 public:
@@ -172,7 +174,9 @@ public:
     [[nodiscard]] const T &front() const RMP_LIFETIMEBOUND { return (*this)[0]; }
     // Of an empty one, size() - 1 is past any end.
     [[nodiscard]] T &back() RMP_LIFETIMEBOUND { return (*this)[_room.used - 1]; }
-    [[nodiscard]] const T &back() const RMP_LIFETIMEBOUND { return (*this)[_room.used - 1]; }
+    [[nodiscard]] const T &back() const RMP_LIFETIMEBOUND {
+        return (*this)[_room.used - 1];
+    }
 
     // The last one goes. An empty one ends the program.
     void pop_back() {
@@ -218,7 +222,7 @@ public:
     [[nodiscard]] friend bool operator==(const FixedVector &a, const FixedVector &b) {
         if (a.size() != b.size()) return false;
         for (std::size_t i = 0; i < a.size(); ++i)
-            if (!(a._room.places.all[i] == b._room.places.all[i])) return false;
+            if (!(a[i] == b[i])) return false;
         return true;
     }
 
@@ -244,15 +248,17 @@ private:
 // being asked to: try_*() put all of it or nothing, *_cut() what fits, and never half a letter.
 template <std::size_t N> class FixedString {
     static_assert(N > 0, "a FixedString of nothing");
-    static_assert(N < detail::MOST_BYTES,
-                  "a FixedString of more than 16 KB does not belong on the stack: std::string");
+    static_assert(
+        N < detail::MOST_BYTES,
+        "a FixedString of more than 16 KB does not belong on the stack: std::string");
 
 public:
     constexpr FixedString() = default;
     template <std::size_t M>
     // NOLINTNEXTLINE(google-explicit-constructor,modernize-avoid-c-arrays): a literal is one
     constexpr FixedString(const char (&literal)[M]) {
-        static_assert(M <= N + 1, "this literal is longer than the FixedString it is for");
+        static_assert(M <= N + 1,
+                      "this literal is longer than the FixedString it is for");
         for (const char c : literal) {
             if (c == '\0' || _size == N) break;
             _bytes[_size] = c;
@@ -300,18 +306,22 @@ public:
     }
     void clear() { put(0, {}); }
 
-    [[nodiscard]] friend constexpr bool operator==(const FixedString &a, const FixedString &b) {
+    [[nodiscard]] friend constexpr bool operator==(const FixedString &a,
+                                                   const FixedString &b) {
         return a.view() == b.view();
     }
-    [[nodiscard]] friend constexpr bool operator==(const FixedString &a, std::string_view b) {
+    [[nodiscard]] friend constexpr bool operator==(const FixedString &a,
+                                                   std::string_view b) {
         return a.view() == b;
     }
     template <std::size_t M>
     // NOLINTNEXTLINE(modernize-avoid-c-arrays): a literal is one
-    [[nodiscard]] friend constexpr bool operator==(const FixedString &a, const char (&b)[M]) {
+    [[nodiscard]] friend constexpr bool operator==(const FixedString &a,
+                                                   const char (&b)[M]) {
         return a.view() == std::string_view(b);
     }
-    [[nodiscard]] friend constexpr auto operator<=>(const FixedString &a, const FixedString &b) {
+    [[nodiscard]] friend constexpr auto operator<=>(const FixedString &a,
+                                                    const FixedString &b) {
         return a.view() <=> b.view();
     }
 

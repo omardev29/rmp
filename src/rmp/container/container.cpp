@@ -25,19 +25,21 @@ void stop_outside(const std::size_t /*index*/, const std::size_t /*size*/) {
 }
 #else
 void stop_full(const std::size_t room) {
-    TraceLog(LOG_ERROR,
-             "RMP: one more was put in a rmp::container::FixedVector that holds %zu and is "
-             "full. The program stops here, for past its end is somebody else's memory. Give "
-             "it more room, or ask with try_push_back()",
-             room);
+    TraceLog(
+        LOG_ERROR,
+        "RMP: one more was put in a rmp::container::FixedVector that holds %zu and is "
+        "full. The program stops here, for past its end is somebody else's memory. Give "
+        "it more room, or ask with try_push_back()",
+        room);
     std::abort();
 }
 
 void stop_outside(const std::size_t index, const std::size_t size) {
-    TraceLog(LOG_ERROR,
-             "RMP: number %zu of a rmp::container::FixedVector that has %zu in it was asked "
-             "for. The program stops here, for that is not one of them",
-             index, size);
+    TraceLog(
+        LOG_ERROR,
+        "RMP: number %zu of a rmp::container::FixedVector that has %zu in it was asked "
+        "for. The program stops here, for that is not one of them",
+        index, size);
     std::abort();
 }
 #endif

@@ -17,7 +17,8 @@ void prove_a_name_is_kept_whole_or_cut() {
     const auto length = any_of<std::size_t>(0, 70);
     const Entry entry{ .id = 7, .name = Name::cut(std::string_view(letters, length)) };
     focus_entry(entry);
-    RMP_HOLDS(target.name.size() <= length && target.name.size() <= 47, "what fits of it");
+    RMP_HOLDS(target.name.size() <= length && target.name.size() <= 47,
+              "what fits of it");
     RMP_HOLDS(target.name.size() == entry.name.size(), "and all of that");
     if (length <= 47) RMP_HOLDS(target.name.size() == length, "whole, when it is short");
     drop_focus();
