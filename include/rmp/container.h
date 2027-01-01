@@ -219,12 +219,12 @@ public:
     }
 
     // All of them, for a function that takes a std::span, and for a loop.
+    // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): a span of a span of ours
     [[nodiscard]] std::span<T> items() RMP_LIFETIMEBOUND {
-        // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): a span of a span of ours
         return std::span<T>(_room.places.all).first(_room.used);
     }
+    // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): a span of a span of ours
     [[nodiscard]] std::span<const T> items() const RMP_LIFETIMEBOUND {
-        // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): a span of a span of ours
         return std::span<const T>(_room.places.all).first(_room.used);
     }
     [[nodiscard]] auto begin() RMP_LIFETIMEBOUND { return items().begin(); }
@@ -295,8 +295,8 @@ public:
     [[nodiscard]] static constexpr std::size_t capacity() { return N; }
 
     // The text, with a NUL after it. It points into this.
+    // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): of the array in this
     [[nodiscard]] constexpr std::string_view view() const RMP_LIFETIMEBOUND {
-        // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): of the array in this
         return std::string_view(_bytes.data(), _size);
     }
     // The same, for whatever takes a text.
