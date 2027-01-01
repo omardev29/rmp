@@ -943,10 +943,10 @@ void capture_pass_bounds() {
         key.id = mine.id;
         const Clay_ElementData d = Clay_GetElementData(key);
         if (!d.found) continue;
-        entries.push_back({ .id = mine.id,
-                            .clip = mine.clip,
-                            .box = d.boundingBox,
-                            .floating = mine.floating });
+        entries.push_back(BoundsEntry{ .id = mine.id,
+                                       .clip = mine.clip,
+                                       .box = d.boundingBox,
+                                       .floating = mine.floating });
     }
 }
 

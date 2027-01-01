@@ -5511,12 +5511,12 @@ class AFailedBootFailsTheRunTest(unittest.TestCase):
             with self.subTest(app=old):
                 self.assertIn(old, app)
                 self.assertNotEqual(self.problems(app.replace(old, new, 1), linux), [])
-        for old, new in (('if docker run --rm --init --network none \\\n        -v "$PWD/build/ci/drm-bin',
-                          'if true --rm --init --network none \\\n        -v "$PWD/build/ci/drm-bin'),
+        for old, new in (('if docker run --rm --init --network none \\\n      -v "$PWD/build/ci/drm-bin',
+                          'if true --rm --init --network none \\\n      -v "$PWD/build/ci/drm-bin'),
                          ('-v "$PWD/build/ci/drm-bin:/app:ro" -w / -e RAY_TEST_MAX_FRAMES=10 \\\n'
-                          '        "$image"',
+                          '      "$image"',
                           '-v "$PWD/build/ci/drm-bin:/app:ro" -w / -e RAY_TEST_MAX_FRAMES=10 \\\n'
-                          '        --device /dev/dri "$image"'),
+                          '      --device /dev/dri "$image"'),
                          ('[ "$rc" -eq 1 ]', '[ "$rc" -ne 0 ]')):
             with self.subTest(linux=old):
                 self.assertIn(old, linux)

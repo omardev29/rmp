@@ -248,8 +248,7 @@ inline void capture_frame() {
     UnloadImage(image);
     if (!hashing) return; // the screenshot frame: the numbers are frame 5's
 
-    const double ratio =
-        total > 0 ? static_cast<double>(differing) / static_cast<double>(total) : 0.0;
+    const double ratio = static_cast<double>(differing) / static_cast<double>(total);
 
     // Lower bound: something was drawn. Upper bound: the "background" is not
     // itself the anomaly (a fully garbage or fully overdrawn frame reads as
