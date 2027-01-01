@@ -110,7 +110,9 @@ void report_once_keyed(const void *site, std::string_view key, const char *fmt, 
 // --- invariant.h -----------------------------------------------------------
 
 namespace {
+// RMP_COVERAGE_OFF(it ends the program)
 void abort_on_broken() { std::abort(); }
+// RMP_COVERAGE_ON
 struct {
     InvariantHandler on_broken = abort_on_broken;
 } invariants;

@@ -614,6 +614,7 @@ void order_pairs(detail::GridData &g) {
     pairs.swap(g.ordered);
 }
 
+// RMP_COVERAGE_OFF(an invariant's: off where the tests are measured)
 // As the collision pass's: see in_order() in scene/collision.cpp. An invariant's.
 [[maybe_unused]] bool in_order(const std::vector<Pair> &pairs, const std::size_t boxes) {
     for (std::size_t i = 0; i < pairs.size(); ++i) {
@@ -625,6 +626,7 @@ void order_pairs(detail::GridData &g) {
     }
     return true;
 }
+// RMP_COVERAGE_ON
 
 void find_pairs(detail::GridData &g) {
     g.paired = true;

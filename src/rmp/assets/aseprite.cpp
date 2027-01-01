@@ -702,13 +702,7 @@ private:
         RMP_INVARIANT(_frame_cels.size() == static_cast<std::size_t>(_frames) + 1,
                       "where each frame's cels begin and end is known");
         if (const std::string_view why = resolve_links(shown); !why.empty()) return why;
-        RMP_INVARIANT(std::ranges::all_of(shown,
-                                          [this](const int cel) {
-                                              return cel >= 0 &&
-                                                  static_cast<std::size_t>(cel) <
-                                                  _cels.size();
-                                          }),
-                      "every cel shows one that is there");
+        RMP_INVARIANT(all_there(shown), "every cel shows one that is there");
         // What the blend costs: every cel, clipped to the canvas, as the one
         // it shows. cute_aseprite blends the visible ones; counting all is
         // the bound.
@@ -726,6 +720,14 @@ private:
         }
         return {};
     }
+
+    // RMP_COVERAGE_OFF(an invariant's: off where the tests are measured)
+    [[nodiscard]] bool all_there(const std::vector<int> &cels) const {
+        return std::ranges::all_of(cels, [this](const int cel) {
+            return cel >= 0 && static_cast<std::size_t>(cel) < _cels.size();
+        });
+    }
+    // RMP_COVERAGE_ON
 
     // Every cel's layer, and the cel each one shows: itself, or -- linked --
     // the first cel on its layer in the frame it names, followed until one is

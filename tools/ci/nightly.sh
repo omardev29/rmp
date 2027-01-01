@@ -269,8 +269,8 @@ valgrind_run() {
 valgrind_release() {
   local status=0 tree=build/valgrind-release log=build/findings/valgrind-release.log name
   local memcheck=(valgrind --error-exitcode=99 --num-callers=40)
-  local leaks=(--leak-check=full --show-leak-kinds=definite,indirect
-               --errors-for-leak-kinds=definite,indirect)
+  local leaks=(--leak-check=full "--show-leak-kinds=definite,indirect"
+               "--errors-for-leak-kinds=definite,indirect")
   mkdir -p build/findings
   python3 tools/configure.py > /dev/null
   name=$(python3 tools/configure.py --print-name)

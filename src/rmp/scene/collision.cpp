@@ -904,6 +904,7 @@ void order_pairs(std::vector<Pair> &pairs, int objects) {
     pairs.swap(ordered);
 }
 
+// RMP_COVERAGE_OFF(an invariant's: off where the tests are measured)
 // Each pair's first before its second, both of them there, and the pairs as a sort by
 // (a, b) puts them with none of them twice. An invariant's.
 [[maybe_unused]] bool in_order(const std::vector<Pair> &pairs, const int objects) {
@@ -916,6 +917,7 @@ void order_pairs(std::vector<Pair> &pairs, int objects) {
     }
     return true;
 }
+// RMP_COVERAGE_ON
 
 // Who can meet anybody at all: an object whose mask touches no layer in the
 // scene, and whose layer no mask in it touches, takes part in no pair. The

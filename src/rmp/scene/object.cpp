@@ -147,11 +147,13 @@ std::vector<unsigned> &indices_for_or_add(const Scene *scene) {
     return pool.by_scene.back().indices;
 }
 
+// RMP_COVERAGE_OFF(an invariant's: off where the tests are measured)
 // An invariant's.
 [[maybe_unused]] bool spawned_by(const Object &object, const Scene &scene) {
     const Ref<Scene> made = Storage::spawned_in(object);
     return made && &*made == &scene;
 }
+// RMP_COVERAGE_ON
 
 // The object in a slot, alive or not; empty when nothing is in it.
 Ref<Object> object_at(unsigned index) {
@@ -1491,6 +1493,7 @@ void end_spawn_budget() {
 
 namespace {
 
+// RMP_COVERAGE_OFF(an invariant's: off where the tests are measured)
 // Every place a scene lists is taken, and as many listen as there are. Each object is in
 // one list, once, so the lists together are no longer than the pool. An invariant's.
 [[maybe_unused]] bool lists_are_right() {
@@ -1504,6 +1507,7 @@ namespace {
     }
     return listed <= pool.slots.size();
 }
+// RMP_COVERAGE_ON
 
 } // namespace
 

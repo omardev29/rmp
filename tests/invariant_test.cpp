@@ -74,6 +74,23 @@ TEST_SUITE("invariant") {
         CHECK(heard.broken == 0);
     }
 
+    TEST_CASE("what a broken one says, and what it ends with") {
+        const Counting counting;
+        rmp::detail::invariant_failed("somewhere.cpp", 7, "a thing that holds");
+        CHECK(heard.broken == 1);
+        REQUIRE(heard.said.size() == 1);
+        CHECK(heard.said[0].find("somewhere.cpp:7") != std::string::npos);
+        CHECK(heard.said[0].find("\"a thing that holds\"") != std::string::npos);
+        CHECK(heard.said[0].find("not of your game") != std::string::npos);
+    }
+
+    TEST_CASE("the handler a test swapped is given back, and nothing puts abort() back") {
+        const auto first = rmp::detail::set_invariant_handler([] {});
+        const auto second = rmp::detail::set_invariant_handler(nullptr);
+        CHECK(second != first);
+        CHECK(rmp::detail::set_invariant_handler(first) != nullptr);
+    }
+
 #if RMP_INVARIANTS
     TEST_CASE("one that does not says which, where, and whose fault it is, every time") {
         const Counting counting;
@@ -94,13 +111,6 @@ TEST_SUITE("invariant") {
             RMP_INVARIANT(false, "the else's");
         CHECK(heard.broken == 1);
         CHECK(heard.said[0].find("the if's") != std::string::npos);
-    }
-
-    TEST_CASE("the handler a test swapped is given back, and nothing puts abort() back") {
-        const auto first = rmp::detail::set_invariant_handler([] {});
-        const auto second = rmp::detail::set_invariant_handler(nullptr);
-        CHECK(second != first);
-        CHECK(rmp::detail::set_invariant_handler(first) != nullptr);
     }
 
     TEST_CASE("a place nothing was put in is not read: Slots") {

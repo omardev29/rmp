@@ -118,6 +118,7 @@ std::string stem_of(std::string_view file) {
     return out;
 }
 
+// RMP_COVERAGE_OFF(an invariant's: off where the tests are measured)
 // An invariant's: every jump of a node was given its place, further on and no further than
 // its end.
 [[maybe_unused]] bool jumps_land(const std::vector<Instruction> &code) {
@@ -128,10 +129,12 @@ std::string stem_of(std::string_view file) {
             to = i.a;
         else if (i.op == Op::ADD_SALIENCY_CANDIDATE)
             to = i.b;
-        if (std::cmp_less_equal(to, at) || std::cmp_greater(to, code.size())) return false;
+        if (std::cmp_less_equal(to, at) || std::cmp_greater(to, code.size()))
+            return false;
     }
     return true;
 }
+// RMP_COVERAGE_ON
 
 // The diagnostics below are built by joining their parts: once per mistake
 // in a script, never on a path a game runs every frame.
