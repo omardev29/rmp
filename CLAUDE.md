@@ -860,7 +860,7 @@ one back.
   before it is committed. Every example of `games/`, `ui/`, `scenes/`,
   `input/` and `ecs/` has a script or a line in `tests/e2e/pending.txt`, which only shrinks
   (`E2eScriptsTest`, `PENDING_CEILING`, 0 since every one has a script);
-  `ads/`, `assets/`, `platform/` and `plain_c/` are `NOT_PLAYED` with the reason
+  `ads/`, `assets/` and `platform/` are `NOT_PLAYED` with the reason
   in the test, and a new area is one or the other. On every frame the driver
   fails a control the example laid out outside its window and in no scroll area
   (`controls_out_of_reach()`; an `rmp::ui::at()` box whose point is off the
@@ -1795,8 +1795,8 @@ one back.
   reported one fails: `rmp test smoke`, a game's included, every boot in
   `examples_build.sh`, `render_check.sh`, `shipped_check.sh` and every boot step
   CI runs under a frame budget (`tools/ci/linux.sh`, `tools/ci/windows_native.ps1`, the iOS
-  simulator's) require `RAY_TEST_REPORTS=0` -- a game in plain C, with no
-  `src/rmp/`, prints no count and is spared (`EveryBootRequiresNoReportTest`).
+  simulator's) require `RAY_TEST_REPORTS=0`
+  (`EveryBootRequiresNoReportTest`).
   The web boots with no frame budget and prints none.
   **That is for mistakes in the GAME.** A condition of the MACHINE -- no sound
   device, a portable build in a read-only folder, a disk that refused a write --
@@ -2177,7 +2177,7 @@ Each of these was a real bug, found by reproducing rather than by reading.
   stderr. `render_check.sh` and the smoke step keep the exit status and fail on
   `ERROR: AddressSanitizer`, `ERROR: LeakSanitizer` and `runtime error:`;
   `|| true` after a game launch is the bug.
-- **A marker that only ever prints is not a gate.** `SmokeTest_ReportBoot()`
+- **A marker that only ever prints is not a gate.** `smoke_test::report_boot()`
   logged `RAY_TEST_BOOT_OK` unconditionally, so on the DRM job it printed it
   straight after raylib printed `Failed to initialize EGL device` and `Failed to
   initialize platform`. There was no window at all, and the string every CI job

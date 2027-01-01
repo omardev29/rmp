@@ -20,11 +20,6 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# The one file allowed to write its own main() and its own loop: it IS the
-# opt-out, and its header comment says in full which two targets it therefore
-# does not run on.
-OPT_OUT="examples/plain_c/src/main.c"
-
 FAILED=0
 
 fail() {
@@ -33,12 +28,10 @@ fail() {
   FAILED=1
 }
 
-# Every file an example is made of -- C and C++, sources and headers: a second
-# C example, or a header an example includes, teaches what it holds as much as
-# a .cpp does. The opt-out alone may write its own main() and loop.
+# Every file an example is made of, sources and headers: a header an example
+# includes teaches what it holds as much as a .cpp does.
 for f in $(find examples \( -name '*.cpp' -o -name '*.c' -o -name '*.h' -o -name '*.hpp' \) \
              | sort); do
-  if [ "$f" = "$OPT_OUT" ]; then continue; fi
   if grep -qE '^[[:space:]]*int[[:space:]]+main[[:space:]]*\(' "$f"; then
     fail "$f writes its own int main()." \
          "Use RMP_ENTRY_POINT(on_ready, on_frame, on_exit) or RMP_GAME(Scene). It is the same three hooks, and it is what makes the example true on iOS and Web."
@@ -55,13 +48,11 @@ for f in $(find examples \( -name '*.cpp' -o -name '*.c' -o -name '*.h' -o -name
   fi
 done
 
-# The opt-out has to keep saying what it costs, or it becomes the same trap
-# with a licence.
-for phrase in "emscripten_set_main_loop" "ASYNCIFY" "ios_ready"; do
-  if ! grep -q "$phrase" "$OPT_OUT"; then
-    fail "$OPT_OUT no longer mentions $phrase." \
-         "It writes its own main(), so it is the one file that must say which targets that rules out and why. Do not delete that paragraph."
-  fi
+# An example is C++, like the framework and every game: a .c here would teach
+# a way that is not there.
+for f in $(find examples -name '*.c' | sort); do
+  fail "$f is C, and a game on rmp is C++." \
+       "Write it as a .cpp. A C library a game brings is fine in the game: game.cmake builds it."
 done
 
 # Every example is a directory, and every directory is LINKED from the README

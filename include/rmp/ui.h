@@ -17,7 +17,7 @@
 // Three rules worth knowing, and that is genuinely all of them:
 //
 //   1. end() draws. So the begin()/end() pair goes between BeginDrawing() and
-//      EndDrawing(), and before SmokeTest_CaptureFrame() if you keep that.
+//      EndDrawing().
 //   2. Describe it where it is drawn: in a scene's _draw(), in screen space.
 //      Not in _update(), which draws nothing, and not in an object's _draw(),
 //      which runs under the camera -- at() is how a box follows the world. A

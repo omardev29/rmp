@@ -46,8 +46,8 @@
 # comments): they are blanked before any rule runs, so a comment may say what
 # is forbidden.
 #
-# C is exempt from S1, S2 and S6: tests/smoke_test.h and the .c files are
-# compiled as C, where a cast, NULL and `i++` are the language.
+# C is exempt from S1, S2 and S6: in a .c file a cast, NULL and `i++` are the
+# language.
 #
 # Usage:
 #   tools/style_check.sh            the tree: include/, src/, tests/, examples/
@@ -115,9 +115,6 @@ def continued_comments(kept):
             i += 1
     return out
 
-
-# Compiled as C: tests/smoke_test.h is included by examples/plain_c/main.c.
-C_HEADERS = {"tests/smoke_test.h"}
 
 # S4 covers what a game's build compiles on every target, NetBSD's GCC 10.5
 # among them. tests/ build on the CI image's compilers only.
@@ -202,7 +199,7 @@ def check(path, rules, explicit=False):
     raw = path.read_text(encoding="utf-8", errors="replace")
     code = blank(raw)
     line_of = Lines(code).of
-    is_c = path.suffix == ".c" or posix in C_HEADERS or posix.endswith("/smoke_test.h")
+    is_c = path.suffix == ".c"
     found = []
 
     def hit(rule, offset, what):

@@ -148,10 +148,8 @@ ci_project_name() {
 # What every boot is held to, read off what the game printed: it opened its
 # window and loaded every asset, drew a frame that was not blank (unless
 # "no-render": a boot that only proves it starts), ran its frames to the end,
-# and -- in a game on the framework, which has src/rmp/ -- reported no
-# mistake of the game's (RMP_REPORT_ONCE), as `rmp test`'s smoke step
-# requires. A game in plain C counts none. SRC_RMP is asked by the caller
-# when it has changed folder.
+# and reported no mistake of the game's (RMP_REPORT_ONCE), as `rmp test`'s
+# smoke step requires.
 ci_boot_check() {
   local out=$1 render=${2:-render}
   grep -q "RAY_TEST_BOOT_OK assets_failed=0 " "$out" \
@@ -160,7 +158,7 @@ ci_boot_check() {
     grep -q "RAY_TEST_RENDER_OK" "$out" || ci_fail "it drew nothing (no RAY_TEST_RENDER_OK: a blank frame?)"
   fi
   grep -q "RAY_TEST_DONE_FRAMES" "$out" || ci_fail "it died before the end (no RAY_TEST_DONE_FRAMES)"
-  if [ -d "${SRC_RMP:-src/rmp}" ] && ! grep -q 'RAY_TEST_REPORTS=0$' "$out"; then
+  if ! grep -q 'RAY_TEST_REPORTS=0$' "$out"; then
     grep -E 'WARNING|RAY_TEST_REPORTS' "$out" || true
     ci_fail "the framework reported a mistake in the game (the WARNING lines above), or printed no RAY_TEST_REPORTS line"
   fi

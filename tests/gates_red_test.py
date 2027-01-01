@@ -22,7 +22,7 @@ glibc_check.sh said "ok, static?" of a file that is no ELF at all;
 workflow_check.sh passed a callee that asks to write what its caller only
 lets it read, and was a traceback on `permissions: write-all` and on a
 `workflow_call:` with nothing under it; examples_check.sh read neither a
-second plain C example nor a header. And at review: glibc_check.sh took
+C file nor a header. And at review: glibc_check.sh took
 objdump's translated words for a file it could not read (a static program
 was a FAIL on a Spanish desktop), and header_cost.py was a traceback,
 without the compiler's error, for a header that does not compile.
@@ -350,12 +350,9 @@ class OwnershipCheckTreeTest(GateTest):
         self.assert_red("examples/games/01_pong/src/later.cpp:1: O2 LoadTexture")
 
     def test_what_the_tree_mode_leaves_alone(self):
-        """An example owns its memory as it likes (O1 is the framework's), C
-        has no destructor to put an Unload in, a vendored library compiled in
+        """An example owns its memory as it likes (O1 is the framework's), a vendored library compiled in
         an _impl file is its own business, and the owners keep their calls."""
         self.tree.plant("examples/games/01_pong/src/later.cpp", "int *p = new int(3);\n")
-        self.tree.plant("examples/plain_c/src/later.c",
-                        'void f(void) { Texture2D t = LoadTexture("x"); UnloadTexture(t); }\n')
         self.tree.plant("src/rmp/later_impl.cpp", "void f() { free(malloc(4)); }\n")
         self.tree.edit("src/rmp/assets/resource.cpp", "namespace rmp", "void f() { LoadImage(\"x\"); }\n"
                        "namespace rmp")
@@ -419,7 +416,7 @@ class StyleCheckTreeTest(GateTest):
     def test_what_the_tree_mode_exempts(self):
         """C is exempt from the cast, NULL and postfix rules; tests/ from the
         floor compiler's, built on the image's compilers only."""
-        self.tree.plant("examples/plain_c/src/later.c",
+        self.tree.plant("src/later.c",
                         "int f(double d) { int i = (int)d; i++; return NULL == 0; }\n")
         self.tree.plant("tests/later_test.cpp", "#include <format>\n")
         self.assert_green()
@@ -527,14 +524,14 @@ class ExamplesCheckTest(GateTest):
         self.assert_red("writes its own int main()", "drives its own frame loop",
                         "declares on_frame() with no delta")
 
-    def test_planted_a_second_plain_c_example(self):
-        """A hole, found planting: only *.cpp was read, so a second C file --
-        the language whose example is the one opt-out -- taught the loop that
-        does not work on the web or iOS, unread."""
-        self.tree.plant("examples/plain_c/src/later.c",
+    def test_planted_an_example_in_c(self):
+        """A hole, found planting: only *.cpp was read, so a C file taught the loop
+        that does not work on the web or iOS, unread. And an example in C is none of ours."""
+        self.tree.plant("examples/games/01_pong/src/later.c",
                         "int main(void) { while (!WindowShouldClose()) {} return 0; }\n")
-        self.assert_red("examples/plain_c/src/later.c writes its own int main()",
-                        "examples/plain_c/src/later.c drives its own frame loop")
+        self.assert_red("examples/games/01_pong/src/later.c writes its own int main()",
+                        "examples/games/01_pong/src/later.c drives its own frame loop",
+                        "examples/games/01_pong/src/later.c is C, and a game on rmp is C++")
 
     def test_planted_a_loop_in_an_examples_header(self):
         """The same hole: a header an example includes teaches what it holds."""
@@ -548,10 +545,6 @@ class ExamplesCheckTest(GateTest):
         readme.write_text(readme.read_text() + "\n| [gone](games/98_gone/) | gone |\n")
         self.assert_red("examples/games/99_later has no link in examples/README.md",
                         "points at games/98_gone/, which does not exist")
-
-    def test_planted_an_opt_out_that_stopped_saying_its_cost(self):
-        self.tree.edit("examples/plain_c/src/main.c", "ASYNCIFY", "the browser", count=-1)
-        self.assert_red("no longer mentions ASYNCIFY")
 
 
 # ---------------------------------------------------------------------------
@@ -871,7 +864,7 @@ STUB_CMAKE = textwrap.dedent("""\
     case "$(pwd)" in */elsewhere) where=elsewhere ;; *) where=here ;; esac
     case " $STUB_GAME " in *" boot-$where "*)
         echo "RAY_TEST_BOOT_OK assets_failed=0 frames=5" ;; esac
-    case " $STUB_GAME " in *" done "*) echo "RAY_TEST_DONE_FRAMES 5" ;; esac
+    case " $STUB_GAME " in *" done "*) echo "RAY_TEST_DONE_FRAMES 5"; echo "RAY_TEST_REPORTS=0" ;; esac
     case " $STUB_GAME " in *" ui-pass "*) echo "PASS" ;; esac
     case " $STUB_GAME " in *" doctest-pass "*)
         echo "[doctest] test cases: 1 | 1 passed | 0 failed | 0 skipped"
@@ -913,8 +906,7 @@ class StubbedBuildTest(GateTest):
 
 class ShippedCheckTest(StubbedBuildTest):
     """shipped_check.sh: a release started where it was built and from
-    another folder. A game in plain C here (no src/rmp/), so it ships loose
-    resources/ and no pack has to be made."""
+    another folder. Its pack is there already, so none has to be made."""
 
     SCRIPT = "shipped_check.sh"
     PATHS = ("tools/ship_resources.sh",)
@@ -922,7 +914,7 @@ class ShippedCheckTest(StubbedBuildTest):
 
     def setUp(self):
         super().setUp()
-        self.tree.plant("resources/later.png", "x")
+        self.tree.plant("resources/resources.rres", "a pack")
 
     def shipped(self, game, status=0):
         return self.tree.run(self.SCRIPT, "Ninja", "", "game", shell="sh",

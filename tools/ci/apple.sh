@@ -275,7 +275,7 @@ macos() {
     cp cmake/generated/LICENSES.txt package/
   fi
   cp "$bin" package/
-  sh tools/ship_resources.sh package   # the pack; loose files for a plain C game
+  sh tools/ship_resources.sh package   # the pack
   (cd package && zip -qr ../macos-build.zip .)
   echo "  packed macos-build.zip"
 
@@ -464,12 +464,10 @@ if found:
     xcrun simctl launch --console-pty "$udid" "$bundle_id" > "$out/pty.log" 2>&1 < /dev/null &
   launch=$!
   # A 240 s ceiling, left as soon as the app says it is done: its last line,
-  # the count of the game's mistakes the framework reported -- printed after
-  # RAY_TEST_DONE_FRAMES, by a game with src/rmp/ only.
-  last=RAY_TEST_DONE_FRAMES
-  if [ -d src/rmp ]; then last=RAY_TEST_REPORTS=; fi
+  # the count of the game's mistakes the framework reported, printed after
+  # RAY_TEST_DONE_FRAMES.
   for _ in $(seq 1 120); do
-    grep -q "$last" "$out/pty.log" && break
+    grep -q RAY_TEST_REPORTS= "$out/pty.log" && break
     kill -0 "$launch" 2>/dev/null || break
     sleep 2
   done

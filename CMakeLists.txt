@@ -171,7 +171,7 @@ message(STATUS "=== Linker:       ${CMAKE_LINKER} (as the C++ compiler drives it
 # lld-link, which ignores what it does not know with a warning ("ignoring
 # unknown argument '--dynamicbase', did you mean '-dynamicbase'") -- so the
 # release was not stripped of dead code, opened a console behind the game and
-# needed the VC++ Redistributable -- and a game in C asked it for m.lib.
+# needed the VC++ Redistributable.
 #
 #   RMP_MSVC_ABI        the C runtime and the linker are Microsoft's
 #   RMP_CLANG_MSVC_ABI  ...and the driver is Clang's GNU one, not cl's
@@ -839,8 +839,8 @@ function(rmp_apply_link_flags target)
   elseif(APPLE)
     target_link_options(${target} PRIVATE -Wl,-dead_strip)
   else()
-    # Not when tcc drives the link, as it does a game written in C whose C
-    # compiler is tcc ([dev] c_compiler): tcc's own -Wl parser refuses
+    # Not when tcc drives the link, as it does a tool of ours that is all C when
+    # the C compiler is tcc ([dev] c_compiler): tcc's own -Wl parser refuses
     # --gc-sections. That is a Debug build, where a few unused KB do not matter.
     target_link_options(${target} PRIVATE
       $<$<NOT:$<AND:$<LINK_LANGUAGE:C>,$<C_COMPILER_ID:TinyCC>>>:-Wl,--gc-sections>)
@@ -1145,10 +1145,10 @@ list(REMOVE_ITEM RMP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/rmp/app/app.cpp")
 # RAYLIB_STUB_SOURCES is empty unless a module was disabled that rres still
 # references. It lives in cmake/generated/, never in src/, which is the user's.
 #
-# NO src/rmp/ AT ALL is a game written in plain C -- examples/plain_c, whose
-# recipe deletes it -- and then there is no framework to build. It used to stop
-# here with "No SOURCES given to target: rmp", on the documented path.
-if(RMP_SOURCES)
+# A game keeps src/rmp/: it is the framework, and what every target links.
+if(NOT RMP_SOURCES)
+  message(FATAL_ERROR "src/rmp/ is not here, and it is the framework: every game keeps it.")
+endif()
 add_library(rmp STATIC ${RMP_SOURCES} ${RAYLIB_STUB_SOURCES})
 set_property(TARGET rmp PROPERTY CXX_STANDARD 20)
 target_include_directories(rmp PUBLIC
@@ -1262,9 +1262,6 @@ target_compile_options(rmp PRIVATE ${RMP_LIBRARY_WARNINGS})
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/rmp/app/app.cpp"
   PROPERTIES COMPILE_OPTIONS "${RMP_LIBRARY_WARNINGS}")
 rmp_apply_coverage(rmp)
-else()
-  message(STATUS "=== NO src/rmp/: no framework library, a plain C game ===")
-endif()
 
 # Designated initialisers out of declaration order -- `{ .grow_y = true,
 # .width = 8 }` -- are an ERROR in GCC and only a warning in Clang, and Clang is
@@ -1278,17 +1275,13 @@ set(RMP_STRICT_CXX_FLAGS "")
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   set(RMP_STRICT_CXX_FLAGS -Werror=reorder-init-list)
 endif()
-# Only where there is a framework library: a game in plain C has deleted
-# src/rmp/, and a C game has no designated initialisers to order.
-if(TARGET rmp)
-  target_compile_options(rmp PUBLIC $<$<COMPILE_LANGUAGE:CXX>:${RMP_STRICT_CXX_FLAGS}>)
-endif()
+target_compile_options(rmp PUBLIC $<$<COMPILE_LANGUAGE:CXX>:${RMP_STRICT_CXX_FLAGS}>)
 
 # The proof, at every configure that builds the tests: what rmp hands every
 # game, read back off the target, has to refuse the out-of-order initialiser.
 # Unset first, because check_cxx_source_compiles caches its answer and a stale
 # answer is exactly what would hide a flag that went away.
-if(BUILD_TESTS AND TARGET rmp)
+if(BUILD_TESTS)
   include(CheckCXXSourceCompiles)
   get_target_property(_rmp_public_options rmp INTERFACE_COMPILE_OPTIONS)
   if(NOT _rmp_public_options)
@@ -1342,16 +1335,10 @@ endif()
 # rmp_add_game(<project name> <this directory>), and every example is
 # rmp_add_game(example_<area>_<name> examples/<area>/<name>) -- the same
 # function, so an example is a game and a game is an example.
-#
-# A directory whose src/ holds no C++ at all -- examples/plain_c -- is plain
-# raylib: its own main(), no entry point, no framework. It gets raylib and
-# nothing else, which is the whole point of that example.
 include(cmake/game_resources.cmake)
 include(cmake/flecs.cmake)
 include(cmake/raylib_check.cmake)
-if(TARGET rmp)
-  rmp_check_raylib(rmp)
-endif()
+rmp_check_raylib(rmp)
 function(rmp_add_game NAME DIR)
   file(GLOB_RECURSE _game_sources CONFIGURE_DEPENDS
     "${DIR}/src/*.cpp"
@@ -1360,45 +1347,10 @@ function(rmp_add_game NAME DIR)
   # The project's own src/ contains src/rmp/, which is the library above.
   list(FILTER _game_sources EXCLUDE REGEX "/src/rmp/")
 
-  set(_plain_c TRUE)
-  foreach(_s ${_game_sources})
-    if(_s MATCHES "\\.cpp$")
-      set(_plain_c FALSE)
-    endif()
-  endforeach()
-
-  if(_plain_c)
-    add_executable(${NAME} ${_game_sources})
-    set_property(TARGET ${NAME} PROPERTY C_STANDARD 99)
-    target_link_libraries(${NAME} PRIVATE raylib_static)
-    # include/ for <rmp/config.h>, the [window] values as plain #defines,
-    # tests/ for <smoke_test.h>, the CI hooks, and thirdparty/raymob for
-    # <admob.h>, the ads as C functions -- no-ops off Android, where raymob's
-    # own build puts it on the path (rmp/ads.h). All three are C. A C++ game
-    # gets them from the framework library's include list; a plain C one has
-    # none.
-    target_include_directories(${NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
-                               "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-    target_include_directories(${NAME} SYSTEM PRIVATE
-                               "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/raymob")
-    # A C++ executable gets libm through libstdc++; a C one has to ask --
-    # where there is one: Microsoft's C runtime has the maths in it, and
-    # asking lld-link for m.lib is an error.
-    if(NOT RMP_MSVC_ABI)
-      target_link_libraries(${NAME} PRIVATE m)
-    endif()
-  else()
-    if(NOT TARGET rmp)
-      message(FATAL_ERROR
-        "${DIR}/src has C++ sources and there is no src/rmp/, so no framework to link "
-        "them to. A C++ game keeps src/rmp/; a plain C game has no .cpp in src/ -- see "
-        "examples/plain_c/src/main.c.")
-    endif()
-    add_executable(${NAME} ${_game_sources} "${CMAKE_CURRENT_SOURCE_DIR}/src/rmp/app/app.cpp")
-    set_property(TARGET ${NAME} PROPERTY CXX_STANDARD ${TEMPLATE_CPP_VERSION})
-    target_link_libraries(${NAME} PRIVATE rmp)
-    rmp_game_speed(${NAME})
-  endif()
+  add_executable(${NAME} ${_game_sources} "${CMAKE_CURRENT_SOURCE_DIR}/src/rmp/app/app.cpp")
+  set_property(TARGET ${NAME} PROPERTY CXX_STANDARD ${TEMPLATE_CPP_VERSION})
+  target_link_libraries(${NAME} PRIVATE rmp)
+  rmp_game_speed(${NAME})
 
   # A static musl program cannot open a library while it runs, which is how SDL3
   # reaches the window system; and zig links a static one when nothing names a
@@ -1421,16 +1373,7 @@ function(rmp_add_game NAME DIR)
 
   rmp_game_resources("${DIR}" _res _res_dir)
   target_compile_definitions(${NAME} PRIVATE RMP_RESOURCES_PATH="${_res}")
-  if(NOT _plain_c)
-    rmp_embed_dialogue(${NAME} "${_res_dir}")
-  endif()
-  if(_plain_c)
-    if(PRODUCTION_BUILD)
-      target_compile_definitions(${NAME} PRIVATE RMP_PRODUCTION_BUILD=1)
-    else()
-      target_compile_definitions(${NAME} PRIVATE RMP_PRODUCTION_BUILD=0)
-    endif()
-  endif()
+  rmp_embed_dialogue(${NAME} "${_res_dir}")
 
   rmp_apply_compile_flags(${NAME})
   rmp_apply_link_flags(${NAME})
@@ -1535,8 +1478,8 @@ constinit const std::string_view e2e::target::NAME = \"${REL}\";
 endfunction()
 
 # --- the examples -----------------------------------------------------------
-# Every examples/<area>/<name>/ (and examples/<name>/) with a src/main.cpp or a
-# src/main.c is a game: rmp_add_game(example_<area>_<name>). An example
+# Every examples/<area>/<name>/ (and examples/<name>/) with a src/main.cpp
+# is a game: rmp_add_game(example_<area>_<name>). An example
 # directory with sources but NO main -- examples/platform/03_minimal_includes,
 # whose whole job is to prove rmp/ui.h stands alone -- is compiled as an object
 # library, which is the check without a link. RMP_EXAMPLE_TARGETS lists what
@@ -1546,9 +1489,7 @@ if(RMP_BUILD_EXAMPLES)
   set(RMP_EXAMPLE_TARGETS "")
   file(GLOB _rmp_example_mains
     "${CMAKE_CURRENT_SOURCE_DIR}/examples/*/*/src/main.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/examples/*/*/src/main.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/examples/*/src/main.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/examples/*/src/main.c"
   )
   list(SORT _rmp_example_mains)
   foreach(_main ${_rmp_example_mains})
@@ -1559,13 +1500,8 @@ if(RMP_BUILD_EXAMPLES)
     set(_target "example_${_name}")
     rmp_add_game(${_target} "${_dir}")
     list(APPEND RMP_EXAMPLE_TARGETS ${_target})
-    # A script makes it an e2e target too. Only a C++ example: the driver
-    # drives rmp's seams, and a plain C one has no framework to drive.
+    # A script makes it an e2e target too.
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e/${_rel}.e2e")
-      if(NOT _main MATCHES "main\\.cpp$")
-        message(FATAL_ERROR "tests/e2e/${_rel}.e2e plays examples/${_rel}, which is plain C: "
-          "the e2e driver plays a game through rmp's seams, and it has none.")
-      endif()
       rmp_add_e2e("e2e_${_name}" "${_dir}" "${_rel}")
       list(APPEND RMP_E2E_TARGETS "e2e_${_name}")
       list(APPEND _rmp_e2e_played "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e/${_rel}.e2e")
@@ -1590,7 +1526,7 @@ if(RMP_BUILD_EXAMPLES)
     "${CMAKE_CURRENT_SOURCE_DIR}/examples/*/src"
   )
   foreach(_src_dir ${_rmp_example_src_dirs})
-    if(EXISTS "${_src_dir}/main.cpp" OR EXISTS "${_src_dir}/main.c")
+    if(EXISTS "${_src_dir}/main.cpp")
       continue()
     endif()
     file(GLOB_RECURSE _srcs CONFIGURE_DEPENDS "${_src_dir}/*.cpp")
@@ -1755,11 +1691,8 @@ endif()
 # unit_test BY NAME, so a framework that lost its tests fails there, loudly.
 if(BUILD_TESTS AND UNIT_TEST_SOURCES)
   add_executable(unit_test ${UNIT_TEST_SOURCES})
-  # Plain C games have no framework target to instrument.
-  if(TARGET rmp)
-    target_compile_definitions(rmp PRIVATE RMP_TEST_SCENE_WALKS=1)
-    target_compile_definitions(unit_test PRIVATE RMP_TEST_SCENE_WALKS=1)
-  endif()
+  target_compile_definitions(rmp PRIVATE RMP_TEST_SCENE_WALKS=1)
+  target_compile_definitions(unit_test PRIVATE RMP_TEST_SCENE_WALKS=1)
   set_property(TARGET unit_test PROPERTY CXX_STANDARD 20)
   # The e2e script's grammar and the pixel comparison, which tests/e2e_test.cpp
   # checks without playing anything.

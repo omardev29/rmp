@@ -73,13 +73,6 @@ SUPPRESS=(
   # suppressed inline where the header's reader sees it (configure_test.py's
   # CppcheckCheckTest says so).
 )
-# The framework's alone: files a game's copy has and does not read.
-FRAMEWORK_SUPPRESS=(
-  # tests/smoke_test.h is C99 -- examples/plain_c compiles it -- and a C cast
-  # is the language there.
-  "cstyleCast:*tests/smoke_test.h"
-)
-
 # Every suppression in our code says why. Text, so it runs with no cppcheck.
 reasons_fail=0
 while IFS= read -r hit; do
@@ -121,11 +114,8 @@ flags=("--std=c++$cpp" "-D__cplusplus=$cplusplus" --inline-suppr -q "-j$jobs"
        "--enable=warning,style,performance,portability,information"
        --template='{file}:{line}:{column}: {severity}: {message} [{id}]')
 # A game's copy reads none of src/rmp, and what the framework's headers say
-# through the game's own files is not the game's to fix; the framework's own
-# suppressions name files a game's copy does not read.
-if [ -f tests/configure_test.py ]; then
-  SUPPRESS+=("${FRAMEWORK_SUPPRESS[@]}")
-else
+# through the game's own files is not the game's to fix.
+if [ ! -f tests/configure_test.py ]; then
   SUPPRESS+=("*:*include/rmp/*")
 fi
 for s in "${SUPPRESS[@]}"; do flags+=("--suppress=$s"); done

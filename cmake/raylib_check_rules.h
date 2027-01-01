@@ -5,7 +5,7 @@
  * Each rule is said once per function, through rmp_raylib_report when somebody set it -- the
  * framework does (src/rmp/app/app.cpp), and then it is a mistake of the game's like any
  * other it reports: in the log, on the screen, the end of a debug build under [dev] strict --
- * and in raylib's own log when nobody did, in a game that is raylib alone. In a build with
+ * and in raylib's own log when nobody did. In a build with
  * the sanitizers the stack that got there follows it.
  *
  * What needs the window and is called before there is one is kept, and said when the window

@@ -160,9 +160,7 @@ Checks: >
 #                                          symbol; raylib is one header.
 #   misc-use-anonymous-namespace           `static` at file scope is the
 #   misc-use-internal-linkage              deliberate spelling: main.cpp is the
-#                                          file a newcomer reads first and it
-#                                          has a plain-C twin in examples/, so
-#                                          the two stay the same shape.
+#                                          file a newcomer reads first.
 #   modernize-use-trailing-return-type     `auto f() -> int` is not the style.
 #   modernize-use-nodiscard                would decorate the whole API for the
 #                                          two call sites where it matters.
@@ -206,15 +204,10 @@ Checks: >
 # configure.
 HeaderFilterRegex: '.*/(include/rmp|src/rmp|src/scenes|src/objects|tests)/.*'
 #
-# smoke_test.h is excluded on top of that, and not because it is exempt from
-# review: it is compiled as C99 by examples/plain_c/src/main.c, so `(void)`
-# parameter lists, C-style casts and NULL are REQUIRED there, and every
-# modernize-* check has the opposite opinion.
-#
 # And tools/prove_lib/, whose std/ is a standard library: its names and its shapes
 # are std's -- size_type, iterators that are pointers, constructors that convert
 # -- and tests/prove_std_test.cpp holds what it does to the real one.
-ExcludeHeaderFilterRegex: '.*/(thirdparty|generated|build|tools/prove_lib)/.*|.*/smoke_test\.h'
+ExcludeHeaderFilterRegex: '.*/(thirdparty|generated|build|tools/prove_lib)/.*'
 
 # Not errors to clang-tidy itself: tools/lint.sh counts every warning against
 # tools/lint_debt.txt, and one that is not owed there fails `rmp lint` and the
@@ -246,7 +239,7 @@ CustomChecks:
   #   - operator->, which the language requires to return one;
   #   - a DECLARATION in include/rmp/, which tools/pointer_check.py reads (with
   #     its own ratchet); the bodies of its inline functions are read here;
-  #   - C: tools/rres_pack.c, the plain C example and the sanitizer hooks are C
+  #   - C: tools/rres_pack.c and the sanitizer hooks are C
   #     because they must be, and C has nothing else to offer.
   # raylib is not on the list: its pointers are what our own code chooses to
   # declare (a Vector2 *out), and a char * is a C string either way.

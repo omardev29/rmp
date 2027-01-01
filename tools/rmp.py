@@ -1416,12 +1416,7 @@ def run_step(ctx: Ctx, step) -> None:
         # (RMP_REPORT_ONCE: a widget outside begin()/end(), an action nobody
         # defined...), counted and printed after the last frame. A report is
         # by definition a mistake in the game, in a game made with `rmp new`
-        # as in the framework: it fails here. A game in
-        # plain C -- examples/plain_c's recipe takes src/rmp/ away -- has no
-        # framework to report anything, and prints no count.
-        if not (ctx.root / "src" / "rmp").is_dir():
-            print("  ok    booted and rendered (plain C: no framework to report a mistake)")
-            return
+        # as in the framework: it fails here.
         if not re.search(r"RAY_TEST_REPORTS=0$", out, re.M):
             sys.stdout.write("".join(line for line in out.splitlines(keepends=True)
                                      if "WARNING" in line or "RAY_TEST_REPORTS" in line))
@@ -2310,8 +2305,7 @@ def cmd_test(ctx, args):
 
 def examples(ctx) -> list[str]:
     found = set()
-    for main in list(ctx.root.glob("examples/**/src/main.cpp")) + \
-            list(ctx.root.glob("examples/**/src/main.c")):
+    for main in ctx.root.glob("examples/**/src/main.cpp"):
         found.add(main.parent.parent.relative_to(ctx.root / "examples").as_posix())
     return sorted(found)
 

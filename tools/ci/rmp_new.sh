@@ -156,8 +156,11 @@ std::expected<int, std::string> lives(int asked) {
     return asked;
 }
 CPP
+# And a C library the game brings, a .c beside its .cpp, is built with it.
+echo 'int rmp_probe_of_a_c_library(void) { return 7; }' > src/a_library.c
 in_cpp23 gcc
 speed_build "$SCRATCH/cpp23" -DRMP_PCH=ON
+[ -n "$(find "$SCRATCH/cpp23" -name 'a_library.c.o')" ] || ci_fail "the game's .c file was not built"
 python3 - "$SCRATCH/cpp23/compile_commands.json" <<'PY' || ci_fail "the game's files and the framework's are not in the C++ they should"
 import json, re, sys
 said = {"game": set(), "framework": set()}
@@ -176,7 +179,7 @@ if OUT=$(cmake --preset memory -B "$SCRATCH/no23" 2>&1); then
 fi
 grep -q 'has not all of C++23' <<< "$OUT" || {
   printf '%s\n' "$OUT"; ci_fail "it was not said that the compiler has not got C++23"; }
-rm -rf src/cpp23.cpp "$SCRATCH/cpp23" "$SCRATCH/no23"
+rm -rf src/cpp23.cpp src/a_library.c "$SCRATCH/cpp23" "$SCRATCH/no23"
 cp "$SCRATCH/cpp20.toml" rmp.toml
 git diff --quiet || ci_fail "the game is not as it was"
 echo "PASS: a game is built in the C++ it says, or is told why not"
@@ -187,7 +190,6 @@ echo "PASS: a game is built in the C++ it says, or is told why not"
 # `rmp build release` built nothing.
 ci_stage "A game whose .toml warns, built for release"
 "$FRAMEWORK/rmp" new "$SCRATCH/ci_warned" > /dev/null
-export SRC_RMP=$PWD/src/rmp  # this game has one, and so has the next; asked before the cd
 (
   cd "$SCRATCH/ci_warned"
   python3 - <<'PY'
@@ -244,7 +246,6 @@ PY
   grep -q "=== SANITIZERS: address, undefined ===" "$SCRATCH/again.log" \
     || { cat "$SCRATCH/again.log"; ci_fail "a game with tcc went without its sanitizers"; }
 )
-unset SRC_RMP
 rm -rf "$SCRATCH/ci_warned"
 echo "PASS: a game whose .toml warns is built and starts"
 
@@ -255,7 +256,6 @@ echo "PASS: a game whose .toml warns is built and starts"
 ci_stage "rmp deploy --local, and the glibc its binary asks for"
 "$FRAMEWORK/rmp" new "$SCRATCH/ci_shipped" > /dev/null
 git init -q --bare "$SCRATCH/ci_origin.git"
-export SRC_RMP=$PWD/src/rmp  # this game has one, and so has the next; asked before the cd
 (
   cd "$SCRATCH/ci_shipped"
   sed -e 's/com\.example\./com.rmptest./' -e 's/^local_targets = .*/local_targets = ["machine"]/' \
@@ -283,7 +283,6 @@ chmod +x "$SHIPPED"
     < /dev/null > "$SCRATCH/shipped.log" 2>&1 || { cat "$SCRATCH/shipped.log"; ci_fail "it did not run"; }
 )
 ci_boot_check "$SCRATCH/shipped.log"
-unset SRC_RMP
 rm -rf "$SCRATCH/ci_shipped" "$SCRATCH/ci_origin.git" "$SCRATCH/shipped"
 echo "PASS: a release made here asks for the glibc CI's does, and starts"
 
@@ -402,36 +401,6 @@ life_after 'std::max(power - armour, 0)'
 bash tools/ci/lint.sh prove
 rm -r src/objects tests/prove
 echo "PASS: what the game claims is proved, and what is not so is shown"
-
-# ---------------------------------------------------------------------------
-# The way out of the framework, followed as documented: the recipe at the top
-# of examples/plain_c/src/main.c, read out of that file and run in a copy of
-# the game, then the game's own render check -- built, booted, its asset
-# found, a frame drawn, a clean exit. The recipe once stopped CMake at "No
-# SOURCES given to target: rmp", and nothing ran it.
-ci_stage "A game in plain C, made the way examples/plain_c says"
-EXAMPLE="$FRAMEWORK/examples/plain_c/src/main.c"
-RECIPE=$(sed -n 's|^//     \(rm src/main\.cpp .*\)$|\1|p' "$EXAMPLE")
-[ -n "$RECIPE" ] || ci_fail "no recipe at the top of $EXAMPLE"
-cp -r "$GAME" "$SCRATCH/ci_game_c"
-# Its builds are the other game's: CMake refuses a cache made in another folder.
-rm -rf "$SCRATCH/ci_game_c/build"
-(
-  cd "$SCRATCH/ci_game_c"
-  echo "  $RECIPE"
-  sh -c "$RECIPE"
-  cp "$EXAMPLE" src/
-  # The recipe takes tests/game/ with the scenes it tests.
-  [ ! -e tests/game ] || ci_fail "the recipe left tests/game/ behind"
-  # C is read as C++ is, by the same step of its CI.
-  bash tools/ci/lint.sh analyze
-  OUT=$(./rmp test render 2>&1) || { printf '%s\n' "$OUT"; ci_fail "rmp test render, in plain C"; }
-  printf '%s\n' "$OUT" | tail -5
-  # And its release: the example's main() moves into the executable's folder
-  # itself, and only when resources/ is there -- so it starts from another
-  # folder and from the project folder alike.
-  sh tools/shipped_check.sh Ninja "" "$(python3 tools/configure.py --print-name)"
-)
 
 # ---------------------------------------------------------------------------
 # [ci] on_push writes the push and pull_request triggers of a game's ci.yml

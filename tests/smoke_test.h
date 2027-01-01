@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// tests/smoke_test.h — CI smoke-test hook for the raylib template.
+// tests/smoke_test.h — what lets CI start the game and look at it.
 //
 // Lets the headless CI boot the game, render a bounded number of frames and
 // exit cleanly (exit code 0) instead of looping until the window is closed.
@@ -11,13 +11,10 @@
 // target (desktop, Web, Android, iOS) without wiring extra sources into each
 // build system. You normally never need to touch it.
 //
-// In C++ the two counters below are `inline` variables, so every translation
-// unit that includes this header shares one set. That is not a detail: a game
-// of any size draws from somewhere other than main.cpp, and with per-TU statics
-// SmokeTest_CaptureFrame() would be reading a frame counter that nothing ever
-// advanced — the render gate would go quiet and CI would pass on a blank
-// screen. In C they stay file-scope statics, which is correct there, because
-// the C entry point (examples/main.c) is a single translation unit.
+// The run's counters are one `inline` variable, so every translation unit that
+// includes this header shares it. That is not a detail: with one a file,
+// capture_frame() would be reading a frame counter that nothing ever advanced —
+// the render gate would go quiet and CI would pass on a blank screen.
 //
 // Markers emitted (the CI greps for these):
 //   RAY_TEST_BOOT_OK      — the game booted and loaded its assets
@@ -50,27 +47,41 @@
 // boots, still exits 0, and used to sail straight through CI.
 // ---------------------------------------------------------------------------
 
-#ifndef RMP_SMOKE_TEST_H
-#define RMP_SMOKE_TEST_H
+#pragma once
 
 #include <raylib.h> // TraceLog, IsWindowReady, LoadImageFromScreen
 #include <rlgl.h> // rlDrawRenderBatchActive (declaration only)
-#include <stdlib.h> // getenv, atoi
 
-#if defined(__cplusplus)
-inline int SmokeTest_frame = 0;
-inline int SmokeTest_maxFrames = 0; // 0 = run until the window is closed
-inline int SmokeTest_captured = 0; // did SmokeTest_CaptureFrame() run this frame?
-#else
-static int SmokeTest_frame = 0;
-static int SmokeTest_maxFrames = 0;
-static int SmokeTest_captured = 0;
-#endif
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <iterator>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace rmp::smoke_test {
+
+// The run CI asked for, and where it is.
+struct Run {
+    int frame = 0;
+    int max_frames = 0; // 0: until the window is closed
+    bool captured = false; // did capture_frame() run this frame?
+};
+inline Run run;
+
+// An environment variable, or "" when it is not set.
+inline std::string from_environment(const std::string &name) {
+    if (std::getenv(name.c_str()) == nullptr) return {};
+    return std::getenv(name.c_str());
+}
 
 // Call once at startup, before entering the game loop. Reads RAY_TEST_MAX_FRAMES.
-static inline void SmokeTest_Begin(void) {
-    const char *env = getenv("RAY_TEST_MAX_FRAMES");
-    if (env && env[0]) SmokeTest_maxFrames = atoi(env);
+inline void begin() {
+    const std::string asked = from_environment("RAY_TEST_MAX_FRAMES");
+    if (!asked.empty()) run.max_frames = std::atoi(asked.c_str());
 }
 
 // Call once after startup. Emits the boot marker the CI greps for.
@@ -84,7 +95,7 @@ static inline void SmokeTest_Begin(void) {
 // Counting failures keeps the check that mattered (iOS once shipped a bundle
 // with no resources/ in it, and every texture came back 0x0) without inventing
 // one nobody asked for: request nothing, fail nothing, pass.
-static inline void SmokeTest_ReportBoot(int assetsFailed, int assetsRequested) {
+inline void report_boot(const int assets_failed, const int assets_requested) {
     // IsWindowReady() first, and this was found the hard way: on the DRM job,
     // raylib printed "Failed to initialize EGL device" and then "Failed to
     // initialize platform", and this function printed RAY_TEST_BOOT_OK anyway
@@ -104,15 +115,15 @@ static inline void SmokeTest_ReportBoot(int assetsFailed, int assetsRequested) {
     TraceLog(
         LOG_INFO,
         "RAY_TEST_BOOT_OK assets_failed=%d assets_requested=%d testFrames=%d vsync=%d",
-        assetsFailed, assetsRequested, SmokeTest_maxFrames,
+        assets_failed, assets_requested, run.max_frames,
         IsWindowState(FLAG_VSYNC_HINT) ? 1 : 0);
 }
 
 // Which frame to read back. Not frame 0: the first frames of a fresh swap
 // chain are legitimately blank on some drivers, and a flaky gate is worse than
 // no gate. Short runs fall back to their last frame.
-static inline int SmokeTest_CaptureAt(void) {
-    return (SmokeTest_maxFrames > 6) ? 5 : (SmokeTest_maxFrames - 1);
+inline int capture_at() {
+    return run.max_frames > 6 ? 5 : run.max_frames - 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -127,20 +138,22 @@ static inline int SmokeTest_CaptureAt(void) {
 // looking at the picture does, and so does a golden PNG compared pixel by pixel
 // (tests/e2e/). Anywhere else the image comes back as it went in.
 //
-// By value, and returned, because this file is C too: ImageFlipVertical()
-// replaces the pixels, so the caller keeps what comes back and unloads that.
+// By value, and returned: ImageFlipVertical() replaces the pixels, so the
+// caller keeps what comes back and unloads that.
 // ---------------------------------------------------------------------------
-static inline Image SmokeTest_Upright(Image img) {
-    if (rlGetVersion() != RL_OPENGL_SOFTWARE || img.data == NULL) return img;
-    unsigned char *q = (unsigned char *)img.data;
-    const long total = (long)img.width * (long)img.height;
-    for (long i = 0; i < total; ++i) {
-        const unsigned char r = q[i * 4];
-        q[i * 4] = q[i * 4 + 2];
-        q[i * 4 + 2] = r;
-    }
-    ImageFlipVertical(&img);
-    return img;
+
+// The pixels of a picture read back from the screen: RGBA, eight bits each.
+inline std::span<Color> pixels_of(const ::Image &image) {
+    return { static_cast<Color *>(image.data),
+             static_cast<std::size_t>(image.width) *
+                 static_cast<std::size_t>(image.height) };
+}
+
+inline ::Image upright(::Image image) {
+    if (rlGetVersion() != RL_OPENGL_SOFTWARE || image.data == nullptr) return image;
+    for (Color &pixel : pixels_of(image)) std::swap(pixel.r, pixel.b);
+    ImageFlipVertical(&image);
+    return image;
 }
 
 // ---------------------------------------------------------------------------
@@ -173,38 +186,30 @@ static inline Image SmokeTest_Upright(Image img) {
 // at, and at frame 5 nothing has moved yet -- the ball is on the paddle, the
 // formation has not marched. RAY_TEST_MAX_FRAMES=30 photographs half a second
 // of play.
-static inline int SmokeTest_ScreenshotAt(void) {
-    return SmokeTest_maxFrames > 0 ? SmokeTest_maxFrames - 1 : 0;
+inline int screenshot_at() { return run.max_frames > 0 ? run.max_frames - 1 : 0; }
+
+inline bool wants_frame() {
+    return run.frame == capture_at() || run.frame == screenshot_at();
 }
 
-static inline int SmokeTest_WantsFrame(void) {
-    return SmokeTest_frame == SmokeTest_CaptureAt() ||
-        SmokeTest_frame == SmokeTest_ScreenshotAt();
-}
+inline void capture_frame() {
+    if (run.max_frames <= 0) return; // no-op outside CI
+    if (!wants_frame()) return;
+    run.captured = true;
+    const bool hashing = run.frame == capture_at();
+    const bool shooting = run.frame == screenshot_at();
 
-static inline void SmokeTest_CaptureFrame(void) {
-    if (SmokeTest_maxFrames <= 0) return; // no-op outside CI
-    if (!SmokeTest_WantsFrame()) return;
-    SmokeTest_captured = 1;
-    const int hashing = SmokeTest_frame == SmokeTest_CaptureAt();
-    const int shooting = SmokeTest_frame == SmokeTest_ScreenshotAt();
-
-    const int w = GetRenderWidth();
-    const int h = GetRenderHeight();
-    if (w <= 0 || h <= 0) {
+    if (GetRenderWidth() <= 0 || GetRenderHeight() <= 0) {
         TraceLog(LOG_WARNING, "RAY_TEST_RENDER_FAIL reason=zero-sized-framebuffer");
         return;
     }
 
     rlDrawRenderBatchActive(); // submit queued draws
-    Image img = LoadImageFromScreen(); // RGBA8, top-left origin
-    if (img.data == NULL) {
+    ::Image image = LoadImageFromScreen(); // RGBA8, top-left origin
+    if (image.data == nullptr) {
         TraceLog(LOG_WARNING, "RAY_TEST_RENDER_FAIL reason=readback-returned-null");
         return;
     }
-
-    const unsigned char *px = (const unsigned char *)img.data;
-    const long total = (long)img.width * (long)img.height;
 
     // "Background" is the most common colour in the frame, found with a
     // histogram — not the corner pixel. The corner is the obvious choice and it
@@ -220,56 +225,49 @@ static inline void SmokeTest_CaptureFrame(void) {
     // SwiftShader and mobile GPUs disagree on text antialiasing and texture
     // filtering, so a hash gate would be red on half the matrix for no reason.
     // The hash is logged as a diagnostic only.
-    unsigned int *hist = (unsigned int *)calloc(65536, sizeof(unsigned int));
-    if (hist == NULL) {
-        UnloadImage(img);
-        return;
+    std::vector<std::uint32_t> seen(65536);
+    std::uint32_t hash = 2166136261U; // FNV-1a
+    for (const Color &pixel : pixels_of(image)) {
+        ++seen[((pixel.r >> 3U) << 11U) | ((pixel.g >> 2U) << 5U) | (pixel.b >> 3U)];
+        for (const std::uint32_t part : { pixel.r, pixel.g, pixel.b }) {
+            hash = (hash ^ part) * 16777619U;
+        }
     }
-
-    unsigned int hash = 2166136261u; // FNV-1a
-    for (long i = 0; i < total; ++i) {
-        const unsigned char *p = px + i * 4;
-        hist[((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3)]++;
-        hash = (hash ^ p[0]) * 16777619u;
-        hash = (hash ^ p[1]) * 16777619u;
-        hash = (hash ^ p[2]) * 16777619u;
-    }
-
-    int bg = 0;
-    for (int k = 1; k < 65536; ++k)
-        if (hist[k] > hist[bg]) bg = k;
-    const long differing = total - (long)hist[bg];
-    free(hist);
+    const std::int64_t total = std::ssize(pixels_of(image));
+    const std::int64_t differing = total - *std::ranges::max_element(seen);
 
     // The picture, when asked for, on the last frame. Upright, for a person;
     // the hash above was taken on the bytes as they came.
-    const char *shot = getenv("RAY_TEST_SCREENSHOT");
-    if (shooting && shot && shot[0]) {
-        img = SmokeTest_Upright(img);
-        if (ExportImage(img, shot)) {
-            TraceLog(LOG_INFO, "RAY_TEST_SCREENSHOT %s", shot);
+    const std::string shot = from_environment("RAY_TEST_SCREENSHOT");
+    if (shooting && !shot.empty()) {
+        image = upright(image);
+        if (ExportImage(image, shot.c_str())) {
+            TraceLog(LOG_INFO, "RAY_TEST_SCREENSHOT %s", shot.c_str());
         } else {
-            TraceLog(LOG_WARNING, "RAY_TEST_SCREENSHOT_FAIL %s", shot);
+            TraceLog(LOG_WARNING, "RAY_TEST_SCREENSHOT_FAIL %s", shot.c_str());
         }
     }
-    UnloadImage(img);
+    UnloadImage(image);
     if (!hashing) return; // the screenshot frame: the numbers are frame 5's
 
-    const double ratio = (total > 0) ? (double)differing / (double)total : 0.0;
+    const double ratio =
+        total > 0 ? static_cast<double>(differing) / static_cast<double>(total) : 0.0;
 
     // Lower bound: something was drawn. Upper bound: the "background" is not
     // itself the anomaly (a fully garbage or fully overdrawn frame reads as
     // ~100% differing and is just as broken as a blank one).
     if (ratio > 0.0005 && ratio < 0.98) {
         TraceLog(LOG_INFO,
-                 "RAY_TEST_RENDER_OK frame=%d Size=%dx%d pixels=%ld ratio=%.5f hash=%08x",
-                 SmokeTest_frame, img.width, img.height, differing, ratio, hash);
+                 "RAY_TEST_RENDER_OK frame=%d Size=%dx%d pixels=%lld ratio=%.5f hash=%08x",
+                 run.frame, image.width, image.height, static_cast<long long>(differing), ratio,
+                 hash);
     } else {
         TraceLog(
             LOG_WARNING,
-            "RAY_TEST_RENDER_FAIL frame=%d Size=%dx%d pixels=%ld ratio=%.5f hash=%08x "
+            "RAY_TEST_RENDER_FAIL frame=%d Size=%dx%d pixels=%lld ratio=%.5f hash=%08x "
             "reason=%s",
-            SmokeTest_frame, img.width, img.height, differing, ratio, hash,
+            run.frame, image.width, image.height, static_cast<long long>(differing), ratio,
+                 hash,
             (ratio <= 0.0005) ? "blank-frame" : "no-background-visible");
     }
 }
@@ -277,7 +275,7 @@ static inline void SmokeTest_CaptureFrame(void) {
 // ---------------------------------------------------------------------------
 // The capture, for a frame nobody captured.
 //
-// A game written with RMP_GAME never sees SmokeTest_CaptureFrame(): the app
+// A game written with RMP_GAME never sees capture_frame(): the app
 // calls it between the last draw and EndDrawing(). A game written with
 // RMP_ENTRY_POINT owns its on_frame(), BeginDrawing() and EndDrawing(), and
 // nothing of ours runs inside them -- so those games booted, exited, and never
@@ -291,32 +289,27 @@ static inline void SmokeTest_CaptureFrame(void) {
 // Anywhere else this stays a no-op and RAY_TEST_RENDER_OK is simply absent,
 // which is what it always was for them.
 // ---------------------------------------------------------------------------
-static inline void SmokeTest_CaptureFrameIfMissed(void) {
-    if (SmokeTest_maxFrames <= 0) return;
-    if (SmokeTest_captured) return;
-    if (!SmokeTest_WantsFrame()) return;
+inline void capture_frame_if_missed() {
+    if (run.max_frames <= 0) return;
+    if (run.captured) return;
+    if (!wants_frame()) return;
     if (rlGetVersion() != RL_OPENGL_SOFTWARE) return;
-    SmokeTest_CaptureFrame();
+    capture_frame();
 }
 
-// Call once per frame, AFTER drawing. Returns non-zero when the frame budget
-// is exhausted (and emits the done marker), signalling the app should exit.
-static inline int SmokeTest_Tick(void) {
-    if (SmokeTest_maxFrames <= 0) return 0;
-    SmokeTest_captured = 0;
-    if (++SmokeTest_frame >= SmokeTest_maxFrames) {
-        TraceLog(LOG_INFO, "RAY_TEST_DONE_FRAMES rendered=%d", SmokeTest_frame);
-        return 1;
-    }
-    return 0;
+// Call once per frame, AFTER drawing. True when the frame budget is spent (and
+// says the done marker): the app should end.
+inline bool tick() {
+    if (run.max_frames <= 0) return false;
+    run.captured = false;
+    if (++run.frame < run.max_frames) return false;
+    TraceLog(LOG_INFO, "RAY_TEST_DONE_FRAMES rendered=%d", run.frame);
+    return true;
 }
 
 // Has the budget already been spent? Asks without advancing, which is what a
 // loop condition needs — the entry point ticks once per frame and then asks
 // separately, so a frame is never counted twice or skipped.
-static inline int SmokeTest_Done(void) {
-    if (SmokeTest_maxFrames <= 0) return 0;
-    return SmokeTest_frame >= SmokeTest_maxFrames;
-}
+inline bool done() { return run.max_frames > 0 && run.frame >= run.max_frames; }
 
-#endif // RMP_SMOKE_TEST_H
+} // namespace rmp::smoke_test

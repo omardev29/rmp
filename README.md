@@ -26,7 +26,7 @@
 
 [![31.7k lines of code, with no comment and no empty line](.github/img/badges/lines-of-code.svg)](src/rmp)
 [![The demo game packed for Linux x64: 456 KB](.github/img/badges/demo-game-linux-x64.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#sizes)
-[![32 examples](.github/img/badges/examples.svg)](https://omardev29.github.io/rmp-docs/examples/index.html)
+[![31 examples](.github/img/badges/examples.svg)](https://omardev29.github.io/rmp-docs/examples/index.html)
 <!-- the end of what it writes -->
 
 **📖 Documentation: <https://omardev29.github.io/rmp-docs/>** — a tutorial that builds a game
@@ -287,11 +287,6 @@ There is no umbrella header: you include what you use — `rmp/app.h`, `rmp/scen
 `rmp/audio.h`, `rmp/save.h`, `rmp/text.h`, `rmp/dialogue.h`, `rmp/ecs.h`, `rmp/random.h`, `rmp/ads.h`,
 `rmp/utils.h`, `rmp/math.h` — and `rmp/config.h`, which
 every one of them already carries for you.
-
-Rather write plain C? [`examples/plain_c/src/main.c`](examples/plain_c/src/main.c) is a whole
-game with your own `main()` and no `rmp::` anything; in a game made with `rmp new`,
-`rm src/main.cpp && rm -r src/rmp/ src/scenes/ tests/game/` and copy it into `src/`. See
-[Plain C](https://omardev29.github.io/rmp-docs/manual/raylib/plain-c.html).
 
 ---
 

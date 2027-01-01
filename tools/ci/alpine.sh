@@ -42,7 +42,6 @@ ci_trap
 start_archive() {
   [ -f "$ZIP" ] || ci_fail "no $ZIP: the archive the musl job ships"
   SHIP=$(mktemp -d)
-  SRC_RMP=$PWD/src/rmp   # asked again before this start's cd
   unzip -q "$ZIP" -d "$SHIP"
   [ -f "$SHIP/$NAME" ] || ci_fail "the archive has no $NAME"
   if grep -q -a 'UPX!' "$SHIP/$NAME"; then
@@ -82,7 +81,6 @@ cp "$HEADLESS" "$BIN/$NAME"
 chmod +x "$BIN/$NAME"
 cp -r resources "$BIN/resources"
 OUT=$(mktemp)
-SRC_RMP=$PWD/src/rmp   # a game in plain C has none; asked before the cd
 if (cd / && RAY_TEST_MAX_FRAMES=10 "$BIN/$NAME" > "$OUT" 2>&1 < /dev/null); then RC=0; else RC=$?; fi
 tail -20 "$OUT"
 ci_boot_check "$OUT"

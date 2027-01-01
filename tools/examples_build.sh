@@ -16,14 +16,13 @@
 #
 # What it asserts, in order:
 #   1. tools/examples_check.sh: every example has the SHAPE of an entry point.
-#   2. Every example directory with a src/main.c* became a CMake target, and the
+#   2. Every example directory with a src/main.cpp became a CMake target, and the
 #      count of targets equals the count of directories -- a glob that stops
 #      matching looks exactly like a folder where everything passes.
 #   3. Every example that has an entry point boots, draws pixels and exits
 #      within its frame budget (RAY_TEST_BOOT_OK with assets_failed=0,
 #      RAY_TEST_RENDER_OK, RAY_TEST_DONE_FRAMES), wrote its screenshot, and
-#      made no mistake the framework reports (RAY_TEST_REPORTS=0) -- but the
-#      plain C one, which has no framework to report anything.
+#      made no mistake the framework reports (RAY_TEST_REPORTS=0).
 #   4. scenes/02_stretch, booted again in a window of another shape than the
 #      design's -- a phone held upright and a strip wider than 16:9 -- is
 #      letterboxed: bars of its clear colour, the court centred between them.
@@ -51,10 +50,7 @@
 # it.
 #
 # What is NOT run: the header-only examples, which are compiled and have
-# nothing to run. examples/plain_c is booted like the rest: it is plain C with
-# its own main(), and it calls the C smoke-test hooks every other example gets
-# from the entry point -- it used to be skipped for having no frame budget,
-# which meant the one file people copy to leave the framework was never run.
+# nothing to run.
 #
 # Usage: tools/examples_build.sh                 (from the repo root) 1-6
 #        RMP_EXAMPLE_FRAMES=60 tools/examples_build.sh
@@ -309,13 +305,13 @@ echo "== examples: shape =="
 bash tools/examples_check.sh
 
 echo "== examples: build =="
-# The directories that ARE examples: one src/main.cpp or src/main.c each.
-mains=$(find examples -path '*/src/main.cpp' -o -path '*/src/main.c' | sort)
+# The directories that ARE examples: one src/main.cpp each.
+mains=$(find examples -path '*/src/main.cpp' | sort)
 expected=$(grep -c . <<< "$mains" || true)
 # Plus the header-only ones: a src/ with .cpp files and no main.
 headers=0
 for d in $(find examples -type d -name src | sort); do
-  if [ ! -f "$d/main.cpp" ] && [ ! -f "$d/main.c" ]; then
+  if [ ! -f "$d/main.cpp" ]; then
     if [ -n "$(find "$d" -name '*.cpp')" ]; then headers=$((headers + 1)); fi
   fi
 done
@@ -336,11 +332,6 @@ echo "  ok    $made targets built"
 
 echo "== examples: boot =="
 mkdir -p "$SHOTS"
-# The examples in plain C, as targets: examples/plain_c/src/main.c is
-# example_plain_c (CMakeLists.txt). They have their own main() and none of
-# the framework, so nothing in them counts a report.
-plain_c=$(find examples -path '*/src/main.c' \
-            | sed 's|^examples/||; s|/src/main\.c$||; s|/|_|g; s|^|example_|')
 ran=0
 failed=0
 for t in $targets; do
@@ -371,9 +362,7 @@ for t in $targets; do
   # example is what people copy: it makes none. A report is a WARNING line
   # of the log, and in a debug build a line on the screen too.
   reported=0
-  if ! grep -qx "$t" <<< "$plain_c"; then
-    grep -q 'RAY_TEST_REPORTS=0$' <<< "$out" || reported=1
-  fi
+  grep -q 'RAY_TEST_REPORTS=0$' <<< "$out" || reported=1
   if [ "$ok" -eq 1 ] && [ "$reported" -eq 0 ] && [ "$status" -eq 0 ]; then
     echo "  ok    $t  $(grep -o 'pixels=[0-9]* ratio=[0-9.]*' <<< "$out" | sed -n 1p)"
   else
