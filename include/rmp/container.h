@@ -53,8 +53,10 @@ inline constexpr std::size_t MOST_BYTES = std::size_t{ 16 } * 1024;
 template <class T, std::size_t N, bool PLAIN = std::is_trivially_copyable_v<T>>
 struct Room {
     union Places {
-        constexpr Places() {
-        } // NOLINT(modernize-use-equals-default): nothing is made, and it would be deleted
+        constexpr Places() noexcept : nothing{} {}
+        // What is there before any is made: a union with none of its own is no constant to GCC,
+        // and a global one would be made by code, after another file has used it.
+        unsigned char nothing;
         std::array<T, N> all;
     };
     Places places;
@@ -64,12 +66,14 @@ struct Room {
 // Of any other, each one is made, moved and ended by what T says.
 template <class T, std::size_t N> struct Room<T, N, false> {
     union Places {
-        constexpr Places() noexcept {} // NOLINT(modernize-use-equals-default): as above
+        constexpr Places() noexcept : nothing{} {}
         Places(const Places &) = delete;
         Places(Places &&) = delete;
         Places &operator=(const Places &) = delete;
         Places &operator=(Places &&) = delete;
-        ~Places() {} // NOLINT(modernize-use-equals-default): as above
+        ~Places() {
+        } // NOLINT(modernize-use-equals-default): what is in it is ended by end_from()
+        unsigned char nothing;
         std::array<T, N> all;
     };
     Places places;
@@ -151,7 +155,7 @@ public:
     template <class... Parts> T &emplace_back(Parts &&...parts) RMP_LIFETIMEBOUND {
         if (full()) [[unlikely]]
             detail::stop_full(N);
-        return make(std::forward<Parts>(parts)...);
+        return make(static_cast<Parts &&>(parts)...);
     }
     // One more, or false and nothing was put: it was full.
     [[nodiscard]] bool try_push_back(const T &one) {
@@ -239,7 +243,7 @@ public:
 private:
     template <class... Parts> T &make(Parts &&...parts) RMP_LIFETIMEBOUND {
         T &made = _room.places.all[_room.used];
-        std::construct_at(std::addressof(made), std::forward<Parts>(parts)...);
+        std::construct_at(std::addressof(made), static_cast<Parts &&>(parts)...);
         ++_room.used;
         return made;
     }

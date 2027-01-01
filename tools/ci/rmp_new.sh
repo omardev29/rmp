@@ -160,7 +160,7 @@ CPP
 echo 'int rmp_probe_of_a_c_library(void) { return 7; }' > src/a_library.c
 in_cpp23 gcc
 speed_build "$SCRATCH/cpp23" -DRMP_PCH=ON
-[ -n "$(find "$SCRATCH/cpp23" -name 'a_library.c.o')" ] || ci_fail "the game's .c file was not built"
+[[ -n "$(find "$SCRATCH/cpp23" -name 'a_library.c.o')" ]] || ci_fail "the game's .c file was not built"
 python3 - "$SCRATCH/cpp23/compile_commands.json" <<'PY' || ci_fail "the game's files and the framework's are not in the C++ they should"
 import json, re, sys
 said = {"game": set(), "framework": set()}

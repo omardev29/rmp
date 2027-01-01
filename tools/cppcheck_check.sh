@@ -115,7 +115,7 @@ flags=("--std=c++$cpp" "-D__cplusplus=$cplusplus" --inline-suppr -q "-j$jobs"
        --template='{file}:{line}:{column}: {severity}: {message} [{id}]')
 # A game's copy reads none of src/rmp, and what the framework's headers say
 # through the game's own files is not the game's to fix.
-if [ ! -f tests/configure_test.py ]; then
+if [[ ! -f tests/configure_test.py ]]; then
   SUPPRESS+=("*:*include/rmp/*")
 fi
 for s in "${SUPPRESS[@]}"; do flags+=("--suppress=$s"); done

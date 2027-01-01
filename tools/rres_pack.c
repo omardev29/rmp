@@ -218,11 +218,8 @@ int main(int argc, char **argv) {
         if (encrypt) {
             // salt[16]: all of it random, or no pack.
             unsigned char salt[16] = {0};
-            if (!random_bytes(salt, sizeof(salt))) {
-                fprintf(stderr, "rres_pack: the system gives no random numbers, and a pack with a "
-                                "password needs them\n");
-                return 1;
-            }
+            if (!random_bytes(salt, sizeof(salt)))
+                fail("the system gives no random numbers, and a password needs them to pack", name);
 
             // key = Argon2i(password, salt)
             uint8_t key[32] = {0};

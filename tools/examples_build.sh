@@ -311,7 +311,7 @@ expected=$(grep -c . <<< "$mains" || true)
 # Plus the header-only ones: a src/ with .cpp files and no main.
 headers=0
 for d in $(find examples -type d -name src | sort); do
-  if [ ! -f "$d/main.cpp" ]; then
+  if [[ ! -f "$d/main.cpp" ]]; then
     if [ -n "$(find "$d" -name '*.cpp')" ]; then headers=$((headers + 1)); fi
   fi
 done
