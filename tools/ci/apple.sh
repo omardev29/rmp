@@ -418,7 +418,7 @@ limit() { perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$@"; }
 # (actions/runner-images #15247 and #13459). `simctl bootstatus` ends its list
 # with "Status=4294967295, isTerminal=YES" when all is well.
 simulator() {
-  local app=${1%/} out=$CI_DIR/ios bundle_id udid launch last try
+  local app=${1%/} out=$CI_DIR/ios bundle_id udid launch try
   [ -d "$app" ] || ci_fail "no app at $app"
   bundle_id=$(bundle_id_of "$app")
   as_apple_reads_it "$app" "$bundle_id"
