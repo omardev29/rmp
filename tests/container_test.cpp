@@ -182,6 +182,7 @@ TEST_SUITE("container") {
         CHECK(FixedString<3>::cut("\xF0\x9F\x98\x80").empty());
         // Bytes that are no UTF-8 are cut where the room ends.
         CHECK(FixedString<5>::cut(std::string(9, '\x80')).size() == 5);
+        CHECK(FixedString<2>::cut(std::string(9, '\x80')).size() == 2);
         // A piece of itself.
         text = "abcd";
         CHECK(text.assign_cut(text.view().substr(2)));
