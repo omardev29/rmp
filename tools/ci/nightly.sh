@@ -257,7 +257,7 @@ valgrind_run() {
 # takes a debug build's accidents away -- what a sanitizer saw there can be
 # another read here, or no longer one -- and no sanitizer is in a release. The
 # symbols are left in, so that a line of the log names a function; the code is
-# the same.
+# the same. RMP_SANITIZE_VALGRIND is the tests' alone: how long a thing may take.
 #
 # The tests are asked for leaks too. The game is not: it opens a window, and the
 # OpenGL driver under it keeps what it likes until the process ends, which is
@@ -278,6 +278,7 @@ valgrind_release() {
   ci_stage "Build a release, and its tests"
   RMP_BUILD_TARGETS="unit_test ui_layout_test $name" bash tools/linux_build.sh "$tree" \
     -DBUILD_TESTS=ON -DBUILD_UI_TESTS=ON -DRMP_DEV_TOOLCHAIN=OFF -DRMP_LINKER_CAN_STRIP=OFF \
+    -DCMAKE_CXX_FLAGS=-DRMP_SANITIZE_VALGRIND=1 \
     > "$log" 2>&1 || { tail -n 60 "$log"; ci_fail "the release did not build"; }
   grep -q '^-- === RELEASE HARDENING: ' "$log" \
     || ci_fail "not built as a release is: nothing said it was hardened"

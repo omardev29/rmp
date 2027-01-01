@@ -960,7 +960,12 @@ TEST_SUITE("input: what was pressed, the wheel, and whose hands") {
         CHECK_FALSE(rmp::input::just_pressed().has_value());
         hold(GAMEPAD_BUTTON_LEFT_TRIGGER_1);
         run_frame();
-        const Binding chosen = rmp::input::just_pressed().value_or(Binding{});
+        // Not value_or(): inlined into a release, it is one comparison of the eight bytes the
+        // answer comes back in, a Binding's byte of padding among them. What it chooses never
+        // depends on that one, and memcheck has no way to know.
+        const std::optional<Binding> pressed = rmp::input::just_pressed();
+        REQUIRE(pressed.has_value());
+        const Binding chosen = *pressed;
         CHECK(chosen == Binding{ Device::PAD_BUTTON, GAMEPAD_BUTTON_LEFT_TRIGGER_1, 0 });
         rmp::input::action("jump", chosen);
         CHECK(rmp::input::just_pressed("jump"));
