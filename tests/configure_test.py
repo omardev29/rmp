@@ -17832,7 +17832,7 @@ class StyleCheckTest(unittest.TestCase):
             (root / "tools").mkdir()
             for name in ("style_check.sh", "cpp_text.py"):
                 shutil.copy(REPO / "tools" / name, root / "tools")
-            planted = ("src/rmp/x.cpp", "tests/x_test.cpp", "tools/x.c", "src/a_library.c",
+            planted = ("src/rmp/x.cpp", "tests/x_test.cpp", "examples/ui/01_x/src/x.cpp", "src/a_library.c",
                        "include/rmp/x.h")
             for where in planted:
                 (root / where).parent.mkdir(parents=True, exist_ok=True)
