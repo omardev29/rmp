@@ -147,7 +147,7 @@ SAYS = {"tests": "{} tests of the framework", "code": "{} lines of code"}
 
 
 def examples() -> int:
-    return len({p.parent.parent for p in files("examples", "main.cpp", "main.c")
+    return len({p.parent.parent for p in files("examples", "main.cpp")
                 if p.parent.name == "src"})
 
 

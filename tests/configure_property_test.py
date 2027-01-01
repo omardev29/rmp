@@ -123,7 +123,7 @@ def same(a, b) -> bool:
 # else, line breaks that are not "\n".
 DECISIVE = st.sampled_from([
     "??/", '"', "'", "\\", "\\n", "${x}", "$ENV{HOME}", "@x@", ";", "#", ":", "=", "!",
-    "\n", "\r", "\t", "\x00", "\x07", "\x1b", "\x7f", "\x85", " ", "﻿", "‮",
+    "\n", "\r", "\t", "\x00", "\x07", "\x1b", "\x7f", "\x85", "\u2028", "\ufeff", "\u202e",
     "é", "日本", "😀", "١", " ", "- ", "*", "&", "? ", "%", "`", "|", ">", "{", "}",
     "[", "]", ",", "true", "no", "null", "~", "nan", "1.5", "0x1", "\\u00e9", "a",
 ])
@@ -1216,7 +1216,7 @@ class ReadersTest(unittest.TestCase):
            # No lone surrogate: a file cannot be written with one (the nightly
            # profile drew '\ud800', and the test died writing it).
            st.text(alphabet=st.characters(exclude_characters="\r\n\x0b\x0c\x1c\x1d\x1e\x85"
-                                          "  ", exclude_categories=["Cs"]), max_size=20))
+                                          "\u2028 ", exclude_categories=["Cs"]), max_size=20))
     def test_the_comment_above_a_key_is_its_own(self, section, key, said):
         self.toml.write_text(f"[{section}]\n# {said}\n{key} = 1 # trailing\n", encoding="utf-8")
         comments = configure.toml_comments(self.toml)

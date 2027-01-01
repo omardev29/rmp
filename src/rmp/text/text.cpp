@@ -297,25 +297,10 @@ std::string choose_form(std::string_view text, std::span<const TextArg> args,
     return std::string(form < 0 ? text : text.substr(0, text.find('|')));
 }
 
-std::string translated(std::string_view key, std::string_view context,
-                       std::span<const TextArg> args) {
-    ensure_loaded();
-    const std::string code = rmp::lang::current();
-    std::string shown;
-    // With no table there is no row to ask for.
-    if (!lang.rows.empty() &&
-        any_in_chain(code, RMP_LANG_DEFAULT, [&](std::string_view c) {
-            const std::optional<std::string> found = cell(key, context, c);
-            if (found) shown = format(*found, args, c);
-            return found.has_value();
-        }))
-        return shown;
-    // cppcheck-suppress knownConditionTrueFalse ; a build setting, and the .toml's
-    if (is_debug() && RMP_LANG_COLLECT != 0 && !key.empty() &&
-        !lang.rows.contains(row_key(key, context))) {
-        lang.missing.insert(row_key(key, context));
-    }
-    return format(key, args, RMP_LANG_DEFAULT);
+// Whether a text goes as it is written: nothing in it to fill in, and no number to choose
+// one of its forms.
+bool as_written(std::string_view text, std::span<const TextArg> args) {
+    return args.empty() && text.find_first_of("{}") == std::string_view::npos;
 }
 
 } // namespace
@@ -450,6 +435,13 @@ void begin_frame() {
 
 std::optional<std::string> cell(std::string_view key, std::string_view context,
                                 std::string_view code) {
+    const std::optional<std::string_view> found = cell_view(key, context, code);
+    if (!found) return std::nullopt;
+    return std::string(*found);
+}
+
+std::optional<std::string_view> cell_view(std::string_view key, std::string_view context,
+                                          std::string_view code) {
     const int column = code_index(code);
     if (column < 0) return std::nullopt;
     const auto row = lang.rows.find(row_key(key, context));
@@ -459,7 +451,7 @@ std::optional<std::string> cell(std::string_view key, std::string_view context,
     }
     const std::string &text = row->second[static_cast<std::size_t>(column)];
     if (text.empty()) return std::nullopt;
-    return text;
+    return std::string_view(text);
 }
 
 std::vector<std::string> table_languages() {
@@ -601,7 +593,7 @@ std::string_view ordinal_category(std::string_view code, double n) {
 std::string format(std::string_view text, std::span<const TextArg> args,
                    std::string_view code) {
     std::string chosen = choose_form(text, args, code);
-    if (args.empty() && chosen.find_first_of("{}") == std::string::npos) return chosen;
+    if (as_written(chosen, args)) return chosen;
     std::string out;
     out.reserve(chosen.size() + 16);
     for (std::size_t i = 0; i < chosen.size(); ++i) {
@@ -801,7 +793,38 @@ std::optional<std::string> find(std::string_view key, std::string_view context) 
 
 std::string translate_with(std::string_view key, std::string_view context,
                            std::span<const TextArg> args) {
-    return translated(key, context, args);
+    std::string room;
+    return std::string(translate_in(key, context, args, room));
+}
+
+std::string_view translate_in(std::string_view key, std::string_view context,
+                              std::span<const TextArg> args, std::string &room) {
+    ensure_loaded();
+    const std::string code = rmp::lang::current();
+    std::string_view words = key;
+    std::string_view language = RMP_LANG_DEFAULT;
+    // With no table there is no row to ask for.
+    const bool there = !lang.rows.empty() &&
+        any_in_chain(code, RMP_LANG_DEFAULT, [&](std::string_view c) {
+            const std::optional<std::string_view> found = cell_view(key, context, c);
+            if (!found) return false;
+            words = *found;
+            language = c;
+            return true;
+        });
+    // cppcheck-suppress knownConditionTrueFalse ; a build setting, and the .toml's
+    if (!there && is_debug() && RMP_LANG_COLLECT != 0 && !key.empty() &&
+        !lang.rows.contains(row_key(key, context))) {
+        lang.missing.insert(row_key(key, context));
+    }
+    if (as_written(words, args)) return words;
+    room = format(words, args, language);
+    return room;
+}
+
+std::string_view shown_in(const Text &text, std::string &room) {
+    if (!text.translated()) return text.key();
+    return translate_in(text.key(), text.context(), text.args(), room);
 }
 
 void set_current(const std::string &code) {
@@ -859,15 +882,15 @@ Text::Text(std::string_view key, std::initializer_list<TextArg> args,
     : _key(key), _context(options.context), _args(args), _translate(true) {}
 
 std::string Text::str() const {
-    if (!_translate) return _key;
-    return rmp::lang::detail::translate_with(_key, _context, _args);
+    std::string room;
+    return std::string(rmp::lang::detail::shown_in(*this, room));
 }
 
 std::string Text::id() const {
-    if (_context.empty()) return _key;
+    if (_context.empty()) return std::string(key());
     std::string out = _context;
     out += '\x04';
-    out += _key;
+    out += key();
     return out;
 }
 

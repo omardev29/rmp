@@ -416,6 +416,56 @@ rmp/config.h: macro RMP_LIFETIMEBOUND: RMP_LIFETIMEBOUND
 rmp/config.h: macro RMP_LIFETIMEBOUND_VIEW: RMP_LIFETIMEBOUND_VIEW
 rmp/config.h: macro RMP_LIFETIME_CAPTURED: RMP_LIFETIME_CAPTURED
 rmp/config.h: macro RMP_POINTER: RMP_POINTER
+rmp/container.h: type rmp::container::FixedVector: template <class T, std::size_t N> class FixedVector
+rmp/container.h: alias rmp::container::FixedVector::value_type: using value_type = T
+rmp/container.h: alias rmp::container::FixedVector::size_type: using size_type = std::size_t
+rmp/container.h: function rmp::container::FixedVector::FixedVector: constexpr FixedVector() noexcept = default
+rmp/container.h: function rmp::container::FixedVector::FixedVector: FixedVector(std::initializer_list<T> those)
+rmp/container.h: function rmp::container::FixedVector::size: [[nodiscard]] constexpr std::size_t size() const
+rmp/container.h: function rmp::container::FixedVector::empty: [[nodiscard]] constexpr bool empty() const
+rmp/container.h: function rmp::container::FixedVector::full: [[nodiscard]] constexpr bool full() const
+rmp/container.h: function rmp::container::FixedVector::capacity: [[nodiscard]] static constexpr std::size_t capacity()
+rmp/container.h: function rmp::container::FixedVector::push_back: void push_back(const T &one)
+rmp/container.h: function rmp::container::FixedVector::push_back: void push_back(T &&one)
+rmp/container.h: function rmp::container::FixedVector::emplace_back: template <class... Parts> T &emplace_back(Parts &&...parts) RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedVector::try_push_back: [[nodiscard]] bool try_push_back(const T &one)
+rmp/container.h: function rmp::container::FixedVector::try_push_back: [[nodiscard]] bool try_push_back(T &&one)
+rmp/container.h: function rmp::container::FixedVector::operator[]: [[nodiscard]] T &operator[](std::size_t index) RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedVector::operator[]: [[nodiscard]] const T &operator[](std::size_t index) const RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedVector::front: [[nodiscard]] T &front() RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedVector::front: [[nodiscard]] const T &front() const RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedVector::back: [[nodiscard]] T &back() RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedVector::back: [[nodiscard]] const T &back() const RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedVector::pop_back: void pop_back()
+rmp/container.h: function rmp::container::FixedVector::clear: void clear()
+rmp/container.h: function rmp::container::FixedVector::resize: void resize(std::size_t count)
+rmp/container.h: function rmp::container::FixedVector::insert: void insert(std::size_t index, T one)
+rmp/container.h: function rmp::container::FixedVector::erase: void erase(std::size_t index)
+rmp/container.h: function rmp::container::FixedVector::items: [[nodiscard]] std::span<T> items() RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedVector::items: [[nodiscard]] std::span<const T> items() const RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedVector::begin: [[nodiscard]] auto begin() RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedVector::end: [[nodiscard]] auto end() RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedVector::begin: [[nodiscard]] auto begin() const RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedVector::end: [[nodiscard]] auto end() const RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::operator==: [[nodiscard]] friend bool operator==(const FixedVector &a, const FixedVector &b)
+rmp/container.h: type rmp::container::FixedString: template <std::size_t N> class FixedString
+rmp/container.h: function rmp::container::FixedString::FixedString: constexpr FixedString() noexcept = default
+rmp/container.h: function rmp::container::FixedString::FixedString: template <std::size_t M> constexpr FixedString(const char (&literal)[M])
+rmp/container.h: function rmp::container::FixedString::cut: [[nodiscard]] static FixedString cut(std::string_view text)
+rmp/container.h: function rmp::container::FixedString::size: [[nodiscard]] constexpr std::size_t size() const
+rmp/container.h: function rmp::container::FixedString::empty: [[nodiscard]] constexpr bool empty() const
+rmp/container.h: function rmp::container::FixedString::capacity: [[nodiscard]] static constexpr std::size_t capacity()
+rmp/container.h: function rmp::container::FixedString::view: [[nodiscard]] constexpr std::string_view view() const RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedString::operator std::string_view: constexpr operator std::string_view() const RMP_LIFETIMEBOUND
+rmp/container.h: function rmp::container::FixedString::try_assign: [[nodiscard]] bool try_assign(std::string_view text)
+rmp/container.h: function rmp::container::FixedString::try_append: [[nodiscard]] bool try_append(std::string_view text)
+rmp/container.h: function rmp::container::FixedString::assign_cut: bool assign_cut(std::string_view text)
+rmp/container.h: function rmp::container::FixedString::append_cut: bool append_cut(std::string_view text)
+rmp/container.h: function rmp::container::FixedString::clear: void clear()
+rmp/container.h: function rmp::container::operator==: [[nodiscard]] friend constexpr bool operator==(const FixedString &a, const FixedString &b)
+rmp/container.h: function rmp::container::operator==: [[nodiscard]] friend constexpr bool operator==(const FixedString &a, std::string_view b)
+rmp/container.h: function rmp::container::operator==: template <std::size_t M> [[nodiscard]] friend constexpr bool operator==(const FixedString &a, const char (&b)[M])
+rmp/container.h: function rmp::container::operator<=>: [[nodiscard]] friend constexpr auto operator<=>(const FixedString &a, const FixedString &b)
 rmp/dialogue.h: type rmp::DialogueValue: class DialogueValue
 rmp/dialogue.h: type rmp::DialogueValue::Kind: enum class Kind : std::uint8_t
 rmp/dialogue.h: value rmp::DialogueValue::Kind::NUMBER: NUMBER -> 0

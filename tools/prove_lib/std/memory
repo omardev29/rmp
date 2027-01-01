@@ -1,8 +1,16 @@
 #pragma once
 #include <new>
 #include "base.h"
+#ifdef __IKOS__
+#include <bits/move.h> // the library's own addressof(), which <functional> brings there
+#endif
 
 namespace RMP_STD {
+
+#ifndef __IKOS__
+template <class T> constexpr T *addressof(T &it) noexcept { return &it; }
+template <class T> const T *addressof(const T &&) = delete;
+#endif
 
 template <class T, class... A> constexpr T *construct_at(T *at, A &&...args) {
     return ::new (static_cast<void *>(at)) T(std::forward<A>(args)...);

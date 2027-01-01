@@ -39,12 +39,11 @@ cmake -B "$BUILD" -G "$GENERATOR" -DCMAKE_BUILD_TYPE=Release \
 cmake --build "$BUILD" --target "$NAME"
 test -x "$BUILD/$NAME" || { echo "FAIL: $BUILD/$NAME was not built"; exit 1; }
 
-# What the Package steps ship, by the same script: the pack -- or, for a game
-# in plain C, the loose files. CI has already made the pack; on a laptop it is
+# What the Package steps ship, by the same script: the pack. CI has already made the pack; on a laptop it is
 # made here and taken away again, so that the development build does not start
 # reading a pack it was never asked to.
 MADE_PACK=0
-if [ -d src/rmp ] && [ ! -f resources/resources.rres ]; then
+if [ ! -f resources/resources.rres ]; then
     cmake --build "$BUILD" --target pack_resources
     MADE_PACK=1
 fi
@@ -58,17 +57,18 @@ if [ "$MADE_PACK" -eq 1 ]; then rm -f resources/resources.rres; fi
 # what `rmp build release` leaves, and what build/release/<name> run from here
 # does. There is no resources/ next to the executable, so it must stay where it
 # was started and read the root's: only a resources/ beside the binary may move
-# it. The framework's entry point checks before it moves, and so does the
-# main() of a game in plain C (examples/plain_c), which moves on its own.
+# it. The framework's entry point checks before it moves.
 # Each start keeps its exit status: a crash on the way out is a crash a player
 # sees, and a `|| true` here passed one.
 exited() { [ "$1" -eq 0 ] || { echo "FAIL: the release exited with status $1"; exit 1; }; }
 # And no mistake of the game's in the log $1: RAY_TEST_REPORTS=<n>, after the
 # last frame, is how many the framework reported (RMP_REPORT_ONCE) -- 0, as
-# `rmp test`'s smoke step requires (tools/rmp.py). A game in plain C has no
-# framework (its recipe takes src/rmp/ away) and prints no count.
+# `rmp test`'s smoke step requires (tools/rmp.py). One that ended before its last
+# frame says so, and not that it counted nothing.
 no_reports() {
-    if [ -d "$ROOT/src/rmp" ] && ! grep -q 'RAY_TEST_REPORTS=0$' "$1"; then
+    grep -q "RAY_TEST_DONE_FRAMES" "$1" || {
+        echo "FAIL: it died before the end of its frame budget"; exit 1; }
+    if ! grep -q 'RAY_TEST_REPORTS=0$' "$1"; then
         grep -E 'WARNING|RAY_TEST_REPORTS' "$1" || true
         echo "FAIL: the framework reported a mistake in the game (the WARNING lines above,"
         echo "      said once each) -- or the run printed no RAY_TEST_REPORTS line at all"
@@ -113,8 +113,6 @@ tail -15 "$LOG"
 grep -q "RAY_TEST_BOOT_OK assets_failed=0 " "$LOG" || {
     echo "FAIL: started from another folder, the release did not boot or did not find"
     echo "      its resources/ -- it has to read the one next to the executable"; exit 1; }
-grep -q "RAY_TEST_DONE_FRAMES" "$LOG" || {
-    echo "FAIL: it died before the end of its frame budget"; exit 1; }
 exited "$RC"
 no_reports "$LOG"
 echo "PASS: the release found its resources/ from another folder"

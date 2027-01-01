@@ -30,6 +30,7 @@
 // ---------------------------------------------------------------------------
 
 #include <rmp/config.h>
+#include <rmp/container.h> // the FixedString a Text keeps its words in, by value
 
 #include <concepts>
 #include <cstddef>
@@ -124,7 +125,7 @@ public:
     template <std::size_t N>
     // NOLINTNEXTLINE(google-explicit-constructor,modernize-avoid-c-arrays): a literal is a Text
     Text(const char (&literal)[N])
-        : _key(literal, length_of(literal)), _translate(true) {}
+        : _key(std::string_view(literal, length_of(literal))), _translate(true) {}
 
     // A string made at runtime -- std::string, std::string_view, TextFormat()'s
     // C string -- shown as it is, never looked up.
@@ -139,7 +140,7 @@ public:
          const TextOptions &options = {});
 
     // What the tables are looked up by: the text as the code wrote it.
-    [[nodiscard]] std::string_view key() const RMP_LIFETIMEBOUND { return _key; }
+    [[nodiscard]] std::string_view key() const RMP_LIFETIMEBOUND { return _key.view(); }
     [[nodiscard]] std::string_view context() const RMP_LIFETIMEBOUND { return _context; }
     [[nodiscard]] bool translated() const { return _translate; }
     [[nodiscard]] std::span<const TextArg> args() const RMP_LIFETIMEBOUND {
@@ -167,7 +168,24 @@ private:
         return length;
     }
 
-    std::string _key;
+    // The words, inside the Text while they fit: a title written in the call, every
+    // frame, asks for no memory. Longer ones are on the heap.
+    class Words {
+    public:
+        Words() = default;
+        explicit Words(std::string_view words) {
+            if (!_near.try_assign(words)) _far = words;
+        }
+        [[nodiscard]] std::string_view view() const RMP_LIFETIMEBOUND {
+            return _far.empty() ? _near.view() : std::string_view(_far);
+        }
+
+    private:
+        rmp::container::FixedString<63> _near;
+        std::string _far;
+    };
+
+    Words _key;
     std::string _context;
     std::vector<TextArg> _args;
     bool _translate = false;

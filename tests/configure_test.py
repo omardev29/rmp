@@ -5226,14 +5226,13 @@ class SmokeReportsCountTheLastFrameTest(unittest.TestCase):
         observed = body.index("frame_ended();")
         self.assertLess(runner, printed, "the count misses what the runner reports")
         self.assertLess(printed, observed, "the count comes after the frame is over")
-        self.assertEqual(body.count("SmokeTest_Tick()"), 1)
+        self.assertEqual(body.count("smoke_test::tick()"), 1)
 
 
 class ExamplesReportNoMistakeTest(unittest.TestCase):
     """tools/examples_build.sh holds every example it boots to
     RAY_TEST_REPORTS=0 -- no mistake of the game's said by the framework
-    (RMP_REPORT_ONCE) -- but the plain C ones, which have no framework; and
-    boots scenes/02_stretch letterboxed in two windows of another shape, read
+    (RMP_REPORT_ONCE); and boots scenes/02_stretch letterboxed in two windows of another shape, read
     back against the clear colour the example sets. Seen red with a widget
     called from a scene's _update() and with the example in EXPAND."""
 
@@ -5248,8 +5247,6 @@ class ExamplesReportNoMistakeTest(unittest.TestCase):
             found.append("the boot does not require RAY_TEST_REPORTS=0")
         if '[ "$ok" -eq 1 ] && [ "$reported" -eq 0 ] && [ "$status" -eq 0 ]' not in boot:
             found.append("a report does not fail the boot")
-        if "find examples -path '*/src/main.c'" not in boot:
-            found.append("the examples spared the count are not the plain C ones")
         at = text.find('echo "== examples: scenes/02_stretch')
         if at < 0:
             return [*found, "02_stretch is not booted in another shape at all"]
@@ -5278,7 +5275,6 @@ class ExamplesReportNoMistakeTest(unittest.TestCase):
         for broken in (text.replace("grep -q 'RAY_TEST_REPORTS=0$' <<< \"$out\" || reported=1",
                                     "true"),
                        text.replace('[ "$reported" -eq 0 ] && ', ""),
-                       text.replace("'*/src/main.c'", "'*/src/main.c*'"),
                        text.replace("for size in 450x800 1280x450; do", "for size in 800x450; do"),
                        text.replace("RAY_TEST_REPORTS=0$'; do", "RAY_TEST_REPORTS'; do"),
                        text.replace("STRETCH_CLEAR=8,8,12", "STRETCH_CLEAR=18,18,22"),
@@ -5398,7 +5394,7 @@ class TestWindowOnlyUnderTheSmokeTest(unittest.TestCase):
         out = []
         start = app.index("void open_window() {")
         body = app[start:app.index("\n}\n", start)]
-        guard = body.find("if (SmokeTest_maxFrames > 0) {")
+        guard = body.find("if (rmp::smoke_test::run.max_frames > 0) {")
         read = body.find("std::getenv(\"RAY_TEST_WINDOW\")")
         if guard < 0 or read < 0 or body.find("}", guard) < read:
             out.append("RAY_TEST_WINDOW is not read under the smoke test alone")
@@ -5420,7 +5416,7 @@ class TestWindowOnlyUnderTheSmokeTest(unittest.TestCase):
         ready = app[ready:app.index("\n}\n", ready)]
         if "if (test_window.refused) return;" not in ready or \
                 ready.index("if (test_window.refused) return;") > \
-                ready.index("SmokeTest_ReportBoot("):
+                ready.index("rmp::smoke_test::report_boot("):
             out.append("after_ready() reports the boot after a refused RAY_TEST_WINDOW")
         return out
 
@@ -5431,7 +5427,7 @@ class TestWindowOnlyUnderTheSmokeTest(unittest.TestCase):
     def test_the_check_goes_red_on_each_mistake(self):
         app = (REPO / "src" / "rmp" / "app" / "app.cpp").read_text()
         for old, new in (
-                ("if (SmokeTest_maxFrames > 0) {", "if (SmokeTest_maxFrames >= 0) {"),
+                ("if (rmp::smoke_test::run.max_frames > 0) {", "if (rmp::smoke_test::run.max_frames >= 0) {"),
                 ("InitWindow(size.width, size.height, RMP_WINDOW_TITLE);",
                  "InitWindow(RMP_WINDOW_WIDTH, RMP_WINDOW_HEIGHT, RMP_WINDOW_TITLE);"),
                 ("test_window.refused = wanted.refused;", ""),
@@ -5448,7 +5444,7 @@ class AFailedBootFailsTheRunTest(unittest.TestCase):
     """A boot that logged RAY_TEST_BOOT_FAIL -- no window (a DRM game with no
     card), a save that did not come back, a RAY_TEST_WINDOW start() could not
     read -- ended with status 0, and a boot step that read the status passed
-    it. after_ready() holds the boot failed until SmokeTest_ReportBoot() has
+    it. after_ready() holds the boot failed until rmp::smoke_test::report_boot() has
     found the window, and end_stop() ends such a run with EXIT_FAILURE where a
     status is read: not iOS, Android or the web. Seen red in the build image,
     the DRM debug build started with no card: RAY_TEST_BOOT_FAIL, status 0;
@@ -5471,7 +5467,7 @@ class AFailedBootFailsTheRunTest(unittest.TestCase):
         if marked < 0 or marked > ready.find("smoke_save_round_trip()"):
             out.append("after_ready() does not hold the boot failed before its first way out")
         found = ready.find("boot.failed = !IsWindowReady();")
-        if found < 0 or found < ready.find("SmokeTest_ReportBoot("):
+        if found < 0 or found < ready.find("rmp::smoke_test::report_boot("):
             out.append("after_ready() does not take the window's word after the boot is reported")
         stop = cls.body(app, "void end_stop() {")
         leave = stop.find("if (!boot.failed) return;")
@@ -5515,12 +5511,12 @@ class AFailedBootFailsTheRunTest(unittest.TestCase):
             with self.subTest(app=old):
                 self.assertIn(old, app)
                 self.assertNotEqual(self.problems(app.replace(old, new, 1), linux), [])
-        for old, new in (('if docker run --rm --init --network none \\\n        -v "$PWD/build/ci/drm-bin',
-                          'if true --rm --init --network none \\\n        -v "$PWD/build/ci/drm-bin'),
+        for old, new in (('if docker run --rm --init --network none \\\n      -v "$PWD/build/ci/drm-bin',
+                          'if true --rm --init --network none \\\n      -v "$PWD/build/ci/drm-bin'),
                          ('-v "$PWD/build/ci/drm-bin:/app:ro" -w / -e RAY_TEST_MAX_FRAMES=10 \\\n'
-                          '        "$image"',
+                          '      "$image"',
                           '-v "$PWD/build/ci/drm-bin:/app:ro" -w / -e RAY_TEST_MAX_FRAMES=10 \\\n'
-                          '        --device /dev/dri "$image"'),
+                          '      --device /dev/dri "$image"'),
                          ('[ "$rc" -eq 1 ]', '[ "$rc" -ne 0 ]')):
             with self.subTest(linux=old):
                 self.assertIn(old, linux)
@@ -6058,9 +6054,8 @@ class ReleaseStartsFromAnyFolderTest(unittest.TestCase):
 
     def test_the_check_starts_it_from_the_project_folder_too(self):
         """Where `rmp build release` leaves it: build/release/<name>, resources/
-        at the root, started from the root. It must not move. examples/plain_c moved
-        into build/ in every desktop release and loaded nothing from there
-        (assets_failed=1); this case is the one that said so."""
+        at the root, started from the root. It must not move: one that
+        did, into build/, loaded nothing from there (assets_failed=1)."""
         script = (REPO / "tools" / "shipped_check.sh").read_text()
         root_case = script.index('RAY_TEST_MAX_FRAMES=5 "./$BUILD/$NAME"')
         self.assertLess(root_case, script.index('case "$(uname -s)" in'))
@@ -6130,8 +6125,7 @@ class EveryBootRequiresNoReportTest(unittest.TestCase):
     that start a game under RAY_TEST_MAX_FRAMES, and render_check.sh and
     shipped_check.sh, which the BSDs, macOS and the lint job call -- so a
     mistake that only one platform's branch makes passed everywhere. Each
-    requires it now, at the end of its line, and spares a game in plain C,
-    which has no src/rmp/ and prints no count. The web's boot is not one: it
+    requires it now, at the end of its line. The web's boot is not one: it
     runs with no frame budget, and the count is printed on the budget's last
     frame."""
 
@@ -6156,17 +6150,8 @@ class EveryBootRequiresNoReportTest(unittest.TestCase):
         lines = [line for line in run.splitlines() if cls.COUNT.search(line)]
         if not lines:
             return ["it does not require RAY_TEST_REPORTS=0 at the end of a line"]
-        found = []
-        for line in lines:
-            if "src/rmp" not in line and "$SRC_RMP" not in line:
-                found.append("its count is required of a game in plain C too, which has none: "
-                             + line.strip())
-        if "$SRC_RMP" in run:
-            at = run.find("SRC_RMP=$PWD/src/rmp")
-            cd = run.find("cd ")
-            if at < 0 or (0 <= cd < at):
-                found.append("SRC_RMP is not $PWD/src/rmp asked before the step's cd")
-        return found
+        return [f"its count is required only of some games: {line.strip()}"
+                for line in lines if "src/rmp" in line or "&&" in line]
 
     @staticmethod
     def script_boots(folder: Path = REPO / "tools" / "ci") -> list[tuple[str, str]]:
@@ -6195,10 +6180,6 @@ class EveryBootRequiresNoReportTest(unittest.TestCase):
         launch = stage.find("RAY_TEST_MAX_FRAMES")
         if stage.find("ci_boot_check ", launch) < 0:
             found.append("it reads no marker after it starts the game: no ci_boot_check")
-        cd = stage.find("cd ")
-        if 0 <= cd < launch and not 0 <= stage.find("SRC_RMP=$PWD/src/rmp") < cd:
-            found.append("it starts the game from another folder and does not ask "
-                         "SRC_RMP=$PWD/src/rmp before its cd")
         return found
 
     def test_every_boot_step_requires_no_report(self):
@@ -6223,18 +6204,16 @@ class EveryBootRequiresNoReportTest(unittest.TestCase):
         self.assertFalse([w for w, run in steps if "web_boot_test" in run])
 
     def test_a_script_stage_that_reads_no_count_is_found(self):
-        """Seen red: the Linux boot with its ci_boot_check taken out, the
-        archive's start from another folder with SRC_RMP asked after the cd,
-        and ci_boot_check without the count."""
+        """Seen red: the Linux boot with its ci_boot_check taken out,
+        and ci_boot_check without the count, or asking it of some games alone."""
         stages = dict(self.script_boots())
         here = stages["linux.sh: Test (runtime) -- boot headless, render frames, verify pixels"]
         self.assertNotEqual(self.script_problems(here.replace("ci_boot_check ", "true ")), [])
-        away = stages["linux.sh: The archive starts from any folder"]
-        self.assertEqual(self.script_problems(away), [])
-        self.assertNotEqual(self.script_problems(
-            away.replace("SRC_RMP=$PWD/src/rmp", "SRC_RMP=src/rmp")), [])
         check = shell_functions((REPO / "tools" / "ci" / "lib.sh").read_text())["ci_boot_check"][2]
         self.assertNotEqual(self.problems(check.replace("RAY_TEST_REPORTS=0$", "RAY_TEST_REPORTS")), [])
+        some = check.replace("if ! grep -q 'RAY_TEST_REPORTS", "if [ -d src/rmp ] && ! grep -q 'RAY_TEST_REPORTS")
+        self.assertNotEqual(some, check)
+        self.assertNotEqual(self.problems(some), [])
 
     def test_the_check_sees_what_it_is_for(self):
         steps = dict(self.boot_steps())
@@ -6242,13 +6221,6 @@ class EveryBootRequiresNoReportTest(unittest.TestCase):
             with self.subTest(step=where):
                 broken = run.replace("RAY_TEST_REPORTS=0", "RAY_TEST_REPORTS")
                 self.assertNotEqual(self.problems(broken), [])
-                spared = run.replace("[ -d src/rmp ] && ", "").replace(
-                    '[ -d "$SRC_RMP" ] && ', "").replace("(Test-Path src/rmp) -and ", "")
-                self.assertNotEqual(self.problems(spared), [], "nothing spares plain C")
-        moved = next((run for run in steps.values() if "$SRC_RMP" in run), None)
-        if moved is not None:
-            late = moved.replace("SRC_RMP=$PWD/src/rmp", "SRC_RMP=src/rmp")
-            self.assertNotEqual(self.problems(late), [])
 
     def test_the_scripts_require_it_of_every_launch(self):
         """render_check.sh starts the game once; shipped_check.sh three times,
@@ -6972,115 +6944,58 @@ class EntryPointGuardTest(unittest.TestCase):
         self.assertIn("rmp_entry_point_is_declared_exactly_once", said)
 
 
-class PlainCGameTest(unittest.TestCase):
-    """examples/plain_c is the way out of the framework, and the way out did
-    not work: its recipe deleted src/rmp/ and CMake stopped at "No SOURCES
-    given to target: rmp"; the example ignored the CI frame budget, so it ran
-    until killed and was never booted; `<smoke_test.h>` was on no plain C
-    game's include path; and every release archive shipped resources.rres
-    alone, which raw raylib cannot read. The rmp_new job follows the recipe
-    in a fresh game and runs its render check; these hold the pieces."""
+class DownloadsStayOnHttpsTest(unittest.TestCase):
+    """Every download of ours is held to a sha256 after it. And before it, a redirect may not take
+    it to plain http, where anybody on the way reads what was asked and hands back another thing."""
 
-    EXAMPLE = REPO / "examples" / "plain_c" / "src" / "main.c"
+    def test_a_curl_that_follows_redirects_follows_them_on_https_alone(self):
+        found, read = [], 0
+        for path in sorted([*(REPO / "tools").rglob("*.sh"), *WORKFLOW_DIR.glob("*.yml")]):
+            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                asked = re.search(r"(?<![`\w])curl (-[a-zA-Z]*L[a-zA-Z]*)\b(.*)", line.split(" #")[0])
+                if not asked or line.lstrip().startswith("#"):
+                    continue
+                read += 1
+                if "--proto '=https'" not in line:
+                    found.append(f"{path.relative_to(REPO)}:{n}")
+        self.assertEqual(found, [])
+        self.assertGreaterEqual(read, 6)
 
-    def test_the_framework_library_is_built_only_when_it_is_there(self):
+
+class EveryGameIsCppTest(unittest.TestCase):
+    """A game is C++ and keeps src/rmp/, the framework. It could be C once, with
+    src/rmp/ deleted, and each script had a branch for it: one more way to ship a
+    release that finds nothing. A C library that a game brings is another thing: its .c files
+    are built like the rest of src/."""
+
+    def test_a_tree_with_no_framework_is_refused_with_its_reason(self):
         text = (REPO / "CMakeLists.txt").read_text()
-        guard = text.index("if(RMP_SOURCES)")
-        self.assertLess(guard, text.index("add_library(rmp STATIC"))
+        refusal = text[text.index("if(NOT RMP_SOURCES)"):]
+        refusal = refusal[:refusal.index("endif()")]
+        self.assertIn("FATAL_ERROR", refusal)
+        self.assertIn("every game keeps it", refusal)
+        self.assertLess(text.index("if(NOT RMP_SOURCES)"), text.index("add_library(rmp STATIC"))
+
+    def test_the_c_files_of_a_game_are_built_beside_its_cpp(self):
+        text = (REPO / "CMakeLists.txt").read_text()
         add_game = function_body(text.replace("endfunction()", "\n}\n"),
                                  "function(rmp_add_game NAME DIR)")
-        plain = add_game[add_game.index("if(_plain_c)"):add_game.index("else()")]
-        self.assertIn('"${CMAKE_CURRENT_SOURCE_DIR}/tests"', plain)
-        self.assertIn('"${CMAKE_CURRENT_SOURCE_DIR}/include"', plain)
+        self.assertIn('"${DIR}/src/*.c"', add_game)
+        stage = stage_block(job_code(REPO / ".github" / "workflows" / "ci.yml", "rmp_new"),
+                            "A game in C++23")
+        self.assertIn("src/a_library.c", stage)
+        self.assertIn("a_library.c.o", stage)
 
-    def test_a_plain_c_game_reaches_admob_h_on_every_target(self):
-        """rmp/ads.h says a game in plain C can call <admob.h> directly, and
-        the header is written for it: the real calls on Android, static
-        inline no-ops everywhere else. Android's build had thirdparty/raymob
-        on the game's include path; the plain-C branch of CMakeLists.txt did
-        not, so the same game stopped at "'admob.h' file not found" on every
-        desktop target and the web."""
-        text = (REPO / "CMakeLists.txt").read_text()
-        add_game = function_body(text.replace("endfunction()", "\n}\n"),
-                                 "function(rmp_add_game NAME DIR)")
-        plain = add_game[add_game.index("if(_plain_c)"):add_game.index("else()")]
-        self.assertIn('"${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/raymob"', plain)
-        android = (REPO / "raymob" / "app" / "src" / "main" / "cpp" / "CMakeLists.txt").read_text()
-        game_includes = android[android.index("target_include_directories(${APP_LIB_NAME}"):]
-        self.assertIn('"${RAYMOB_DIR}"', game_includes[:game_includes.index(")\n")])
-        self.assertTrue((REPO / "thirdparty" / "raymob" / "admob.h").is_file())
+    def test_no_script_asks_whether_the_framework_is_there(self):
+        """Seen red on the scripts as they were: nine of them."""
+        asks = re.compile(r"-d \"?[$A-Z_{}:/-]*src/rmp|Test-Path src/rmp|SRC_RMP")
+        found = [p.relative_to(REPO).as_posix()
+                 for p in sorted((REPO / "tools").rglob("*"))
+                 if p.suffix in (".sh", ".ps1") and asks.search(p.read_text(encoding="utf-8"))]
+        self.assertEqual(found, [])
 
-    def test_nothing_touches_the_rmp_target_where_there_may_be_none(self):
-        """The clang flag for designated initialisers arrived as
-        `target_compile_options(rmp PUBLIC ...)` below the library, and in a
-        game with no src/rmp/ that is "Cannot specify compile options for
-        target rmp which is not built by this project". Every command on the
-        rmp target sits under a condition that says it exists."""
-        stack = []
-        found = 0
-        for line in (REPO / "CMakeLists.txt").read_text().splitlines():
-            code = line.split("#", 1)[0].strip()
-            if re.match(r"if\s*\(", code):
-                stack.append(code)
-            elif re.match(r"(else|elseif)\s*\(", code) and stack:
-                stack[-1] = "else of " + stack[-1]
-            elif re.match(r"endif\s*\(", code) and stack:
-                stack.pop()
-            if re.match(r"(target_\w+|set_property\(TARGET|add_library)\s*\(?\s*rmp\b", code) \
-                    or re.match(r"set_property\(TARGET rmp\b", code):
-                found += 1
-                with self.subTest(line=code[:60]):
-                    self.assertTrue(any(c.startswith(("if(RMP_SOURCES", "if(TARGET rmp"))
-                                        or "AND TARGET rmp" in c for c in stack),
-                                    f"{code} runs where there may be no rmp target")
-        self.assertGreater(found, 6)
-
-    def test_the_example_runs_under_the_ci_frame_budget(self):
-        code = "\n".join(line for line in self.EXAMPLE.read_text().splitlines()
-                         if not line.lstrip().startswith("//"))
-        for call in ("SmokeTest_Begin();", "SmokeTest_ReportBoot(", "SmokeTest_Done()",
-                     "SmokeTest_CaptureFrame();", "SmokeTest_Tick();"):
-            with self.subTest(call=call):
-                self.assertIn(call, code)
-        self.assertLess(code.index("SmokeTest_CaptureFrame();"), code.index("EndDrawing();"))
-        self.assertIn("#include <smoke_test.h>", code)
-        self.assertNotIn("../tests/smoke_test.h", code)
-        # A boot line printed by hand cannot say no: the hooks' one checks the window.
-        self.assertNotIn('"RAY_TEST_BOOT_OK', code)
-
-    def test_its_release_moves_only_when_resources_is_next_to_it(self):
-        """The framework's entry point moves into the executable's folder only
-        when resources/ is there (enter_executable_folder()). The example moved
-        always, so a release run from the project folder read
-        build/release/resources/, which does not exist. The rmp_new job runs the shipped check on the
-        plain C game, which starts it from the project folder too."""
-        code = "\n".join(line for line in self.EXAMPLE.read_text().splitlines()
-                         if not line.lstrip().startswith("//"))
-        move = code.index("ChangeDirectory(folder);")
-        guard = code[code.rindex("#if RMP_PRODUCTION_BUILD", 0, move):move]
-        self.assertIn("DirectoryExists(TextFormat(\"%s%s\", folder, RMP_RESOURCES_PATH))",
-                      guard)
-        self.assertIn("folder[0] != '\\0'", guard)
-        self.assertEqual(code.count("ChangeDirectory("), 1)
-        step = stage_block(job_code(REPO / ".github" / "workflows" / "ci.yml", "rmp_new"),
-                           "A game in plain C, made the way examples/plain_c says")
-        self.assertIn('sh tools/shipped_check.sh Ninja "" "$(python3 tools/configure.py '
-                      '--print-name)"', step)
-
-    def test_the_examples_job_boots_it(self):
-        script = (REPO / "tools" / "examples_build.sh").read_text()
-        self.assertNotIn('"$t" = "example_plain_c"', script)
-        self.assertIn('if [ "$ran" -ne "$expected" ]', script)
-
-    def test_the_recipe_is_where_ci_reads_it(self):
-        recipe = re.findall(r"^//     (rm src/main\.cpp .*)$", self.EXAMPLE.read_text(), re.M)
-        self.assertEqual(recipe, ["rm src/main.cpp && rm -r src/rmp/ src/scenes/ tests/game/"])
-        ci = job_code(REPO / ".github" / "workflows" / "ci.yml", "rmp_new")
-        self.assertIn('sh -c "$RECIPE"',
-                      stage_block(ci, "A game in plain C, made the way examples/plain_c says"))
-        readme = (REPO / "README.md").read_text()
-        self.assertIn(recipe[0], readme)
-        self.assertNotIn("(examples/plain_c/main.c)", readme)
+    def test_no_example_is_c(self):
+        self.assertEqual(sorted((REPO / "examples").rglob("*.c")), [])
 
 
 class IosRefusesOutOfOrderInitialisersTest(unittest.TestCase):
@@ -8974,9 +8889,8 @@ class ClangForMsvcAbiTest(unittest.TestCase):
         lld-link: warning: ignoring unknown argument '--dynamicbase', did you mean '-dynamicbase'
 
     (and --nxcompat, --high-entropy-va) for a release that kept its dead code,
-    opened a console behind the game and needed the VC++ Redistributable; a
-    game in C did not link at all, asked for m.lib. check_linker_flag() had
-    said yes to every one of those flags, because lld-link only warns.
+    opened a console behind the game and needed the VC++ Redistributable.
+    check_linker_flag() had said yes to every one of those flags, because lld-link only warns.
 
     Nothing here is Windows: clang cross-compiles for x86_64-pc-windows-msvc
     and lld-link links a program that asks for no library, which is all a
@@ -9113,12 +9027,6 @@ set(CMAKE_EXE_LINKER_FLAGS_INIT
             self.assertTrue(flags, kind)
             for line in flags:
                 self.assertNotIn("/utf-8", line, kind)
-
-    def test_a_game_in_c_is_not_asked_for_libm(self):
-        # Microsoft's runtime has the maths in it; `m.lib` is a link error.
-        libs = self.link_of("debug", "example_plain_c")["LINK_LIBRARIES"]
-        self.assertNotRegex(libs, r"(^|\s)-lm(\.lib)?(\s|$)")
-        self.assertIn("raylib", libs)
 
     def test_rmp_linker_takes_is_not_fooled_by_a_warning(self):
         """The function itself, asked what CMake's own check says yes to."""
@@ -11740,37 +11648,8 @@ class ConfigureLicencesTest(unittest.TestCase):
             cfg["project"]["name"] = "renamed"
             self.assertIs(cfgmod.gen_licenses(cfg, ["linux-x64-glibc", "android"]), True)
 
-    def test_a_game_in_plain_c_owes_no_notice_for_the_framework_cpp(self):
-        """The plain-C recipe removes src/rmp/, and with it the Yarn Spinner
-        port and its notice: LICENSES.txt must neither fail on the missing
-        file nor credit code the game does not contain. With src/rmp/ there,
-        the notice is in, and a missing one still fails."""
-        rows = [r for r in cfgmod.license_db.load_rows(REPO)
-                if r["name"] in ("rmp", "yarnspinner")]
-        self.assertEqual(len(rows), 2)
-        notice = REPO / "src" / "rmp" / "dialogue" / "LICENSE-YarnSpinner.md"
-        with tempfile.TemporaryDirectory() as tmp:
-            tree = Path(tmp)
-            shutil.copy(REPO / "LICENSE", tree / "LICENSE")
-            original = cfgmod.REPO
-            cfgmod.REPO = tree
-            try:
-                text = cfgmod.licenses_text(base_config(), "linux", rows)
-                self.assertNotIn("yarnspinner", text)
-                self.assertTrue(cfgmod.license_db.left_out(rows[1], tree))
-                self.assertFalse(cfgmod.license_db.left_out(rows[0], tree))
-                (tree / "src" / "rmp" / "dialogue").mkdir(parents=True)
-                self.assertFalse(cfgmod.license_db.left_out(rows[1], tree))
-                with self.assertRaises(cfgmod.ConfigError):
-                    cfgmod.licenses_text(base_config(), "linux", rows)
-                shutil.copy(notice, tree / "src" / "rmp" / "dialogue")
-                self.assertIn("yarnspinner", cfgmod.licenses_text(base_config(), "linux", rows))
-            finally:
-                cfgmod.REPO = original
-
     def test_the_file_that_ships_word_for_word(self):
-        """A component of each kind, in a game in plain C: the framework's own part is left
-        out, and everything after it is still credited."""
+        """A component of each kind, and everything after each is still credited."""
         rows = cfgmod.license_db.parse_block("""```components
 rmp   LICENSE              MIT             -          no      all  file
 port  src/rmp/port         MIT             -          no      all  file
@@ -11784,6 +11663,8 @@ last  thirdparty/last      zlib            -          no      all  file
         with tempfile.TemporaryDirectory() as tmp, \
                 unittest.mock.patch.object(cfgmod, "REPO", Path(tmp)):
             (Path(tmp) / "LICENSE").write_text("  The game's own framework.\n\n")
+            (Path(tmp) / "src" / "rmp" / "port").mkdir(parents=True)
+            (Path(tmp) / "src" / "rmp" / "port" / "LICENSE").write_text("The notice of port.\n")
             for name in ("two/part", "some", "free", "last"):
                 (Path(tmp) / "thirdparty" / name).mkdir(parents=True)
             for name in ("two", "some", "last"):
@@ -11801,6 +11682,7 @@ last  thirdparty/last      zlib            -          no      all  file
                     rule, "  rmp -- MIT",
                     "  The framework this game is built on: src/rmp/ and include/rmp/ in the source.",
                     rule, "", "  The game's own framework.", "",
+                    rule, "  port -- MIT", "  Unmodified copy.", rule, "", "The notice of port.", "",
                     rule, "  two -- zlib or Unlicense (this build takes the Unlicense alternative)",
                     "  MODIFIED for this build. See thirdparty/two/PATCHES.md in the source.",
                     rule, "", "The notice of two.", "",
@@ -12030,7 +11912,8 @@ class DocumentedTreeTest(unittest.TestCase):
                "object.h": ["rmp::Object"], "behavior.h": ["rmp::behavior"],
                "input.h": ["rmp::input"], "ui.h": ["rmp::ui"], "assets.h": ["rmp::assets"],
                "tilemap.h": ["rmp::Tilemap"], "audio.h": ["rmp::audio"], "save.h": ["rmp::save"],
-               "random.h": ["rmp::random"], "ads.h": ["rmp::ads"],
+               "random.h": ["rmp::random"], "container.h": ["rmp::container"],
+               "ads.h": ["rmp::ads"],
                "text.h": ["rmp::lang"], "dialogue.h": ["rmp::Dialogue"], "ecs.h": ["rmp::ecs"],
                "utils.h": ["rmp::utils"],
                "math.h": [], "config.h": []}  # math and config are not modules with a row
@@ -14264,9 +14147,7 @@ class PackagingShipsOneArchiveShapeTest(unittest.TestCase):
 
     def test_every_native_archive_ships_through_the_one_script(self):
         """`cp resources/resources.rres package/resources/` was the whole of it,
-        so a game in plain C -- which raw raylib cannot read a pack for --
-        shipped a release that found none of its files. tools/ship_resources.sh
-        decides, and _windows.yml says the same in PowerShell."""
+        in every step of its own. tools/ship_resources.sh is the one place now, and _windows.yml says the same in PowerShell."""
         for name, body in self.package_steps():
             if "PACK_SKIPPED.txt" in body and "ship_resources" not in body:
                 continue  # a cross-compiled target: loose, with the note
@@ -14274,7 +14155,7 @@ class PackagingShipsOneArchiveShapeTest(unittest.TestCase):
                 self.assertNotIn("cp resources/resources.rres package/resources/", body)
                 self.assertIn("ship_resources", body)
 
-    def ship(self, framework: bool, packed: bool):
+    def ship(self, packed: bool):
         import subprocess
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -14283,25 +14164,16 @@ class PackagingShipsOneArchiveShapeTest(unittest.TestCase):
             (root / "resources" / "art" / "tree.png").write_bytes(b"png")
             if packed:
                 (root / "resources" / "resources.rres").write_bytes(b"rres")
-            if framework:
-                (root / "src" / "rmp").mkdir(parents=True)
             got = subprocess.run(["sh", str(REPO / "tools" / "ship_resources.sh"), "package"],
                                  cwd=root, capture_output=True, text=True)
             shipped = sorted(p.relative_to(root / "package").as_posix()
                              for p in (root / "package").rglob("*") if p.is_file())
             return got.returncode, shipped
 
-    def test_a_framework_game_ships_the_pack_alone(self):
-        self.assertEqual(self.ship(framework=True, packed=True),
-                         (0, ["resources/resources.rres"]))
-        code, _ = self.ship(framework=True, packed=False)
-        self.assertNotEqual(code, 0, "a framework game with no pack is a failed release")
-
-    def test_a_plain_c_game_ships_its_loose_files_and_says_why(self):
-        code, shipped = self.ship(framework=False, packed=True)
-        self.assertEqual(code, 0)
-        self.assertEqual(shipped, ["resources/PACK_SKIPPED.txt", "resources/art/tree.png",
-                                   "resources/logo.png"])
+    def test_a_game_ships_the_pack_alone(self):
+        self.assertEqual(self.ship(packed=True), (0, ["resources/resources.rres"]))
+        code, _ = self.ship(packed=False)
+        self.assertNotEqual(code, 0, "a game with no pack is a failed release")
 
     def test_every_archive_ships_the_pack_or_says_why_it_does_not(self):
         for name, body in self.package_steps():
@@ -14352,8 +14224,6 @@ class PackagingShipsOneArchiveShapeTest(unittest.TestCase):
     def test_the_cross_compiled_targets_are_the_only_loose_ones(self):
         loose = []
         for name, body in self.package_steps():
-            # ship_resources' own PACK_SKIPPED is the plain C game's, which any
-            # native archive can be; this counts the ones that are always loose.
             if "PACK_SKIPPED.txt" in body and "ship_resources" not in body:
                 loose.append(body)
         joined = "\n".join(loose)
@@ -14822,8 +14692,6 @@ class E2eScriptsTest(unittest.TestCase):
         "platform": "02_mobile_raymob is Android's raymob API, compiled out "
                     "everywhere else; 03_minimal_includes has no main() -- it is "
                     "the check that rmp/ui.h stands alone, compiled and never run",
-        "plain_c": "plain C with its own main(): the driver plays a game through "
-                   "rmp's seams, and it has none (CMake refuses a script for it)",
     }
 
     def scripts(self):
@@ -15465,11 +15333,9 @@ case " $* " in
         platformer_play) printf '#!/bin/sh\necho "PLAY PASS"\n' > "$B/$t" ;;
         input_play) printf '#!/bin/sh\necho "INPUT PASS"\n' > "$B/$t" ;;
         *) printf '#!/bin/sh\necho "RAY_TEST_BOOT_OK assets_failed=0 x"\necho "RAY_TEST_RENDER_OK pixels=1 ratio=0.1"\necho "RAY_TEST_DONE_FRAMES"\necho png > "$RAY_TEST_SCREENSHOT"\necho "%s${RAY_TEST_WINDOW:+ at $RAY_TEST_WINDOW}" >> "$BOOT_LOG"\n' "$t" > "$B/$t"
-           # Every example on the framework counts the mistakes it made; the
-           # plain C one has no framework. And scenes/02_stretch, opened at
-           # another size, draws a letterbox (FAKE_LETTERBOX).
+           # Every example counts the mistakes it made. And scenes/02_stretch, opened
+           # at another size, draws a letterbox (FAKE_LETTERBOX).
            case "$t" in
-             example_plain_c) ;;
              example_scenes_02_stretch)
                printf 'if [ -n "$RAY_TEST_WINDOW" ]; then\n  echo "RAY_TEST_WINDOW $RAY_TEST_WINDOW"\n  "$FAKE_PYTHON" "$FAKE_LETTERBOX" "$RAY_TEST_SCREENSHOT" "$RAY_TEST_WINDOW" || exit 1\nfi\necho "RAY_TEST_REPORTS=${FAKE_REPORTS:-0}"\n' >> "$B/$t" ;;
              *) printf 'echo "RAY_TEST_REPORTS=${FAKE_REPORTS:-0}"\n' >> "$B/$t" ;;
@@ -15520,13 +15386,13 @@ class ExamplesBuildModesTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         examples = REPO / "examples"
-        mains = sorted({m.parent.parent for pattern in ("*/*/src/main.c*", "*/src/main.c*")
+        mains = sorted({m.parent.parent for pattern in ("*/*/src/main.cpp", "*/src/main.cpp")
                         for m in examples.glob(pattern)})
         cls.booted = ["example_" + d.relative_to(examples).as_posix().replace("/", "_")
                       for d in mains]
         header_only = []
         for src in sorted(list(examples.glob("*/*/src")) + list(examples.glob("*/src"))):
-            if not any((src / m).exists() for m in ("main.cpp", "main.c")) and \
+            if not (src / "main.cpp").exists() and \
                     any(src.rglob("*.cpp")):
                 rel = src.parent.relative_to(examples).as_posix()
                 header_only.append("example_" + rel.replace("/", "_"))
@@ -15588,7 +15454,6 @@ class ExamplesBuildModesTest(unittest.TestCase):
         self.assertIn("the framework reported a mistake in it, and an example makes none",
                       got.stdout)
         self.assertIn("  FAIL  example_ui_01_menu", got.stdout)
-        self.assertNotIn("  FAIL  example_plain_c", got.stdout)
 
     def test_boot_reads_the_letterbox_off_the_picture(self):
         got, _, _, _ = self.run_script("boot")
@@ -15712,7 +15577,7 @@ class RenderCheckReadsTheExitTest(unittest.TestCase):
     after RAY_TEST_DONE_FRAMES, with a status nothing read. The script runs
     here in a copy of the tree, against a cmake that writes a stand-in game."""
 
-    def run_check(self, status, extra="", framework=False, reports=""):
+    def run_check(self, status, extra="", reports="0"):
         import shutil
         import subprocess
         if sys.platform == "win32" or shutil.which("sh") is None:
@@ -15720,8 +15585,6 @@ class RenderCheckReadsTheExitTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "tools").mkdir()
-            if framework:
-                (root / "src" / "rmp").mkdir(parents=True)
             shutil.copy(REPO / "tools" / "render_check.sh", root / "tools")
             (root / "include" / "rmp" / "generated").mkdir(parents=True)
             (root / "include" / "rmp" / "generated" / "config.h").write_text(
@@ -15758,37 +15621,28 @@ class RenderCheckReadsTheExitTest(unittest.TestCase):
                     self.assertIn("FAIL: a sanitizer reported the run above", out)
                     self.assertIn("the sanitizer's report", out)
 
-    def test_a_mistake_of_the_games_fails_a_game_with_the_framework(self):
+    def test_a_mistake_of_the_games_fails_it(self):
         """RAY_TEST_REPORTS=0, as `rmp test`'s smoke step requires: a count
-        that is not 0, or none at all, fails a game with src/rmp/, and says
+        that is not 0, or none at all, fails the game, and says
         the framework's WARNING lines. Seen red: render_check.sh passed all
         three."""
-        code, out = self.run_check(0, framework=True, reports="0")
-        self.assertEqual(code, 0, out)
         for reports in ("2", "10", ""):
             with self.subTest(reports=reports):
                 code, out = self.run_check(
                     0, r"WARNING: UI: button() called outside begin()/end()\n",
-                    framework=True, reports=reports)
+                    reports=reports)
                 self.assertEqual(code, 1, out)
                 self.assertIn("FAIL: the framework reported a mistake in the game", out)
                 self.assertIn("WARNING: UI: button() called outside begin()/end()", out)
-
-    def test_a_game_in_plain_c_counts_none(self):
-        """No src/rmp/, no framework to report anything, and no count."""
-        code, out = self.run_check(0)
-        self.assertEqual(code, 0, out)
-        self.assertNotIn("RAY_TEST_REPORTS", out)
 
 
 class ShippedCheckReadsTheCountTest(unittest.TestCase):
     """tools/shipped_check.sh starts the release three times -- where it was
     built, and from another folder (or, on NetBSD and OpenBSD, its own) --
-    and each start's log is held to RAY_TEST_REPORTS=0, a game in plain C
-    spared. A copy of the tree with a cmake that writes a stand-in release.
+    and each start's log is held to RAY_TEST_REPORTS=0. A copy of the tree with a cmake that writes a stand-in release.
     Seen red: the script passed every count."""
 
-    def shipped(self, framework=True, reports="0", elsewhere=""):
+    def shipped(self, reports="0", elsewhere=""):
         import shutil
         import subprocess
         if sys.platform == "win32" or shutil.which("sh") is None:
@@ -15799,11 +15653,7 @@ class ShippedCheckReadsTheCountTest(unittest.TestCase):
             for name in ("shipped_check.sh", "ship_resources.sh"):
                 shutil.copy(REPO / "tools" / name, root / "tools")
             (root / "resources").mkdir()
-            if framework:
-                (root / "src" / "rmp").mkdir(parents=True)
-                (root / "resources" / "resources.rres").write_text("pack")
-            else:
-                (root / "resources" / "hero.png").write_text("png")
+            (root / "resources" / "resources.rres").write_text("pack")
             fake = root / "fakebin"
             fake.mkdir()
             (fake / "cmake").write_text(FAKE_RELEASE_CMAKE)
@@ -15831,11 +15681,6 @@ class ShippedCheckReadsTheCountTest(unittest.TestCase):
         # The second start's: the first was clean, and said so.
         code, out = self.shipped(reports="0", elsewhere="1")
         self.assertIn("ok    from the project folder it reads the root's resources/", out)
-
-    def test_a_game_in_plain_c_counts_none(self):
-        code, out = self.shipped(framework=False, reports="")
-        self.assertEqual(code, 0, out)
-        self.assertIn("PASS: the release found its resources/", out)
 
 class BsdJobTest(unittest.TestCase):
     """The BSD jobs, as tools/ci/bsd.sh runs them on the runner: `prepare`
@@ -16050,7 +15895,6 @@ class CiLibTest(unittest.TestCase):
     def test_a_boot_is_held_to_every_marker(self):
         good = "RAY_TEST_BOOT_OK assets_failed=0 w=1\nRAY_TEST_RENDER_OK\nRAY_TEST_DONE_FRAMES 10\n"
         self.assertEqual(self.boot(good + "RAY_TEST_REPORTS=0\n", True)[0], 0)
-        self.assertEqual(self.boot(good, False)[0], 0, "a game in plain C counts no report")
         for text, why in (
                 (good.replace("assets_failed=0", "assets_failed=1"), "did not boot"),
                 (good.replace("RAY_TEST_RENDER_OK\n", ""), "drew nothing"),
@@ -16128,7 +15972,8 @@ class AppleJobTest(unittest.TestCase):
         # Chosen for nobody: no xcode-select, and no DEVELOPER_DIR either.
         self.assertIn("DEVELOPER_DIR=unset", env)
         self.assertNotIn("xcode-select", "\n".join(calls))
-        self.assertIn("curl -fsSL -o build/ci/tools/ninja-1.13.2/ninja-mac.zip "
+        self.assertIn("curl -fsSL --proto =https --proto-redir =https "
+                      "-o build/ci/tools/ninja-1.13.2/ninja-mac.zip "
                       "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip",
                       calls)
         self.assertIn("ninja sha256 mismatch: expected " + "c" * 64, out)
@@ -17987,7 +17832,7 @@ class StyleCheckTest(unittest.TestCase):
             (root / "tools").mkdir()
             for name in ("style_check.sh", "cpp_text.py"):
                 shutil.copy(REPO / "tools" / name, root / "tools")
-            planted = ("src/rmp/x.cpp", "tests/x_test.cpp", "examples/plain_c/src/x.c",
+            planted = ("src/rmp/x.cpp", "tests/x_test.cpp", "examples/ui/01_x/src/x.cpp", "src/a_library.c",
                        "include/rmp/x.h")
             for where in planted:
                 (root / where).parent.mkdir(parents=True, exist_ok=True)
@@ -18042,8 +17887,7 @@ class StyleCheckTest(unittest.TestCase):
         self.assertNotIn("SILENT_DEBT", script)
 
     def test_c_is_c(self):
-        """tests/smoke_test.h and the .c files are compiled as C, where a cast,
-        NULL and `i++` are the language -- S1, S2 and S6 leave them alone."""
+        """In a .c file a cast, NULL and `i++` are the language -- S1, S2 and S6 leave them alone."""
         self.assert_green("int f(float v) { int *p = NULL; int i = 0; i++; return (int)v; }",
                           suffix=".c")
         self.assert_red("S3", "/* TODO */", suffix=".c")
@@ -18147,13 +17991,11 @@ class CppcheckCheckTest(unittest.TestCase):
         kept, words, out = self.read_by(framework=False)
         self.assertEqual(kept, ["src/main.cpp", "src/scenes/menu.cpp", "tests/game/game_test.cpp"])
         self.assertIn("--suppress=*:*include/rmp/*", words)
-        self.assertNotIn("--suppress=cstyleCast:*tests/smoke_test.h", words)
         self.assertIn("read  3 file(s): the game's own src/ and tests/game/", out)
         kept, words, out = self.read_by(framework=True)
         self.assertEqual(kept, ["src/main.cpp", "src/rmp/app/app.cpp", "src/scenes/menu.cpp",
                                 "tests/game/game_test.cpp"])
         self.assertNotIn("--suppress=*:*include/rmp/*", words)
-        self.assertIn("--suppress=cstyleCast:*tests/smoke_test.h", words)
 
     def test_a_suppression_without_its_reason_fails(self):
         """Text, so it holds with no cppcheck at all."""
@@ -18359,7 +18201,7 @@ class OwnershipCheckTest(unittest.TestCase):
                 shutil.copy(REPO / rel, root / rel)
             call = "ase_t *a = cute_aseprite_load_from_memory(p, n, nullptr);\n"
             planted = ("tests/later_test.cpp", "examples/games/01_pong/src/later.cpp",
-                       "src/scenes/later.cpp", "src/rmp/later.cpp", "examples/plain_c/src/x.c")
+                       "src/scenes/later.cpp", "src/rmp/later.cpp")
             for rel in (*planted, "src/rmp/assets/animation.cpp", "tests/animation_test.cpp"):
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
                 (root / rel).write_text(call)
@@ -18371,13 +18213,6 @@ class OwnershipCheckTest(unittest.TestCase):
         self.assertNotIn("FAIL  src/rmp/assets/animation.cpp", got.stdout)
         self.assertNotIn("FAIL  tests/animation_test.cpp", got.stdout)
         self.assertEqual(got.stdout.count(" O3 "), len(planted), got.stdout)
-
-    def test_c_keeps_its_load_and_unload(self):
-        """The plain C example has no destructor to put an Unload in."""
-        import subprocess
-        got = subprocess.run(["bash", str(self.SCRIPT), "examples/plain_c/src/main.c"],
-                             cwd=REPO, capture_output=True, text=True)
-        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
 
     def test_the_owners_may_keep_their_calls(self):
         """By path, which is how the tree run allows them."""
@@ -18630,7 +18465,7 @@ class ClangTidyGuidelineTest(unittest.TestCase):
         self.assertIn("custom-rmp-raw-pointer", self.fired(out), out)
 
     def test_c_is_not_held_to_it(self):
-        """tools/rres_pack.c and the plain C example are C because they must be."""
+        """tools/rres_pack.c is C because it must be."""
         import shutil
         import subprocess
         tmp = Path(tempfile.mkdtemp(prefix=".tidy-probe-", dir=REPO / "tools"))
@@ -19029,7 +18864,7 @@ class LintReadsTheCTest(unittest.TestCase):
         ours = sorted(f for f in tracked
                       if not f.startswith(("thirdparty/", "raymob/", "tests/fixtures/"))
                       and not f.endswith("_impl.c"))
-        for must in ("tools/rres_pack.c", "tools/md5.c", "examples/plain_c/src/main.c"):
+        for must in ("tools/rres_pack.c", "tools/md5.c"):
             self.assertIn(must, ours)
         listed = self.listed()
         for path in ours:

@@ -80,8 +80,8 @@ IR_QUIET, IR_FAIL = 1.5, 10.0
 WALL_WARN = 10.0
 
 
-# The cases whose measured frames ask for no memory at all.
-STILL = ("ui_menu", "map", "static")
+# The cases that stand still: a frame of one is the one before it, and asks for no memory.
+STILL = ("ui_menu", "ui_texts", "map", "static")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -140,6 +140,7 @@ def _cases() -> list[Case]:
     # and texts drawn by hand, and a map's layer against a loop over its tiles.
     add("ui_menu_4", "ui_menu", 4, ("ui_menu", 4), 5)
     add("ui_menu_40", "ui_menu", 40, ("ui_menu", 40), 2)
+    add("ui_texts_10", "ui_texts", 10, ("ui_texts", 10), 0)
     add("map_100", "map", 100, ("map", 100), 7)
     return out
 
@@ -152,6 +153,7 @@ class Line:
     rmp_ir: int | None  # instructions a frame, perf_rmp; None for `?`
     raylib_ir: int | None
     ratio: float | None  # wall time, perf_rmp over perf_raylib
+    allocs: int | None  # times CALLGRIND_FRAMES frames of perf_rmp asked for memory
     commit: str = ""
     # The medians behind the ratio, in milliseconds a frame: printed and put in
     # the summary, never in the budget (they are the runner's, not the code's).
@@ -160,7 +162,7 @@ class Line:
 
 
 LINE = re.compile(r"^(?P<name>[a-z0-9_]+)\s+(?P<rmp>\d+|\?)\s+(?P<raylib>\d+|\?)\s+"
-                  r"(?P<ratio>\d+\.\d+|\?)(?:\s+#\s*measured at (?P<commit>\S+))?\s*$")
+                  r"(?P<ratio>\d+\.\d+|\?)\s+(?P<allocs>\d+|\?)(?:\s+#\s*measured at (?P<commit>\S+))?\s*$")
 
 
 class Refused(Exception):
@@ -174,7 +176,7 @@ def read_budget(path: Path = BUDGET) -> dict[str, Line]:
             continue
         m = LINE.match(text)
         if not m:
-            raise Refused(f"{path.name}:{number}: not `case rmp_ir raylib_ir ratio  # measured "
+            raise Refused(f"{path.name}:{number}: not `case rmp_ir raylib_ir ratio allocs  # measured "
                           f"at <commit>`: {text!r}")
         name = m["name"]
         if name in lines:
@@ -184,7 +186,7 @@ def read_budget(path: Path = BUDGET) -> dict[str, Line]:
             return None if v == "?" else kind(v)
 
         lines[name] = Line(num(m["rmp"], int), num(m["raylib"], int), num(m["ratio"], float),
-                           m["commit"] or "")
+                           num(m["allocs"], int), m["commit"] or "")
     return lines
 
 
@@ -193,7 +195,7 @@ def format_line(name: str, line: Line) -> str:
         return "?" if v is None else format(v, spec)
 
     text = (f"{name:<22} {show(line.rmp_ir, 'd'):>12} {show(line.raylib_ir, 'd'):>12} "
-            f"{show(line.ratio, '.3f'):>7}")
+            f"{show(line.ratio, '.3f'):>7} {show(line.allocs, 'd'):>7}")
     return text + (f"  # measured at {line.commit}" if line.commit else "")
 
 
@@ -213,6 +215,8 @@ def check_file(path: Path = BUDGET) -> list[str]:
             problems.append(f"{c.name} has no line in {path.name}")
         if not 0 <= c.group < GROUPS:
             problems.append(f"{c.name} is in group {c.group}, and the groups are 0..{GROUPS - 1}")
+        elif c.play in STILL and lines[c.name].allocs != 0:
+            problems.append(f"{c.name} stands still, and its line lets it ask for memory: 0")
     for name in lines:
         if name not in names:
             problems.append(f"{path.name} has a line for {name}, which is no case")
@@ -279,6 +283,19 @@ def verdict(case: str, old: Line, new: Line) -> tuple[str, list[str]]:
                 worse("warn")
                 said.append(f"{case}: {new.ratio:.3f}x raylib's time against {old.ratio:.3f}x "
                             f"({change:+.1f} %): the line may be stale")
+    if new.allocs is not None:
+        if old.allocs is None:
+            worse("fail")
+            said.append(f"{case}: no allocations measured on its line (`?`): write {new.allocs} there")
+        elif new.allocs > old.allocs:
+            worse("fail")
+            said.append(f"{case}: {CALLGRIND_FRAMES} frames asked for memory {new.allocs} times, and "
+                        f"its line says {old.allocs}: keep the memory from one frame to the next, or "
+                        "a rmp::container that has its own")
+        elif new.allocs < old.allocs:
+            worse("fail")
+            said.append(f"{case}: {CALLGRIND_FRAMES} frames asked for memory {new.allocs} times, and "
+                        f"its line says {old.allocs}: write the new one, so that it only goes down")
     return worst, said
 
 
@@ -363,6 +380,7 @@ def measure(case: Case, build: Path, with_ir: bool) -> Line:
     base = statistics.median(raylib_times)
     ratio = statistics.median(rmp_times) / base if base > 0 else None
     return Line(rmp_ir, raylib_ir, round(ratio, 3) if ratio is not None else None,
+                allocations(case, build),
                 rmp_ms=statistics.median(rmp_times), raylib_ms=base)
 
 
@@ -418,6 +436,7 @@ WHAT = {"static": "{n} square{s} that do{es} not move",
         "ecs_bunnymark": "{n} sprites in arrays, one SpriteBatch",
         "ecs_grid": "{n} squares in arrays, paired by a Grid",
         "ui_menu": "a menu: a title and {n} button{s}",
+        "ui_texts": "a menu of {n} line{s} of text",
         "map": "a map's layer of {n} x {n} tiles, one screen of it"}
 
 
@@ -847,19 +866,10 @@ def run(groups: list[int], build: Path, skip_build: bool, summary: Path | None) 
             if differs is not None:
                 print(f"FAIL: {case.name}: {differs}")
                 failed = True
-        # What stands still has every record it needs: sixty frames a second of
-        # malloc for the same menu is work nobody sees, and it fails here.
-        if case.play in STILL:
-            asked = allocations(case, build)
-            print(f"PERF_ALLOCS {case.name} {asked}")
-            if asked:
-                print(f"FAIL: {case.name}: {CALLGRIND_FRAMES} frames of what stands still asked "
-                      f"for memory {asked} times, and should never")
-                failed = True
         new = measure(case, build, with_ir)
         new.commit = sha
         old = budget[case.name]
-        judged = new if gate_ir else Line(None, None, new.ratio)
+        judged = new if gate_ir else Line(None, None, new.ratio, None)
         level, said = verdict(case.name, old, judged)
         print(f"PERF_LINE {format_line(case.name, new)}")
         print(f"PERF_TIME {case.name} rmp_ms={new.rmp_ms:.4f} raylib_ms={new.raylib_ms:.4f}")
@@ -881,15 +891,16 @@ def summary_markdown(rows, groups) -> str:
     out = [f"### Performance, group{'s' if len(groups) > 1 else ''} "
            f"{', '.join(map(str, groups))}", "",
            "| case | rmp instructions/frame | line | raylib | rmp ms | raylib ms | wall ratio "
-           "| line | |",
-           "|---|---:|---:|---:|---:|---:|---:|---:|---|"]
+           "| line | allocations | line | |",
+           "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
     for case, old, new, level in rows:
         def show(v, spec):
             return "?" if v is None else format(v, spec)
         out.append(f"| {case.name} | {show(new.rmp_ir, ',d')} | {show(old.rmp_ir, ',d')} | "
                    f"{show(new.raylib_ir, ',d')} | {show(new.rmp_ms, '.3f')} | "
                    f"{show(new.raylib_ms, '.3f')} | {show(new.ratio, '.3f')} | "
-                   f"{show(old.ratio, '.3f')} | {level} |")
+                   f"{show(old.ratio, '.3f')} | {show(new.allocs, 'd')} | "
+                   f"{show(old.allocs, 'd')} | {level} |")
     return "\n".join(out) + "\n\n"
 
 

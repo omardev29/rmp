@@ -54,7 +54,6 @@ mingw() {
   # Unzipped somewhere else and started from there, as a player would: a
   # resource read from the build tree instead of beside the .exe fails here.
   ci_stage "Start it under Wine (Xvfb, llvmpipe)"
-  SRC_RMP=$PWD/src/rmp   # a game in plain C has none; asked before any cd
   wine=$(command -v wine64 || command -v wine || echo "")
   [ -n "$wine" ] || ci_fail "no wine64 or wine on PATH: the build image carries Wine"
   ci_dir=$(cd "$CI_DIR" && pwd)

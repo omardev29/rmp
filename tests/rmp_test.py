@@ -1818,18 +1818,14 @@ class SmokeStepTest(unittest.TestCase):
                  "ERROR: RAY_TEST_BOOT_FAIL no window: InitWindow() did not initialise the "
                  "platform.\n")
 
-    def smoke(self, code, out, plain_c=False, no_screen=(1, NO_SCREEN), system="Linux"):
-        """A game on the framework -- its sources in src/rmp/, as `rmp new`
-        copies them -- or, with plain_c, one that followed examples/plain_c's
-        recipe and has none. Started with an empty DISPLAY and WAYLAND_DISPLAY,
+    def smoke(self, code, out, no_screen=(1, NO_SCREEN), system="Linux"):
+        """A game that says that. Started with an empty DISPLAY and WAYLAND_DISPLAY,
         it answers `no_screen`."""
         def game_run(env):
             return no_screen if env.get("DISPLAY") == "" else (code, out)
 
         with tempfile.TemporaryDirectory() as tmp:
             game = fake_project(Path(tmp) / "g")
-            if not plain_c:
-                (game / "src" / "rmp").mkdir(parents=True)
             answers = {"tools/configure.py --print-name": (0, "demo\n"),
                        str(Path("build") / "debug" / "demo"): game_run}
             original = rmp.system_name
@@ -1893,17 +1889,6 @@ class SmokeStepTest(unittest.TestCase):
         code, out = self.smoke(0, clean + "INFO: RAY_TEST_REPORTS=0\n")
         self.assertEqual(code, 0, out)
         self.assertIn("the framework reported no mistake in it", out)
-
-    def test_a_game_in_plain_c_has_no_count_to_print(self):
-        """examples/plain_c's recipe takes src/rmp/ away: no framework, so no
-        report and no line saying how many -- and still booted and drawn."""
-        clean = self.BOOTED.replace("INFO: RAY_TEST_REPORTS=0\n", "")
-        code, out = self.smoke(0, clean, plain_c=True)
-        self.assertEqual(code, 0, out)
-        self.assertIn("plain C: no framework to report a mistake", out)
-        code, out = self.smoke(0, clean.replace("RAY_TEST_RENDER_OK", "RAY_TEST_RENDER_FAIL"),
-                               plain_c=True)
-        self.assertEqual(code, 1, out)
 
     def test_a_clean_run_passes(self):
         code, out = self.smoke(0, self.BOOTED)
@@ -11256,7 +11241,7 @@ class ConsoleInCiTest(unittest.TestCase):
         that boots the archive on the card, fails it with none, and prints for
         `./rmp run` what it would -- the framework's output, or a game's, with
         or without the sanitizers, and the count of the game's mistakes the
-        framework reported (None: no count, a game in plain C, no src/rmp/)."""
+        framework reported ("": no count)."""
         decision, note = self.said()
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp)
@@ -11264,8 +11249,6 @@ class ConsoleInCiTest(unittest.TestCase):
         shutil.copytree(REPO / "tools" / "ci", project / "tools" / "ci")
         (project / "thirdparty").mkdir()
         (project / "thirdparty" / "FROZEN_VERSIONS.md").write_text("build_image_digest sha256:1\n")
-        if reports is not None:
-            (project / "src" / "rmp").mkdir(parents=True)
         build = project / "build" / "debug-drm"
         build.mkdir(parents=True)
         (build / "demo").write_text("")
@@ -11330,14 +11313,12 @@ esac""",
                     self.assertIn("FAIL: the framework's debug build was not sanitized",
                                   got.stdout)
 
-    def test_a_mistake_of_the_games_fails_it_and_plain_c_counts_none(self):
+    def test_a_mistake_of_the_games_fails_it(self):
         """RAY_TEST_REPORTS=0, as `rmp test`'s smoke step requires: a count
-        that is not 0, or none at all, fails a game with src/rmp/; a game in
-        plain C has no framework to count. Seen red: the step passed both."""
+        that is not 0, or none at all, fails the game. Seen red: the step passed both."""
         if os.name == "nt":
             self.skipTest("bash")
-        for reports, passes in (("0", True), ("1", False), ("10", False), ("", False),
-                                (None, True)):
+        for reports, passes in (("0", True), ("1", False), ("10", False), ("", False)):
             with self.subTest(reports=reports):
                 got = self.play(True, True, reports=reports)
                 self.assertEqual(got.returncode == 0, passes, got.stdout + got.stderr)

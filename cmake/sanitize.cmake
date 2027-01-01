@@ -61,7 +61,7 @@ unset(RMP_CXX_AUTO_VAR_INIT CACHE)
 # --- sanitizers --------------------------------------------------------------
 # Linked into every executable that is instrumented: the default options of
 # each runtime, and the LeakSanitizer suppressions for the system's libraries.
-# In C, so that a plain C game gets it too. It has to be an object of the
+# It has to be an object of the
 # executable and not of librmp.a: the runtimes declare these functions weak,
 # and an archive member nothing else references is never pulled in.
 set(RMP_SANITIZER_HOOKS "${CMAKE_CURRENT_LIST_DIR}/sanitizer_hooks.c")

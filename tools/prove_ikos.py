@@ -395,7 +395,7 @@ def check(proofs: list[Proof], asked: list[Asked]) -> list[str]:
     for path, name in sorted({f for e in listed.values() for f in e.functions}):
         text = (REPO / path).read_text() if (REPO / path).is_file() else ""
         # A constructor or a destructor that nobody wrote is its class's.
-        word = re.sub(r"^~| lambda$", "", name.split("::")[-1])
+        word = re.sub(r"(^~)|( lambda$)", "", name.split("::")[-1])
         if name != "a lambda" and not re.search(rf"(?<![\w>.]){re.escape(word)}(?!\w)", text):
             problems.append(f"tests/prove/ikos.txt: {path} has no {name}: a function that was given "
                             "another name is proved under it (--update)")

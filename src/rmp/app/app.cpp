@@ -28,14 +28,7 @@
 #include <rmp/save.h>
 #include <rmp/scene.h>
 #include <rmp/ui.h>
-// C99, which a game in plain C compiles too: it has no std::span to walk with.
-#if defined(__clang__)
-#pragma clang unsafe_buffer_usage begin
-#endif
 #include <smoke_test.h>
-#if defined(__clang__)
-#pragma clang unsafe_buffer_usage end
-#endif
 
 #include <chrono> // the value rmp::random is seeded from
 #include <cstdlib>
@@ -219,7 +212,7 @@ void enter_executable_folder() {
 bool smoke_save_round_trip() {
     constexpr const char *SLOT = "rmp-ci-smoke";
     rmp::Value sent;
-    sent["frames"] = SmokeTest_maxFrames;
+    sent["frames"] = rmp::smoke_test::run.max_frames;
     sent["name"] = "Jos\xc3\xa9 M\xc3\xbcller";
     rmp::Value back;
     const bool wrote = rmp::save::write(SLOT, sent);
@@ -339,7 +332,7 @@ void begin_run() {
     // NOLINTNEXTLINE(custom-rmp-raw-pointer)
     rmp_raylib_report = [](const char *what) { RMP_REPORT_ONCE_KEYED(what, "%s", what); };
 #endif
-    SmokeTest_Begin();
+    rmp::smoke_test::begin();
     guard_console(); // DRM/KMS: the terminal back however the game ends (console.cpp)
 #if defined(PLATFORM_IOS)
     ChangeDirectory((std::string(GetApplicationDirectory()) + "/_game").c_str());
@@ -375,7 +368,7 @@ void after_ready() {
     // boot test gets it (cmake/web/rmp_web.js sets it from the page's URL).
     const char *asked = std::getenv("RAY_TEST_SAVE");
     const bool save_test =
-        SmokeTest_maxFrames > 0 || (asked != nullptr && asked[0] == '1');
+        rmp::smoke_test::run.max_frames > 0 || (asked != nullptr && asked[0] == '1');
     // Failed until the boot is reported with a window, at the end: each way
     // out before it has said RAY_TEST_BOOT_FAIL, and the status will say it too.
     boot.failed = true;
@@ -383,7 +376,8 @@ void after_ready() {
     // A RAY_TEST_WINDOW start() could not read: no boot. read_test_window()
     // said why, with RAY_TEST_BOOT_FAIL.
     if (test_window.refused) return;
-    SmokeTest_ReportBoot(rmp::assets::failed_loads(), rmp::assets::requested_loads());
+    rmp::smoke_test::report_boot(rmp::assets::failed_loads(),
+                                 rmp::assets::requested_loads());
     if (const auto &missing = rmp::assets::detail::loads.missing)
         TraceLog(LOG_WARNING, "ASSETS: '%s' is not in %s", missing->c_str(),
                  rmp::assets::using_pack() ? "the pack, nor beside it" : "resources/");
@@ -402,7 +396,7 @@ bool keep_running() {
 #else
     const bool closed = WindowShouldClose();
 #endif
-    return !closed && !SmokeTest_Done() && !quit_requested();
+    return !closed && !rmp::smoke_test::done() && !quit_requested();
 }
 
 // step_delta() is in src/rmp/app/clock.cpp, with the rest of the clock.
@@ -432,8 +426,8 @@ void end_frame() {
     // For a game that owns its own frame -- RMP_ENTRY_POINT -- nothing of ours
     // runs between its last draw call and its EndDrawing(), so the render gate
     // reads the frame back here instead, where the framebuffer is memory. See
-    // SmokeTest_CaptureFrameIfMissed().
-    SmokeTest_CaptureFrameIfMissed();
+    // rmp::smoke_test::capture_frame_if_missed().
+    rmp::smoke_test::capture_frame_if_missed();
 
     // The music stream, once per frame. Here and not in frame(), because this
     // runs after every frame on every runner -- a game with its own three
@@ -450,7 +444,7 @@ void end_frame() {
     // reported (RMP_REPORT_ONCE), each counted once. A correct game says 0.
     // After the runner has closed a frame the game left open, which is one of
     // them -- before it, one left open on the last frame only went uncounted.
-    if (SmokeTest_Tick() != 0) {
+    if (rmp::smoke_test::tick()) {
         TraceLog(LOG_INFO, "RAY_TEST_REPORTS=%d", rmp::detail::report_count());
     }
 
@@ -554,7 +548,7 @@ void open_window() {
     // RAY_TEST_MAX_FRAMES is what turns the smoke test on, and no shipped run
     // sets it.
     std::string asked;
-    if (SmokeTest_maxFrames > 0) {
+    if (rmp::smoke_test::run.max_frames > 0) {
         // And every frame of it exactly 1/60 s, as the e2e driver steps them:
         // the frame the render check hashes is the fifth, and with the
         // machine's own clock it showed a panel as far into its appearing
@@ -631,7 +625,7 @@ void draw_frame() {
     // 5. The CI render gate, between the last draw call and EndDrawing().
     //    Neither side of that line works — see tests/smoke_test.h. It is here
     //    and in no game's code, so nobody can put it in the wrong place.
-    SmokeTest_CaptureFrame();
+    rmp::smoke_test::capture_frame();
 
     end_picture(picture);
     // RMP_COVERAGE_OFF(the software renderer numbers no picture: ui_render_test plays it on OpenGL)

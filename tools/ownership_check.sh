@@ -7,8 +7,7 @@
 #       What we own is a unique_ptr or a value; what we refer to is a Handle,
 #       an rmp::Ref or a reference.
 #   O2  no raylib Load*/Unload* outside the files that own what it makes,
-#       under include/rmp/, src/rmp/ and examples/ (C++ only: the plain C
-#       example has no destructor to put one in). LoadTexture goes inside the
+#       under include/rmp/, src/rmp/ and examples/. LoadTexture goes inside the
 #       rmp::Texture that frees it, and Unload* appears where the owner lets go
 #       -- not in a scene, a widget or an example, where a forgotten Unload is
 #       a leak and a second one is a double free. The names are read live from
@@ -121,10 +120,6 @@ def raylib_lifetimes():
 
 
 def in_scope(posix, rule, explicit):
-    # C has no destructor to put an Unload in: examples/plain_c pairs its
-    # Load and Unload in one function, which is how C owns anything.
-    if rule == "O2" and (posix.endswith(".c") or posix.endswith("smoke_test.h")):
-        return False
     if explicit:
         return True
     if posix.endswith(("_impl.cpp", "_impl.c")):

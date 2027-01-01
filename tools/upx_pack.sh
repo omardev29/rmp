@@ -122,7 +122,7 @@ unpacked() {
 }
 if [ -z "${UPX:-}" ]; then
   command -v curl > /dev/null 2>&1 || unpacked "no upx $VERSION here, and no curl to fetch it"
-  curl -fsSL -o "$TMP/upx.tar.xz" \
+  curl -fsSL --proto '=https' --proto-redir '=https' -o "$TMP/upx.tar.xz" \
     "https://github.com/upx/upx/releases/download/v${VERSION}/${NAME}.tar.xz" \
     || unpacked "no upx $VERSION here, and it could not be downloaded"
   GOT=$(sha256sum "$TMP/upx.tar.xz" 2>/dev/null | cut -d' ' -f1) || GOT=""

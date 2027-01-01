@@ -64,7 +64,7 @@ class BadgesTestCase(unittest.TestCase):
                 ("include/rmp/generated/config.h", CODE), ("src/main.cpp", CODE),
                 ("examples/games/01_pong/src/main.cpp", CODE),
                 ("examples/games/01_pong/src/scenes/a.cpp", CODE),
-                ("examples/plain_c/src/main.c", CODE), ("tools/size_budget.txt", BUDGET)):
+                ("examples/scenes/01_stack/src/main.cpp", CODE), ("tools/size_budget.txt", BUDGET)):
             (root / file).parent.mkdir(parents=True, exist_ok=True)
             (root / file).write_text(text)
         self.has()

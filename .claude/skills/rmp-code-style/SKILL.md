@@ -93,11 +93,7 @@ formatter mangles. The trailing backslashes there are a language requirement,
 not a ruler.
 
 `thirdparty/` and `generated/` are excluded from both tools
-(`.clang-format-ignore`, and the filters in `.clang-tidy`). `tests/smoke_test.h`
-is excluded from clang-tidy too, and not because it is exempt from review: it is
-compiled as C99 by `examples/plain_c/src/main.c`, so `(void)` parameter lists,
-C-style casts and `NULL` are required there and every `modernize-*` check has
-the opposite opinion.
+(`.clang-format-ignore`, and the filters in `.clang-tidy`).
 
 ## Modern C++, and macros
 

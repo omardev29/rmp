@@ -107,7 +107,7 @@ if [ -z "$ZIG_BIN" ] && [ ! -x "$ZIG_HOME/zig" ]; then
   TMP=$(mktemp -d)
   trap 'rm -rf "$TMP"' EXIT
   echo "  downloading zig ${VERSION} (${ZIG_ARCH})"
-  curl -fsSL -o "$TMP/zig.tar.xz" \
+  curl -fsSL --proto '=https' --proto-redir '=https' -o "$TMP/zig.tar.xz" \
     "https://ziglang.org/download/${VERSION}/${NAME}.tar.xz"
   echo "${SHA}  ${TMP}/zig.tar.xz" | sha256sum -c -
   tar -xJf "$TMP/zig.tar.xz" -C "$TMP"

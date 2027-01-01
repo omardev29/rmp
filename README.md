@@ -12,7 +12,7 @@
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/omardev29/rmp?label=OpenSSF%20Scorecard&cacheSeconds=86400)](https://scorecard.dev/viewer/?uri=github.com/omardev29/rmp)
 [![Licence: MIT](.github/img/badges/licence.svg)](LICENSE)
 <!-- tools/badges.py writes these: `python3 tools/badges.py write` -->
-[![1948 framework tests](.github/img/badges/framework-tests.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
+[![1960 framework tests](.github/img/badges/framework-tests.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
 [![Lines the tests run: 95 %](.github/img/badges/line-coverage.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#coverage)
 [![MC/DC: 70 % of the conditions](.github/img/badges/mc-dc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#mcdc)
 
@@ -21,12 +21,12 @@
 [![PVS-Studio waits for its licence](.github/img/badges/pvs-studio.svg)](https://github.com/omardev29/rmp/actions/workflows/pvs-studio.yml?query=branch%3Amain)
 [![SonarQube](https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml?query=branch%3Amain)
 [![Dynamic analysis: AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer, Valgrind, GWP-ASan](.github/img/badges/dynamic-analysis.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#sanitizers)
-[![Proved by ESBMC: 193 functions](.github/img/badges/proved-by-esbmc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
-[![Proved by IKOS: 97 functions](.github/img/badges/proved-by-ikos.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#any-size)
+[![Proved by ESBMC: 218 functions](.github/img/badges/proved-by-esbmc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
+[![Proved by IKOS: 106 functions](.github/img/badges/proved-by-ikos.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#any-size)
 
-[![31.7k lines of code, with no comment and no empty line](.github/img/badges/lines-of-code.svg)](src/rmp)
+[![31.9k lines of code, with no comment and no empty line](.github/img/badges/lines-of-code.svg)](src/rmp)
 [![The demo game packed for Linux x64: 456 KB](.github/img/badges/demo-game-linux-x64.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#sizes)
-[![32 examples](.github/img/badges/examples.svg)](https://omardev29.github.io/rmp-docs/examples/index.html)
+[![31 examples](.github/img/badges/examples.svg)](https://omardev29.github.io/rmp-docs/examples/index.html)
 <!-- the end of what it writes -->
 
 **📖 Documentation: <https://omardev29.github.io/rmp-docs/>** — a tutorial that builds a game
@@ -279,19 +279,15 @@ them changing a signature. On top of it, a few small namespaces, all under `rmp:
 | **`rmp::Dialogue`** | Conversations written in Yarn Spinner 3 — options, conditions, variables, line and node groups — compiled by the framework's own compiler. [Manual](https://omardev29.github.io/rmp-docs/manual/modules/dialogue.html) |
 | **`rmp::ecs`** | For a crowd too big for objects, kept in the game's own arrays, Flecs or EnTT: one draw call for thousands of sprites, a grid of who touches whom that any number of threads may query, a box moved through the map. [Manual](https://omardev29.github.io/rmp-docs/manual/core/ecs.html) |
 | **`rmp::utils`** | A line on the console: `println("{} coins", coins)`, `print`, `printerr`, checked when it compiles, and through raylib's log with a level first. [Manual](https://omardev29.github.io/rmp-docs/manual/modules/utils.html) |
+| **`rmp::container`** | `FixedVector` and `FixedString`: a list and a text with their room inside, that never ask for memory, and proved right by ESBMC. [Manual](https://omardev29.github.io/rmp-docs/manual/modules/container.html) |
 | **`rmp::random`** | Seeded and reproducible. [Manual](https://omardev29.github.io/rmp-docs/manual/modules/random.html) |
 | **`rmp::ads`** | Interstitial and rewarded ads on Android, nothing everywhere else, no `#ifdef`s. [Manual](https://omardev29.github.io/rmp-docs/manual/modules/ads.html) |
 
 There is no umbrella header: you include what you use — `rmp/app.h`, `rmp/scene.h`,
 `rmp/object.h`, `rmp/behavior.h`, `rmp/input.h`, `rmp/ui.h`, `rmp/assets.h`, `rmp/tilemap.h`,
 `rmp/audio.h`, `rmp/save.h`, `rmp/text.h`, `rmp/dialogue.h`, `rmp/ecs.h`, `rmp/random.h`, `rmp/ads.h`,
-`rmp/utils.h`, `rmp/math.h` — and `rmp/config.h`, which
+`rmp/container.h`, `rmp/utils.h`, `rmp/math.h` — and `rmp/config.h`, which
 every one of them already carries for you.
-
-Rather write plain C? [`examples/plain_c/src/main.c`](examples/plain_c/src/main.c) is a whole
-game with your own `main()` and no `rmp::` anything; in a game made with `rmp new`,
-`rm src/main.cpp && rm -r src/rmp/ src/scenes/ tests/game/` and copy it into `src/`. See
-[Plain C](https://omardev29.github.io/rmp-docs/manual/raylib/plain-c.html).
 
 ---
 

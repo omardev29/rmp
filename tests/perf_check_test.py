@@ -25,8 +25,8 @@ except ImportError:  # the image has it; a laptop may not
     yaml = None
 
 
-def line(rmp=1000, raylib=900, ratio=1.2):
-    return perf_check.Line(rmp, raylib, ratio, "abc1234")
+def line(rmp=1000, raylib=900, ratio=1.2, allocs=0):
+    return perf_check.Line(rmp, raylib, ratio, allocs, "abc1234")
 
 
 class CasesTest(unittest.TestCase):
@@ -84,16 +84,16 @@ class BudgetFileTest(unittest.TestCase):
         self.assertEqual(read["static_1"], line())
 
     def test_unmeasured_reads_as_none(self):
-        path = self.write("static_1 ? ? ?\n")
+        path = self.write("static_1 ? ? ? ?\n")
         self.assertEqual(perf_check.read_budget(path)["static_1"],
-                         perf_check.Line(None, None, None, ""))
+                         perf_check.Line(None, None, None, None, ""))
 
     def test_a_missing_case_fails(self):
         problems = perf_check.check_file(self.write(self.all_lines(skip="orbit_1000")))
         self.assertTrue(any("orbit_1000 has no line" in p for p in problems), problems)
 
     def test_a_line_for_no_case_fails(self):
-        problems = perf_check.check_file(self.write(self.all_lines(extra="ghost_1 1 1 1.000\n")))
+        problems = perf_check.check_file(self.write(self.all_lines(extra="ghost_1 1 1 1.000 0\n")))
         self.assertTrue(any("ghost_1" in p for p in problems), problems)
 
     def test_a_malformed_line_fails_with_its_number(self):
@@ -101,7 +101,7 @@ class BudgetFileTest(unittest.TestCase):
         self.assertTrue(problems and ":2:" in problems[0], problems)
 
     def test_a_second_line_for_one_case_fails(self):
-        path = self.write("static_1 1 1 1.000\nstatic_1 2 2 1.000\n")
+        path = self.write("static_1 1 1 1.000 0\nstatic_1 2 2 1.000 0\n")
         problems = perf_check.check_file(path)
         self.assertTrue(any("second line" in p for p in problems), problems)
 
@@ -146,13 +146,32 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(level, "warn")
         self.assertIn("stale", said[0])
 
+    def test_one_allocation_more_fails_and_so_does_one_less(self):
+        self.assertEqual(self.judge(line(allocs=5), line(allocs=5)), ("pass", []))
+        level, said = self.judge(line(allocs=5), line(allocs=6))
+        self.assertEqual(level, "fail")
+        self.assertIn("asked for memory 6 times, and its line says 5: keep the memory", said[0])
+        level, said = self.judge(line(allocs=5), line(allocs=4))
+        self.assertEqual(level, "fail")
+        self.assertIn("only goes down", said[0])
+        self.assertEqual(self.judge(perf_check.Line(1000, 900, 1.2, None), line())[0], "fail")
+
+    def test_what_stands_still_has_a_line_of_none(self):
+        text = "\n".join(perf_check.format_line(c.name, line(allocs=1)) for c in perf_check.CASES)
+        path = Path(tempfile.mkdtemp()) / "perf_budget.txt"
+        path.write_text(text, encoding="utf-8")
+        problems = perf_check.check_file(path)
+        still = [c.name for c in perf_check.CASES if c.play in perf_check.STILL]
+        self.assertGreaterEqual(len(still), 8)
+        self.assertEqual([p.split()[0] for p in problems], still)
+
     def test_an_unmeasured_line_fails(self):
-        unmeasured = perf_check.Line(None, None, None)
+        unmeasured = perf_check.Line(None, None, None, None)
         self.assertEqual(self.judge(unmeasured, line())[0], "fail")
 
     def test_outside_the_image_the_instructions_are_not_judged(self):
         # run() hands verdict() a line without them there: only the ratio.
-        self.assertEqual(self.judge(line(rmp=1000), perf_check.Line(None, None, 1.2))[0],
+        self.assertEqual(self.judge(line(rmp=1000), perf_check.Line(None, None, 1.2, None))[0],
                          "pass")
 
 
@@ -160,9 +179,9 @@ class UpdateTest(unittest.TestCase):
     def test_a_ci_log_rewrites_its_lines_and_keeps_the_rest(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "perf_budget.txt"
-            path.write_text("# head\nstatic_1 ? ? ?\nstatic_100 1 1 1.000\n", encoding="utf-8")
+            path.write_text("# head\nstatic_1 ? ? ? ?\nstatic_100 1 1 1.000 0\n", encoding="utf-8")
             log = ("perf (0)\tUNKNOWN STEP\t2026-12-17T10:00:00.0Z PERF_LINE static_1"
-                   "      313634   303285   1.022  # measured at ff544a4\n"
+                   "      313634   303285   1.022   7  # measured at ff544a4\n"
                    "noise\n")
             src = Path(d) / "log.txt"
             src.write_text(log, encoding="utf-8")
@@ -170,18 +189,18 @@ class UpdateTest(unittest.TestCase):
                 self.assertEqual(perf_check.update(str(src), path), 0)
             text = path.read_text(encoding="utf-8")
             self.assertIn("# head", text)
-            self.assertRegex(text, r"(?m)^static_1\s+313634\s+303285\s+1\.022")
-            self.assertIn("static_100 1 1 1.000", text)
+            self.assertRegex(text, r"(?m)^static_1\s+313634\s+303285\s+1\.022\s+7\b")
+            self.assertIn("static_100 1 1 1.000 0", text)
 
     def test_a_log_with_no_line_changes_nothing_and_fails(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "perf_budget.txt"
-            path.write_text("static_1 ? ? ?\n", encoding="utf-8")
+            path.write_text("static_1 ? ? ? ?\n", encoding="utf-8")
             src = Path(d) / "log.txt"
             src.write_text("nothing here\n", encoding="utf-8")
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(perf_check.update(str(src), path), 1)
-            self.assertEqual(path.read_text(encoding="utf-8"), "static_1 ? ? ?\n")
+            self.assertEqual(path.read_text(encoding="utf-8"), "static_1 ? ? ? ?\n")
 
 
 class GroupsTest(unittest.TestCase):
@@ -213,31 +232,35 @@ class StillTest(unittest.TestCase):
     """What stands still asks for no memory: a menu made it 11 times a frame, 28 in a longer one."""
 
     def play(self, asked):
+        """Group 0 in the pinned image, where the frames of every case ask for memory `asked` times."""
         budget = perf_check.read_budget()
         out = io.StringIO()
-        cases = [c for c in perf_check.CASES if c.play in perf_check.STILL]
         with mock.patch.object(perf_check.shutil, "which", return_value="/usr/bin/valgrind"), \
-                mock.patch.object(perf_check, "measure", side_effect=lambda case, *_: perf_check.Line(
-                    budget[case.name].rmp_ir, budget[case.name].raylib_ir, budget[case.name].ratio,
-                    rmp_ms=1.0, raylib_ms=1.0)), \
-                mock.patch.object(perf_check, "_play", return_value=f"PERF_ALLOCS {asked}\n"), \
+                mock.patch.dict(perf_check.os.environ, {"RMP_PERF_STRICT": "1"}), \
+                mock.patch.object(perf_check, "_instructions", side_effect=self.instructions(budget)), \
+                mock.patch.object(perf_check, "_play", return_value=f"PERF_ALLOCS {asked}\n"
+                                  "PERF_DONE median_ms=1.0 mean_ms=1.0\n"), \
                 redirect_stdout(out):
-            code = perf_check.run(sorted({c.group for c in cases}), ROOT / "build" / "perf",
-                                  True, None)
-        return code, out.getvalue(), cases
+            code = perf_check.run([0], ROOT / "build" / "perf", True, None)
+        return code, out.getvalue(), [c for c in perf_check.CASES if c.group == 0]
 
-    def test_one_allocation_fails_every_case_that_stands_still(self):
+    def instructions(self, budget):
+        of_rmp = {(c.play, c.n): budget[c.name].rmp_ir for c in perf_check.CASES}
+        of_raylib = {c.raylib: budget[c.name].raylib_ir for c in perf_check.CASES}
+        return lambda program, play, n, _: (of_rmp if program.name == "perf_rmp" else of_raylib)[(play, n)]
+
+    def test_one_allocation_fails_every_case_that_has_none(self):
         code, log, cases = self.play(1)
         self.assertEqual(code, 1)
-        self.assertGreaterEqual(len(cases), 7)
+        self.assertGreaterEqual(len(cases), 4)
         for case in cases:
-            self.assertRegex(log, rf"FAIL: {case.name}: .* 1 times, and should never")
+            self.assertRegex(log, rf"FAIL: {case.name}: .* asked for memory 1 times, and its line says 0")
 
     def test_none_passes(self):
         code, log, cases = self.play(0)
-        self.assertNotIn("and should never", log)
+        self.assertEqual(code, 0, log)
         for case in cases:
-            self.assertIn(f"PERF_ALLOCS {case.name} 0", log)
+            self.assertRegex(log, rf"PERF_LINE {case.name} .* 0  # measured at")
 
     def test_a_program_that_does_not_say_is_refused(self):
         with mock.patch.object(perf_check, "_play", return_value="PERF_DONE\n"), \
@@ -271,8 +294,7 @@ class MachineTest(unittest.TestCase):
                 mock.patch.object(perf_check.shutil, "which", return_value="/usr/bin/valgrind"), \
                 mock.patch.object(perf_check, "measure", side_effect=lambda case, *_: perf_check.Line(
                     budget[case.name].rmp_ir, budget[case.name].raylib_ir, budget[case.name].ratio,
-                    rmp_ms=1.0, raylib_ms=1.0)), \
-                mock.patch.object(perf_check, "allocations", return_value=0), \
+                    budget[case.name].allocs, rmp_ms=1.0, raylib_ms=1.0)), \
                 redirect_stdout(out):
             self.assertEqual(perf_check.run([0], ROOT / "build" / "perf", True, None), 0)
         log = out.getvalue()

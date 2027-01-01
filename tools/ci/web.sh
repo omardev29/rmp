@@ -138,8 +138,8 @@ boot() {
   ci_stage "Playwright and Chromium"
   command -v npm > /dev/null || ci_fail "no npm on PATH: the boot needs Node, and Playwright through it"
   export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$PWD/.pw-browsers}
-  npm ci < /dev/null
-  npx playwright install chromium --with-deps < /dev/null
+  npm ci --ignore-scripts < /dev/null
+  npx --no-install playwright install chromium --with-deps < /dev/null
 
   # Cross-origin isolated, as a threaded build needs and a page with one
   # thread does not mind: the server a developer starts too (`rmp web` says

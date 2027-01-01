@@ -34,7 +34,6 @@
 #include "internal.h"
 #include "../internal.h"
 
-#include <array>
 #include <cmath>
 
 namespace rmp::ui::detail {
@@ -49,8 +48,7 @@ namespace {
 enum class Opened { FRAME, FRONT_LAYER, LAYER };
 constexpr int MAX_DEPTH = 8;
 struct {
-    std::array<Opened, MAX_DEPTH> opened{};
-    int depth = 0;
+    rmp::container::FixedVector<Opened, MAX_DEPTH> opened;
     int overflow = 0;
     int layers = 0; // open now, wherever they are in the stack
 } overlays;
@@ -216,11 +214,7 @@ void open_overlay(const OverlayOptions &o) {
             blur_backdrop(blur);
         }
     }
-    if (overlays.depth < MAX_DEPTH) {
-        overlays.opened[static_cast<size_t>(overlays.depth++)] = opened;
-    } else {
-        ++overlays.overflow;
-    }
+    if (!overlays.opened.try_push_back(opened)) ++overlays.overflow;
 }
 
 void close_overlay() {
@@ -228,8 +222,9 @@ void close_overlay() {
     Opened opened = Opened::LAYER; // past the stack's depth: a layer
     if (overlays.overflow > 0) {
         --overlays.overflow;
-    } else if (overlays.depth > 0) {
-        opened = overlays.opened[static_cast<size_t>(--overlays.depth)];
+    } else if (!overlays.opened.empty()) {
+        opened = overlays.opened.back();
+        overlays.opened.pop_back();
     } else {
         return;
     }

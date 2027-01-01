@@ -20,6 +20,10 @@
 //   game loads it by. A path that leaves that folder (absolute, or with a ..)
 //   names nothing a game could ask for, and is refused.
 
+#if defined(_WIN32)
+#define _CRT_RAND_S // rand_s(), the system's own random numbers, in random_bytes()
+#endif
+
 #define RRES_IMPLEMENTATION
 #include "rres.h"
 
@@ -36,6 +40,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+// Random bytes from the system. 0 when it has none to give.
+static int random_bytes(unsigned char *out, size_t n) {
+#if defined(_WIN32)
+    for (size_t i = 0; i < n; ++i) {
+        unsigned int value = 0;
+        if (rand_s(&value) != 0) return 0;
+        out[i] = (unsigned char)(value & 0xffU);
+    }
+    return 1;
+#else
+    FILE *source = fopen("/dev/urandom", "rb");
+    if (source == NULL) return 0;
+    const size_t got = fread(out, 1, n, source);
+    fclose(source);
+    return got == n;
+#endif
+}
 
 // The name a game asks for: the path as given, without a leading "./". NULL
 // for one that leaves the folder or is not written with '/': on Windows a
@@ -194,23 +216,10 @@ int main(int argc, char **argv) {
         e->cipherType = encrypt ? RRES_CIPHER_AES : RRES_CIPHER_NONE;
 
         if (encrypt) {
-            // salt[16]. A short read from /dev/urandom used to leave the rest of
-            // it whatever the stack held; now any shortfall takes the fallback.
-            //
-            // rand() is enough for the fallback, and that is not a shortcut:
-            // the password ships inside the game ([resources] rres_password),
-            // so the pack is obfuscation and the salt only has to exist.
+            // salt[16]: all of it random, or no pack.
             unsigned char salt[16] = {0};
-            FILE *rnd = fopen("/dev/urandom", "rb");
-            size_t got = 0;
-            if (rnd) {
-                got = fread(salt, 1, sizeof(salt), rnd);
-                fclose(rnd);
-            }
-            if (got != sizeof(salt)) {
-                // NOLINTNEXTLINE(misc-predictable-rand): see above, obfuscation only
-                for (int b = 0; b < 16; b++) salt[b] = (unsigned char)(rand() & 0xff);
-            }
+            if (!random_bytes(salt, sizeof(salt)))
+                fail("the system gives no random numbers, and a password needs them to pack", name);
 
             // key = Argon2i(password, salt)
             uint8_t key[32] = {0};

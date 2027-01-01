@@ -21,7 +21,7 @@
 # corpus -- and never edits this one, except for the one line a harness needs
 # when the code it calls is not in librmp.a (_rmp_fuzz_extra_<name> below).
 
-if(NOT BUILD_TESTS OR NOT TARGET rmp)
+if(NOT BUILD_TESTS)
   return()
 endif()
 

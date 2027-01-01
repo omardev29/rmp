@@ -6,7 +6,7 @@
  * still wins -- ASAN_OPTIONS, UBSAN_OPTIONS, LSAN_OPTIONS are read after these
  * -- so a person chasing one report can change anything for one run.
  *
- * C, so that a plain C game gets the same defaults as a C++ one. Defined
+ * C, because the runtimes look the names up unmangled. Defined
  * whether or not the build ended up instrumented: without a runtime nothing
  * calls them, and they cost four tiny functions in a Debug build.
  *

@@ -98,6 +98,8 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       ├── ecs/              #   rmp::ecs -- a crowd outside the object model
 │       │   ├── ecs.cpp       #     instanced sprites, the grid, move_box()
 │       │   ├── ecs_internal.h #    the tests' way to the one-by-one drawing
+│       ├── container/        #   rmp::container -- the half that is no template
+│       │   ├── container.cpp #     how a full one stops, and where a text is cut
 │       ├── utils/            #   rmp::utils -- println() and the formatter under it
 │       │   ├── utils.cpp     #     the half that runs: numbers, texts, lists, where a line goes
 │       │   ├── letters.h     #     Unicode's tables of what is one letter with the one before
@@ -150,6 +152,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       ├── text.h            #   rmp::Text and rmp::lang -- the game in more than one language
 │       ├── dialogue.h        #   rmp::Dialogue -- conversations written in Yarn
 │       ├── ecs.h             #   rmp::ecs -- instanced sprites, a grid, move_box(), for a game's own ECS
+│       ├── container.h       #   rmp::container -- FixedVector, FixedString
 │       ├── utils.h           #   rmp::utils -- print(), println(), printerr(), format()
 │       ├── random.h          #   rmp::random -- seeded, reproducible
 │       ├── ads.h             #   rmp::ads -- interstitial and rewarded ads; no-ops off Android
@@ -157,8 +160,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       ├── config.h          #   the RMP_* values from the .toml
 │       └── generated/        #   GENERATED config.h, git-ignored
 ├── examples/                 # one mini-project each, by area: scenes/ input/ ui/ ads/ assets/ games/ platform/
-│   ├── games/                # seven whole games, playable start to finish; CI boots them all
-│   └── plain_c/src/main.c    # the opt-out: plain C, <raylib.h> only, your own main()
+│   └── games/                # seven whole games, playable start to finish; CI boots them all
 ├── tests/
 │   ├── smoke_test.h          # CI boot + render hook (RAY_TEST_MAX_FRAMES, RAY_TEST_SCREENSHOT), header-only
 │   ├── *_test.cpp            # doctest, no window: objects, collision, behaviors, scenes, input, assets, tilemap...
@@ -263,7 +265,7 @@ why they cannot drift out of sync with it. `cmake --preset debug` produces all o
 XcodeGen never invoke CMake, so those two jobs run `python3 tools/configure.py` explicitly.
 
 `examples/` holds reference code for the framework's own features, grouped by namespace —
-`ui/`, `ads/`, `assets/`, `platform/`, and `plain_c/` for the opt-out. They are **not** compiled
+`ui/`, `ads/`, `assets/`, `platform/` and the rest. They are **not** compiled
 into your game; read them and copy what you need into `src/`. CI does syntax-check every one of
 them with GCC and MSVC on each push, so they cannot quietly stop working.
 
@@ -1481,8 +1483,7 @@ variables.
 `src/rmp/app/app.cpp`): how many of the game's mistakes the framework said once (`RMP_REPORT_ONCE`).
 `rmp test smoke` requires `RAY_TEST_REPORTS=0` -- in a game `rmp new` makes as in the framework --
 and prints the `WARNING` lines when it is not; every boot in `tools/examples_build.sh` and the
-coverage boot (`tools/coverage_check.sh`) require it too. A game in plain C has no framework to
-report anything, prints no count, and is not asked for one.
+coverage boot (`tools/coverage_check.sh`) require it too.
 
 Booting is not the interesting part. A broken shader, a lost texture binding or a draw call
 that silently no-ops still boots, still exits 0, and used to pass. So each of these asserts

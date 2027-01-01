@@ -15,7 +15,7 @@
 #                        of its BREAKS, IKOS's own first)
 #     a file: functions  what it goes through. (N) after one: the places of it, of those where the
 #                        code divides, that no run of the proof gets to, so nothing is said of them
-# 37 proofs, 97 functions
+# 37 proofs, 106 functions
 
 aseprite: a sheet of any size costs something | intervals | asked of sums, variables | claims 1 of 1 | sees 1
     src/rmp/assets/aseprite.cpp: bytes_of
@@ -105,8 +105,11 @@ ui_context: what has the focus is brought into view | intervals | asked of indic
 ui_context: what is cut is inside what cuts it | intervals | asked of indices, pointers, variables | claims 0 of 2 | sees 1
     src/rmp/ui/context.cpp: a lambda, cut_to, inside_box
 
-ui_focus: a name is kept whole or cut | polyhedra | asked of indices, pointers, variables | claims 0 of 1 | sees 1
-    src/rmp/ui/focus.cpp: copy_name
+ui_focus: a name is kept whole or cut | polyhedra | asked of indices, pointers, variables | claims 3 of 4 | sees 1, 2
+    include/rmp/container.h: FixedString::FixedString, FixedString::append_cut, FixedString::clear,
+        FixedString::cut, FixedString::empty, FixedString::put, FixedString::size
+    src/rmp/container/container.cpp: whole_letters
+    src/rmp/ui/focus.cpp: drop_focus, focus_entry
 
 ui_notify: a notice fades between there and gone | intervals | asked of indices, pointers, variables | claims 0 of 1 | sees 1
     src/rmp/ui/notify.cpp: alpha_of

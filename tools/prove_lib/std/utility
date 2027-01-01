@@ -5,6 +5,7 @@
 
 namespace RMP_STD {
 
+template <class T> constexpr const T &as_const(T &value) noexcept { return value; }
 template <class T, class U = T> constexpr T exchange(T &value, U &&with) {
     T was = std::move(value);
     value = std::forward<U>(with);

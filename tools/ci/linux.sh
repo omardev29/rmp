@@ -241,7 +241,7 @@ package() {
   cp "build/release/$name" package/
   bash tools/upx_pack.sh "$target" "package/$name"
   if native "$target"; then
-    sh tools/ship_resources.sh package   # the pack; loose files for a plain C game
+    sh tools/ship_resources.sh package   # the pack
   else
     local why
     case "$target" in
@@ -310,7 +310,6 @@ archive_from_anywhere() {
   esac
   ship=$(mktemp -d)
   elsewhere=$(mktemp -d)
-  SRC_RMP=$PWD/src/rmp   # a game in plain C has none; asked before the cd
   unzip -q "$target-build.zip" -d "$ship"
   out="$elsewhere/out.txt"
   # Two limits: the game's own, and one past it on the X server around it,
@@ -530,18 +529,15 @@ drm_run() {
   [ "$rc" -eq 0 ] || ci_fail "it exited with status $rc"
   # And with no card to draw on, the same binary fails its boot, and its exit
   # status says so: 1, from end_stop() (src/rmp/app/app.cpp) -- not any
-  # failure, since a crash on the way out is another bug. A game in plain C
-  # ends where its own main() says.
-  if [ -d src/rmp ]; then
-    nocard=$(mktemp)
-    if docker run --rm --init --network none \
-        -v "$PWD/build/ci/drm-bin:/app:ro" -w / -e RAY_TEST_MAX_FRAMES=10 \
-        "$image" \
-        "/app/$name" > "$nocard" 2>&1 < /dev/null; then rc=0; else rc=$?; fi
-    tail -5 "$nocard"
-    grep -q "RAY_TEST_BOOT_FAIL no window" "$nocard" || ci_fail "with no card, it did not say RAY_TEST_BOOT_FAIL"
-    [ "$rc" -eq 1 ] || ci_fail "with no card, its boot failed and it exited with $rc, not 1"
-  fi
+  # failure, since a crash on the way out is another bug.
+  nocard=$(mktemp)
+  if docker run --rm --init --network none \
+      -v "$PWD/build/ci/drm-bin:/app:ro" -w / -e RAY_TEST_MAX_FRAMES=10 \
+      "$image" \
+      "/app/$name" > "$nocard" 2>&1 < /dev/null; then rc=0; else rc=$?; fi
+  tail -5 "$nocard"
+  grep -q "RAY_TEST_BOOT_FAIL no window" "$nocard" || ci_fail "with no card, it did not say RAY_TEST_BOOT_FAIL"
+  [ "$rc" -eq 1 ] || ci_fail "with no card, its boot failed and it exited with $rc, not 1"
   echo "PASS: booted and rendered through DRM/KMS"
 
   # rmp itself, the way somebody at a Linux console with no desktop runs it:

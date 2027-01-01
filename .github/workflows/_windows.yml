@@ -112,8 +112,8 @@ jobs:
   # CMake sets WIN32 for it and neither MSVC nor MINGW, and nothing built with
   # it: CMakeLists.txt took it for a GNU toolchain, so a release linked with
   # five flags lld-link ignores ("ignoring unknown argument '--gc-sections'"),
-  # a console behind the game and the VC++ Redistributable to install, and a
-  # game in C did not link at all. tests/configure_test.py reads the link lines
+  # a console behind the game and the VC++ Redistributable to install.
+  # tests/configure_test.py reads the link lines
   # CMake writes for this toolchain, on any machine; this job is the build
   # itself, with the runner's LLVM, in both configurations -- and the release
   # read back: what it imports, and that it opens no console.

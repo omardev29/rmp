@@ -860,7 +860,7 @@ one back.
   before it is committed. Every example of `games/`, `ui/`, `scenes/`,
   `input/` and `ecs/` has a script or a line in `tests/e2e/pending.txt`, which only shrinks
   (`E2eScriptsTest`, `PENDING_CEILING`, 0 since every one has a script);
-  `ads/`, `assets/`, `platform/` and `plain_c/` are `NOT_PLAYED` with the reason
+  `ads/`, `assets/` and `platform/` are `NOT_PLAYED` with the reason
   in the test, and a new area is one or the other. On every frame the driver
   fails a control the example laid out outside its window and in no scroll area
   (`controls_out_of_reach()`; an `rmp::ui::at()` box whose point is off the
@@ -1164,7 +1164,7 @@ one back.
   `[dev] compiler` would have made `mingw` unusable, and the configure tests
   found it the day they existed. A context window ends; a gate does not.
 - **The framework's cost over raylib has a budget too, and its instructions
-  decide.** `tools/perf_check.py` plays 28 cases --
+  decide.** `tools/perf_check.py` plays 29 cases --
   static, moving and orbiting squares, three behaviors an object, a bunnymark,
   stacked scenes, objects made and destroyed every frame, and collisions on,
   from 1 to 10 000 objects, and outside the object model `rmp::ecs`'s
@@ -1657,6 +1657,25 @@ one back.
     the header included and unused is the same file, byte for byte. Its first
     `println()` brings 18 KB (8 KB packed), whatever it prints, and every kind
     of argument at once 29 KB (11 KB packed), measured on linux-x64-glibc.
+- **`rmp::container` is what the standard library fails us in, and nothing else.**
+  `FixedVector<T, N>` and `FixedString<N>` have their room inside: they never ask
+  for memory, and how much they hold is part of the type. What the STL does well
+  stays the STL's: one enters only with a use in the framework, as fast as what it
+  replaces, and **proved by ESBMC** (`tests/prove/container.cpp`), besides its tests
+  and its property against the standard's own.
+  - **Past its room it never goes to the heap and never writes.** `push_back()` on
+    a full one, and `[]` outside of what is in it, stop the program with a message, in
+    a release too; `try_push_back()` says so instead. Inside the framework it is always
+    `try_push_back()`: a limit of ours is a report or something left out, never a game
+    that closes.
+  - **An array with a count beside it is a `FixedVector`**, and a short text that
+    is kept is a `FixedString`, which is never cut without being asked to, nor in the
+    middle of a letter.
+- **How often a frame asks for memory is a budget, and it is exact.** The `allocs`
+  column of `tools/perf_budget.txt` is how many times 20 frames of each benchmark ask,
+  whoever does: `operator new`, and the C libraries' `malloc()` by the linker's
+  `--wrap`. One more fails, and one less fails until its line says so, so it only goes
+  down. What stands still (a menu, a map) is 0 and its line cannot say another thing.
 - **The framework is proved where it can be.** `rmp test prove`
   (`tools/prove.py`, a CI job in four parts) hands ESBMC the framework's own functions, on 64
   and on 32 bits: the claims of `tests/prove/*.cpp`, for every input there is, and
@@ -1795,8 +1814,8 @@ one back.
   reported one fails: `rmp test smoke`, a game's included, every boot in
   `examples_build.sh`, `render_check.sh`, `shipped_check.sh` and every boot step
   CI runs under a frame budget (`tools/ci/linux.sh`, `tools/ci/windows_native.ps1`, the iOS
-  simulator's) require `RAY_TEST_REPORTS=0` -- a game in plain C, with no
-  `src/rmp/`, prints no count and is spared (`EveryBootRequiresNoReportTest`).
+  simulator's) require `RAY_TEST_REPORTS=0`
+  (`EveryBootRequiresNoReportTest`).
   The web boots with no frame budget and prints none.
   **That is for mistakes in the GAME.** A condition of the MACHINE -- no sound
   device, a portable build in a read-only folder, a disk that refused a write --
@@ -2177,7 +2196,7 @@ Each of these was a real bug, found by reproducing rather than by reading.
   stderr. `render_check.sh` and the smoke step keep the exit status and fail on
   `ERROR: AddressSanitizer`, `ERROR: LeakSanitizer` and `runtime error:`;
   `|| true` after a game launch is the bug.
-- **A marker that only ever prints is not a gate.** `SmokeTest_ReportBoot()`
+- **A marker that only ever prints is not a gate.** `smoke_test::report_boot()`
   logged `RAY_TEST_BOOT_OK` unconditionally, so on the DRM job it printed it
   straight after raylib printed `Failed to initialize EGL device` and `Failed to
   initialize platform`. There was no window at all, and the string every CI job

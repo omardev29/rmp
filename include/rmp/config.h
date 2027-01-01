@@ -4,9 +4,8 @@
 //
 //     InitWindow(RMP_WINDOW_WIDTH, RMP_WINDOW_HEIGHT, RMP_WINDOW_TITLE);
 //
-// They are macros rather than constants on purpose: a game in plain C, like
-// examples/plain_c/, can use the same ones, and a C file has no namespaces to
-// reach into.
+// They are macros rather than constants on purpose: an `#if` can ask them, and
+// so can a C library the game brings.
 //
 // This header exists so that the word "generated" never appears in anyone's
 // code. What it includes is rewritten by tools/configure.py on every configure
@@ -28,9 +27,6 @@
 // The alternative would be making people remember an include whose only job is
 // to hand them a number the .toml already decided: a tax with nothing on the
 // other side of it, and one that is easy to pay twice without anything saying so.
-//
-// The one place you still write it yourself is plain C — see
-// examples/plain_c/src/main.c — because a C file includes no rmp/ header at all.
 // ---------------------------------------------------------------------------
 
 // The framework's own library is built with RMP_CONFIG_PARTS, and then each file

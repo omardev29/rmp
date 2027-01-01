@@ -44,7 +44,7 @@
 #include "internal.h"
 #include "../internal.h"
 
-#include <array>
+#include <algorithm>
 #include <cmath>
 
 namespace rmp::ui::detail {
@@ -80,8 +80,7 @@ struct Open {
     bool hidden = false; // its point is off the screen, or the box around it is
 };
 struct {
-    std::array<Open, MAX_DEPTH> stack{};
-    int depth = 0;
+    rmp::container::FixedVector<Open, MAX_DEPTH> stack;
     int overflow = 0; // nested past MAX_DEPTH: opened nothing, close nothing
     int hidden = 0; // how many of the open ones are hidden
 } boxes;
@@ -99,14 +98,13 @@ struct LayerRange {
 };
 struct {
     int boxes = 0;
-    std::array<LayerRange, MAX_RANGES> layers{};
-    int count = 0;
+    rmp::container::FixedVector<LayerRange, MAX_RANGES> layers;
     int16_t last_z = 0;
 } given;
 
 void forget_given() {
     given.boxes = 0;
-    given.count = 0;
+    given.layers.clear();
     given.last_z = 0;
 }
 
@@ -115,18 +113,15 @@ int16_t box_z(int nth) {
 }
 
 void remember_layers(int16_t first, int16_t last) {
-    if (given.count > 0 && given.layers[given.count - 1].last + 1 >= first) {
-        given.layers[given.count - 1].last = last;
+    if (!given.layers.empty() && given.layers.back().last + 1 >= first) {
+        given.layers.back().last = last;
         return;
     }
-    if (given.count < MAX_RANGES) {
-        given.layers[given.count++] = LayerRange{ first, last };
-        return;
-    }
+    if (given.layers.try_push_back(LayerRange{ first, last })) return;
     // Out of room: the last range reaches over whatever was handed out in
     // between. That costs a layer() described between two at()s its claim
     // on the pointer -- never a health bar a claim of its own.
-    given.layers[MAX_RANGES - 1].last = last;
+    given.layers.back().last = last;
 }
 
 Clay_FloatingAttachPointType attach_point(Align a) {
@@ -174,8 +169,7 @@ float kept(float v) {
 }
 
 void push(Open o) {
-    if (boxes.depth < MAX_DEPTH) {
-        boxes.stack[boxes.depth++] = o;
+    if (boxes.stack.try_push_back(o)) {
         if (o.hidden) ++boxes.hidden;
     } else {
         ++boxes.overflow;
@@ -209,7 +203,7 @@ void open_at(Vector2 world, const AtOptions &o) {
         push(Open{});
         return;
     }
-    if (boxes.depth >= MAX_DEPTH) {
+    if (boxes.stack.full()) {
         // Its body goes into the box around it, which is still somewhere sane.
         RMP_REPORT_ONCE("UI: rmp::ui::at() nested more than %d deep; the ones past that "
                         "are laid out inside the one around them",
@@ -278,8 +272,9 @@ void close_at() {
         --boxes.overflow;
         return;
     }
-    if (boxes.depth == 0) return;
-    const Open o = boxes.stack[--boxes.depth];
+    if (boxes.stack.empty()) return;
+    const Open o = boxes.stack.back();
+    boxes.stack.pop_back();
     if (o.hidden) --boxes.hidden;
     if (!o.opened) return;
     // One more z marks where the inside ended; nobody else is handed it.
@@ -291,10 +286,9 @@ void close_at() {
 bool world_passthrough(const Clay_RenderCommand &command) {
     const int16_t z = command.zIndex;
     if (given.boxes > 0 && z >= FIRST_AT_Z && z <= box_z(given.boxes - 1)) return true;
-    for (int i = 0; i < given.count; ++i) {
-        if (z >= given.layers[i].first && z <= given.layers[i].last) return true;
-    }
-    return false;
+    return std::ranges::any_of(given.layers, [z](const LayerRange &range) {
+        return z >= range.first && z <= range.last;
+    });
 }
 
 } // namespace rmp::ui::detail

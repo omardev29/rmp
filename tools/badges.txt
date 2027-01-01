@@ -11,6 +11,6 @@
 #   code             the lines of code of src/rmp and include/rmp, no comment and no empty line
 lines            95
 mcdc             70
-functions        2144
-tests            1948
-code             31716
+functions        2205
+tests            1960
+code             31949

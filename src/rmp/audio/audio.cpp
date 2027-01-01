@@ -13,6 +13,7 @@
 
 #include <rmp/assets.h>
 #include <rmp/audio.h>
+#include <rmp/container.h>
 #include <rmp/generated/audio.h>
 #include <rmp/generated/formats.h>
 
@@ -70,8 +71,7 @@ struct Voice {
 struct Effect {
     std::string name; // as asked for, which is the cache key
     rmp::Sound base; // empty when the name resolved to nothing
-    std::array<Voice, VOICES> voices{};
-    int voice_count = 0;
+    rmp::container::FixedVector<Voice, VOICES> voices;
 };
 
 // The music track. Streamed, so it keeps the bytes it streams from: raylib's
@@ -174,16 +174,13 @@ Effect *find_effect(std::string_view name) {
 // than rotating: a rotation that skips voices that happened to be free cuts
 // a voice that started a moment ago while an older one plays on.
 Voice &pick_voice(Effect &e RMP_LIFETIMEBOUND) {
-    for (int i = 0; i < e.voice_count; ++i) {
-        Voice &v = e.voices[static_cast<std::size_t>(i)];
+    for (Voice &v : e.voices) {
         // One that pause_all() stopped is not free: it goes on when that is over. Nor
         // is one that waits for it.
         if (!v.paused && !v.waits && !IsSoundPlaying(v.sound)) return v;
     }
-    RMP_INVARIANT(e.voice_count >= 0 && e.voice_count <= VOICES,
-                  "a sound has the voices it has room for");
-    if (e.voice_count < VOICES) {
-        Voice &v = e.voices[static_cast<std::size_t>(e.voice_count++)];
+    if (!e.voices.full()) {
+        Voice &v = e.voices.emplace_back();
         v.sound = LoadSoundAlias(e.base);
         return v;
     }
@@ -318,8 +315,7 @@ void pause_all() {
     s.paused_all = true;
     if (!s.ready) return;
     for (Effect &e : s.effects) {
-        for (int i = 0; i < e.voice_count; ++i) {
-            Voice &v = e.voices[static_cast<std::size_t>(i)];
+        for (Voice &v : e.voices) {
             RMP_INVARIANT(!v.waits, "nobody waits for a pause that had not begun");
             v.paused = IsSoundPlaying(v.sound);
             if (v.paused) PauseSound(v.sound);
@@ -335,8 +331,7 @@ void resume_all() {
     s.paused_all = false;
     if (!s.ready) return;
     for (Effect &e : s.effects) {
-        for (int i = 0; i < e.voice_count; ++i) {
-            Voice &v = e.voices[static_cast<std::size_t>(i)];
+        for (Voice &v : e.voices) {
             if (v.waits) {
                 PlaySound(v.sound);
             } else if (v.paused) {
@@ -361,10 +356,8 @@ void shutdown() {
     State &s = state();
     if (s.ready) {
         for (Effect &e : s.effects) {
-            for (int i = 0; i < e.voice_count; ++i) {
-                UnloadSoundAlias(e.voices[static_cast<std::size_t>(i)].sound);
-            }
-            e.voice_count = 0;
+            for (const Voice &v : e.voices) UnloadSoundAlias(v.sound);
+            e.voices.clear();
         }
     }
     // The cached rmp::Sound handles go with the vector: their slots in the
@@ -543,8 +536,7 @@ void set_volume(Bus bus, float volume) {
         // Every voice keeps the volume its own play asked for, so a slider
         // moved while effects ring out scales them instead of flattening them.
         for (const Effect &e : s.effects) {
-            for (int i = 0; i < e.voice_count; ++i) {
-                const Voice &v = e.voices[static_cast<std::size_t>(i)];
+            for (const Voice &v : e.voices) {
                 // One that waits is not playing to raylib, and comes back at the
                 // volume it was last given.
                 if (v.paused || v.waits || IsSoundPlaying(v.sound)) {

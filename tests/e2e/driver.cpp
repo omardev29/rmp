@@ -262,10 +262,7 @@ static_assert(e2e::MAX_TYPED_PER_FRAME <= rmp::ui::detail::MAX_TYPED,
               "a `type` the grammar allows must fit in what the text field reads");
 void typing(rmp::ui::detail::Typed &out) {
     out = rmp::ui::detail::Typed{};
-    for (const int cp : hands.typed) {
-        if (out.count < rmp::ui::detail::MAX_TYPED)
-            out.codepoints[static_cast<std::size_t>(out.count++)] = cp;
-    }
+    for (const int cp : hands.typed) (void)out.codepoints.try_push_back(cp);
     hands.typed.clear();
     out.backspaces = pressed(KEY_BACKSPACE) ? 1 : 0;
 }
@@ -327,7 +324,7 @@ std::string shown(const fs::path &path) { return path.generic_string(); }
 
 void shoot(const e2e::Step &step) {
     ++run.checks;
-    e2e::OwnedImage frame(SmokeTest_Upright(LoadImageFromScreen()));
+    e2e::OwnedImage frame(rmp::smoke_test::upright(LoadImageFromScreen()));
     const e2e::Picture actual = e2e::picture_of(frame.image());
     std::printf("E2E SHOT %s %dx%d hash=%08x\n", step.name.c_str(), actual.width,
                 actual.height, static_cast<unsigned>(e2e::fingerprint(actual)));

@@ -375,7 +375,7 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       # Every stage is tools/ci/rmp_new.sh's: rmp new, the game's workflows,
-      # its rmp test, its own tests both ways, the plain C recipe, and
+      # its rmp test, its own tests both ways, and
       # [ci] on_push = false with the red of a file it did not write.
       - name: rmp ci rmp_new
         run: ./rmp ci rmp_new

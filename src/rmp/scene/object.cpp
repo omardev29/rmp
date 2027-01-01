@@ -28,6 +28,7 @@
 // ---------------------------------------------------------------------------
 
 #include <rmp/behavior.h>
+#include <rmp/container.h>
 #include <rmp/object.h>
 #include <rmp/scene.h>
 #include <rmp/generated/size.h>
@@ -75,8 +76,8 @@ struct SceneObjects {
 // (including the first pickup itself), never positions or distances.
 struct Collectors {
     unsigned mask = 0;
-    std::array<Ref<const Object>, 32> members{};
-    std::size_t count = 0;
+    rmp::container::FixedVector<Ref<const Object>, 32> members;
+    bool too_many = false; // more than there is room for: the full scan
 };
 
 // =============================================================================
@@ -1285,12 +1286,12 @@ std::optional<Vector2> nearest_offset(const Scene &scene, const Object &self,
         while (i < run.used && run.groups[i].mask != layers) ++i;
         if (i < run.used) {
             const Collectors &group = run.groups[i];
-            if (group.count <= group.members.size()) {
-                for (std::size_t j = 0; j < group.count; ++j) {
-                    RMP_INVARIANT(group.members[j]->alive() &&
-                                      (group.members[j]->collision_layer & layers) != 0,
+            if (!group.too_many) {
+                for (const Ref<const Object> &member : group.members) {
+                    RMP_INVARIANT(member->alive() &&
+                                      (member->collision_layer & layers) != 0,
                                   "no game code ran since the run found its collectors");
-                    consider(*group.members[j]);
+                    consider(*member);
                 }
                 return result;
             }
@@ -1298,7 +1299,8 @@ std::optional<Vector2> nearest_offset(const Scene &scene, const Object &self,
             Collectors &group = run.groups[run.used];
             ++run.used;
             group.mask = layers;
-            group.count = 0;
+            group.members.clear();
+            group.too_many = false;
             fill = Ref<Collectors>(group);
         }
     }
@@ -1314,11 +1316,8 @@ std::optional<Vector2> nearest_offset(const Scene &scene, const Object &self,
     visit_live(scene_indices(scene), [&](const Object &other) {
         if ((other.collision_layer & layers) == 0) return;
         if (fill) {
-            if (fill->count < fill->members.size()) {
-                fill->members[fill->count] = Ref<const Object>(other);
-                ++fill->count;
-            } else {
-                ++fill->count; // Mark this mask as too dense for this run.
+            if (!fill->members.try_push_back(Ref<const Object>(other))) {
+                fill->too_many = true; // This mask is too dense for this run.
                 fill = {};
             }
         }

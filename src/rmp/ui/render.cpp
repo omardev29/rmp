@@ -154,11 +154,10 @@ void box_outline(Clay_BoundingBox b, Corners c, Clay_BorderWidth inset, Outline 
 }
 
 Clay_BoundingBox push_scissor(ScissorStack &stack, Clay_BoundingBox box) {
-    if (stack.depth > 0) {
+    if (!stack.boxes.empty()) {
         // What both let show. Two that do not meet leave a box with no area,
         // and raylib's scissor then clips everything, which is right.
-        const Clay_BoundingBox &around =
-            stack.boxes[static_cast<size_t>(stack.depth - 1)];
+        const Clay_BoundingBox &around = stack.boxes.back();
         const float left = std::fmax(box.x, around.x);
         const float top = std::fmax(box.y, around.y);
         const float right = std::fmin(box.x + box.width, around.x + around.width);
@@ -166,24 +165,20 @@ Clay_BoundingBox push_scissor(ScissorStack &stack, Clay_BoundingBox box) {
         box = Clay_BoundingBox{ left, top, right > left ? right - left : 0.0f,
                                 bottom > top ? bottom - top : 0.0f };
     }
-    if (stack.depth < MAX_SCISSORS) {
-        stack.boxes[static_cast<size_t>(stack.depth++)] = box;
-    } else {
-        // Paired even past the limit, the way the clips and the grids are: the
-        // close of one that was not pushed must not pop one that was.
-        ++stack.overflow;
-    }
+    // Paired even past the limit, the way the clips and the grids are: the
+    // close of one that was not pushed must not pop one that was.
+    if (!stack.boxes.try_push_back(box)) ++stack.overflow;
     return box;
 }
 
 std::optional<Clay_BoundingBox> pop_scissor(ScissorStack &stack) {
     if (stack.overflow > 0) {
         --stack.overflow;
-    } else if (stack.depth > 0) {
-        --stack.depth;
+    } else if (!stack.boxes.empty()) {
+        stack.boxes.pop_back();
     }
-    if (stack.depth == 0) return std::nullopt;
-    return stack.boxes[static_cast<size_t>(stack.depth - 1)];
+    if (stack.boxes.empty()) return std::nullopt;
+    return stack.boxes.back();
 }
 
 // A slice of no length is "". Clay hands out one of length -1: a word too wide
@@ -319,34 +314,29 @@ bool inside(Clay_BoundingBox inner, Clay_BoundingBox outer) {
 
 int Motions::leave(Clay_BoundingBox box) {
     int left = 0;
-    while (_depth > 0 && !inside(box, _boxes[static_cast<std::size_t>(_depth - 1)].box)) {
-        left += _boxes[static_cast<std::size_t>(_depth - 1)].matrix ? 1 : 0;
-        --_depth;
+    while (!_boxes.empty() && !inside(box, _boxes.back().box)) {
+        left += _boxes.back().matrix ? 1 : 0;
+        _boxes.pop_back();
     }
-    RMP_INVARIANT(left >= 0 && _depth >= 0, "what is left was entered");
     return left;
 }
 
-float Motions::alpha() const {
-    return _depth > 0 ? _boxes[static_cast<std::size_t>(_depth - 1)].alpha : 1.0f;
-}
+float Motions::alpha() const { return _boxes.empty() ? 1.0f : _boxes.back().alpha; }
 
 bool Motions::enter(Clay_BoundingBox box, const DrawRecord &r) {
     const bool matrix = r.scale != 1.0f || r.offset.x != 0.0f || r.offset.y != 0.0f;
-    if ((!matrix && r.alpha == 1.0f) || _depth >= MAX_MOTIONS) return false;
+    if ((!matrix && r.alpha == 1.0f) || _boxes.full()) return false;
     // In two steps: GCC 10 adds one to the depth before it asks alpha(), and a fade in
     // another was its own.
-    _boxes[static_cast<std::size_t>(_depth)] = Moving{ box, alpha() * r.alpha, matrix };
-    ++_depth;
+    _boxes.push_back({ box, alpha() * r.alpha, matrix });
     return matrix;
 }
 
-int Motions::depth() const { return _depth; }
+int Motions::depth() const { return static_cast<int>(_boxes.size()); }
 
 int Motions::matrices() const {
     int n = 0;
-    for (int i = 0; i < _depth; ++i)
-        n += _boxes[static_cast<std::size_t>(i)].matrix ? 1 : 0;
+    for (const Moving &m : _boxes) n += m.matrix ? 1 : 0;
     return n;
 }
 
@@ -562,7 +552,7 @@ void draw(Clay_RenderCommandArray commands) {
     for (int left = moving.matrices(); left > 0; --left) rlPopMatrix();
     // A list that ended with one still open -- Clay pairs them, so never --
     // must not leave the rest of the game clipped.
-    if (scissors.depth > 0) EndScissorMode();
+    if (!scissors.boxes.empty()) EndScissorMode();
 }
 
 } // namespace rmp::ui::detail

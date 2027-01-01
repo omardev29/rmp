@@ -35,6 +35,7 @@
 
 #include <rmp/app.h>
 #include <rmp/behavior.h>
+#include <rmp/container.h>
 #include <rmp/input.h>
 #include <rmp/object.h>
 #include <rmp/scene.h>
@@ -44,7 +45,6 @@
 #include "scene_internal.h"
 
 #include <algorithm>
-#include <array>
 #include <climits>
 #include <cmath>
 #include <cstddef>
@@ -1057,6 +1057,13 @@ struct Found {
     std::vector<Settled> settled;
 };
 
+// The room of the last pass's contacts, for the next one's: a crowd that touches every
+// frame asks for no memory in any of them. Nobody reads what is in it, and a pass takes
+// it away while it uses it, for the game's code runs in the middle of one.
+struct {
+    std::vector<Touch> touching;
+} spare;
+
 // Build the index for one scene, or hand back the one that is already current.
 // Everything that walks the world in this file goes through here. The entries
 // only: the grid over them is built_grid()'s (see Index).
@@ -1175,10 +1182,7 @@ struct Leg {
 // end of the step shows.
 constexpr std::size_t MOST_TURNS = 6;
 
-struct Turned {
-    std::array<Leg, MOST_TURNS + 1> legs{};
-    std::size_t count = 0;
-};
+using Turned = rmp::container::FixedVector<Leg, MOST_TURNS + 1>;
 
 struct Meeting {
     double when = 0;
@@ -1226,10 +1230,10 @@ Turned &way_of(const int i) {
         .ways[static_cast<std::size_t>(this_step.turned[static_cast<std::size_t>(i)])];
 }
 
-std::size_t legs_of(const int i) { return went_straight(i) ? 1 : way_of(i).count; }
+std::size_t legs_of(const int i) { return went_straight(i) ? 1 : way_of(i).size(); }
 
 Leg leg_of(const std::vector<Entry> &entries, const int i, const std::size_t which) {
-    if (!went_straight(i)) return way_of(i).legs[which];
+    if (!went_straight(i)) return way_of(i)[which];
     const Entry &e = entry_at(entries, i);
     const Point from{ e.from.x, e.from.y };
     return Leg{ .since = 0,
@@ -1302,16 +1306,15 @@ bool turn(const std::vector<Entry> &entries, const int i, const Leg &now,
           const Point normal, const double along, const double pace) {
     if (went_straight(i)) {
         Turned straight;
-        straight.legs[0] = leg_of(entries, i, 0);
-        straight.count = 1;
+        straight.push_back(leg_of(entries, i, 0));
         this_step.turned[static_cast<std::size_t>(i)] =
             static_cast<int>(this_step.ways.size());
         this_step.ways.push_back(straight);
     }
     Turned &way = way_of(i);
-    if (way.count == way.legs.size()) return false;
+    if (way.full()) return false;
     Leg next = now;
-    if (way.count + 1 == way.legs.size()) {
+    if (way.size() + 1 == Turned::capacity()) {
         next.by = {};
     } else if (normal.x == 0 || normal.y == 0) {
         next.by = { now.by.x + (normal.x * (pace - along)),
@@ -1319,10 +1322,8 @@ bool turn(const std::vector<Entry> &entries, const int i, const Leg &now,
     } else {
         next.by = { normal.x * pace, normal.y * pace };
     }
-    RMP_INVARIANT(way.count > 0 && way.count < way.legs.size(),
-                  "a way that turns has begun, and has room to turn");
-    way.legs[way.count] = next;
-    ++way.count;
+    RMP_INVARIANT(!way.empty(), "a way that turns has begun");
+    way.push_back(next);
     return true;
 }
 
@@ -1511,6 +1512,8 @@ std::vector<Settled> settled(const std::vector<Entry> &entries) {
 
 Found detect(const Scene &scene, bool use_grid) {
     Found found;
+    found.touching = std::exchange(spare.touching, {});
+    found.touching.clear();
 
     const Index &index = index_for(scene);
     const std::vector<Entry> &entries = index.entries;
@@ -1614,7 +1617,7 @@ void collide(const Scene &scene) {
     // everything actually ended up, so it starts by saying the world moved.
     bump_world_version();
 
-    const Found found = detect(scene, true);
+    Found found = detect(scene, true);
     const std::vector<Touch> &touching = found.touching;
     // Copied before any of the game's code runs, which may spawn, and a ray after
     // that builds the index again.
@@ -1831,6 +1834,8 @@ void collide(const Scene &scene) {
             if (finite(after)) o.velocity = after;
         }
     }
+
+    spare.touching = std::move(found.touching);
 
     // What left its bounds in this step has now met what it met on its way out.
     for (Object *object : leaving) finish_leaving(*object);

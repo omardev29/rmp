@@ -101,7 +101,7 @@ pinned_ninja() {
   local dir="$TOOLS/ninja-$version"
   rm -rf "$dir"
   mkdir -p "$dir"
-  curl -fsSL -o "$dir/ninja-mac.zip" \
+  curl -fsSL --proto '=https' --proto-redir '=https' -o "$dir/ninja-mac.zip" \
     "https://github.com/ninja-build/ninja/releases/download/v${version}/ninja-mac.zip"
   verify "$dir/ninja-mac.zip" "$sha" ninja
   unzip -o -q "$dir/ninja-mac.zip" -d "$dir"
@@ -123,7 +123,7 @@ pinned_xcodegen() {
   local dir="$TOOLS/xcodegen-$version"
   rm -rf "$dir"
   mkdir -p "$dir"
-  curl -fsSL -o "$dir/xcodegen.zip" \
+  curl -fsSL --proto '=https' --proto-redir '=https' -o "$dir/xcodegen.zip" \
     "https://github.com/yonaskolb/XcodeGen/releases/download/${version}/xcodegen.zip"
   verify "$dir/xcodegen.zip" "$sha" xcodegen
   unzip -o -q "$dir/xcodegen.zip" -d "$dir"
@@ -275,7 +275,7 @@ macos() {
     cp cmake/generated/LICENSES.txt package/
   fi
   cp "$bin" package/
-  sh tools/ship_resources.sh package   # the pack; loose files for a plain C game
+  sh tools/ship_resources.sh package   # the pack
   (cd package && zip -qr ../macos-build.zip .)
   echo "  packed macos-build.zip"
 
@@ -418,7 +418,7 @@ limit() { perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$@"; }
 # (actions/runner-images #15247 and #13459). `simctl bootstatus` ends its list
 # with "Status=4294967295, isTerminal=YES" when all is well.
 simulator() {
-  local app=${1%/} out=$CI_DIR/ios bundle_id udid launch last try
+  local app=${1%/} out=$CI_DIR/ios bundle_id udid launch try
   [ -d "$app" ] || ci_fail "no app at $app"
   bundle_id=$(bundle_id_of "$app")
   as_apple_reads_it "$app" "$bundle_id"
@@ -464,12 +464,10 @@ if found:
     xcrun simctl launch --console-pty "$udid" "$bundle_id" > "$out/pty.log" 2>&1 < /dev/null &
   launch=$!
   # A 240 s ceiling, left as soon as the app says it is done: its last line,
-  # the count of the game's mistakes the framework reported -- printed after
-  # RAY_TEST_DONE_FRAMES, by a game with src/rmp/ only.
-  last=RAY_TEST_DONE_FRAMES
-  if [ -d src/rmp ]; then last=RAY_TEST_REPORTS=; fi
+  # the count of the game's mistakes the framework reported, printed after
+  # RAY_TEST_DONE_FRAMES.
   for _ in $(seq 1 120); do
-    grep -q "$last" "$out/pty.log" && break
+    grep -q RAY_TEST_REPORTS= "$out/pty.log" && break
     kill -0 "$launch" 2>/dev/null || break
     sleep 2
   done

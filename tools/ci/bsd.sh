@@ -160,8 +160,7 @@ finish() {
   mkdir -p package/resources
   # LICENSES.txt: absent when [deploy] licenses = false, so not a hard cp.
   if [ -f cmake/generated/LICENSES.txt ]; then cp cmake/generated/LICENSES.txt package/; fi
-  # resources.rres and nothing else, the same as every other archive -- or the
-  # loose files, for a game in plain C. The pack is made in the VM, with a
+  # resources.rres and nothing else, the same as every other archive. The pack is made in the VM, with a
   # packer built for it; if it is not here, the workspace did not come back,
   # and ship_resources.sh fails on that rather than ship another archive.
   sh tools/ship_resources.sh package

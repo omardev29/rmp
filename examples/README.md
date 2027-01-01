@@ -104,16 +104,9 @@ all, and the screenshot says whether they look like games.
 | [02_mobile_raymob](platform/02_mobile_raymob/src/main.cpp) | The raymob mobile API: vibration, soft keyboard, sensors, orientation, app storage. Android only. |
 | [03_minimal_includes](platform/03_minimal_includes/src/hud.cpp) | **The proof that `rmp/ui.h` stands alone.** One translation unit that includes `<rmp/ui.h>` and nothing else of ours, and no `main()` on purpose: it is compiled, never linked, and if it stops compiling the header has grown a dependency. |
 
-## [`plain_c/`](plain_c)
-
-| | |
-|---|---|
-| [main.c](plain_c/src/main.c) | **The opt-out.** A C entry point with your own `main()`: raylib, plus two headers of ours that are C -- `<rmp/config.h>` for the `[window]` values and `<smoke_test.h>` for the CI hooks -- and none of `rmp::`. You keep every build target but two and lose the runtime layer: iOS and Web are the two you give up, because on those the loop is not yours to write, and the file says so. Its top lines are the recipe, which CI follows in a game made with `rmp new`. Built as C99 and booted like the rest; a release of a plain C game ships its loose `resources/`, which raw raylib reads, instead of the pack it cannot. |
-
 ## Notes
 
-- The game is C++20 and so are these, except `plain_c/src/main.c`, which is C99
-  on purpose and is built as such.
+- The game is C++20 and so are these.
 - `rmp test examples` and the CI job run [`tools/examples_build.sh`](../tools/examples_build.sh):
   one script, so the two cannot drift. `rmp test` deliberately does **not**
   include it, so your machine is not compiling a growing folder every time you

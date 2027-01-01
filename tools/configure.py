@@ -2067,9 +2067,9 @@ def validate_ui(cfg: dict) -> None:
         raise ConfigError("[ui] font must be a string; \"\" means raylib's built-in font.")
     if not isinstance(ui["font_size"], int) or not (6 <= ui["font_size"] <= 200):
         raise ConfigError(f"[ui] font_size = {ui['font_size']!r} must be an integer between 6 and 200.")
-    # `!= itself` is nan, which passes `< 0` and `> 8` both: see [app] max_delta.
+    # Asked as what it is and not as what it is not: nan passes `< 0` and `> 8` both.
     if not isinstance(ui["scale"], (int, float)) or isinstance(ui["scale"], bool) \
-            or ui["scale"] != ui["scale"] or ui["scale"] < 0 or ui["scale"] > 8:
+            or not 0 <= ui["scale"] <= 8:
         raise ConfigError(f"[ui] scale = {ui['scale']!r} must be a number between 0 and 8 "
                           "(0 = derive it from [window] and the real window size).")
     if _c_float_lost(ui["scale"]):
@@ -3584,8 +3584,6 @@ def licenses_text(cfg: dict, family: str, rows=None) -> str:
     ]
     missing = []
     for row in license_db.rows_for(rows, family):
-        if license_db.left_out(row, REPO):
-            continue  # a game in plain C: the framework's C++ is not in it
         component = REPO / row["path"]
         text = license_db.notice_text(component, row["evidence"], row.families)
         if text is None and row["evidence"].startswith("part-of:"):

@@ -712,10 +712,8 @@ bool detail::text_input_with(std::string_view label, std::string &value,
     if (typing && !took) {
         detail::Typed typed;
         detail::read_typed(typed);
-        for (int i = 0; i < typed.count && i < detail::MAX_TYPED; ++i) {
-            if (detail::utf8_append(value, typed.codepoints[static_cast<size_t>(i)],
-                                    o.max_length))
-                changed = true;
+        for (const int codepoint : typed.codepoints) {
+            if (detail::utf8_append(value, codepoint, o.max_length)) changed = true;
         }
         for (int i = 0; i < typed.backspaces; ++i) {
             if (detail::utf8_pop(value)) changed = true;
