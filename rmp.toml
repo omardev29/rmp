@@ -35,7 +35,7 @@ cpp_version = 20
 # width    The window's size when it opens on desktop, and the DESIGN
 # height   resolution: rmp::ui lays out at this size and scales to the real
 #          one, and the camera starts centred on it.
-title  = "Raylib is Multiplatform!"
+title  = "We made sand think!"
 width  = 800
 height = 450
 # "landscape" | "portrait" | "unspecified" — applied to Android and iOS at once:

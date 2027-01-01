@@ -28,7 +28,7 @@ void MainMenuScene::_draw() {
             rmp::ui::image(_logo, { .width = 128, .height = 128 });
             rmp::ui::column({ .items = rmp::ui::Align::CENTER_LEFT }, [&] {
                 rmp::ui::text(RMP_WINDOW_TITLE);
-                rmp::ui::text("raylib + rmp::ui",
+                rmp::ui::text("rmp::ui power",
                               { .color = rmp::ui::ColorRole::MUTED, .size = 14 });
             });
         });
