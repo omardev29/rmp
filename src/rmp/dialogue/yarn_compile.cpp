@@ -128,8 +128,7 @@ std::string stem_of(std::string_view file) {
             to = i.a;
         else if (i.op == Op::ADD_SALIENCY_CANDIDATE)
             to = i.b;
-        if (to <= static_cast<int>(at) || static_cast<std::size_t>(to) > code.size())
-            return false;
+        if (std::cmp_less_equal(to, at) || std::cmp_greater(to, code.size())) return false;
     }
     return true;
 }

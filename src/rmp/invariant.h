@@ -24,6 +24,7 @@
 // proved with it: not that it held in a run, but that it does in every one.
 // ---------------------------------------------------------------------------
 
+// NOLINTBEGIN(cppcoreguidelines-macro-usage): the preprocessor asks it, below
 #if !defined(RMP_INVARIANTS)
 #if defined(NDEBUG) || (defined(RMP_PRODUCTION_BUILD) && RMP_PRODUCTION_BUILD)
 #define RMP_INVARIANTS 0
@@ -31,6 +32,7 @@
 #define RMP_INVARIANTS 1
 #endif
 #endif
+// NOLINTEND(cppcoreguidelines-macro-usage)
 
 namespace rmp::detail {
 
@@ -53,11 +55,16 @@ InvariantHandler set_invariant_handler(InvariantHandler handler);
 extern "C" void __ESBMC_assert(bool, const char *);
 #define RMP_INVARIANT(condition, promise) \
     __ESBMC_assert(static_cast<bool>(condition), promise)
-#elif RMP_INVARIANTS
-#define RMP_INVARIANT(condition, promise)                                               \
-    do {                                                                                \
-        if (!(condition)) ::rmp::detail::invariant_failed(__FILE__, __LINE__, promise); \
+#elif defined(__cppcheck__)
+// Said the way cppcheck follows: past a promise, it holds.
+#define RMP_INVARIANT(condition, promise) \
+    do {                                  \
+        if (!(condition)) std::abort();   \
     } while (false)
+#elif RMP_INVARIANTS
+#define RMP_INVARIANT(condition, promise) \
+    ((condition) ? static_cast<void>(0)   \
+                 : ::rmp::detail::invariant_failed(__FILE__, __LINE__, promise))
 #else
 #define RMP_INVARIANT(condition, promise) static_cast<void>(sizeof((condition) ? 1 : 0))
 #endif

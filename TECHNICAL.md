@@ -43,6 +43,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── scenes/               # your scenes, one per file
 │   └── rmp/                  # THE framework's implementation, compiled once into `rmp` -- not yours
 │       ├── internal.h        #   private seams: the clock, report_once, the resources root, the pack
+│       ├── invariant.h       #   RMP_INVARIANT: what the framework takes for granted, asked in Debug
 │       ├── still.h           #   [window] redraw = "changed": which frames are drawn, proved
 │       ├── clock.cpp         #   the one GetFrameTime(): step_delta(), and a test's fixed step and seed
 │       ├── report.cpp        #   RMP_REPORT_ONCE: one line per mistake, [dev] strict
