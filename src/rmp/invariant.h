@@ -66,5 +66,7 @@ extern "C" void __ESBMC_assert(bool, const char *);
     ((condition) ? static_cast<void>(0)   \
                  : ::rmp::detail::invariant_failed(__FILE__, __LINE__, promise))
 #else
+// RMP_COVERAGE_OFF(no code is made of it, so nothing runs: a tool counts it all the same)
 #define RMP_INVARIANT(condition, promise) static_cast<void>(sizeof((condition) ? 1 : 0))
+// RMP_COVERAGE_ON
 #endif
