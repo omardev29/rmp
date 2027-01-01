@@ -129,14 +129,19 @@ public:
     using value_type = T; // NOLINT(readability-identifier-naming): the standard's name
     using size_type = std::size_t; // NOLINT(readability-identifier-naming): as above
 
+    // Empty, or with these in it.
     constexpr FixedVector() = default;
     FixedVector(std::initializer_list<T> those) {
         for (const T &one : those) push_back(one);
     }
 
+    // How many there are in it.
     [[nodiscard]] constexpr std::size_t size() const { return _room.used; }
+    // Whether there is none.
     [[nodiscard]] constexpr bool empty() const { return _room.used == 0; }
+    // Whether there is no room for one more.
     [[nodiscard]] constexpr bool full() const { return _room.used == N; }
+    // How many fit: N.
     [[nodiscard]] static constexpr std::size_t capacity() { return N; }
 
     // One more, at the end.
@@ -160,6 +165,7 @@ public:
         return true;
     }
 
+    // The one at `index`. One that is not there ends the program.
     [[nodiscard]] T &operator[](std::size_t index) RMP_LIFETIMEBOUND {
         if (index >= _room.used) [[unlikely]]
             detail::stop_outside(index, _room.used);
@@ -170,9 +176,10 @@ public:
             detail::stop_outside(index, _room.used);
         return _room.places.all[index];
     }
+    // The first one. Of an empty one, it ends the program, and so does back().
     [[nodiscard]] T &front() RMP_LIFETIMEBOUND { return (*this)[0]; }
     [[nodiscard]] const T &front() const RMP_LIFETIMEBOUND { return (*this)[0]; }
-    // Of an empty one, size() - 1 is past any end.
+    // The last one: of an empty one, size() - 1 is past any end.
     [[nodiscard]] T &back() RMP_LIFETIMEBOUND { return (*this)[_room.used - 1]; }
     [[nodiscard]] const T &back() const RMP_LIFETIMEBOUND {
         return (*this)[_room.used - 1];
@@ -219,6 +226,7 @@ public:
     [[nodiscard]] auto begin() const RMP_LIFETIMEBOUND { return items().begin(); }
     [[nodiscard]] auto end() const RMP_LIFETIMEBOUND { return items().end(); }
 
+    // As many, and each the same.
     [[nodiscard]] friend bool operator==(const FixedVector &a, const FixedVector &b) {
         if (a.size() != b.size()) return false;
         for (std::size_t i = 0; i < a.size(); ++i)
@@ -253,6 +261,7 @@ template <std::size_t N> class FixedString {
         "a FixedString of more than 16 KB does not belong on the stack: std::string");
 
 public:
+    // Empty, or a literal: one that does not fit does not compile.
     constexpr FixedString() = default;
     template <std::size_t M>
     // NOLINTNEXTLINE(google-explicit-constructor,modernize-avoid-c-arrays): a literal is one
@@ -272,10 +281,14 @@ public:
         return out;
     }
 
+    // How many bytes it has: a letter may be more than one.
     [[nodiscard]] constexpr std::size_t size() const { return _size; }
+    // Whether there is no text in it.
     [[nodiscard]] constexpr bool empty() const { return _size == 0; }
+    // How many bytes fit: N.
     [[nodiscard]] static constexpr std::size_t capacity() { return N; }
 
+    // The text, with a NUL after it. It points into this.
     [[nodiscard]] constexpr std::string_view view() const RMP_LIFETIMEBOUND {
         return std::string_view(_bytes.data(), _size);
     }
@@ -306,6 +319,7 @@ public:
     }
     void clear() { put(0, {}); }
 
+    // The same bytes.
     [[nodiscard]] friend constexpr bool operator==(const FixedString &a,
                                                    const FixedString &b) {
         return a.view() == b.view();
@@ -320,6 +334,7 @@ public:
                                                    const char (&b)[M]) {
         return a.view() == std::string_view(b);
     }
+    // In the order of their bytes.
     [[nodiscard]] friend constexpr auto operator<=>(const FixedString &a,
                                                     const FixedString &b) {
         return a.view() <=> b.view();
