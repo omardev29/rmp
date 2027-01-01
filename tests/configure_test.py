@@ -35,6 +35,7 @@ import re
 import shlex
 import shutil
 import textwrap
+import tomllib
 import struct
 import subprocess
 import importlib.util
@@ -16592,7 +16593,13 @@ class OpaqueIconTest(unittest.TestCase):
         source = (REPO / "branding" / "icon.png").read_bytes()
         self.assertEqual(cfgmod.png_size(REPO / "branding" / "icon.png"), (1024, 1024))
         self.assertIn(b"tRNS", source)
-        self.assertNotIn(b"tRNS", cfgmod.opaque_png(source, cfgmod.DEFAULTS["icon"]["adaptive_background"]))
+        behind = tomllib.loads((REPO / "rmp.toml").read_text())["icon"]["adaptive_background"]
+        made = cfgmod.opaque_png(source, behind)
+        self.assertNotIn(b"tRNS", made)
+        # The corners are the colour the picture is on already: nobody sees where it was cut.
+        palette = made[made.index(b"PLTE") + 4:]
+        corner = [int(behind[i:i + 2], 16) for i in (1, 3, 5)]
+        self.assertIn(corner, [list(palette[i:i + 3]) for i in range(0, 768, 3)])
 
 
 class Sdl3Test(unittest.TestCase):

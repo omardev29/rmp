@@ -557,7 +557,7 @@ DEFAULTS: dict = {
                   "rewarded_id": "ca-app-pub-3940256099942544/5224354917"},
     },
     "ios": {"bundle_id": "com.example.raytest", "deployment_target": "15.6", "settings": {}},
-    "icon": {"source": "branding/icon.png", "adaptive_background": "#810104"},
+    "icon": {"source": "branding/icon.png", "adaptive_background": "#3DDC84"},
     # batch: rlgl's default render batch. quads = 0 is raylib's own size
     # (8192 under desktop OpenGL, 2048 under OpenGL ES); see the .toml.
     # formats: what a game is made with most of the time. The models cost nothing
