@@ -16577,14 +16577,15 @@ class OpaqueIconTest(unittest.TestCase):
         for source in (self.png(2, [bytes(6)]), self.png(3, [bytes(2)], (b"PLTE", bytes(3)))):
             self.assertIs(cfgmod.opaque_png(source, "#810104"), source)
 
-    def test_any_other_is_filled_by_pillow_and_left_alone_without_it(self):
+    def test_any_other_is_left_alone_without_pillow(self):
         source = self.png(6, [bytes([10, 20, 30, 0, 10, 20, 30, 255])])
         with unittest.mock.patch.dict(sys.modules, {"PIL": None}):
             self.assertIs(cfgmod.opaque_png(source, "#810104"), source)
-        try:
-            from PIL import Image
-        except ImportError:
-            self.skipTest("no Pillow here")
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "no Pillow here")
+    def test_any_other_is_filled_by_pillow(self):
+        from PIL import Image
+        source = self.png(6, [bytes([10, 20, 30, 0, 10, 20, 30, 255])])
         with Image.open(io.BytesIO(cfgmod.opaque_png(source, "#810104"))) as made:
             self.assertEqual(made.mode, "RGB")
             self.assertEqual([made.getpixel((x, 0)) for x in (0, 1)], [(0x81, 1, 4), (10, 20, 30)])
