@@ -11,7 +11,7 @@
 // writing controller code.
 // ===========================================================================
 
-// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: copy_name
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: drop_focus, focus_entry
 
 #include "internal.h"
 #include "../invariant.h"

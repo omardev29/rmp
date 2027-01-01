@@ -3,6 +3,8 @@
 // what it has not, ends the program; and where a text is cut.
 // ---------------------------------------------------------------------------
 
+// PROVED BY IKOS, in the framework's tests/prove/ikos.txt: whole_letters
+
 #include <rmp/container.h>
 
 #include "../invariant.h"
