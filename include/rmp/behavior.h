@@ -54,6 +54,7 @@
 // this one on its own, which is what says it is not needed.
 #include <raylib.h>
 #include <rmp/config.h>
+#include <rmp/container.h> // the FixedVector of what a Spawner made, by value
 #include <rmp/object.h> // rmp::Object, Handle and Callback, held by value in the catalogue
 #include <rmp/scene.h> // rmp::Scene, for Spawner's on_spawn -- and what every behavior game uses
 #include <rmp/dialogue.h> // rmp::Dialogue, which a Talker holds by value
@@ -423,8 +424,7 @@ struct Spawner {
         // a spawner that what it made has died, so with a counter `max_alive`
         // would cap how many it ever produced, and an endless runner would stop
         // making obstacles thirty seconds in. A handle answers on its own.
-        std::array<Handle<Object>, MAX_SPAWNED> made;
-        int made_count = 0;
+        rmp::container::FixedVector<Handle<Object>, MAX_SPAWNED> made;
     } ours;
 
     // A fresh random amount between -jitter and +jitter from rmp::random::range,

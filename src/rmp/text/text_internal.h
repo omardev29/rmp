@@ -48,6 +48,9 @@ void join_loop();
 // fallback. Nothing when the table has no such row or the cell is empty.
 std::optional<std::string> cell(std::string_view key, std::string_view context,
                                 std::string_view code);
+// The same, in the table itself: good until the tables are read again.
+std::optional<std::string_view> cell_view(std::string_view key, std::string_view context,
+                                          std::string_view code);
 
 // The languages the tables have, in the order they were read.
 std::vector<std::string> table_languages();
@@ -115,6 +118,13 @@ std::optional<std::string> find(std::string_view key, std::string_view context =
 std::string number_text_for(double n, bool integer);
 std::string translate_with(std::string_view key, std::string_view context,
                            std::span<const TextArg> args);
+// The same, and the words are not copied when they go as they are: what comes back is the
+// key, a cell of the tables, or `room`, where the ones with something to fill in are written.
+std::string_view translate_in(std::string_view key RMP_LIFETIMEBOUND_VIEW,
+                              std::string_view context, std::span<const TextArg> args,
+                              std::string &room RMP_LIFETIMEBOUND);
+std::string_view shown_in(const Text &text RMP_LIFETIMEBOUND,
+                          std::string &room RMP_LIFETIMEBOUND);
 void set_current(const std::string &code); // and saved, unless set_persist(false)
 std::string current_code(); // decided at the first call: starting_language()
 std::vector<std::string> split_shipped(); // [lang] languages

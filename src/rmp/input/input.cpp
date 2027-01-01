@@ -18,6 +18,7 @@
 // ===========================================================================
 
 #include <rmp/input.h>
+#include <rmp/container.h>
 #include <rmp/generated/input.h>
 
 #include "input_internal.h"
@@ -47,8 +48,7 @@ constexpr int MAX_BINDINGS = 8;
 
 struct Action {
     std::string name;
-    std::array<Binding, MAX_BINDINGS> bindings{};
-    int count = 0;
+    rmp::container::FixedVector<Binding, MAX_BINDINGS> bindings;
     // One of the bindings is a key the interface navigates with: reading
     // this action is a game being played. Worked out when it is defined, so
     // a read costs one bool.
@@ -149,7 +149,7 @@ void note_read(const bool touches_ui) {
 }
 
 std::span<const Binding> bindings_of(const Action &action) {
-    return std::span(action.bindings).first(static_cast<std::size_t>(action.count));
+    return action.bindings.items();
 }
 
 Action *find(std::string_view name) {
@@ -456,8 +456,7 @@ float action_amount(std::string_view name) {
     }
     note_read(action->ui_keys);
     float best = 0.0f;
-    for (int i = 0; i < action->count; ++i) {
-        const Binding &binding = action->bindings[i];
+    for (const Binding &binding : action->bindings) {
         if (consumed(binding)) continue;
         const float amount = binding_amount(binding, frames.now);
         if (amount > best) best = amount;
@@ -541,16 +540,14 @@ namespace detail {
 
 void define(std::string_view name, std::initializer_list<Binding> bindings) {
     ensure_factory();
-    int count = static_cast<int>(bindings.size());
-    if (count > MAX_BINDINGS) {
+    if (bindings.size() > MAX_BINDINGS) {
         // A mistake in the game, and one a scene's _ready() makes every time
         // the scene is entered: said once per action, keyed by all of its name.
         const std::string key(name);
         RMP_REPORT_ONCE_KEYED(name,
-                              "INPUT: \"%s\" was given %d bindings and the limit is %d; "
+                              "INPUT: \"%s\" was given %zu bindings and the limit is %d; "
                               "the extra ones are ignored.",
-                              key.c_str(), count, MAX_BINDINGS);
-        count = MAX_BINDINGS;
+                              key.c_str(), bindings.size(), MAX_BINDINGS);
     }
 
     Action *existing = find(name);
@@ -558,15 +555,13 @@ void define(std::string_view name, std::initializer_list<Binding> bindings) {
     // scene's _ready() when the player enters that scene twenty times.
     Action &slot = existing != nullptr ? *existing : registry.actions.emplace_back();
     slot.name.assign(name);
-    slot.count = count;
+    slot.bindings.clear();
     slot.ui_keys = false;
-    int i = 0;
     for (const Binding &binding : bindings) {
-        if (i == count) break;
+        if (slot.bindings.full()) break;
         // A Binding a game kept in a save, or wrote by hand, with the sign that
         // only a stick has.
-        Binding &kept = slot.bindings[i++];
-        kept = binding;
+        Binding &kept = slot.bindings.emplace_back(binding);
         kept.sign = binding.device != Device::PAD_AXIS ? int8_t{ 0 }
             : binding.sign < 0                         ? int8_t{ -1 }
                                                        : int8_t{ 1 };

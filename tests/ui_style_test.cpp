@@ -86,9 +86,7 @@ struct {
 void typed_stub(detail::Typed &out) {
     out = detail::Typed{};
     for (const char c : typing.typed) {
-        if (out.count < detail::MAX_TYPED)
-            out.codepoints[static_cast<size_t>(out.count++)] =
-                static_cast<unsigned char>(c);
+        (void)out.codepoints.try_push_back(static_cast<unsigned char>(c));
     }
     typing.typed.clear();
 }

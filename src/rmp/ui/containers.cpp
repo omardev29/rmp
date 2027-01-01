@@ -10,7 +10,6 @@
 #include "../internal.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <vector>
 
@@ -120,8 +119,7 @@ struct GridFrame {
 };
 constexpr int MAX_GRID_DEPTH = 4;
 struct {
-    std::array<GridFrame, MAX_GRID_DEPTH> frames;
-    int depth = 0;
+    rmp::container::FixedVector<GridFrame, MAX_GRID_DEPTH> frames;
     // Grids opened past the limit. They push no frame, so their close must not
     // pop one either: it used to, which meant the fifth grid's close consumed
     // the FOURTH grid's row and every close after it was off by one. Counting
@@ -175,7 +173,7 @@ namespace detail {
 const void *last_image_data() { return last_image.data; }
 
 void begin_pass_containers() {
-    grids.depth = 0;
+    grids.frames.clear();
     grids.overflow = 0;
     rows.ids.clear();
 }
@@ -349,11 +347,8 @@ void open_grid(const GridOptions &o) {
     // count from the second.
     if (columns <= 0) columns = 1;
 
-    if (grids.depth < MAX_GRID_DEPTH) {
-        grids.frames[grids.depth] =
-            GridFrame{ columns, 0, false, o.gap < 0 ? t.gap : o.gap };
-        ++grids.depth;
-    } else {
+    if (!grids.frames.try_push_back(
+            GridFrame{ columns, 0, false, o.gap < 0 ? t.gap : o.gap })) {
         ++grids.overflow;
         RMP_REPORT_ONCE("UI: grids nested more than %d deep; the ones past that lay "
                         "their cells out as plain boxes in a column",
@@ -369,19 +364,19 @@ void close_grid() {
         // This one never pushed a frame, so it pops nothing. Grids nest, so the
         // overflowing ones are always the innermost and this is exact LIFO.
         --grids.overflow;
-    } else if (grids.depth > 0) {
+    } else if (!grids.frames.empty()) {
         // A grid whose last row is not full still has that row open. Closing it
         // here is why a grid of five items with four columns does not corrupt
         // everything after it.
-        if (grids.frames[grids.depth - 1].row_open) Clay__CloseElement();
-        --grids.depth;
+        if (grids.frames.back().row_open) Clay__CloseElement();
+        grids.frames.pop_back();
     }
     Clay__CloseElement();
 }
 
 void open_cell() {
     if (!frame_ready("cell", {})) return;
-    if (grids.depth == 0 || grids.overflow > 0) {
+    if (grids.frames.empty() || grids.overflow > 0) {
         // A cell outside a grid is a plain box rather than an error: it keeps
         // the tree balanced, and the mistake is visible on screen instead of
         // corrupting the frame. A cell inside a grid nested past the limit is
@@ -396,7 +391,7 @@ void open_cell() {
         return;
     }
 
-    GridFrame &g = grids.frames[grids.depth - 1];
+    GridFrame &g = grids.frames.back();
     if (g.index % g.columns == 0) {
         if (g.row_open) Clay__CloseElement();
         open_grid_row(g.gap);

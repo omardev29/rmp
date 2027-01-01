@@ -6,7 +6,7 @@
  * them -- arrays and a loop -- so that the framework's overhead is the
  * difference. The same window, the same camera, the same fixed 1/60 s step,
  * the same random numbers. PERF_CASE: static, moving, orbit, bunnymark,
- * churn, map, ui_menu (the framework's other cases are measured against one of
+ * churn, map, ui_menu, ui_texts (the framework's other cases are measured against one of
  * these: tools/perf_check.py says which).
  * ------------------------------------------------------------------------- */
 
@@ -136,6 +136,18 @@ static void draw_menu(int n, int width, int height) {
     }
 }
 
+/* ui_texts: n lines of text in a column. */
+static void draw_texts(int n, int width, int height) {
+    const int size = 10;
+    const char *line = "A line of a menu, long enough to read";
+    const int tall = 12;
+    int y = (height - n * tall) / 2;
+    for (int i = 0; i < n; ++i) {
+        DrawText(line, (width - MeasureText(line, size)) / 2, y, size, RAYWHITE);
+        y += tall;
+    }
+}
+
 int main(void) {
     const char *name = getenv("PERF_CASE");
     const char *which = name != NULL ? name : "static";
@@ -171,6 +183,7 @@ int main(void) {
     const int is_churn = strcmp(which, "churn") == 0;
     const int is_map = strcmp(which, "map") == 0;
     const int is_menu = strcmp(which, "ui_menu") == 0;
+    const int is_texts = strcmp(which, "ui_texts") == 0;
     if (is_static || is_moving) {
         for (int i = 0; i < n; ++i) {
             Thing *t = &things[count++];
@@ -258,6 +271,7 @@ int main(void) {
         BeginDrawing();
         ClearBackground(BLACK);
         if (is_menu) draw_menu(n, width, height);
+        if (is_texts) draw_texts(n, width, height);
         if (is_map) draw_map(n, tiles, &camera);
         BeginMode2D(camera);
         for (int i = 0; i < count; ++i) {

@@ -2945,7 +2945,7 @@ void run_scissor_stack() {
           "one inside it clips to both");
     std::optional<Clay_BoundingBox> back = pop_scissor(s);
     check(back.has_value() && same(*back, outer), "its end puts the outer clip back");
-    check(!pop_scissor(s).has_value() && s.depth == 0, "and the outer one's end, none");
+    check(!pop_scissor(s).has_value() && s.boxes.empty(), "and the outer one's end, none");
 
     (void)push_scissor(s, Clay_BoundingBox{ 0, 0, 10, 10 });
     const Clay_BoundingBox apart = push_scissor(s, Clay_BoundingBox{ 20, 20, 5, 5 });
@@ -2960,7 +2960,7 @@ void run_scissor_stack() {
     for (int i = 0; i < rmp::ui::detail::MAX_SCISSORS + 3; ++i) {
         if (pop_scissor(s).has_value()) ++restored;
     }
-    check(restored == rmp::ui::detail::MAX_SCISSORS + 2 && s.depth == 0 &&
+    check(restored == rmp::ui::detail::MAX_SCISSORS + 2 && s.boxes.empty() &&
               s.overflow == 0,
           "nested past the limit, every close but the last puts one back");
 }
@@ -3086,7 +3086,6 @@ void run_typed() {
     press_nav(frame, NAV_ENTER);
     check(rmp::ui::wants_keyboard(), "Enter starts it typing");
     fake_typed.next.codepoints = { 'c', 0xE9 };
-    fake_typed.next.count = 2;
     frame();
     check(name == "abc\xC3\xA9", "what was typed goes on the end, in UTF-8");
     fake_typed.next.backspaces = 3;
@@ -3096,7 +3095,6 @@ void run_typed() {
     press_nav(frame, NAV_ESCAPE);
     fake_typed.reads = 0;
     fake_typed.next.codepoints = { 'z' };
-    fake_typed.next.count = 1;
     frame();
     check(fake_typed.reads == 0 && name == "a",
           "and given back, it leaves the queue to the game");
@@ -3106,10 +3104,10 @@ void run_typed() {
 
     // And raylib's own half, with no window: nothing in the queue, no key.
     rmp::ui::detail::Typed raw{};
-    raw.count = 3;
+    raw.codepoints = { 1, 2, 3 };
     raw.backspaces = 2;
     rmp::ui::detail::typed_from_raylib(raw);
-    check(raw.count == 0 && raw.backspaces == 0,
+    check(raw.codepoints.empty() && raw.backspaces == 0,
           "raylib's typing, with no window, is nothing at all");
 }
 

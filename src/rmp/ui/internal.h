@@ -9,6 +9,7 @@
 
 #include <raylib.h>
 #include <rmp/assets.h>
+#include <rmp/container.h>
 #include <rmp/object.h> // rmp::Callback, for frame_hooks()
 #include <rmp/ui.h>
 
@@ -17,6 +18,7 @@
 namespace rmp::yarn {
 struct Marked; // ../dialogue/yarn.h: a text with its markup parsed
 } // namespace rmp::yarn
+#include "../text/text_internal.h" // shown_in(): a text as it reads now, with no copy
 #include "ui_internal.h" // the hooks the app, the scenes and rmp::input call
 
 #include <array>
@@ -620,8 +622,7 @@ const char *cstr(Clay_StringSlice slice);
 // hold it to that without a window.
 inline constexpr int MAX_SCISSORS = 8;
 struct ScissorStack {
-    std::array<Clay_BoundingBox, MAX_SCISSORS> boxes{};
-    int depth = 0;
+    rmp::container::FixedVector<Clay_BoundingBox, MAX_SCISSORS> boxes;
     int overflow = 0; // opened past the limit, so the closes still pair up
 };
 // What to clip to now that `box` opens: `box`, cut to what is open around it
@@ -645,8 +646,7 @@ std::optional<Clay_BoundingBox> pop_scissor(ScissorStack &stack);
 // name of its own must find it there whenever no field of ours is typing.
 inline constexpr int MAX_TYPED = 16; // raylib's own queue holds 16
 struct Typed {
-    std::array<int, MAX_TYPED> codepoints{};
-    int count = 0;
+    rmp::container::FixedVector<int, MAX_TYPED> codepoints;
     int backspaces = 0;
 };
 void read_typed(Typed &out);
@@ -992,8 +992,7 @@ private:
         float alpha = 1;
         bool matrix = false;
     };
-    std::array<Moving, MAX_MOTIONS> _boxes{};
-    int _depth = 0;
+    rmp::container::FixedVector<Moving, MAX_MOTIONS> _boxes;
 };
 
 // What a control is doing this frame, for decorate() and track().
@@ -1083,10 +1082,24 @@ inline std::string_view drawn(std::string_view label RMP_LIFETIMEBOUND_VIEW,
 
 // An rmp::Text at a widget's door: `key` is the identity the widget keeps
 // across languages, `shown` what it draws now.
+// Views of `t` and of the tables, and a copy only of what had to be made.
 struct Said {
-    std::string key;
-    std::string shown;
-    explicit Said(const rmp::Text &t) : key(t.id()), shown(t.str()) {}
+private:
+    std::string _id; // the key with its context
+    std::string _room; // what had something to fill in
+
+public:
+    std::string_view key;
+    std::string_view shown;
+    explicit Said(const rmp::Text &t RMP_LIFETIMEBOUND)
+        : _id(t.context().empty() ? std::string() : t.id()),
+          key(t.context().empty() ? t.key() : std::string_view(_id)),
+          shown(rmp::lang::detail::shown_in(t, _room)) {}
+    Said(const Said &) = delete;
+    Said &operator=(const Said &) = delete;
+    Said(Said &&) = delete;
+    Said &operator=(Said &&) = delete;
+    ~Said() = default;
     // The Extra that draws it.
     [[nodiscard]] Extra extra() const {
         Extra x;

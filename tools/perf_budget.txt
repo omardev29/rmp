@@ -12,36 +12,42 @@
 #              and when it falls 10 % (stale), never a failure
 #              (a shared runner's noise is larger than any margin)
 #
+#   allocs     how many times 20 frames of perf_rmp ask for memory, whoever asks
+#              (operator new, and the C libraries' malloc()): exact, in the pinned
+#              image. One more is a failure, and one less too until the line says so,
+#              so it only goes down. 0 for what stands still
+#
 # `?` is a number nobody measured, and fails. After a run:
 #   gh run view RUN --log | python3 tools/perf_check.py --update -
 # A line grows only with its reason in the pull request.
 #
-# case                      rmp_ir    raylib_ir   ratio
-static_1                     311149       301869   1.052  # measured at f0d3f3d
-static_100                   647676       577736   1.124  # measured at f0d3f3d
-static_1000                 3683422      3065885   1.212  # measured at f0d3f3d
-static_10000               34019796     27931034   1.210  # measured at f0d3f3d
-moving_100                   641714       575913   1.371  # measured at f0d3f3d
-moving_1000                 3651243      3069564   1.183  # measured at f0d3f3d
-moving_10000               33751289     27999042   1.236  # measured at f0d3f3d
-orbit_100                    824912       719394   1.147  # measured at f0d3f3d
-orbit_1000                  5395170      4416111   1.190  # measured at f0d3f3d
-orbit_10000                51187713     41476438   1.242  # measured at f0d3f3d
-orbit_collide_100            946407       719394   1.383  # measured at f0d3f3d
-orbit_collide_1000          6346044      4416111   1.573  # measured at f0d3f3d
-orbit_collide_5000         36390427     20875952   2.145  # measured at f0d3f3d
-behaviors3_1000             5791077      4416111   1.307  # measured at f0d3f3d
-behaviors3_10000           55147620     41476438   1.332  # measured at f0d3f3d
-bunnymark_100               1066360       949506   1.112  # measured at f0d3f3d
-bunnymark_1000              8038740      6888076   1.140  # measured at c3e8865
-bunnymark_10000            77501839     66176623   1.132  # measured at c3e8865
-scenes_2                    3659651      3069564   1.184  # measured at f0d3f3d
-scenes_8                    3696506      3069564   1.221  # measured at f0d3f3d
-churn_1000                  1607847      1251180   1.358  # measured at f0d3f3d
-churn_10000                13337739      9827880   1.444  # measured at f0d3f3d
-ecs_bunnymark_10000        67457297     66176623   1.031  # measured at c3e8865
-ecs_bunnymark_100000      671858195    659145937   1.041  # measured at c3e8865
-ecs_grid_10000             55708797     27989047   2.855  # measured at 9e117d4
-ui_menu_4                   8911767      2643840   6.202  # measured at 9825d87
-ui_menu_40                 16874901      8490262   2.097  # measured at 9825d87
-map_100                    11165188     10499105   1.057  # measured at 9825d87
+# case                      rmp_ir    raylib_ir   ratio  allocs
+static_1                     311149       301869   1.052       0  # measured at f0d3f3d
+static_100                   647676       577736   1.124       0  # measured at f0d3f3d
+static_1000                 3683422      3065885   1.212       0  # measured at f0d3f3d
+static_10000               34019796     27931034   1.210       0  # measured at f0d3f3d
+moving_100                   641714       575913   1.371       0  # measured at f0d3f3d
+moving_1000                 3651243      3069564   1.183       0  # measured at f0d3f3d
+moving_10000               33751289     27999042   1.236       0  # measured at f0d3f3d
+orbit_100                    824912       719394   1.147       0  # measured at f0d3f3d
+orbit_1000                  5395170      4416111   1.190       0  # measured at f0d3f3d
+orbit_10000                51187713     41476438   1.242       0  # measured at f0d3f3d
+orbit_collide_100            946407       719394   1.383       4  # measured at f0d3f3d
+orbit_collide_1000          6346044      4416111   1.573       0  # measured at f0d3f3d
+orbit_collide_5000         36390427     20875952   2.145       0  # measured at f0d3f3d
+behaviors3_1000             5791077      4416111   1.307       0  # measured at f0d3f3d
+behaviors3_10000           55147620     41476438   1.332       0  # measured at f0d3f3d
+bunnymark_100               1066360       949506   1.112       0  # measured at f0d3f3d
+bunnymark_1000              8038740      6888076   1.140       0  # measured at c3e8865
+bunnymark_10000            77501839     66176623   1.132       0  # measured at c3e8865
+scenes_2                    3659651      3069564   1.184       0  # measured at f0d3f3d
+scenes_8                    3696506      3069564   1.221       0  # measured at f0d3f3d
+churn_1000                  1607847      1251180   1.358    1037  # measured at f0d3f3d
+churn_10000                13337739      9827880   1.444   10336  # measured at f0d3f3d
+ecs_bunnymark_10000        67457297     66176623   1.031       0  # measured at c3e8865
+ecs_bunnymark_100000      671858195    659145937   1.041       0  # measured at c3e8865
+ecs_grid_10000             55708797     27989047   2.855       0  # measured at 9e117d4
+ui_menu_4                   8911767      2643840   6.202       0  # measured at 9825d87
+ui_menu_40                 16874901      8490262   2.097       0  # measured at 9825d87
+ui_texts_10                 2960464      3008317   1.000       0  # measured at fa50365
+map_100                    11165188     10499105   1.057       0  # measured at 9825d87

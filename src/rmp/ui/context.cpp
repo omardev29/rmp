@@ -203,8 +203,7 @@ struct LabelCount {
     uint16_t count;
 };
 struct {
-    std::array<LabelCount, MAX_LABELS> table;
-    int count = 0;
+    rmp::container::FixedVector<LabelCount, MAX_LABELS> table;
     // Labels that did not fit. They take indices from the TOP of the pass block,
     // counting down, so two elements sharing an unrecorded label are still two
     // elements. See element_id().
@@ -250,8 +249,7 @@ struct BoundsEntry {
     bool floating;
 };
 struct {
-    std::array<std::array<BoundsEntry, MAX_BOUNDS>, 2> entries;
-    std::array<int, 2> count{};
+    std::array<rmp::container::FixedVector<BoundsEntry, MAX_BOUNDS>, 2> entries;
     int front = 0; // the one this frame writes; the other is last frame's
 } bounds;
 
@@ -267,8 +265,7 @@ struct Blocker {
     uint32_t id;
 };
 struct {
-    std::array<std::array<Blocker, MAX_BLOCKERS>, 2> entries;
-    std::array<int, 2> count{};
+    std::array<rmp::container::FixedVector<Blocker, MAX_BLOCKERS>, 2> entries;
 } blockers;
 
 // Where the interface takes the pointer, as a frame drew it: every surface a
@@ -284,13 +281,12 @@ constexpr int MAX_CLAIMS = 512;
 // driver's set_pointer_provider() reaches forget_claims() before main(), and
 // a member left to a constructor is initialised in an order nobody chose.
 struct {
-    std::array<std::array<Clay_BoundingBox, MAX_CLAIMS>, 2> rects{};
-    std::array<int, 2> count{};
+    std::array<rmp::container::FixedVector<Clay_BoundingBox, MAX_CLAIMS>, 2> rects;
     std::array<bool, 2> full{}; // more than fit: the frame's answer stands
 } claims;
 
 void forget_claims() {
-    claims.count = {};
+    for (auto &rects : claims.rects) rects.clear();
     claims.full = {};
 }
 
@@ -305,8 +301,7 @@ struct PassId {
 struct {
     int index = -1;
     bool input = true;
-    std::array<PassId, MAX_BOUNDS> ids;
-    int id_count = 0;
+    rmp::container::FixedVector<PassId, MAX_BOUNDS> ids;
     int16_t layer_z = 0;
     uint32_t last_control = 0; // see note_control()
     // Behind a pass that was in front of it last frame (set_pass_modal()):
@@ -334,8 +329,7 @@ struct {
 // cannot leak into the next one.
 constexpr int MAX_CLIP_DEPTH = 8;
 struct {
-    std::array<uint32_t, MAX_CLIP_DEPTH> stack;
-    int depth = 0;
+    rmp::container::FixedVector<uint32_t, MAX_CLIP_DEPTH> stack;
     int overflow = 0; // pushed past the limit, so the pops still pair up
 } clips;
 
@@ -577,11 +571,8 @@ bool close_nested_begin() {
 namespace {
 
 // A function's name, terminated, for a report's %s.
-std::array<char, 24> name_of(std::string_view what) {
-    std::array<char, 24> name{};
-    std::snprintf(name.data(), name.size(), "%.*s", static_cast<int>(what.size()),
-                  what.data());
-    return name;
+rmp::container::FixedString<23> name_of(std::string_view what) {
+    return rmp::container::FixedString<23>::cut(what);
 }
 
 } // namespace
@@ -596,7 +587,7 @@ bool phase_refuses(std::string_view what) {
                 "UI: rmp::ui::%s() in _update(): nothing is drawn while the "
                 "world moves, so it did nothing. The interface is described in "
                 "the scene's _draw().",
-                name_of(what).data());
+                name_of(what).view().data());
             return true;
         case Phase::WORLD:
             RMP_REPORT_ONCE(
@@ -604,7 +595,7 @@ bool phase_refuses(std::string_view what) {
                 "the camera, so it did nothing. The interface is described in "
                 "the scene's own _draw(), in screen space -- and a box that "
                 "follows a point of the world is rmp::ui::at().",
-                name_of(what).data());
+                name_of(what).view().data());
             return true;
         case Phase::FREE:
         case Phase::DRAW:
@@ -632,14 +623,14 @@ bool frame_ready(std::string_view what, std::string_view label) {
     // not a name: text("120") would be a line for every score the game
     // reaches.
     const bool says = what == "text" || what == "tooltip";
-    const std::array<char, 24> name = name_of(what);
+    const auto name = name_of(what);
     // Where the pair goes, for the game this is: a scene's _draw() with the
     // stack running, and the frame hook's drawing otherwise -- a game with no
     // scenes has no _draw() to look for.
     const std::string_view where = rmp::scenes::detail::running()
         ? "in a scene's _draw()"
         : "the two of them between BeginDrawing() and EndDrawing()";
-    RMP_REPORT_ONCE_KEYED(says ? name.data() : call.data(),
+    RMP_REPORT_ONCE_KEYED(says ? name.view().data() : call.data(),
                           "UI: rmp::ui::%s with no frame open, so it did nothing. The "
                           "interface is described between rmp::ui::begin() and "
                           "rmp::ui::end(), %.*s.",
@@ -886,22 +877,18 @@ namespace {
 // only consequence is that one element forgets how big it was last frame, and
 // capture_pass_bounds() is where that gets said out loud, once.
 void remember_id(uint32_t id) {
-    if (this_pass.id_count >= MAX_BOUNDS) return;
-    RMP_INVARIANT(clips.depth >= 0 && clips.depth <= MAX_CLIP_DEPTH,
-                  "what clips is as deep as there is room for");
-    const uint32_t clip = clips.depth > 0 ? clips.stack[clips.depth - 1] : 0u;
-    this_pass.ids[this_pass.id_count++] =
-        PassId{ .id = id, .clip = clip, .floating = false };
+    const uint32_t clip = clips.stack.empty() ? 0u : clips.stack.back();
+    (void)this_pass.ids.try_push_back({ .id = id, .clip = clip, .floating = false });
 }
 } // namespace
 
 void reset_id_counters() {
-    labels.count = 0;
+    labels.table.clear();
     labels.overflow = 0;
     this_pass.layer_z = 0;
     this_pass.last_control = 0;
-    this_pass.id_count = 0;
-    clips.depth = 0;
+    this_pass.ids.clear();
+    clips.stack.clear();
     clips.overflow = 0;
 }
 
@@ -943,11 +930,9 @@ uint32_t take_last_control() {
 // Ask Clay for the box of every id this pass used, now that the layout is
 // finished, and write them where the next frame's matching pass will look.
 void capture_pass_bounds() {
-    int &count = bounds.count[bounds.front];
-    RMP_INVARIANT(count >= 0 && count <= MAX_BOUNDS && this_pass.id_count <= MAX_BOUNDS,
-                  "as many boxes are remembered as there is room for");
-    for (int i = 0; i < this_pass.id_count; ++i) {
-        if (count >= MAX_BOUNDS) {
+    auto &entries = bounds.entries[bounds.front];
+    for (const PassId &mine : this_pass.ids) {
+        if (entries.full()) {
             RMP_REPORT_ONCE("UI: more than %d elements in one frame; the extra ones lose "
                             "their remembered geometry, so a grid or slider among them "
                             "may size itself oddly",
@@ -955,22 +940,21 @@ void capture_pass_bounds() {
             return;
         }
         Clay_ElementId key{};
-        key.id = this_pass.ids[i].id;
+        key.id = mine.id;
         const Clay_ElementData d = Clay_GetElementData(key);
         if (!d.found) continue;
-        bounds.entries[bounds.front][count++] =
-            BoundsEntry{ .id = this_pass.ids[i].id,
-                         .clip = this_pass.ids[i].clip,
-                         .box = d.boundingBox,
-                         .floating = this_pass.ids[i].floating };
+        entries.push_back({ .id = mine.id,
+                            .clip = mine.clip,
+                            .box = d.boundingBox,
+                            .floating = mine.floating });
     }
 }
 
 // --- clipping and occlusion, declared by the containers -------------------
 
 void push_floating_clip(Clay_ElementId id) {
-    for (int i = 0; i < this_pass.id_count; ++i) {
-        if (this_pass.ids[i].id == id.id) this_pass.ids[i].floating = true;
+    for (PassId &mine : this_pass.ids) {
+        if (mine.id == id.id) mine.floating = true;
     }
     push_clip(id);
 }
@@ -978,9 +962,7 @@ void push_floating_clip(Clay_ElementId id) {
 void push_clip(Clay_ElementId id) {
     // Paired even when it overflows, the way the grid stack learned to be: a
     // push that does not happen must not be followed by a pop that does.
-    if (clips.depth < MAX_CLIP_DEPTH) {
-        clips.stack[clips.depth++] = id.id;
-    } else {
+    if (!clips.stack.try_push_back(id.id)) {
         ++clips.overflow;
         RMP_REPORT_ONCE("UI: scroll areas nested more than %d deep; the ones past that "
                         "do not clip what can be clicked inside them",
@@ -991,15 +973,14 @@ void push_clip(Clay_ElementId id) {
 void pop_clip() {
     if (clips.overflow > 0) {
         --clips.overflow;
-    } else if (clips.depth > 0) {
-        --clips.depth;
+    } else if (!clips.stack.empty()) {
+        clips.stack.pop_back();
     }
 }
 
 void block_pointer(Clay_ElementId id) {
-    int &count = blockers.count[bounds.front];
-    if (count >= MAX_BLOCKERS) return; // four open dropdowns is already absurd
-    blockers.entries[bounds.front][count++] = Blocker{ current_pass(), id.id };
+    // Past the room for them, nothing: four open dropdowns is already absurd.
+    (void)blockers.entries[bounds.front].try_push_back({ current_pass(), id.id });
 }
 
 } // namespace detail
@@ -1036,9 +1017,9 @@ void prepare_frame() {
 
     // Swap the geometry buffers: what this frame writes, the next one reads.
     bounds.front = 1 - bounds.front;
-    bounds.count[bounds.front] = 0;
-    blockers.count[bounds.front] = 0;
-    claims.count[bounds.front] = 0;
+    bounds.entries[bounds.front].clear();
+    blockers.entries[bounds.front].clear();
+    claims.rects[bounds.front].clear();
     claims.full[bounds.front] = false;
 
     reset_frame_arena();
@@ -1090,9 +1071,8 @@ struct {
 // THIS frame's box: at the frame boundary the front buffer is the frame that
 // has just been described, all of its passes. drawn_box() is the same, outside.
 std::optional<BoundsEntry> drawn_this_frame(uint32_t id) {
-    const int front = bounds.front;
-    for (int i = 0; i < bounds.count[front]; ++i) {
-        if (bounds.entries[front][i].id == id) return bounds.entries[front][i];
+    for (const BoundsEntry &entry : bounds.entries[bounds.front]) {
+        if (entry.id == id) return entry;
     }
     return std::nullopt;
 }
@@ -1287,18 +1267,10 @@ Clay_ElementId element_id(std::string_view label, std::string_view explicit_id) 
 
     const uint32_t h = fnv1a(label);
     uint16_t occurrence = 0;
-    int slot = -1;
-    for (int i = 0; i < labels.count; ++i) {
-        if (labels.table[i].hash == h) {
-            slot = i;
-            break;
-        }
-    }
-    if (slot >= 0) {
-        occurrence = ++labels.table[slot].count;
-    } else if (labels.count < MAX_LABELS) {
-        labels.table[labels.count++] = LabelCount{ h, 0 };
-    } else {
+    const auto seen = std::ranges::find(labels.table, h, &LabelCount::hash);
+    if (seen != labels.table.end()) {
+        occurrence = ++seen->count;
+    } else if (!labels.table.try_push_back(LabelCount{ h, 0 })) {
         // The table is full. Leaving these at occurrence 0 is what made two
         // "Use" buttons late in a long list ONE element — hover one, both
         // light up; click either, the wrong one fires — which is exactly the
@@ -1472,7 +1444,7 @@ void typed_from_raylib(Typed &out) {
     out = Typed{};
     int c = 0;
     while ((c = GetCharPressed()) != 0) {
-        if (out.count < MAX_TYPED) out.codepoints[static_cast<size_t>(out.count++)] = c;
+        (void)out.codepoints.try_push_back(c);
     }
     if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE) ||
         rmp::input::detail::key_went_down(KEY_BACKSPACE))
@@ -1590,9 +1562,8 @@ namespace {
 // The BACK buffer: what the last frame measured. The front one is being filled
 // by the frame we are inside, and half of it does not exist yet.
 const BoundsEntry *entry_of(uint32_t id) {
-    const int back = 1 - bounds.front;
-    for (int i = 0; i < bounds.count[back]; ++i) {
-        if (bounds.entries[back][i].id == id) return &bounds.entries[back][i];
+    for (const BoundsEntry &entry : bounds.entries[1 - bounds.front]) {
+        if (entry.id == id) return &entry;
     }
     return nullptr;
 }
@@ -1677,9 +1648,7 @@ bool pointer_over(Clay_ElementId id, float slop_y) {
     if (!in_every_clip(*e, p)) return false;
 
     // Something in front of it has the pointer.
-    const int back = 1 - bounds.front;
-    for (int i = 0; i < blockers.count[back]; ++i) {
-        const Blocker &b = blockers.entries[back][i];
+    for (const Blocker &b : blockers.entries[1 - bounds.front]) {
         if (b.pass != current_pass() || b.id == id.id) continue;
         const BoundsEntry *front = entry_of(b.id);
         if (front == nullptr || !inside_box(p, front->box)) continue;
@@ -1707,12 +1676,7 @@ Clay_BoundingBox cut_to(Clay_BoundingBox box, const Clay_BoundingBox &clip) {
 // takes nothing.
 void claim(const Clay_BoundingBox &box) {
     if (!pass_input() || box.width <= 0.0f || box.height <= 0.0f) return;
-    const int front = bounds.front;
-    if (claims.count[front] >= MAX_CLAIMS) {
-        claims.full[front] = true;
-        return;
-    }
-    claims.rects[front][claims.count[front]++] = box;
+    if (!claims.rects[bounds.front].try_push_back(box)) claims.full[bounds.front] = true;
 }
 
 } // namespace
@@ -1743,8 +1707,8 @@ bool pointer_claimed_now() {
     // The frame drawn last: the back buffer once this one is prepared, the
     // front one until then.
     const int last = frame.prepared ? 1 - bounds.front : bounds.front;
-    for (int i = 0; i < claims.count[last]; ++i) {
-        if (inside_box(p, claims.rects[last][i])) return true;
+    for (const Clay_BoundingBox &rect : claims.rects[last]) {
+        if (inside_box(p, rect)) return true;
     }
     return false;
 }
@@ -1764,21 +1728,18 @@ void claim_pointer_over_painted(Clay_RenderCommandArray commands) {
     // The clip rectangles open at this point of the list, outermost first. A
     // row scrolled out of its list still has a box, and the pointer must not
     // find it there.
-    std::array<Clay_BoundingBox, MAX_CLIP_DEPTH> open_clips{};
-    int depth = 0;
+    rmp::container::FixedVector<Clay_BoundingBox, MAX_CLIP_DEPTH> open_clips;
     int overflow = 0;
     auto shown_under_pointer = [&](const Clay_BoundingBox &b) {
         // No area, nothing to be over: see pointer_over().
         if (b.width <= 0.0f || b.height <= 0.0f || !inside_box(p, b)) return false;
-        for (int i = 0; i < depth; ++i) {
-            if (!inside_box(p, open_clips[i])) return false;
-        }
-        return true;
+        return std::ranges::all_of(
+            open_clips, [&](const Clay_BoundingBox &clip) { return inside_box(p, clip); });
     };
 
     // What of `b` the open clips let show.
     auto shown = [&](Clay_BoundingBox b) {
-        for (int i = 0; i < depth; ++i) b = cut_to(b, open_clips[i]);
+        for (const Clay_BoundingBox &clip : open_clips) b = cut_to(b, clip);
         return b;
     };
     const auto surface = [&](const Clay_RenderCommand &cmd) {
@@ -1805,17 +1766,13 @@ void claim_pointer_over_painted(Clay_RenderCommandArray commands) {
                 // A scroll area is interface even where it paints nothing:
                 // dragging inside it scrolls it.
                 surface(cmd);
-                if (depth < MAX_CLIP_DEPTH) {
-                    open_clips[depth++] = cmd.boundingBox;
-                } else {
-                    ++overflow;
-                }
+                if (!open_clips.try_push_back(cmd.boundingBox)) ++overflow;
                 break;
             case CLAY_RENDER_COMMAND_TYPE_SCISSOR_END:
                 if (overflow > 0) {
                     --overflow;
-                } else if (depth > 0) {
-                    --depth;
+                } else if (!open_clips.empty()) {
+                    open_clips.pop_back();
                 }
                 break;
             case CLAY_RENDER_COMMAND_TYPE_TEXT: // over the game, text is not a wall
@@ -1871,8 +1828,8 @@ void forget_frame() {
     this_pass.input = true;
     this_pass.behind = false;
     reset_id_counters();
-    bounds.count = {};
-    blockers.count = {};
+    for (auto &entries : bounds.entries) entries.clear();
+    for (auto &entries : blockers.entries) entries.clear();
     forget_claims();
     modality.this_frame = -1;
     modality.last_frame = -1;

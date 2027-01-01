@@ -906,13 +906,14 @@ void Spawner::_update(Object &self, float delta) {
     // Forget the dead first, because the cap is on what is ALIVE and a handle
     // whose object is gone is exactly what says so. A plain counter could only
     // ever go up: nothing tells a spawner that what it made has died.
-    int kept = 0;
-    for (int i = 0; i < ours.made_count; ++i) {
-        if (ours.made[i]) ours.made[kept++] = ours.made[i];
+    std::size_t kept = 0;
+    for (const Handle<Object> &made : ours.made) {
+        if (made) ours.made[kept++] = made;
     }
-    ours.made_count = kept;
+    ours.made.resize(kept);
 
-    if (max_alive > 0 && ours.made_count >= spawner_cap(max_alive)) return;
+    const int alive_now = static_cast<int>(ours.made.size());
+    if (max_alive > 0 && alive_now >= spawner_cap(max_alive)) return;
 
     // Which objects the callback actually made. It is not always one -- a wave
     // spawner makes five, and the cap has to count them all or it is not a cap
@@ -924,24 +925,20 @@ void Spawner::_update(Object &self, float delta) {
     // And the cap holds inside the call too (issue #92): a
     // wave of three with one slot left makes one, and what the callback spawns
     // past it is inert -- Scene::spawn() says how.
-    const int room = max_alive > 0 ? spawner_cap(max_alive) - ours.made_count : -1;
+    const int room = max_alive > 0 ? spawner_cap(max_alive) - alive_now : -1;
     rmp::objects::detail::begin_spawn_budget(*scene, room);
     on_spawn(*scene, ruler.position);
     rmp::objects::detail::end_spawn_budget();
 
     for (const Object *made : rmp::objects::detail::live_objects(*scene)) {
         if (std::ranges::binary_search(before, made)) continue;
-        if (ours.made_count >= MAX_SPAWNED) break;
-        ours.made[ours.made_count++] = made->handle();
+        if (!ours.made.try_push_back(made->handle())) break;
     }
 }
 
 int Spawner::alive() const {
-    int count = 0;
-    for (int i = 0; i < ours.made_count; ++i) {
-        if (ours.made[i]) ++count;
-    }
-    return count;
+    return static_cast<int>(std::ranges::count_if(
+        ours.made, [](const Handle<Object> &made) { return static_cast<bool>(made); }));
 }
 
 float Spawner::jitter_amount() const {

@@ -20,10 +20,12 @@
 
 #include <algorithm>
 #include <array>
-#include <cstring>
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace rmp::ui {
@@ -35,13 +37,13 @@ namespace {
 // for the same reason. This frame's order is not known until end().
 constexpr int MAX_FOCUSABLES = 128;
 
-// An element's name, NUL-terminated, cut to what fits: the one copy of a
-// label the focus keeps between frames.
-using Name = std::array<char, 48>;
+// An element's name, cut to what fits: the one copy of a label the focus keeps
+// between frames.
+using Name = rmp::container::FixedString<47>;
 
 struct Entry {
     uint32_t id = 0;
-    Name name{};
+    Name name;
     // Declared in a HUD over a game being played: the arrows, Enter, Space and
     // the A button pass it by, and only Tab walks in. See `hud`.
     bool guarded = false;
@@ -51,12 +53,10 @@ struct Entry {
 // is file state", and a group cannot collide with focus(), focused() or a
 // parameter.
 struct {
-    std::array<Entry, MAX_FOCUSABLES> current;
-    int current_count = 0;
-    std::array<Entry, MAX_FOCUSABLES> previous;
-    int previous_count = 0;
+    rmp::container::FixedVector<Entry, MAX_FOCUSABLES> current;
+    rmp::container::FixedVector<Entry, MAX_FOCUSABLES> previous;
     // Where the pass being described starts in current. See end_pass_focus().
-    int pass_first = 0;
+    std::size_t pass_first = 0;
 } lists;
 
 // The focused element, and whether it is SHOWN. Having one and drawing a ring
@@ -82,7 +82,7 @@ enum class Choice : uint8_t {
 
 struct {
     uint32_t id = 0;
-    Name name{};
+    Name name;
     bool visible = false;
     Choice choice = Choice::NONE;
     // The pointer went down this frame, and on the focused control: a click
@@ -175,51 +175,30 @@ Scratch scratch;
 constexpr float REPEAT_DELAY = 0.45f;
 constexpr float REPEAT_INTERVAL = 0.09f;
 
-void copy_name(Name &dst, std::string_view s) {
-    const size_t n = s.size() < dst.size() - 1 ? s.size() : dst.size() - 1;
-    // An empty view may hold no pointer at all, and memcpy from null is
-    // undefined even for 0 bytes: an image_button() with no id has no name.
-    if (n > 0) std::memcpy(dst.data(), s.data(), n);
-    dst[n] = '\0';
-}
-
-std::string_view view(const Name &name RMP_LIFETIMEBOUND) { return name.data(); }
-
+// Where last frame's list has `id`, or -1.
 int index_of(uint32_t id) {
-    for (int i = 0; i < lists.previous_count; ++i) {
-        if (lists.previous[i].id == id) return i;
-    }
-    return -1;
+    const auto at = std::ranges::find(lists.previous, id, &Entry::id);
+    return at == lists.previous.end() ? -1 : static_cast<int>(at - lists.previous.begin());
 }
 
 // Nothing has the focus, and the keys are nobody's.
 void drop_focus() {
     target.id = 0;
-    target.name[0] = '\0';
+    target.name.clear();
     target.choice = Choice::NONE;
 }
 
 void focus_entry(const Entry &entry) {
     target.id = entry.id;
-    copy_name(target.name, view(entry.name));
+    target.name = entry.name;
 }
 
 // `entering`: Tab, or the keys are already the interface's -- the steps that
 // may walk into a HUD over a game being played. The arrows alone pass it by.
 void move_focus(const int delta, const bool entering) {
-    // A local, clamped count. lists.previous_count cannot exceed the array,
-    // but reading it into a bounded local is what makes every index below
-    // provably inside lists.previous[] from this function alone, rather than from
-    // an invariant kept somewhere else in the file.
-    const int count =
-        lists.previous_count < MAX_FOCUSABLES ? lists.previous_count : MAX_FOCUSABLES;
+    const int count = static_cast<int>(lists.previous.size());
     const auto reachable = [entering](const Entry &e) { return entering || !e.guarded; };
-    if (count <= 0 ||
-        std::ranges::none_of(
-            std::span(lists.previous).first(static_cast<std::size_t>(count)),
-            reachable)) {
-        return;
-    }
+    if (std::ranges::none_of(lists.previous, reachable)) return;
 
     const int at = index_of(target.id);
     const int dir = delta > 0 ? 1 : -1;
@@ -237,12 +216,12 @@ void move_focus(const int delta, const bool entering) {
     // step. The positive-modulo idiom, so it wraps either way.
     while (steps > 0) {
         next = ((next + dir) % count + count) % count;
-        if (reachable(lists.previous[next])) --steps;
+        if (reachable(lists.previous[static_cast<std::size_t>(next)])) --steps;
     }
-    RMP_INVARIANT(next >= 0 && next < count, "the focus goes to a control there is");
-    focus_entry(lists.previous[next]);
+    const Entry &entry = lists.previous[static_cast<std::size_t>(next)];
+    focus_entry(entry);
     // Into a HUD over a game, it was chosen; anywhere else it is a menu's.
-    target.choice = lists.previous[next].guarded ? Choice::CHOSEN : Choice::NONE;
+    target.choice = entry.guarded ? Choice::CHOSEN : Choice::NONE;
     // The player moved it here, so a text field it lands on is the one they
     // are about to type into. Anything else holding this id never asks.
     capture.keyboard_id = target.id;
@@ -253,7 +232,7 @@ void move_focus(const int delta, const bool entering) {
 namespace detail {
 
 void begin_focus_frame() {
-    lists.current_count = 0;
+    lists.current.clear();
     target.pressed_on = false;
     press.pressed = pointer_just_pressed();
     navigation.x = 0;
@@ -330,19 +309,14 @@ void begin_focus_frame() {
 
 void end_focus_frame() {
     // This frame's declaration order becomes what the next frame navigates.
-    // The count is clamped here rather than trusted. register_focusable() below
-    // already refuses to write past the array, so this can only ever be a no-op
-    // — but it is the one line that makes the bound a property of the copy
-    // instead of something three call sites each have to remember.
-    int n = lists.current_count;
-    if (n > MAX_FOCUSABLES) n = MAX_FOCUSABLES;
-    for (int i = 0; i < n; ++i) lists.previous[i] = lists.current[i];
-    lists.previous_count = n;
+    // Only what there is of it is copied, and not the room for the rest.
+    lists.previous.clear();
+    for (const Entry &entry : lists.current) lists.previous.push_back(entry);
 
     // A name asked for between frames that this frame's controls did not
     // carry: it named nothing, and it must not lie in wait for a control
     // with that label to turn up much later.
-    if (asked.waiting && lists.current_count > 0) {
+    if (asked.waiting && !lists.current.empty()) {
         asked.waiting = false;
         // And focused() says so, unless a menu gave the focus to one of its own.
         if (target.id == 0) drop_focus();
@@ -369,16 +343,13 @@ void end_focus_frame() {
     // not land the focus on the HUD underneath, where Space would press it.
     if (target.id != 0 && index_of(target.id) < 0) {
         target.choice = Choice::NONE;
-        int open = -1;
-        for (int i = 0; i < lists.previous_count && open < 0; ++i) {
-            if (!lists.previous[i].guarded) open = i;
-        }
+        const auto open = std::ranges::find(lists.previous, false, &Entry::guarded);
         // With nothing in its place the focus is nobody's, and focused() says so. But a
         // menu under one that takes the input keeps its own, and so does one in a
         // frame that drew no interface at all: it is there when they are back.
-        if (open >= 0) {
-            focus_entry(lists.previous[open]);
-        } else if (lists.previous_count > 0 || (ui_ran_this_frame() && !target.covered)) {
+        if (open != lists.previous.end()) {
+            focus_entry(*open);
+        } else if (!lists.previous.empty() || (ui_ran_this_frame() && !target.covered)) {
             drop_focus();
         }
     }
@@ -399,13 +370,8 @@ bool focusable(Clay_ElementId id, std::string_view name) {
         return false;
     }
 
-    if (lists.current_count < MAX_FOCUSABLES) {
-        Entry &entry = lists.current[lists.current_count];
-        entry.id = id.id;
-        copy_name(entry.name, name);
-        entry.guarded = hud.guarded;
-        ++lists.current_count;
-    }
+    (void)lists.current.try_push_back(
+        { .id = id.id, .name = Name::cut(name), .guarded = hud.guarded });
     // The first control carrying a name focus() asked for between frames.
     // Matched by id and not by label, so an explicit .id works the same way
     // it does when focus() is called during a pass.
@@ -416,7 +382,7 @@ bool focusable(Clay_ElementId id, std::string_view name) {
     }
     if (target.id != id.id) return false;
     // By an id of its own it is the same control whatever it says now.
-    copy_name(target.name, name);
+    (void)target.name.assign_cut(name);
     // A focus nobody chose, in a HUD over a game being played: the pass it
     // was a menu's focus in has started being played, and this frame's Space
     // is the game's. It goes before the control can be pressed with it.
@@ -457,7 +423,7 @@ bool focusable(Clay_ElementId id, std::string_view name) {
 // has walked up into the menu.
 
 void begin_pass_focus() {
-    lists.pass_first = lists.current_count;
+    lists.pass_first = lists.current.size();
     // Over a game being played: what the scene stack said of the scene
     // drawing this pass, or, with no scenes, what the frame itself read. That
     // is the guess; FrameOptions::focus_first, when the game set it, is the
@@ -471,24 +437,23 @@ void begin_pass_focus() {
 void end_pass_focus() {
     // Every control of the pass takes the pointer where it was drawn, for a
     // pointer that arrives before the next frame's UI has run.
-    for (int i = lists.pass_first; i < lists.current_count && i < MAX_FOCUSABLES; ++i) {
-        claim_control(lists.current[i].id);
-    }
+    RMP_INVARIANT(lists.pass_first <= lists.current.size(),
+                  "a pass's controls are in the frame's list");
+    const std::span<const Entry> mine =
+        std::as_const(lists.current).items().subspan(lists.pass_first);
+    for (const Entry &entry : mine) claim_control(entry.id);
     if (!navigation.enabled) return;
     if (hud.guarded) return; // a HUD over a game: it waits for Tab
-    RMP_INVARIANT(lists.pass_first >= 0 && lists.current_count <= MAX_FOCUSABLES,
-                  "a pass's controls are in the frame's list");
-    if (lists.current_count <= lists.pass_first) return; // nothing focusable in it
-    for (int i = 0; i < lists.current_count; ++i) {
-        if (lists.current[i].id == target.id) return; // already somebody's
-    }
+    if (mine.empty()) return; // nothing focusable in it
+    if (std::ranges::find(lists.current, target.id, &Entry::id) != lists.current.end())
+        return; // already somebody's
     // On screen last frame: a pass still to come this frame declares it --
     // the arrows have just moved it into the scene above -- or, if none does,
     // end_focus_frame() hands it on. Taking it here meant the pass underneath
     // took the focus back every frame, and with input_below the player could
     // never walk up out of the scene below.
     if (index_of(target.id) >= 0) return;
-    focus_entry(lists.current[lists.pass_first]);
+    focus_entry(mine.front());
     target.choice = Choice::NONE;
 }
 
@@ -592,24 +557,22 @@ std::vector<std::string> controls_out_of_reach() {
     constexpr float EDGE = 0.5f;
     const Clay_Dimensions window = viewport();
     std::vector<std::string> out;
-    const int count =
-        lists.previous_count < MAX_FOCUSABLES ? lists.previous_count : MAX_FOCUSABLES;
-    for (int i = 0; i < count; ++i) {
-        const std::optional<DrawnBox> drawn = drawn_box(lists.previous[i].id);
+    for (const Entry &entry : lists.previous) {
+        const std::optional<DrawnBox> drawn = drawn_box(entry.id);
         if (!drawn) continue;
         if (drawn->clip != 0) continue; // its scroll area can bring it in
         const Clay_BoundingBox &box = drawn->box;
         const bool inside = box.x >= -EDGE && box.y >= -EDGE &&
             box.x + box.width <= window.width + EDGE &&
             box.y + box.height <= window.height + EDGE;
-        if (!inside) out.emplace_back(view(lists.previous[i].name));
+        if (!inside) out.emplace_back(entry.name.view());
     }
     return out;
 }
 
 void focus_by_id(uint32_t id, std::string_view name) {
     target.id = id;
-    copy_name(target.name, name);
+    (void)target.name.assign_cut(name);
     target.choice = Choice::NONE;
     // Moved there on purpose, by the game or a click: a text field takes the
     // keyboard with it, exactly as when the player navigates onto it.
@@ -688,7 +651,7 @@ void focus(std::string_view id) {
     target.choice = Choice::ASKED;
 }
 
-std::string_view focused() { return view(target.name); }
+std::string_view focused() { return target.name; }
 
 void set_navigation_enabled(const bool on) {
     navigation.enabled = on;

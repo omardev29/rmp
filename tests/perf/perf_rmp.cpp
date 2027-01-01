@@ -12,7 +12,8 @@
 //                (arrays of bunnies, one SpriteBatch) and ecs_grid (squares
 //                moved in arrays, their pairs from an rmp::ecs::Grid);
 //                and what stands still on most screens: ui_menu (a title and
-//                N buttons of rmp::ui) and map (one Tiled layer of N x N,
+//                N buttons of rmp::ui), ui_texts (N lines of text) and map
+//                (one Tiled layer of N x N,
 //                the view on its middle)
 //   PERF_N       how many objects (for scenes: how many scenes, a thousand
 //                objects split between them)
@@ -329,7 +330,8 @@ public:
     // turned about its centre, as DrawRectanglePro's origin says.
     void _draw() override {
         if (_case == "ui_menu") menu();
-        if (_case == "ui_menu" || _case == "map") take_picture();
+        if (_case == "ui_texts") texts();
+        if (_case == "ui_menu" || _case == "ui_texts" || _case == "map") take_picture();
         if (_case != "ecs_bunnymark" && _case != "ecs_grid") return;
         _batch.clear();
         if (_case == "ecs_bunnymark") {
@@ -410,6 +412,14 @@ private:
         const Image shot = LoadImageFromScreen();
         ExportImage(shot, picture->c_str());
         UnloadImage(shot);
+    }
+
+    // Words of a menu as long as they come: none of them fits where a std::string
+    // keeps a short one.
+    void texts() {
+        rmp::ui::begin({ .gap = 2 });
+        for (int i = 0; i < _n; ++i) rmp::ui::text("A line of a menu, long enough to read");
+        rmp::ui::end();
     }
 
     void menu() {

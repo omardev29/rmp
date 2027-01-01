@@ -1,33 +1,25 @@
 // The name of the control that has the focus.
 #include "prove.h"
+#include "rmp/container/container.cpp"
 #include "rmp/ui/focus.cpp"
 
 using namespace rmp::ui;
 using namespace rmp::ui::detail;
 
-// PROVES src/rmp/ui/focus.cpp: copy_name
+// PROVES src/rmp/ui/focus.cpp: focus_entry, drop_focus
 // WITH TEXT 4 ITEMS 2 UNWIND 66
-// BREAKS src/rmp/ui/focus.cpp: `s.size() < dst.size() - 1 ? s.size() : dst.size() - 1;` -> `s.size() < dst.size() ? s.size() : dst.size();`
+// BREAKS src/rmp/ui/focus.cpp: `    target.name = entry.name;` -> ``
+// BREAKS src/rmp/ui/focus.cpp: `    target.name.clear();` -> ``
 // IKOS polyhedra
 void prove_a_name_is_kept_whole_or_cut() {
     char letters[70];
     any_bytes(letters);
-    Name kept;
     const auto length = any_of<std::size_t>(0, 70);
-    copy_name(kept, std::string_view(letters, length));
-    RMP_HOLDS(kept[length < kept.size() - 1 ? length : kept.size() - 1] == '\0',
-              "it ends where it does");
-}
-
-// PROVES src/rmp/ui/focus.cpp: view
-// WITH TEXT 4 ITEMS 2 UNWIND 66
-// BREAKS src/rmp/ui/focus.cpp: `    dst[n] = '\0';` -> ``
-void prove_a_name_is_read_to_its_end_and_no_further() {
-    char letters[70];
-    any_bytes(letters);
-    Name kept;
-    const auto length = any_of<std::size_t>(0, 70);
-    copy_name(kept, std::string_view(letters, length));
-    RMP_HOLDS(view(kept).size() <= length && view(kept).size() < kept.size(),
-              "what was kept");
+    const Entry entry{ .id = 7, .name = Name::cut(std::string_view(letters, length)) };
+    focus_entry(entry);
+    RMP_HOLDS(target.name.size() <= length && target.name.size() <= 47, "what fits of it");
+    RMP_HOLDS(target.name.size() == entry.name.size(), "and all of that");
+    if (length <= 47) RMP_HOLDS(target.name.size() == length, "whole, when it is short");
+    drop_focus();
+    RMP_HOLDS(target.id == 0 && target.name.empty(), "and nothing when nobody has it");
 }
