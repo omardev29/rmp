@@ -4,6 +4,8 @@
 #include <rmp/scene.h> // rmp::Scene, for the factories' Callback
 #include <rmp/tilemap.h> // MapData, MapPtr, MapObject
 
+#include "../invariant.h"
+
 #include <raylib.h> // Rectangle, Vector2
 
 #include <algorithm>
@@ -271,6 +273,7 @@ template <class Put> bool go_out(const WayOut &way, const float cell, const Put 
 // The predicate reads the box through the coordinate being changed.
 template <class Blocked>
 bool move_axis(float &coordinate, float travel, float limit, const Blocked &blocked) {
+    RMP_INVARIANT(limit > 0, "a step has a length, or the way would have no end");
     constexpr float MAX_STEPS = 4096;
     const int steps =
         static_cast<int>(std::min(std::ceil(std::fabs(travel) / limit), MAX_STEPS));

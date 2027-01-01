@@ -44,8 +44,8 @@ namespace rmp {
 // ---------------------------------------------------------------------------
 // The resource types.
 //
-//     rmp::Texture rabbit = rmp::assets::load_texture("rabbit.png");
-//     DrawTexture(rabbit, 100, 100, WHITE);
+//     rmp::Texture logo = rmp::assets::load_texture("logo.png");
+//     DrawTexture(logo, 100, 100, WHITE);
 //
 // That is the whole API. There is no Unload* to remember, no pairing to get
 // wrong, and no order to respect — the last copy to go out of scope releases
@@ -178,7 +178,7 @@ public:
     // redrawn and saved while the game runs -- and reload() loads it again in
     // place, so every handle to it draws the new picture:
     //
-    //     if (rabbit.changed()) rabbit.reload();
+    //     if (logo.changed()) logo.reload();
     //
     // Debug builds on the desktop only, like rmp::Value::changed(); elsewhere,
     // and for an empty handle, changed() is false and reload() does nothing.
@@ -204,7 +204,7 @@ public:
         const std::shared_ptr<void> &held = payload(_slot);
         return held ? *static_cast<const T *>(held.get()) : EMPTY;
     }
-    // Only an LVALUE converts. `DrawTexture(rabbit, ...)` compiles;
+    // Only an LVALUE converts. `DrawTexture(logo, ...)` compiles;
     // `Texture2D t = load_texture("x.png");` does NOT, and that is the point
     // -- it converted, the temporary handle died on the same line, and `t`
     // was a texture that had already been unloaded. The README and four
@@ -354,7 +354,7 @@ void shutdown();
 // True when assets are being served from a .rres pack.
 bool using_pack();
 
-// Load by resource name (e.g. "rabbit.png"). Nothing to unload: the returned
+// Load by resource name (e.g. "logo.png"). Nothing to unload: the returned
 // value releases itself when the last copy goes, and asking twice for the same
 // name gives you the SAME resource with the reference count at two.
 //

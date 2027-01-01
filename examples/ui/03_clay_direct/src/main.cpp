@@ -41,7 +41,10 @@
 
 class ClayScene : public rmp::Scene {
 public:
-    void _ready() override { _logo = rmp::assets::load_texture("rabbit.png"); }
+    void _ready() override {
+        _logo = rmp::assets::load_texture("logo.png");
+        SetTextureFilter(_logo, TEXTURE_FILTER_BILINEAR); // drawn smaller than it is
+    }
 
     void _draw() override {
         // A copy of the raylib struct, alive for this frame. The handle below

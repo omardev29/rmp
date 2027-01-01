@@ -1088,6 +1088,8 @@ function(rmp_apply_coverage target)
     target_compile_options(${target} PRIVATE -fprofile-instr-generate -fcoverage-mapping
                                              -fcoverage-mcdc)
     target_link_options(${target} PRIVATE -fprofile-instr-generate)
+    # What an assertion catches is not what a test did: src/rmp/invariant.h.
+    target_compile_definitions(${target} PRIVATE RMP_INVARIANTS=0)
   endif()
 endfunction()
 # How a test executable links the framework: whole under RMP_COVERAGE.

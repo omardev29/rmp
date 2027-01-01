@@ -216,9 +216,14 @@ jobs:
   # build with no sanitizer: memcheck sees what ASan's build cannot be.
   # An hour's ceiling: the unit tests take about 2.5 minutes
   # under it and the examples' boots under one, after a build of its own.
+  # And beside it the release, as a player downloads it: its tests and its game.
   valgrind:
     needs: plan
     if: needs.plan.outputs.mode == 'nightly'
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [debug, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -233,13 +238,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: rmp ci nightly valgrind
-        run: ./rmp ci nightly valgrind
+        env:
+          BUILD: ${{ matrix.build }}
+        run: ./rmp ci nightly valgrind "$BUILD"
 
       - name: Keep the finding
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
-          name: finding-valgrind
+          name: finding-valgrind-${{ matrix.build }}
           path: build/findings/
           if-no-files-found: ignore
 

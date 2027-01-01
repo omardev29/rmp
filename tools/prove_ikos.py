@@ -610,7 +610,8 @@ def compile_it(source: Path, out: Path, bounds: dict[str, int], first: Path | No
     argv += [f"-I{d}" for d in prove.RAYLIB]
     argv += [f"-I{REPO / d}" for d in ("include", "src")]
     argv += [f"-I{REPO / 'thirdparty' / d}" for d in prove.VENDORED]
-    argv += [f"-D{d}" for d in prove.DEFINES]
+    # ESBMC proves src/rmp's own promises (RMP_INVARIANT); what IKOS is asked is the memory.
+    argv += [f"-D{d}" for d in [*prove.DEFINES, "RMP_INVARIANTS=0"]]
     got = subprocess.run([*argv, str(source), "-o", str(out)], capture_output=True, text=True,
                          errors="replace")
     if got.returncode != 0:

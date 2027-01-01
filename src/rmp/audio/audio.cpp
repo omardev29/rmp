@@ -180,6 +180,8 @@ Voice &pick_voice(Effect &e RMP_LIFETIMEBOUND) {
         // is one that waits for it.
         if (!v.paused && !v.waits && !IsSoundPlaying(v.sound)) return v;
     }
+    RMP_INVARIANT(e.voice_count >= 0 && e.voice_count <= VOICES,
+                  "a sound has the voices it has room for");
     if (e.voice_count < VOICES) {
         Voice &v = e.voices[static_cast<std::size_t>(e.voice_count++)];
         v.sound = LoadSoundAlias(e.base);
@@ -318,6 +320,7 @@ void pause_all() {
     for (Effect &e : s.effects) {
         for (int i = 0; i < e.voice_count; ++i) {
             Voice &v = e.voices[static_cast<std::size_t>(i)];
+            RMP_INVARIANT(!v.waits, "nobody waits for a pause that had not begun");
             v.paused = IsSoundPlaying(v.sound);
             if (v.paused) PauseSound(v.sound);
         }

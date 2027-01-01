@@ -28,7 +28,8 @@ class InventoryScene : public rmp::Scene {
 public:
     void _ready() override {
         // The whole point: resize the window.
-        _icon = rmp::assets::load_texture("rabbit.png");
+        _icon = rmp::assets::load_texture("logo.png");
+        SetTextureFilter(_icon, TEXTURE_FILTER_BILINEAR); // drawn smaller than it is
         // What a click means to the game, by name.
         rmp::input::action("use", MOUSE_BUTTON_LEFT);
     }

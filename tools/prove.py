@@ -308,7 +308,8 @@ def command(esbmc: str, proof: Proof, bits: int, first: Path | None) -> list[str
         argv += ["-I", RAYLIB[0]]
     argv += [x for d in ("include", "src") for x in ("-I", str(REPO / d))]
     argv += [x for d in VENDORED for x in ("-I", str(REPO / "thirdparty" / d))]
-    argv += [x for d in DEFINES for x in ("-D", d)]
+    # RMP_INVARIANT (src/rmp/invariant.h) is one claim more, proved where a proof reaches it.
+    argv += [x for d in [*DEFINES, "RMP_PROVED_BY_ESBMC"] for x in ("-D", d)]
     return argv
 
 

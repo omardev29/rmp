@@ -1711,7 +1711,7 @@ TEST_SUITE("assets: loads") {
     TEST_CASE("an image that decodes is not a failed load") {
         // The control: the counter moves for the corrupt file, not for every file.
         const Counts before;
-        const rmp::Image image = rmp::assets::load_image("rabbit.png");
+        const rmp::Image image = rmp::assets::load_image("logo.png");
         CHECK(image.valid());
         CHECK(before.more_requested() == 1);
         CHECK(before.more_failed() == 0);
@@ -1752,7 +1752,7 @@ TEST_SUITE("assets: loads") {
             RMP_TEST_FIXTURES "../../examples/assets/01_loading/resources/";
         std::error_code error;
         for (const auto &[from, name] :
-             { std::pair{ examples / "rabbit.png", "rabbit.png" },
+             { std::pair{ examples / "logo.png", "logo.png" },
                std::pair{ examples / "ui.ttf", "ui.ttf" },
                std::pair{ examples / "jump.wav", "jump.wav" },
                std::pair{ std::filesystem::path(RMP_TEST_FIXTURES "anim.aseprite"),
@@ -1770,8 +1770,8 @@ TEST_SUITE("assets: loads") {
             CAPTURE(again);
             const Counts before;
             CHECK(rmp::assets::load_data(cut("anim.aseprite")).empty());
-            CHECK_FALSE(rmp::assets::load_image(cut("rabbit.png")).valid());
-            CHECK_FALSE(rmp::assets::load_texture(cut("rabbit.png")).valid());
+            CHECK_FALSE(rmp::assets::load_image(cut("logo.png")).valid());
+            CHECK_FALSE(rmp::assets::load_texture(cut("logo.png")).valid());
             CHECK_FALSE(rmp::assets::load_font(cut("ui.ttf"), 16).valid());
             CHECK_FALSE(rmp::assets::load_sound(cut("jump.wav")).valid());
             CHECK_FALSE(rmp::assets::load_sheet(cut("anim.aseprite")).valid());
@@ -1788,16 +1788,16 @@ TEST_SUITE("assets: loads") {
         const rmp::SpriteSheet sheet = rmp::assets::load_sheet("anim.aseprite");
         CHECK(sheet.valid());
         CHECK(rmp::detail::ref_count("anim.aseprite") == 1);
-        const rmp::Image rabbit = rmp::assets::load_image("rabbit.png");
-        CHECK(rabbit.valid());
+        const rmp::Image logo = rmp::assets::load_image("logo.png");
+        CHECK(logo.valid());
         // And with them in the table, the names cut short find them there:
         // load_sheet() read its bytes through load_data(), which refused,
         // and still asked the table first (Mull: load_sheet()'s refusal gone,
         // survived until this).
         CHECK_FALSE(rmp::assets::load_sheet(cut("anim.aseprite")).valid());
-        CHECK_FALSE(rmp::assets::load_image(cut("rabbit.png")).valid());
+        CHECK_FALSE(rmp::assets::load_image(cut("logo.png")).valid());
         CHECK(rmp::detail::ref_count("anim.aseprite") == 1);
-        CHECK(rmp::detail::ref_count("rabbit.png") == 1);
+        CHECK(rmp::detail::ref_count("logo.png") == 1);
         CHECK(rmp::detail::report_count() == 5);
         rmp::detail::reset_reports_for_tests();
         rmp::detail::release_all();

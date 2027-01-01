@@ -836,6 +836,9 @@ void build_grid(const std::vector<Entry> &entries, Grid *grid, std::vector<int> 
             }
         }
     }
+    // Each head has come to where the next cell starts, which its own count said.
+    RMP_INVARIANT(std::equal(cursor->begin(), cursor->end() - 1, grid->starts.begin() + 1),
+                  "a cell holds as many as were counted for it");
 }
 
 // Two objects interact when either one's mask touches the other's layer.
@@ -898,6 +901,19 @@ void order_pairs(std::vector<Pair> &pairs, int objects) {
         from = to;
     }
     pairs.swap(ordered);
+}
+
+// Each pair's first before its second, both of them there, and the pairs as a sort by
+// (a, b) puts them with none of them twice. An invariant's.
+[[maybe_unused]] bool in_order(const std::vector<Pair> &pairs, const int objects) {
+    for (std::size_t i = 0; i < pairs.size(); ++i) {
+        const Pair &p = pairs[i];
+        if (p.a < 0 || p.a >= p.b || p.b >= objects) return false;
+        if (i == 0) continue;
+        const Pair &before = pairs[i - 1];
+        if (before.a > p.a || (before.a == p.a && before.b >= p.b)) return false;
+    }
+    return true;
 }
 
 // Who can meet anybody at all: an object whose mask touches no layer in the
@@ -1005,6 +1021,7 @@ void candidate_pairs(const std::vector<Entry> &entries, const Grid &grid,
     // test compares this against the O(n^2) loop, the callbacks run in this
     // order, and an order made by the cells would move with the cell size.
     order_pairs(*out, n);
+    RMP_INVARIANT(in_order(*out, n), "the pairs are in order, and each is there once");
     broad.handed_over = out->size();
 }
 
@@ -1085,6 +1102,7 @@ const Index &index_for(const Scene &scene) {
         const float smaller = now.width < now.height ? now.width : now.height;
         e.moved_fast = travel2 > (smaller * smaller) / 4;
         if (const std::optional<float> left = Storage::left_at(object)) {
+            RMP_INVARIANT(*left >= 0 && *left < 1, "what left did so within the step");
             e.until = *left;
             e.moved_fast = true;
         }
@@ -1249,6 +1267,8 @@ std::optional<Meeting> meeting_of(const Placed &shape_a, const Placed &shape_b,
     const double slack = slack_of(sum, way, farthest);
     const std::optional<Contact> contact = meet(sum, way, slack);
     if (!contact) return std::nullopt;
+    RMP_INVARIANT(contact->at >= 0 && contact->at <= 1,
+                  "two meet on the way, and not before it or after");
     return Meeting{ .when = a.since + (contact->at * left),
                     .normal = contact->normal,
                     .slack = slack,
@@ -1296,6 +1316,8 @@ bool turn(const std::vector<Entry> &entries, const int i, const Leg &now,
     } else {
         next.by = { normal.x * pace, normal.y * pace };
     }
+    RMP_INVARIANT(way.count > 0 && way.count < way.legs.size(),
+                  "a way that turns has begun, and has room to turn");
     way.legs[way.count] = next;
     ++way.count;
     return true;
@@ -1381,12 +1403,15 @@ void play(const std::vector<Entry> &entries, const std::vector<Pair> &pairs) {
     if (this_step.stops.empty()) return;
     sort_stops(pairs, entries.size());
     for (std::size_t k = 0; k < this_step.stops.size(); ++k) expect(entries, pairs, k, 0);
+    [[maybe_unused]] double reached = 0; // an invariant's
     while (!this_step.coming.empty()) {
         std::ranges::pop_heap(this_step.coming, [](const Coming &x, const Coming &y) {
             return x.when != y.when ? x.when > y.when : x.stop > y.stop;
         });
         const Coming soonest = this_step.coming.back();
         this_step.coming.pop_back();
+        RMP_INVARIANT(soonest.when >= reached, "a step is played forwards");
+        reached = soonest.when;
         const Pair &pair = pairs[this_step.stops[soonest.stop].pair];
         if (soonest.legs == legs_of(pair.a) + legs_of(pair.b))
             take_away(entries, pairs, soonest.stop);

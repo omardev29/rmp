@@ -178,6 +178,9 @@ std::ptrdiff_t index_of(const HandleList &list, const std::vector<int> &places,
             list, [&](const Handle<Object> &one) { return same_handle(one, who); });
         return at == list.end() ? -1 : at - list.begin();
     }
+    RMP_INVARIANT((places.size() & (places.size() - 1)) == 0 &&
+                      places.size() >= list.size() * 2,
+                  "a search ends: half the places or more are empty");
     for (std::size_t i = home_of(who, places.size()); places[i] >= 0;
          i = (i + 1) & (places.size() - 1)) {
         const auto at = static_cast<std::size_t>(places[i]);
@@ -246,6 +249,10 @@ void publish_pass(Object &object) {
     const Ref<Area> area = object.get<Area>();
     if (!area) return;
     auto &ours = area->ours;
+    RMP_INVARIANT(ours.touching.size() == ours.inside.size() &&
+                      ours.before.size() == ours.before_inside.size() &&
+                      ours.now.size() == ours.now_inside.size(),
+                  "of each one in an Area it is known whether it is inside");
     if (!object.enabled<Area>()) {
         if (ours.now.empty()) return;
         for (std::size_t i = 0; i < ours.touching.size(); ++i) {

@@ -96,7 +96,12 @@ WorldViewport world_viewport(const Stretch mode, const Vector2 screen) {
 
 WorldViewport world_viewport() {
     const Rectangle screen = rmp::objects::detail::view_rect();
-    return world_viewport(world.mode, Vector2{ screen.width, screen.height });
+    const WorldViewport fit =
+        world_viewport(world.mode, Vector2{ screen.width, screen.height });
+    RMP_INVARIANT(fit.scale > 0 && std::isfinite(fit.scale) && fit.area.width > 0 &&
+                      fit.area.height > 0,
+                  "the world is drawn somewhere, at some size");
+    return fit;
 }
 
 } // namespace detail

@@ -416,4 +416,4 @@ CheckOptions:
   #   RMP_COMPILER_UNDEFINED           own sanitizers (tests/sanitize_test.cpp)
   # The .toml's values are -D or generated/config.h, which this never reads.
   - key: cppcoreguidelines-macro-usage.AllowedRegexp
-    value: '^RMP_(GAME|ENTRY_POINT|DESKTOP_FUNCS|WEB_FUNCS|IOS_FUNCS|REPORT_ONCE|REPORT_ONCE_KEYED|COMPILER_ADDRESS|COMPILER_UNDEFINED)$'
+    value: '^RMP_(GAME|ENTRY_POINT|DESKTOP_FUNCS|WEB_FUNCS|IOS_FUNCS|REPORT_ONCE|REPORT_ONCE_KEYED|INVARIANT|COMPILER_ADDRESS|COMPILER_UNDEFINED)$'

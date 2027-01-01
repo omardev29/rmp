@@ -109,6 +109,8 @@ void read_metadata(const ase_t &document, SheetData *out) {
     const int total_w = sheet.width * sheet.frame_count();
     ::Image atlas = GenImageColor(total_w, sheet.height, BLANK);
     const auto frames = rmp::detail::counted(document.frames, document.frame_count);
+    RMP_INVARIANT(frames.size() == sheet.frames.size(),
+                  "a sheet has the frames its file has");
     for (int i = 0; i < sheet.frame_count(); ++i) {
         ::Image one{};
         one.data = frames[static_cast<std::size_t>(i)].pixels;
@@ -291,6 +293,7 @@ void advance(Sprite &sprite, float delta) {
                 return;
             }
         }
+        RMP_INVARIANT(next >= first && next <= last, "a tag plays its own frames");
         sprite.ours.frame = static_cast<int>(next);
     }
 }

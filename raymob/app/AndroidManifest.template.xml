@@ -61,6 +61,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:appCategory="${APP_CATEGORY}"
+        android:gwpAsanMode="${GWP_ASAN}"
         tools:targetApi="31">
 
         <!-- #if admob -->

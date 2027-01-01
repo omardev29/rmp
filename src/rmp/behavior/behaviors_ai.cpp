@@ -638,6 +638,9 @@ void Pathfind::_update(Object &self, float delta) {
     }
     // Being able to reach a turn this tick does not put us around it.
     const auto ahead = [&] {
+        RMP_INVARIANT(ours.next >= 0 &&
+                          static_cast<std::size_t>(ours.next) < ours.path.size(),
+                      "who walks a path walks to a point of it");
         return minus(ours.path[static_cast<std::size_t>(ours.next)], self.position);
     };
     const int last = static_cast<int>(ours.path.size()) - 1;

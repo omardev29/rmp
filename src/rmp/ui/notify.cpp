@@ -82,6 +82,7 @@ struct {
 } notices;
 
 Notice &nth(int i) {
+    RMP_INVARIANT(i >= 0 && i < detail::NOTICE_RING, "a notice has a place in the ring");
     return notices.ring[static_cast<size_t>((notices.first + i) % detail::NOTICE_RING)];
 }
 
@@ -100,6 +101,7 @@ void enqueue(Notice &&n) {
     }
     nth(notices.count) = std::move(n);
     ++notices.count;
+    RMP_INVARIANT(notices.count <= detail::NOTICE_RING, "the ring holds its notices");
 }
 
 void push(std::string_view text, float seconds, ColorRole color) {
@@ -324,6 +326,7 @@ void draw_notices_now() {
         if (kept != i) nth(kept) = std::move(n);
         ++kept;
     }
+    RMP_INVARIANT(kept <= notices.count, "drawing the notices makes none");
     notices.count = kept;
     notices.drawing = false;
     // What arrived meanwhile, newest last, not a frame older: nobody saw it.

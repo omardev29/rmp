@@ -19,5 +19,5 @@ public:
 private:
     // No Unload anywhere, and no destructor: rmp::Texture releases itself when
     // the scene goes.
-    rmp::Texture _rabbit;
+    rmp::Texture _logo;
 };

@@ -109,6 +109,7 @@ unsigned number_of(Watched &w, std::uint64_t hash) {
     const auto found = std::ranges::find(w.contents, hash);
     const auto place = static_cast<unsigned>(found - w.contents.begin());
     if (found == w.contents.end()) w.contents.push_back(hash);
+    RMP_INVARIANT(w.contents[place] == hash, "what a file held has a number of its own");
     return place + 1;
 }
 

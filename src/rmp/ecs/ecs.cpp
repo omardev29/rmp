@@ -585,6 +585,8 @@ void build_cells(detail::GridData &g) {
             }
         }
     }
+    RMP_INVARIANT(std::equal(g.cursor.begin(), g.cursor.end(), g.starts.begin() + 1),
+                  "a cell holds as many as were counted for it");
     g.gridded = true;
 }
 
@@ -610,6 +612,18 @@ void order_pairs(detail::GridData &g) {
         from = to;
     }
     pairs.swap(g.ordered);
+}
+
+// As the collision pass's: see in_order() in scene/collision.cpp. An invariant's.
+[[maybe_unused]] bool in_order(const std::vector<Pair> &pairs, const std::size_t boxes) {
+    for (std::size_t i = 0; i < pairs.size(); ++i) {
+        const Pair &p = pairs[i];
+        if (p.a >= p.b || p.b >= boxes) return false;
+        if (i == 0) continue;
+        const Pair &before = pairs[i - 1];
+        if (before.a > p.a || (before.a == p.a && before.b >= p.b)) return false;
+    }
+    return true;
 }
 
 void find_pairs(detail::GridData &g) {
@@ -687,6 +701,7 @@ void find_pairs(detail::GridData &g) {
         }
     }
     order_pairs(g);
+    RMP_INVARIANT(in_order(g.pairs, n), "the pairs are in order, and each is there once");
 }
 
 // CRITICAL (src/rmp/CLAUDE.md, "rmp::ecs"): nothing here writes to the grid.

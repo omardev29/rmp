@@ -8924,7 +8924,7 @@ class UpdateTest(unittest.TestCase):
             "raymob/build.gradle": numbered("gradle"), "raymob/app/x.java": numbered("java"),
             "thirdparty/raylib/logo.bin": b"\0one\0", "game.cmake": "# yours\n",
             rmp.TOML: '[project]\nname = "demo"\n', "src/main.cpp": "// template\n",
-            "src/scenes/main_menu.cpp": "// template\n", "resources/rabbit.png": b"\0rabbit"})
+            "src/scenes/main_menu.cpp": "// template\n", "resources/logo.png": b"\0logo"})
 
     def release(self, files: dict, pin: str | None = None) -> str:
         """A commit of the framework: {path: text, bytes, or None to remove}."""
@@ -8993,7 +8993,7 @@ class UpdateTest(unittest.TestCase):
     def test_the_frameworks_part_moves_and_nothing_of_the_games_does(self):
         game = self.game()
         self.change(game, {"src/main.cpp": "// my game\n", "src/objects/ship.cpp": "// a ship\n",
-                           "resources/rabbit.png": None})
+                           "resources/logo.png": None})
         head = git_in(game, self.env, "rev-parse", "HEAD")
         v2 = self.release({
             "src/rmp/app/app.cpp": numbered("app.cpp", l3="a fix"), "include/rmp/ecs.h": "new\n",
@@ -9001,7 +9001,7 @@ class UpdateTest(unittest.TestCase):
             # And in the framework's own demo game, which a game's part is not.
             "src/main.cpp": "// another template\n", "src/scenes/main_menu.cpp": "// another\n",
             "src/scenes/credits.cpp": "// more\n", rmp.TOML: '[project]\nname = "demo2"\n',
-            "resources/rabbit.png": b"\0hare", "game.cmake": "# yours, reworded\n"})
+            "resources/logo.png": b"\0another", "game.cmake": "# yours, reworded\n"})
         out = self.update(game)
         self.assertEqual(self.status(game), {
             "src/rmp/app/app.cpp": "M", "include/rmp/ecs.h": "A", "cmake/tcc.cmake": "D",

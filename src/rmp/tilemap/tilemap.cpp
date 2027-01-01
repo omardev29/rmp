@@ -859,6 +859,7 @@ bool chunk_span(const Layer &layer, Rectangle r, int &c0, int &r0, int &c1, int 
     r0 = static_cast<int>(std::clamp(y0, 0.0, rows));
     c1 = static_cast<int>(std::clamp(x1, 0.0, cols));
     r1 = static_cast<int>(std::clamp(y1, 0.0, rows));
+    RMP_INVARIANT(c0 <= c1 && r0 <= r1, "an area goes from its first one to its last");
     return true;
 }
 
@@ -1346,6 +1347,7 @@ bool visible_cells(const MapData &data, const Layer &layer, Vector2 base, Rectan
     r0 = static_cast<int>(std::clamp(y0, 0.0, rows));
     c1 = static_cast<int>(std::clamp(x1, 0.0, cols));
     r1 = static_cast<int>(std::clamp(y1, 0.0, rows));
+    RMP_INVARIANT(c0 <= c1 && r0 <= r1, "an area goes from its first one to its last");
     return true;
 }
 

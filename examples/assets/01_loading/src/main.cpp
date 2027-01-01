@@ -38,7 +38,7 @@ static void on_ready() {
 
     // Load by resource name — no path, no extension guessing, and no #ifdef
     // for "did this build get a pack or not".
-    player = rmp::assets::load_texture("rabbit.png");
+    player = rmp::assets::load_texture("logo.png");
     ui = rmp::assets::load_font("ui.ttf", 20);
     // The sound device opens here, on the first sound, with no
     // InitAudioDevice() and no CloseAudioDevice() anywhere: a game with no

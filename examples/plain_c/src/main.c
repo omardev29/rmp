@@ -92,18 +92,18 @@ int main(void) {
                                     : FLAG_WINDOW_RESIZABLE);
     InitWindow(RMP_WINDOW_WIDTH, RMP_WINDOW_HEIGHT, RMP_WINDOW_TITLE);
 
-    Texture2D rabbit = LoadTexture(RMP_RESOURCES_PATH "rabbit.png");
+    Texture2D logo = LoadTexture(RMP_RESOURCES_PATH "logo.png");
     // One asset asked for, and failed if it came back empty: what the boot
     // line reports and every CI boot requires to be assets_failed=0.
-    SmokeTest_ReportBoot(rabbit.id == 0 ? 1 : 0, 1);
+    SmokeTest_ReportBoot(logo.id == 0 ? 1 : 0, 1);
 
     // The window's X ends it, and under CI so does the frame budget.
     while (!WindowShouldClose() && !SmokeTest_Done()) {
         BeginDrawing();
         ClearBackground(RAYWHITE);
 
-        DrawTexture(rabbit, GetScreenWidth() / 2 - rabbit.width / 2,
-                    GetScreenHeight() / 2 - rabbit.height / 2, WHITE);
+        DrawTexture(logo, GetScreenWidth() / 2 - logo.width / 2,
+                    GetScreenHeight() / 2 - logo.height / 2, WHITE);
         DrawText("Raylib is Multiplatform!", 190, 200, 20, LIGHTGRAY);
 
         SmokeTest_CaptureFrame(); // between the last draw and EndDrawing()
@@ -111,7 +111,7 @@ int main(void) {
         SmokeTest_Tick();
     }
 
-    UnloadTexture(rabbit);
+    UnloadTexture(logo);
     CloseWindow();
     return 0;
 }

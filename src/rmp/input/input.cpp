@@ -707,7 +707,11 @@ Delivery::Delivery(const std::size_t index)
     }
 }
 
-Delivery::~Delivery() { apply(changes.list[_index], changes.at); }
+Delivery::~Delivery() {
+    RMP_INVARIANT(_index < changes.list.size(),
+                  "the frame's list stays as it is while it is told");
+    apply(changes.list[_index], changes.at);
+}
 
 bool Delivery::presses_ui_key() const {
     const Change &change = changes.list[_index];

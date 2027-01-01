@@ -1638,7 +1638,7 @@ rmp.toml: key [dev.sanitize]: []
 rmp.toml: key [dev.strict]: false
 rmp.toml: key [dialogue.build]: "auto"
 rmp.toml: key [ecs.flecs]: false
-rmp.toml: key [icon.adaptive_background]: "#3DDC84"
+rmp.toml: key [icon.adaptive_background]: "#810104"
 rmp.toml: key [icon.source]: "branding/icon.png"
 rmp.toml: key [input.deadzone]: 0.2
 rmp.toml: key [ios.bundle_id]: "com.example.raytest"

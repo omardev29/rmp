@@ -29,7 +29,8 @@ class LayoutScene : public rmp::Scene {
 public:
     void _ready() override {
         // Resize the window and watch everything follow.
-        _portrait = rmp::assets::load_texture("rabbit.png");
+        _portrait = rmp::assets::load_texture("logo.png");
+        SetTextureFilter(_portrait, TEXTURE_FILTER_BILINEAR); // drawn smaller than it is
     }
 
     void _update(float delta) override {
@@ -73,14 +74,14 @@ private:
         rmp::ui::panel([&] {
             // row lays out left to right.
             rmp::ui::row({ .gap = 16 }, [&] {
-                rmp::ui::image(_portrait, { .width = 72, .height = 72 });
+                rmp::ui::image(_portrait, { .width = 96, .height = 96 });
 
                 // column lays out top to bottom. items decides where children
                 // sit across the other axis -- here, hard against the left
                 // instead of centred, which is what makes a card look like a
                 // card.
                 rmp::ui::column({ .gap = 6, .items = rmp::ui::Align::CENTER_LEFT }, [&] {
-                    rmp::ui::text("Rabbit", { .color = rmp::ui::ColorRole::PRIMARY });
+                    rmp::ui::text("Themis", { .color = rmp::ui::ColorRole::PRIMARY });
                     rmp::ui::progress(_health, { .width = 180 });
                     rmp::ui::progress(_mana,
                                       { .width = 180, .height = 8, .fill = SKYBLUE });

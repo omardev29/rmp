@@ -254,6 +254,7 @@ float ease_towards(bool on) {
                             : std::fmax(0.0f, backdrop.eased - step);
     }
     const float t = backdrop.eased;
+    RMP_INVARIANT(t >= 0.0f && t <= 1.0f, "a transition is between its two ends");
     return t * t * (3.0f - 2.0f * t);
 }
 
@@ -634,6 +635,8 @@ BlurPlan plan_blur(const float sigma_px, const int frame_size) {
            plan.divisor < frame_size && plan.divisor < BLUR_MAX_DIVISOR) {
         plan.divisor *= 2;
     }
+    RMP_INVARIANT(plan.divisor >= 2 && plan.divisor <= BLUR_MAX_DIVISOR,
+                  "a blurred frame is halved, and no more than there are pictures for");
     plan.sigma = sigma_px / static_cast<float>(plan.divisor);
     return plan;
 }

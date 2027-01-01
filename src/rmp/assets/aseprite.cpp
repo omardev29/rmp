@@ -43,6 +43,7 @@
 
 #include "../bytes.h" // ByteReader
 #include "animation_internal.h"
+#include "../invariant.h"
 
 #include <rmp/assets.h> // SheetSlice, which the walk reads slices into
 
@@ -188,6 +189,8 @@ int decode(Bits &bits, const Table &table) {
         else
             lo = guess + 1;
     }
+    RMP_INVARIANT(lo == hi && lo >= 0 && lo <= table.count,
+                  "a code is looked for inside its table");
     if (lo == 0) return -1;
     const std::uint32_t key = table.entries[static_cast<std::size_t>(lo - 1)];
     const int length = static_cast<int>(key & 0xFU);
@@ -696,7 +699,16 @@ private:
         }
         _frame_cels.push_back(_cels.size());
         std::vector<int> shown(_cels.size(), -1);
+        RMP_INVARIANT(_frame_cels.size() == static_cast<std::size_t>(_frames) + 1,
+                      "where each frame's cels begin and end is known");
         if (const std::string_view why = resolve_links(shown); !why.empty()) return why;
+        RMP_INVARIANT(std::ranges::all_of(shown,
+                                          [this](const int cel) {
+                                              return cel >= 0 &&
+                                                  static_cast<std::size_t>(cel) <
+                                                  _cels.size();
+                                          }),
+                      "every cel shows one that is there");
         // What the blend costs: every cel, clipped to the canvas, as the one
         // it shows. cute_aseprite blends the visible ones; counting all is
         // the bound.

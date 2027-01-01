@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".github/img/logo.png" width="280" alt="RMP's logo: Themis blindfolded, with her scales and her sword, among bytes in hexadecimal">
+</p>
+
 # RMP
 
 [![CI](https://github.com/omardev29/rmp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/ci.yml?query=branch%3Amain)
