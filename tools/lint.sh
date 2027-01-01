@@ -49,8 +49,8 @@ while IFS= read -r f; do files+=("$f"); done < <(
         grep -vE '^tests/(fixtures|prove)/' | sort)
 
 # And the C, which this skipped for as long as it only looked for .cpp: the
-# packer every desktop release runs (tools/rres_pack.c, tools/md5.c), the plain
-# C example, and the sanitizer defaults linked into every Debug executable.
+# packer every desktop release runs (tools/rres_pack.c, tools/md5.c), and the
+# sanitizer defaults linked into every Debug executable.
 # The static analyzer had never read any of them, and tools/rres_pack.c had
 # NULL dereferences waiting for the first allocation that failed.
 # tools/.clang-tidy says what changes for the two tools. cjson_impl.c compiles
