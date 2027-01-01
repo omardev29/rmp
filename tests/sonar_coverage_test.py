@@ -91,6 +91,17 @@ class CxxTest(Tree):
             f"SF:{self.root}/src/rmp/a.cpp\nDA:1,0\nBRDA:1,0,0,1\nend_of_record\n", self.root)
         self.assertIn('covered="false" branchesToCover="1" coveredBranches="0"', text)
 
+    def test_what_a_promise_asks_is_no_line_to_be_tested(self):
+        """It is off where the tests are measured, and no test should make one false."""
+        self.write({"src/rmp/a.cpp": "f();\nRMP_INVARIANT(g(1) &&\n    h(2),\n    \"(both\");\nk();\n"
+                                     "// an RMP_INVARIANTS of 0\n"})
+        self.assertEqual(tool.promises((self.root / "src/rmp/a.cpp").read_text()), {2, 3, 4})
+        text, total, ran = tool.generic(
+            f"SF:{self.root}/src/rmp/a.cpp\n" + "".join(f"DA:{n},1\n" for n in range(1, 7))
+            + "BRDA:2,0,0,0\nBRDA:2,0,1,0\nend_of_record\n", self.root)
+        self.assertEqual((total, ran), (3, 3))
+        self.assertNotIn("branchesToCover", text)
+
     def test_it_is_written_and_said(self):
         self.write({tool.LCOV: LCOV.format(root=self.root)})
         self.assertEqual(self.main("cxx"), (0, f"  3 of 4 lines of the framework run, in {tool.CXX}\n"))

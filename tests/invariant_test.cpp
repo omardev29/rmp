@@ -24,6 +24,7 @@ struct {
 } heard;
 
 // RMP_PRINTF_FORMAT is for a function of ours; raylib declares this one's type.
+// NOLINTNEXTLINE(custom-rmp-raw-pointer): raylib's signature, not ours to choose
 void hear(int level, const char *text, va_list args) {
     std::array<char, 1024> line{};
     std::vsnprintf(line.data(), line.size(), text, args);

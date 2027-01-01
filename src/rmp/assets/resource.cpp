@@ -156,10 +156,10 @@ SlotData *find(SlotKey key) {
     if (table_destroyed) return nullptr;
     ResourceTable &all = table();
     if (!all.slots.holds(key)) return nullptr;
-    SlotData *const found = all.slots.at(key.index).get();
-    RMP_INVARIANT(found != nullptr && found->refs > 0,
+    const auto &slot = all.slots.at(key.index);
+    RMP_INVARIANT(slot != nullptr && slot->refs > 0,
                   "what a key finds is there because somebody holds it");
-    return found;
+    return slot.get();
 }
 
 // The end of a resource: off the name index, unloaded, and its place free.

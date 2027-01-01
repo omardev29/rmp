@@ -288,20 +288,20 @@ valgrind_release() {
   # The suite that listens to the real mixer is left out: memcheck is slower than sound.
   RMP_TEST_VARIANT=release "${memcheck[@]}" "${leaks[@]}" "$tree/unit_test" \
     --test-suite-exclude="audio: device" >> "$log" 2>&1 < /dev/null || status=$?
-  if [ "$status" -eq 0 ]; then
+  if [[ "$status" -eq 0 ]]; then
     "${memcheck[@]}" "${leaks[@]}" "$tree/ui_layout_test" >> "$log" 2>&1 < /dev/null || status=$?
   fi
   tail -n 40 "$log"
 
-  if [ "$status" -eq 0 ]; then
+  if [[ "$status" -eq 0 ]]; then
     ci_stage "The release's game under memcheck"
     LIBGL_ALWAYS_SOFTWARE=1 RAY_TEST_MAX_FRAMES=30 xvfb-run -a -s "-screen 0 1280x720x24" \
       "${memcheck[@]}" --leak-check=no "$tree/$name" >> "$log" 2>&1 < /dev/null || status=$?
     tail -n 40 "$log"
-    if [ "$status" -eq 0 ]; then ci_boot_check "$log"; fi
+    if [[ "$status" -eq 0 ]]; then ci_boot_check "$log"; fi
   fi
 
-  if [ "$status" -ne 0 ]; then
+  if [[ "$status" -ne 0 ]]; then
     ci_stage "Record what memcheck found"
     python3 tools/finding.py record valgrind release "$log" \
       --repro "./rmp ci nightly valgrind release"

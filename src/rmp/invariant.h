@@ -38,8 +38,16 @@ namespace rmp::detail {
 
 // Says which promise was broken, and where, and ends the program: abort(), so a
 // debugger and a core dump have the moment. Unless a test swapped that.
+// An analyzer is told that nothing comes after it, as in every run but a test's: or it
+// follows a program in which the promise is broken, and finds what would come of that.
 // NOLINTNEXTLINE(custom-rmp-raw-pointer): __FILE__ and a literal
-void invariant_failed(const char *file, int line, const char *promise);
+void invariant_failed(const char *file, int line, const char *promise)
+#if defined(__has_attribute)
+#if __has_attribute(analyzer_noreturn)
+    __attribute__((analyzer_noreturn))
+#endif
+#endif
+    ;
 
 // What it ends with, for the tests: given back, to be put back.
 using InvariantHandler = void (*)();

@@ -965,6 +965,7 @@ TEST_SUITE("input: what was pressed, the wheel, and whose hands") {
         // depends on that one, and memcheck has no way to know.
         const std::optional<Binding> pressed = rmp::input::just_pressed();
         REQUIRE(pressed.has_value());
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): required just above
         const Binding chosen = *pressed;
         CHECK(chosen == Binding{ Device::PAD_BUTTON, GAMEPAD_BUTTON_LEFT_TRIGGER_1, 0 });
         rmp::input::action("jump", chosen);
