@@ -42,8 +42,8 @@
 class ClayScene : public rmp::Scene {
 public:
     void _ready() override {
-        _logo = rmp::assets::load_texture("logo.png");
-        SetTextureFilter(_logo, TEXTURE_FILTER_BILINEAR); // drawn smaller than it is
+        _logo = rmp::assets::load_texture("themis.png");
+        SetTextureFilter(_logo, TEXTURE_FILTER_BILINEAR); // drawn at half its size
     }
 
     void _draw() override {

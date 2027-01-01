@@ -29,8 +29,8 @@ class LayoutScene : public rmp::Scene {
 public:
     void _ready() override {
         // Resize the window and watch everything follow.
-        _portrait = rmp::assets::load_texture("logo.png");
-        SetTextureFilter(_portrait, TEXTURE_FILTER_BILINEAR); // drawn smaller than it is
+        _portrait = rmp::assets::load_texture("themis.png");
+        SetTextureFilter(_portrait, TEXTURE_FILTER_BILINEAR); // drawn at half its size
     }
 
     void _update(float delta) override {
@@ -74,7 +74,7 @@ private:
         rmp::ui::panel([&] {
             // row lays out left to right.
             rmp::ui::row({ .gap = 16 }, [&] {
-                rmp::ui::image(_portrait, { .width = 96, .height = 96 });
+                rmp::ui::image(_portrait, { .width = 72, .height = 72 });
 
                 // column lays out top to bottom. items decides where children
                 // sit across the other axis -- here, hard against the left
