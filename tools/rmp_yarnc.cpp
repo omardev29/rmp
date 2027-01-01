@@ -18,15 +18,26 @@
 // ===========================================================================
 
 #include "../src/rmp/dialogue/yarn.h"
+#include "../src/rmp/invariant.h"
 
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <span>
 #include <string_view>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
+
+// src/rmp/invariant.h's, for a program with no raylib in it: the library's is in
+// src/rmp/app/report.cpp, with raylib's log. It builds as the game does, so a debug build of it
+// asks the compiler's own promises too.
+void rmp::detail::invariant_failed(const char *file, int line, const char *promise) {
+    std::fprintf(stderr, "rmp_yarnc: a bug of the framework's: %s:%d broke the promise \"%s\"\n",
+                 file, line, promise);
+    std::abort();
+}
 
 namespace {
 

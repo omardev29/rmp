@@ -16468,7 +16468,9 @@ class NightlyValgrindReleaseTest(unittest.TestCase):
     is and run under memcheck. The .toml is not touched, and a build that is no release is red."""
 
     HARD = "echo '-- === RELEASE HARDENING: all of it ==='"
-    DONE = 'case "$*" in *--leak-check=no*) echo "INFO: RAY_TEST_DONE_FRAMES rendered=30" ;; esac'
+    DONE = ('case "$*" in *--leak-check=no*) '
+            'printf "INFO: %s\\n" "RAY_TEST_BOOT_OK assets_failed=0 " RAY_TEST_RENDER_OK '
+            '"RAY_TEST_DONE_FRAMES rendered=30" RAY_TEST_REPORTS=0 ;; esac')
 
     def job(self, build=HARD, memcheck=DONE, game=DONE, name="demo"):
         stubs = {"python3": 'case "$*" in *--print-name) echo ' + name + ' ;; esac',
@@ -16515,7 +16517,8 @@ class NightlyValgrindReleaseTest(unittest.TestCase):
     def test_a_run_that_proves_nothing_is_red(self):
         for stubs, said in (({"build": "true"}, "not built as a release is"),
                             ({"build": "exit 1"}, "the release did not build"),
-                            ({"game": "true"}, "the game did not draw its frames")):
+                            ({"game": "true"}, "it did not boot, or an asset failed to load"),
+                            ({"game": self.DONE.replace("RAY_TEST_RENDER_OK", "")}, "it drew nothing")):
             with self.subTest(said):
                 code, out, _ = self.job(**stubs)
                 self.assertEqual(code, 1, out)

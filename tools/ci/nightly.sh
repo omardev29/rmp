@@ -297,9 +297,7 @@ valgrind_release() {
     LIBGL_ALWAYS_SOFTWARE=1 RAY_TEST_MAX_FRAMES=30 xvfb-run -a -s "-screen 0 1280x720x24" \
       "${memcheck[@]}" --leak-check=no "$tree/$name" >> "$log" 2>&1 < /dev/null || status=$?
     tail -n 40 "$log"
-    if [ "$status" -eq 0 ] && ! grep -q 'RAY_TEST_DONE_FRAMES' "$log"; then
-      ci_fail "the game did not draw its frames under memcheck: $log"
-    fi
+    if [ "$status" -eq 0 ]; then ci_boot_check "$log"; fi
   fi
 
   if [ "$status" -ne 0 ]; then
