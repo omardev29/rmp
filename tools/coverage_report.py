@@ -670,7 +670,14 @@ def plain_name(demangled: str) -> str:
     saved: list[str] = []
 
     def keep(m):
-        saved.append(m.group(0))
+        text = m.group(0)
+        # A conversion is called by its type as clang's AST writes it: with no namespace in front
+        # and no arguments, `operator std::basic_string_view<char, ...>` there `basic_string_view`.
+        if re.match(r"operator\s+(?!new\b|delete\b)", text):
+            while (shorter := re.sub(r"<[^<>]*>", "", text)) != text:
+                text = shorter
+            text = re.sub(r"\b\w+::", "", text).rstrip()
+        saved.append(text)
         return f"operator@{len(saved) - 1}@"
 
     s = OPERATOR.sub(keep, s)

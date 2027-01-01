@@ -333,6 +333,7 @@ public:
         return a.view() == b;
     }
     // NOLINTBEGIN(modernize-avoid-c-arrays): a literal is one
+    // The same, of a literal.
     template <std::size_t M>
     [[nodiscard]] friend constexpr bool operator==(const FixedString &a,
                                                    const char (&b)[M]) {

@@ -779,6 +779,11 @@ class NamesTest(unittest.TestCase):
                  "rmp::operator<<"),
                 ("rmp::Handle<std::vector<std::vector<int>>>::~Handle()", "rmp::Handle::~Handle"),
                 ("rmp::Ref<int>::operator bool() const", "rmp::Ref::operator bool"),
+                ("rmp::container::FixedString<8ul>::operator std::basic_string_view<char, "
+                 "std::char_traits<char> >() const",
+                 "rmp::container::FixedString::operator basic_string_view"),
+                ("rmp::Texture::operator Texture() const", "rmp::Texture::operator Texture"),
+                ("rmp::Pool::operator new(unsigned long)", "rmp::Pool::operator new"),
                 ("rmp::cooperate()", "rmp::cooperate"),
                 ("std::__cxx11::basic_string<char> rmp::name[abi:cxx11]<int>()", "rmp::name")):
             with self.subTest(demangled=demangled):

@@ -26,6 +26,7 @@ void stop_outside(const std::size_t /*index*/, const std::size_t /*size*/) {
     std::abort();
 }
 #else
+// RMP_COVERAGE_OFF(each ends the program: a test runs them in a child, whose counts die with it)
 void stop_full(const std::size_t room) {
     TraceLog(
         LOG_ERROR,
@@ -44,6 +45,7 @@ void stop_outside(const std::size_t index, const std::size_t size) {
         index, size);
     std::abort();
 }
+// RMP_COVERAGE_ON
 #endif
 
 std::size_t whole_letters(const std::string_view text, const std::size_t room) {

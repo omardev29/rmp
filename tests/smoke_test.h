@@ -57,7 +57,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <iterator>
+#include <memory>
 #include <span>
 #include <string>
 #include <utility>
@@ -84,7 +84,8 @@ inline std::string from_environment(const std::string &name) {
 inline void begin() {
     const std::string asked = from_environment("RAY_TEST_MAX_FRAMES");
     // What is no number leaves it as it was: 0.
-    (void)std::from_chars(asked.data(), asked.data() + asked.size(), run.max_frames);
+    (void)std::from_chars(std::to_address(asked.begin()), std::to_address(asked.end()),
+                          run.max_frames);
 }
 
 // Call once after startup. Emits the boot marker the CI greps for.
