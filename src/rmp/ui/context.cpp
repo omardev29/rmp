@@ -587,6 +587,7 @@ bool phase_refuses(std::string_view what) {
                 "UI: rmp::ui::%s() in _update(): nothing is drawn while the "
                 "world moves, so it did nothing. The interface is described in "
                 "the scene's _draw().",
+                // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): it ends in a NUL
                 name_of(what).view().data());
             return true;
         case Phase::WORLD:
@@ -595,6 +596,7 @@ bool phase_refuses(std::string_view what) {
                 "the camera, so it did nothing. The interface is described in "
                 "the scene's own _draw(), in screen space -- and a box that "
                 "follows a point of the world is rmp::ui::at().",
+                // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): it ends in a NUL
                 name_of(what).view().data());
             return true;
         case Phase::FREE:
@@ -1648,13 +1650,15 @@ bool pointer_over(Clay_ElementId id, float slop_y) {
     if (!in_every_clip(*e, p)) return false;
 
     // Something in front of it has the pointer.
-    for (const Blocker &b : blockers.entries[1 - bounds.front]) {
-        if (b.pass != current_pass() || b.id == id.id) continue;
-        const BoundsEntry *front = entry_of(b.id);
-        if (front == nullptr || !inside_box(p, front->box)) continue;
-        if (!descends_from(e, b.id)) return false;
-    }
-    return true;
+    return std::ranges::none_of(blockers.entries[1 - bounds.front],
+                                [&](const Blocker &b) {
+                                    if (b.pass != current_pass() || b.id == id.id)
+                                        return false;
+                                    const BoundsEntry *front = entry_of(b.id);
+                                    if (front == nullptr || !inside_box(p, front->box))
+                                        return false;
+                                    return !descends_from(e, b.id);
+                                });
 }
 
 namespace {
@@ -1707,10 +1711,9 @@ bool pointer_claimed_now() {
     // The frame drawn last: the back buffer once this one is prepared, the
     // front one until then.
     const int last = frame.prepared ? 1 - bounds.front : bounds.front;
-    for (const Clay_BoundingBox &rect : claims.rects[last]) {
-        if (inside_box(p, rect)) return true;
-    }
-    return false;
+    return std::ranges::any_of(claims.rects[last], [&p](const Clay_BoundingBox &rect) {
+        return inside_box(p, rect);
+    });
 }
 
 bool claims_complete() {

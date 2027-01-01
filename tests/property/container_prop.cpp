@@ -200,6 +200,7 @@ TEST_SUITE("container: properties") {
                 RC_ASSERT(ours.size() == theirs.size());
                 RC_ASSERT(ours.empty() == theirs.empty());
                 RC_ASSERT(ours.size() <= ours.capacity());
+                // NOLINTNEXTLINE(readability-simplify-subscript-expr): one past its end
                 RC_ASSERT(ours.view().data()[ours.size()] == '\0');
                 // In the order of their texts.
                 const FixedString<24> other = FixedString<24>::cut(more);

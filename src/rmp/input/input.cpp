@@ -148,7 +148,7 @@ void note_read(const bool touches_ui) {
     if (touches_ui) rmp::ui::detail::note_game_keys();
 }
 
-std::span<const Binding> bindings_of(const Action &action) {
+std::span<const Binding> bindings_of(const Action &action RMP_LIFETIMEBOUND) {
     return action.bindings.items();
 }
 

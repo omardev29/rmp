@@ -27,7 +27,6 @@
 #include <cstdlib>
 #include <sys/wait.h>
 #include <unistd.h>
-#define RMP_TEST_CAN_DIE 1
 #endif
 
 using rmp::container::FixedString;
@@ -158,6 +157,7 @@ TEST_SUITE("container") {
                                     "else"));
         CHECK(name == "Goddess!");
         CHECK(name.try_assign("Omega"));
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): it ends in a NUL
         CHECK(std::string(name.view().data()) == "Omega");
         CHECK(name == FixedString<8>("Omega"));
         CHECK(FixedString<8>("Alpha") < name);
@@ -190,7 +190,7 @@ TEST_SUITE("container") {
         CHECK(text == "cdcd");
     }
 
-#if defined(RMP_TEST_CAN_DIE)
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
     TEST_CASE("one too many, or one that is not there, ends the program") {
         FixedVector<int, 2> full{ 1, 2 };
         FixedVector<int, 2> none;

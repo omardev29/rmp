@@ -800,27 +800,26 @@ std::string translate_with(std::string_view key, std::string_view context,
 std::string_view translate_in(std::string_view key, std::string_view context,
                               std::span<const TextArg> args, std::string &room) {
     ensure_loaded();
-    const auto shown = [&](std::string_view words, std::string_view code) {
-        if (as_written(words, args)) return words;
-        room = format(words, args, code);
-        return std::string_view(room);
-    };
     const std::string code = rmp::lang::current();
-    std::string_view found;
+    std::string_view words = key;
+    std::string_view language = RMP_LANG_DEFAULT;
     // With no table there is no row to ask for.
-    if (!lang.rows.empty() &&
+    const bool there = !lang.rows.empty() &&
         any_in_chain(code, RMP_LANG_DEFAULT, [&](std::string_view c) {
-            const std::optional<std::string_view> words = cell_view(key, context, c);
-            if (words) found = shown(*words, c);
-            return words.has_value();
-        }))
-        return found;
+            const std::optional<std::string_view> found = cell_view(key, context, c);
+            if (!found) return false;
+            words = *found;
+            language = c;
+            return true;
+        });
     // cppcheck-suppress knownConditionTrueFalse ; a build setting, and the .toml's
-    if (is_debug() && RMP_LANG_COLLECT != 0 && !key.empty() &&
+    if (!there && is_debug() && RMP_LANG_COLLECT != 0 && !key.empty() &&
         !lang.rows.contains(row_key(key, context))) {
         lang.missing.insert(row_key(key, context));
     }
-    return shown(key, RMP_LANG_DEFAULT);
+    if (as_written(words, args)) return words;
+    room = format(words, args, language);
+    return room;
 }
 
 std::string_view shown_in(const Text &text, std::string &room) {

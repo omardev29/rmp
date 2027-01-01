@@ -419,7 +419,7 @@ rmp/config.h: macro RMP_POINTER: RMP_POINTER
 rmp/container.h: type rmp::container::FixedVector: template <class T, std::size_t N> class FixedVector
 rmp/container.h: alias rmp::container::FixedVector::value_type: using value_type = T
 rmp/container.h: alias rmp::container::FixedVector::size_type: using size_type = std::size_t
-rmp/container.h: function rmp::container::FixedVector::FixedVector: constexpr FixedVector() = default
+rmp/container.h: function rmp::container::FixedVector::FixedVector: constexpr FixedVector() noexcept = default
 rmp/container.h: function rmp::container::FixedVector::FixedVector: FixedVector(std::initializer_list<T> those)
 rmp/container.h: function rmp::container::FixedVector::size: [[nodiscard]] constexpr std::size_t size() const
 rmp/container.h: function rmp::container::FixedVector::empty: [[nodiscard]] constexpr bool empty() const
@@ -449,7 +449,7 @@ rmp/container.h: function rmp::container::FixedVector::begin: [[nodiscard]] auto
 rmp/container.h: function rmp::container::FixedVector::end: [[nodiscard]] auto end() const RMP_LIFETIMEBOUND
 rmp/container.h: function rmp::container::operator==: [[nodiscard]] friend bool operator==(const FixedVector &a, const FixedVector &b)
 rmp/container.h: type rmp::container::FixedString: template <std::size_t N> class FixedString
-rmp/container.h: function rmp::container::FixedString::FixedString: constexpr FixedString() = default
+rmp/container.h: function rmp::container::FixedString::FixedString: constexpr FixedString() noexcept = default
 rmp/container.h: function rmp::container::FixedString::FixedString: template <std::size_t M> constexpr FixedString(const char (&literal)[M])
 rmp/container.h: function rmp::container::FixedString::cut: [[nodiscard]] static FixedString cut(std::string_view text)
 rmp/container.h: function rmp::container::FixedString::size: [[nodiscard]] constexpr std::size_t size() const

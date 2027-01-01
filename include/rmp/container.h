@@ -46,7 +46,7 @@ namespace detail {
 // How many bytes of `text` fit in `room` without cutting a UTF-8 letter in two.
 [[nodiscard]] std::size_t whole_letters(std::string_view text, std::size_t room);
 
-constexpr std::size_t MOST_BYTES = std::size_t{ 16 } * 1024;
+inline constexpr std::size_t MOST_BYTES = std::size_t{ 16 } * 1024;
 
 // The room, with nothing made in it, and how much of it is used. Of a T whose copy is
 // its bytes, the copy of this is its bytes.
@@ -64,7 +64,7 @@ struct Room {
 // Of any other, each one is made, moved and ended by what T says.
 template <class T, std::size_t N> struct Room<T, N, false> {
     union Places {
-        constexpr Places() {} // NOLINT(modernize-use-equals-default): as above
+        constexpr Places() noexcept {} // NOLINT(modernize-use-equals-default): as above
         Places(const Places &) = delete;
         Places(Places &&) = delete;
         Places &operator=(const Places &) = delete;
@@ -75,7 +75,7 @@ template <class T, std::size_t N> struct Room<T, N, false> {
     Places places;
     std::size_t used = 0;
 
-    constexpr Room() = default;
+    constexpr Room() noexcept = default;
     Room(const Room &other) { take(other); }
     Room(Room &&other) noexcept { take(std::move(other)); }
     Room &operator=(const Room &other) {
@@ -130,7 +130,7 @@ public:
     using size_type = std::size_t; // NOLINT(readability-identifier-naming): as above
 
     // Empty, or with these in it.
-    constexpr FixedVector() = default;
+    constexpr FixedVector() noexcept = default;
     FixedVector(std::initializer_list<T> those) {
         for (const T &one : those) push_back(one);
     }
@@ -216,9 +216,11 @@ public:
 
     // All of them, for a function that takes a std::span, and for a loop.
     [[nodiscard]] std::span<T> items() RMP_LIFETIMEBOUND {
+        // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): a span of a span of ours
         return std::span<T>(_room.places.all).first(_room.used);
     }
     [[nodiscard]] std::span<const T> items() const RMP_LIFETIMEBOUND {
+        // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): a span of a span of ours
         return std::span<const T>(_room.places.all).first(_room.used);
     }
     [[nodiscard]] auto begin() RMP_LIFETIMEBOUND { return items().begin(); }
@@ -235,9 +237,9 @@ public:
     }
 
 private:
-    template <class... Parts> T &make(Parts &&...parts) {
-        T &made = *std::construct_at(std::addressof(_room.places.all[_room.used]),
-                                     std::forward<Parts>(parts)...);
+    template <class... Parts> T &make(Parts &&...parts) RMP_LIFETIMEBOUND {
+        T &made = _room.places.all[_room.used];
+        std::construct_at(std::addressof(made), std::forward<Parts>(parts)...);
         ++_room.used;
         return made;
     }
@@ -262,7 +264,7 @@ template <std::size_t N> class FixedString {
 
 public:
     // Empty, or a literal: one that does not fit does not compile.
-    constexpr FixedString() = default;
+    constexpr FixedString() noexcept = default;
     template <std::size_t M>
     // NOLINTNEXTLINE(google-explicit-constructor,modernize-avoid-c-arrays): a literal is one
     constexpr FixedString(const char (&literal)[M]) {
@@ -290,6 +292,7 @@ public:
 
     // The text, with a NUL after it. It points into this.
     [[nodiscard]] constexpr std::string_view view() const RMP_LIFETIMEBOUND {
+        // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): of the array in this
         return std::string_view(_bytes.data(), _size);
     }
     // The same, for whatever takes a text.
@@ -329,12 +332,13 @@ public:
                                                    std::string_view b) {
         return a.view() == b;
     }
+    // NOLINTBEGIN(modernize-avoid-c-arrays): a literal is one
     template <std::size_t M>
-    // NOLINTNEXTLINE(modernize-avoid-c-arrays): a literal is one
     [[nodiscard]] friend constexpr bool operator==(const FixedString &a,
                                                    const char (&b)[M]) {
         return a.view() == std::string_view(b);
     }
+    // NOLINTEND(modernize-avoid-c-arrays)
     // In the order of their bytes.
     [[nodiscard]] friend constexpr auto operator<=>(const FixedString &a,
                                                     const FixedString &b) {

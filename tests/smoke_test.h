@@ -53,6 +53,7 @@
 #include <rlgl.h> // rlDrawRenderBatchActive (declaration only)
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -74,14 +75,16 @@ inline Run run;
 
 // An environment variable, or "" when it is not set.
 inline std::string from_environment(const std::string &name) {
-    if (std::getenv(name.c_str()) == nullptr) return {};
-    return std::getenv(name.c_str());
+    // NOLINTNEXTLINE(custom-rmp-raw-pointer): what getenv() hands back, copied at once
+    const char *value = std::getenv(name.c_str());
+    return value == nullptr ? std::string() : std::string(value);
 }
 
 // Call once at startup, before entering the game loop. Reads RAY_TEST_MAX_FRAMES.
 inline void begin() {
     const std::string asked = from_environment("RAY_TEST_MAX_FRAMES");
-    if (!asked.empty()) run.max_frames = std::atoi(asked.c_str());
+    // What is no number leaves it as it was: 0.
+    (void)std::from_chars(asked.data(), asked.data() + asked.size(), run.max_frames);
 }
 
 // Call once after startup. Emits the boot marker the CI greps for.
@@ -231,8 +234,8 @@ inline void capture_frame() {
             hash = (hash ^ part) * 16777619U;
         }
     }
-    const std::int64_t total = std::ssize(pixels_of(image));
-    const std::int64_t differing = total - *std::ranges::max_element(seen);
+    const std::size_t total = pixels_of(image).size();
+    const std::size_t differing = total - *std::ranges::max_element(seen);
 
     // The picture, when asked for, on the last frame. Upright, for a person;
     // the hash above was taken on the bytes as they came.
@@ -254,18 +257,16 @@ inline void capture_frame() {
     // itself the anomaly (a fully garbage or fully overdrawn frame reads as
     // ~100% differing and is just as broken as a blank one).
     if (ratio > 0.0005 && ratio < 0.98) {
-        TraceLog(
-            LOG_INFO,
-            "RAY_TEST_RENDER_OK frame=%d Size=%dx%d pixels=%lld ratio=%.5f hash=%08x",
-            run.frame, image.width, image.height, static_cast<long long>(differing),
-            ratio, hash);
+        TraceLog(LOG_INFO,
+                 "RAY_TEST_RENDER_OK frame=%d Size=%dx%d pixels=%zu ratio=%.5f hash=%08x",
+                 run.frame, image.width, image.height, differing, ratio, hash);
     } else {
         TraceLog(
             LOG_WARNING,
-            "RAY_TEST_RENDER_FAIL frame=%d Size=%dx%d pixels=%lld ratio=%.5f hash=%08x "
+            "RAY_TEST_RENDER_FAIL frame=%d Size=%dx%d pixels=%zu ratio=%.5f hash=%08x "
             "reason=%s",
-            run.frame, image.width, image.height, static_cast<long long>(differing),
-            ratio, hash, (ratio <= 0.0005) ? "blank-frame" : "no-background-visible");
+            run.frame, image.width, image.height, differing, ratio, hash,
+            (ratio <= 0.0005) ? "blank-frame" : "no-background-visible");
     }
 }
 
