@@ -155,7 +155,11 @@ void unload_payload(const SlotData &slot) {
 SlotData *find(SlotKey key) {
     if (table_destroyed) return nullptr;
     ResourceTable &all = table();
-    return all.slots.holds(key) ? all.slots.at(key.index).get() : nullptr;
+    if (!all.slots.holds(key)) return nullptr;
+    const auto &slot = all.slots.at(key.index);
+    RMP_INVARIANT(slot != nullptr && slot->refs > 0,
+                  "what a key finds is there because somebody holds it");
+    return slot.get();
 }
 
 // The end of a resource: off the name index, unloaded, and its place free.
@@ -163,12 +167,14 @@ void let_go(unsigned index) {
     ResourceTable &all = table();
     const SlotData &slot = *all.slots.at(index);
     if (slot.named) {
+        [[maybe_unused]] const std::size_t before = all.names.size();
         const auto [first, end] = all.names.equal_range(key_of(slot));
         for (auto it = first; it != end; ++it) {
             if (it->second.index != index) continue;
             all.names.erase(it);
             break;
         }
+        RMP_INVARIANT(all.names.size() + 1 == before, "what has a name is found by it");
     }
     unload_payload(slot);
     all.slots.drop(index).reset();
@@ -432,6 +438,7 @@ void release_all() {
     for (unsigned i = 0; i < table().slots.size(); ++i) {
         if (table().slots.taken(i)) let_go(i);
     }
+    RMP_INVARIANT(table().names.empty(), "a name does not outlive what it named");
 }
 
 } // namespace rmp::detail

@@ -7,6 +7,8 @@
 
 #include "yarn.h"
 
+#include "../invariant.h"
+
 #include <rmp/random.h>
 
 #include <algorithm>
@@ -91,6 +93,7 @@ void Machine::advance() {
 
 void Machine::choose(int index) {
     if (!_waiting || _event.is != Event::Is::OPTIONS) return;
+    RMP_INVARIANT(!_frames.empty(), "who waits for a choice is in some node");
     const auto &opts = _event.options;
     const bool valid = index >= 0 && static_cast<std::size_t>(index) < opts.size() &&
         opts[static_cast<std::size_t>(index)].available;
@@ -211,7 +214,7 @@ bool Machine::command_fits(const std::string &name, const Signature &s,
             said += ">>'s word " + std::to_string(k + 1) + " is ";
             said += kind_name(*want);
             said += ", and the script gives it '" + w + "'";
-            fault(said);
+            fault(std::move(said));
             return false;
         }
     }
@@ -239,7 +242,11 @@ bool Machine::fits(const std::string &name, const Signature &s,
     return true;
 }
 
-void Machine::enter(int node) { _frames.push_back({ node, 0 }); }
+void Machine::enter(int node) {
+    RMP_INVARIANT(node >= 0 && static_cast<std::size_t>(node) < _program.nodes.size(),
+                  "a node that is entered is one of the script's");
+    _frames.push_back({ node, 0 });
+}
 
 std::string Machine::node() const {
     if (_frames.empty()) return {};

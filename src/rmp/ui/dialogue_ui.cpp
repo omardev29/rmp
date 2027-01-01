@@ -184,7 +184,7 @@ bool show_choices(DialogueMemory &m, const DialogueFlow &f, rmp::Dialogue &d,
     std::string key = "options";
     for (const rmp::DialogueOption &o : options) key += "\x1f" + o.id;
     if (m.line_id != key) {
-        m.line_id = key;
+        m.line_id = std::move(key);
         m.choice_left = f.choice_seconds;
     }
     int chosen = -1;

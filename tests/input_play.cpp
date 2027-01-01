@@ -88,7 +88,7 @@ class Counting : public rmp::Scene {
 public:
     Counting() { run.window_when_made = IsWindowReady(); }
     // A member's load, the shape a game writes: it needs the window.
-    rmp::Texture rabbit = rmp::assets::load_texture("rabbit.png");
+    rmp::Texture logo = rmp::assets::load_texture("logo.png");
 
     void _ready() override { rmp::input::action("jump", KEY_SPACE); }
     void _update(float /*delta*/) override {
@@ -123,9 +123,9 @@ void ready() {
     rmp::app::detail::start(std::make_unique<Counting>());
     // The scene on top is the Counting just made.
     const auto &scene = static_cast<const Counting &>(rmp::Scene::current());
-    const Texture2D &rabbit = scene.rabbit;
+    const Texture2D &logo = scene.logo;
     expect("the first scene made with a window", run.window_when_made ? 1 : 0, 1);
-    expect("its member's texture has a picture", rabbit.id != 0 ? 1 : 0, 1);
+    expect("its member's texture has a picture", logo.id != 0 ? 1 : 0, 1);
     expect("loads before the window", rmp::assets::detail::loaded_before_window() ? 1 : 0,
            0);
 }

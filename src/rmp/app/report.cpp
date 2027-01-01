@@ -107,6 +107,33 @@ void report_once_keyed(const void *site, std::string_view key, const char *fmt, 
     va_end(args);
 }
 
+// --- invariant.h -----------------------------------------------------------
+
+namespace {
+// RMP_COVERAGE_OFF(it ends the program)
+void abort_on_broken() { std::abort(); }
+// RMP_COVERAGE_ON
+struct {
+    InvariantHandler on_broken = abort_on_broken;
+} invariants;
+} // namespace
+
+InvariantHandler set_invariant_handler(InvariantHandler handler) {
+    const InvariantHandler previous = invariants.on_broken;
+    invariants.on_broken = handler != nullptr ? handler : abort_on_broken;
+    return previous;
+}
+
+// NOLINTNEXTLINE(custom-rmp-raw-pointer): __FILE__ and a literal
+void invariant_failed(const char *file, const int line, const char *promise) {
+    TraceLog(LOG_ERROR,
+             "RMP: a bug of the framework's, not of your game: %s:%d broke the promise "
+             "\"%s\". The program stops here, where a debugger sees why. Please report "
+             "it: https://github.com/omardev29/rmp/issues",
+             file, line, promise);
+    invariants.on_broken();
+}
+
 void set_strict(bool on) { reports.strict = on; }
 bool strict() { return reports.strict; }
 

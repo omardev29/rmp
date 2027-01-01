@@ -845,6 +845,8 @@ void reset_frame_arena() { text_arena.used = 0; }
 void *frame_alloc(size_t bytes) {
     // Everything stored here is at most pointer-aligned, so rounding the
     // cursor up to 8 is enough and costs a few bytes a frame.
+    RMP_INVARIANT(text_arena.used >= 0 && text_arena.used <= ARENA_SIZE,
+                  "the frame's texts are inside their arena");
     const int aligned = (text_arena.used + 7) & ~7;
     if (aligned + static_cast<int>(bytes) > ARENA_SIZE) return nullptr;
     text_arena.used = aligned + static_cast<int>(bytes);
@@ -854,6 +856,8 @@ void *frame_alloc(size_t bytes) {
 }
 
 Clay_String intern(std::string_view s) {
+    RMP_INVARIANT(text_arena.used >= 0 && text_arena.used <= ARENA_SIZE,
+                  "the frame's texts are inside their arena");
     int len = static_cast<int>(s.size());
     if (len > ARENA_SIZE - text_arena.used) {
         len = ARENA_SIZE - text_arena.used;
@@ -883,6 +887,8 @@ namespace {
 // capture_pass_bounds() is where that gets said out loud, once.
 void remember_id(uint32_t id) {
     if (this_pass.id_count >= MAX_BOUNDS) return;
+    RMP_INVARIANT(clips.depth >= 0 && clips.depth <= MAX_CLIP_DEPTH,
+                  "what clips is as deep as there is room for");
     const uint32_t clip = clips.depth > 0 ? clips.stack[clips.depth - 1] : 0u;
     this_pass.ids[this_pass.id_count++] =
         PassId{ .id = id, .clip = clip, .floating = false };
@@ -938,6 +944,8 @@ uint32_t take_last_control() {
 // finished, and write them where the next frame's matching pass will look.
 void capture_pass_bounds() {
     int &count = bounds.count[bounds.front];
+    RMP_INVARIANT(count >= 0 && count <= MAX_BOUNDS && this_pass.id_count <= MAX_BOUNDS,
+                  "as many boxes are remembered as there is room for");
     for (int i = 0; i < this_pass.id_count; ++i) {
         if (count >= MAX_BOUNDS) {
             RMP_REPORT_ONCE("UI: more than %d elements in one frame; the extra ones lose "
@@ -1037,6 +1045,8 @@ void prepare_frame() {
     update_scale();
     anim_begin_frame();
     begin_frame_looks();
+    RMP_INVARIANT(sizing.scale > 0 && std::isfinite(sizing.scale),
+                  "the interface has a size");
     ++font.frame; // what "drawn this frame" means to the font faces
 
     Clay_SetLayoutDimensions(viewport());

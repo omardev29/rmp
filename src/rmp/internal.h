@@ -9,6 +9,8 @@
 
 // PROVED BY IKOS, in the framework's tests/prove/ikos.txt: chars_of
 
+#include "invariant.h"
+
 #include <raylib.h>
 #include <rmp/assets.h> // rmp::Font, which assets::detail::load_font_glyphs() returns
 
@@ -61,6 +63,7 @@ inline std::string_view chars_of(std::span<const unsigned char> bytes) {
 // the first one announces, and a text cut in the middle of a letter has fewer:
 // so it is handed four bytes of our own, with a 0 where the text ends.
 inline int take_codepoint(std::string_view &text) {
+    RMP_INVARIANT(!text.empty(), "a letter is taken off a text that has one");
     int bytes = 0;
     std::array<char, 5> letter{};
     text.copy(letter.data(), letter.size() - 1);

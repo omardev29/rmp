@@ -149,6 +149,8 @@ float step_delta() {
     const bool still = timing.held || timing.zero_once;
     timing.zero_once = false;
     timing.last = still ? 0.0f : clamped(raw);
+    RMP_INVARIANT(timing.last >= 0 && std::isfinite(timing.last),
+                  "a frame lasts some time, or none");
     timing.stepped = true;
     ++timing.steps;
     return timing.last;
@@ -423,6 +425,8 @@ void frame_drawn() {
     if (record.last > 0 && record.seconds.size() < MOST_RECORDED_FRAMES) {
         record.seconds.push_back(static_cast<float>(now - record.last));
         record.samples.push_back(sample);
+        RMP_INVARIANT(record.samples.size() == record.seconds.size(),
+                      "a frame on record has its time and its sample");
     }
     record.last = now;
 }
@@ -514,6 +518,8 @@ void watch_vsync(const bool asked) {
         return;
     }
     const VsyncReading r = read_vsync();
+    RMP_INVARIANT(vsync.taken >= 0 && vsync.taken < VSYNC_SAMPLES,
+                  "a screen that was decided about is not timed again");
     vsync.times[static_cast<std::size_t>(vsync.taken)] = r.frame;
     if (++vsync.taken < VSYNC_SAMPLES) return;
     vsync.decided = true;

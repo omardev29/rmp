@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".github/img/logo.png" width="280" alt="RMP's logo: Themis, blindfolded and crowned with laurel, half of her made of bytes in hexadecimal">
+</p>
+
 # RMP
 
 [![CI](https://github.com/omardev29/rmp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/ci.yml?query=branch%3Amain)
@@ -8,7 +12,7 @@
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/omardev29/rmp?label=OpenSSF%20Scorecard&cacheSeconds=86400)](https://scorecard.dev/viewer/?uri=github.com/omardev29/rmp)
 [![Licence: MIT](.github/img/badges/licence.svg)](LICENSE)
 <!-- tools/badges.py writes these: `python3 tools/badges.py write` -->
-[![1939 framework tests](.github/img/badges/framework-tests.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
+[![1948 framework tests](.github/img/badges/framework-tests.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
 [![Lines the tests run: 95 %](.github/img/badges/line-coverage.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#coverage)
 [![MC/DC: 70 % of the conditions](.github/img/badges/mc-dc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#mcdc)
 
@@ -16,11 +20,11 @@
 [![cppcheck, on every push](.github/img/badges/cppcheck.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#analysis)
 [![PVS-Studio waits for its licence](.github/img/badges/pvs-studio.svg)](https://github.com/omardev29/rmp/actions/workflows/pvs-studio.yml?query=branch%3Amain)
 [![SonarQube](https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml?query=branch%3Amain)
-[![Dynamic analysis: AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer, Valgrind](.github/img/badges/dynamic-analysis.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#sanitizers)
+[![Dynamic analysis: AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer, Valgrind, GWP-ASan](.github/img/badges/dynamic-analysis.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#sanitizers)
 [![Proved by ESBMC: 193 functions](.github/img/badges/proved-by-esbmc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
 [![Proved by IKOS: 97 functions](.github/img/badges/proved-by-ikos.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#any-size)
 
-[![31.4k lines of code, with no comment and no empty line](.github/img/badges/lines-of-code.svg)](src/rmp)
+[![31.7k lines of code, with no comment and no empty line](.github/img/badges/lines-of-code.svg)](src/rmp)
 [![The demo game packed for Linux x64: 456 KB](.github/img/badges/demo-game-linux-x64.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#sizes)
 [![32 examples](.github/img/badges/examples.svg)](https://omardev29.github.io/rmp-docs/examples/index.html)
 <!-- the end of what it writes -->
@@ -356,7 +360,11 @@ are also given random inputs, broken files made by a fuzzer, and mistakes plante
 - [ThreadSanitizer](https://clang.llvm.org/docs/ThreadSanitizer.html) - two threads at the same memory with
   nothing between them. Every night.
 - [Valgrind](https://valgrind.org/) - the whole program on a processor made of software, which sees a
-  value used before anybody wrote it, in the libraries too. Every night.
+  value used before anybody wrote it, in the libraries too. Every night, over a debug build and over a
+  release as a player downloads it.
+- [GWP-ASan](https://developer.android.com/ndk/guides/gwp-asan) - Android's own, on a real phone: it
+  watches some of the program's memory, and closes the game at the first use of it after it was given
+  back. On every merge, in Firebase Test Lab.
 
 ---
 

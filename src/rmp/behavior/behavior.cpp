@@ -30,6 +30,7 @@
 #include <rmp/object.h>
 #include <rmp/scene.h>
 
+#include "../internal.h"
 #include "../scene/object_internal.h"
 #include "behavior_internal.h"
 
@@ -152,7 +153,13 @@ Owner *owner_of(const Object *object) {
     if (object == nullptr) return nullptr;
     const int slot = Storage::behavior_slot(*object);
     if (slot < 0) return nullptr;
-    return &owners()[static_cast<std::size_t>(slot)];
+    RMP_INVARIANT(static_cast<std::size_t>(slot) < owners().size(),
+                  "an object's record is one of the records");
+    Owner &found = owners()[static_cast<std::size_t>(slot)];
+    RMP_INVARIANT(found.object == object, "a record is of the object that names it");
+    RMP_INVARIANT(found.walking > 0 || !found.dirty,
+                  "what died in a walk is gone when the walk is");
+    return &found;
 }
 
 Owner &owner_for(Object *object) {
@@ -192,13 +199,14 @@ unsigned hooks_of(const detail::BehaviorOps &ops) {
 
 // CRITICAL: the one place `hooks` may lose a bit -- recomputed from every entry
 // that is not dead, after the list itself changed.
-void rehook(Owner &owner) {
+unsigned hooks_in(const Owner &owner) {
     unsigned hooks = 0;
     for (const Attached &a : owner.list) {
         if (!a.dead) hooks |= hooks_of(*a.ops);
     }
-    owner.hooks = hooks;
+    return hooks;
 }
+void rehook(Owner &owner) { owner.hooks = hooks_in(owner); }
 
 // Take out what detach() marked. Only ever called with no pass inside the list.
 void compact(Owner &owner) {
@@ -386,7 +394,11 @@ void update_behaviors(Object &object, float delta) {
     if (owner == nullptr) return;
     // WARNING: no behavior here has this hook, so the walk would call nothing.
     // Right only while Owner::hooks keeps its invariant (see Owner).
-    if ((owner->hooks & HOOK_UPDATE) == 0) return;
+    if ((owner->hooks & HOOK_UPDATE) == 0) {
+        RMP_INVARIANT((hooks_in(*owner) & HOOK_UPDATE) == 0,
+                      "a walk that is skipped has no hook to call");
+        return;
+    }
     const int slot = Storage::behavior_slot(object);
 
     // A snapshot of the count, so a behavior added from inside an _update gets
@@ -419,7 +431,11 @@ void late_update_behaviors(Object &object, float delta) {
     if (owner == nullptr) return;
     // WARNING: no behavior here has this hook, so the walk would call nothing.
     // Right only while Owner::hooks keeps its invariant (see Owner).
-    if ((owner->hooks & HOOK_LATE_UPDATE) == 0) return;
+    if ((owner->hooks & HOOK_LATE_UPDATE) == 0) {
+        RMP_INVARIANT((hooks_in(*owner) & HOOK_LATE_UPDATE) == 0,
+                      "a walk that is skipped has no hook to call");
+        return;
+    }
     const int slot = Storage::behavior_slot(object);
     const std::size_t count = owner->list.size();
     ++owner->walking;
@@ -445,7 +461,11 @@ void draw_behaviors(Object &object) {
     if (owner == nullptr) return;
     // WARNING: no behavior here has this hook, so the walk would call nothing.
     // Right only while Owner::hooks keeps its invariant (see Owner).
-    if ((owner->hooks & HOOK_DRAW) == 0) return;
+    if ((owner->hooks & HOOK_DRAW) == 0) {
+        RMP_INVARIANT((hooks_in(*owner) & HOOK_DRAW) == 0,
+                      "a walk that is skipped has no hook to call");
+        return;
+    }
     const int slot = Storage::behavior_slot(object);
     const std::size_t count = owner->list.size();
     ++owner->walking;
@@ -470,7 +490,11 @@ void collide_behaviors(Object &object, Object &other) {
     if (owner == nullptr) return;
     // WARNING: no behavior here has this hook, so the walk would call nothing.
     // Right only while Owner::hooks keeps its invariant (see Owner).
-    if ((owner->hooks & HOOK_COLLISION) == 0) return;
+    if ((owner->hooks & HOOK_COLLISION) == 0) {
+        RMP_INVARIANT((hooks_in(*owner) & HOOK_COLLISION) == 0,
+                      "a walk that is skipped has no hook to call");
+        return;
+    }
     const int slot = Storage::behavior_slot(object);
     const std::size_t count = owner->list.size();
     ++owner->walking;

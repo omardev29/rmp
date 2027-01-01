@@ -9,6 +9,8 @@
 // used next: what it held -- a skin's texture -- is let go with it.
 // ---------------------------------------------------------------------------
 
+#include "../invariant.h"
+
 #include <rmp/config.h>
 
 #include <cstddef>
@@ -28,8 +30,14 @@ public:
     [[nodiscard]] bool empty() const { return _used == 0; }
     [[nodiscard]] std::size_t size() const { return _used; }
     // The last one added: there has to be one.
-    [[nodiscard]] T &last() RMP_LIFETIMEBOUND { return *_all[_used - 1]; }
-    [[nodiscard]] const T &at(std::size_t i) const RMP_LIFETIMEBOUND { return *_all[i]; }
+    [[nodiscard]] T &last() RMP_LIFETIMEBOUND {
+        RMP_INVARIANT(_used > 0, "the last of some");
+        return *_all[_used - 1];
+    }
+    [[nodiscard]] const T &at(std::size_t i) const RMP_LIFETIMEBOUND {
+        RMP_INVARIANT(i < _used, "one that is in use, and not one that was");
+        return *_all[i];
+    }
 
     void pop() {
         if (_used == 0) return;

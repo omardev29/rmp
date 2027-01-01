@@ -20,6 +20,8 @@
 #                                       boot under valgrind's memcheck:
 #                                       [dev] sanitize = ["valgrind"] for the
 #                                       run, rmp.toml put back however it ends
+#   rmp ci nightly valgrind release     the unit tests, the layout and the game
+#                                       as a release is built, under memcheck
 #   rmp ci nightly tsan                 the unit tests and every example's
 #                                       boot under ThreadSanitizer: [dev]
 #                                       sanitize = ["thread", "undefined"] for
@@ -45,7 +47,7 @@ WEEKLY_CRON='30 4 * * 0'
 MUTATION_LIMIT=${MUTATION_LIMIT:-280}
 
 usage() {
-  echo "usage: rmp ci nightly plan | fuzz TARGET SECONDS | properties SHARD SHARDS | hypothesis | mutation MODULE | valgrind | tsan | report [DIR]"
+  echo "usage: rmp ci nightly plan | fuzz TARGET SECONDS | properties SHARD SHARDS | hypothesis | mutation MODULE | valgrind [debug | release] | tsan | report [DIR]"
   exit 2
 }
 
@@ -226,6 +228,11 @@ PY
 valgrind_run() {
   local status=0
   command -v valgrind > /dev/null || ci_fail "no valgrind here: the build image carries it"
+  case "${1:-debug}" in
+    debug) ;;
+    release) valgrind_release; return ;;
+    *) usage ;;
+  esac
   sanitize_for_the_run '["valgrind"]'
 
   ci_stage "The unit tests under memcheck"
@@ -242,6 +249,63 @@ valgrind_run() {
     python3 tools/finding.py record valgrind memcheck build/findings/valgrind.log \
       --repro "set [dev] sanitize = [\"valgrind\"] in rmp.toml, then: ./rmp test unit; bash tools/examples_build.sh boot"
     ci_fail "memcheck found a leak or a bad read or write (status $status): build/findings/valgrind.log"
+  fi
+}
+
+# What a player downloads, under memcheck: built as tools/linux_build.sh builds
+# a release, by the pinned zig, at -O3 with link-time optimisation. An optimiser
+# takes a debug build's accidents away -- what a sanitizer saw there can be
+# another read here, or no longer one -- and no sanitizer is in a release. The
+# symbols are left in, so that a line of the log names a function; the code is
+# the same. RMP_SANITIZE_VALGRIND is the tests' alone: how long a thing may take.
+#
+# The tests are asked for leaks too. The game is not: it opens a window, and the
+# OpenGL driver under it keeps what it likes until the process ends, which is
+# not the game's to give back. What is read or written wrong is asked of both.
+#
+# memcheck sees the heap and what was never written. An index past an array on
+# the stack, or a number that overflows, it does not: those are the debug
+# builds', under ASan and UBSan.
+valgrind_release() {
+  local status=0 tree=build/valgrind-release log=build/findings/valgrind-release.log name
+  local memcheck=(valgrind --error-exitcode=99 --num-callers=40)
+  local leaks=(--leak-check=full "--show-leak-kinds=definite,indirect"
+               "--errors-for-leak-kinds=definite,indirect")
+  mkdir -p build/findings
+  python3 tools/configure.py > /dev/null
+  name=$(python3 tools/configure.py --print-name)
+
+  ci_stage "Build a release, and its tests"
+  RMP_BUILD_TARGETS="unit_test ui_layout_test $name" bash tools/linux_build.sh "$tree" \
+    -DBUILD_TESTS=ON -DBUILD_UI_TESTS=ON -DRMP_DEV_TOOLCHAIN=OFF -DRMP_LINKER_CAN_STRIP=OFF \
+    -DCMAKE_CXX_FLAGS=-DRMP_SANITIZE_VALGRIND=1 \
+    > "$log" 2>&1 || { tail -n 60 "$log"; ci_fail "the release did not build"; }
+  grep -q '^-- === RELEASE HARDENING: ' "$log" \
+    || ci_fail "not built as a release is: nothing said it was hardened"
+  : > "$log"
+
+  ci_stage "The release's unit tests under memcheck"
+  # The suite that listens to the real mixer is left out: memcheck is slower than sound.
+  RMP_TEST_VARIANT=release "${memcheck[@]}" "${leaks[@]}" "$tree/unit_test" \
+    --test-suite-exclude="audio: device" >> "$log" 2>&1 < /dev/null || status=$?
+  if [[ "$status" -eq 0 ]]; then
+    "${memcheck[@]}" "${leaks[@]}" "$tree/ui_layout_test" >> "$log" 2>&1 < /dev/null || status=$?
+  fi
+  tail -n 40 "$log"
+
+  if [[ "$status" -eq 0 ]]; then
+    ci_stage "The release's game under memcheck"
+    LIBGL_ALWAYS_SOFTWARE=1 RAY_TEST_MAX_FRAMES=30 xvfb-run -a -s "-screen 0 1280x720x24" \
+      "${memcheck[@]}" --leak-check=no "$tree/$name" >> "$log" 2>&1 < /dev/null || status=$?
+    tail -n 40 "$log"
+    if [[ "$status" -eq 0 ]]; then ci_boot_check "$log"; fi
+  fi
+
+  if [[ "$status" -ne 0 ]]; then
+    ci_stage "Record what memcheck found"
+    python3 tools/finding.py record valgrind release "$log" \
+      --repro "./rmp ci nightly valgrind release"
+    ci_fail "memcheck found something in the release (status $status): $log"
   fi
 }
 
@@ -290,7 +354,7 @@ case "${1:-}" in
   properties) shift; properties "$@" ;;
   hypothesis) hypothesis ;;
   mutation) shift; mutation "$@" ;;
-  valgrind) valgrind_run ;;
+  valgrind) shift; valgrind_run "$@" ;;
   tsan) tsan_run ;;
   report) shift; report "$@" ;;
   *) usage ;;

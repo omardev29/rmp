@@ -25,6 +25,7 @@ Exit: 0 written, 1 it could not be, 2 a usage error.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -60,6 +61,17 @@ def read_branches(text: str) -> dict[str, dict[int, dict[tuple[str, str], bool]]
     return out
 
 
+def promises(text: str) -> set[int]:
+    """The lines of every RMP_INVARIANT(...): asked in Debug alone, and off in the build that
+    measures (src/rmp/invariant.h), so nothing of them can run there, nor should a test be
+    written to make one false."""
+    out: set[int] = set()
+    for found in re.finditer(r'\bRMP_INVARIANT\(.*?"\s*\);', text, re.S):  # the sentence is its end
+        first = text.count("\n", 0, found.start()) + 1
+        out.update(range(first, first + found[0].count("\n") + 1))
+    return out
+
+
 def generic(lcov: str, root: Path) -> tuple[str, int, int]:
     """SonarQube's own XML of a coverage, and how many lines it has and how many ran."""
     lines, _functions = read_lcov(lcov)
@@ -72,10 +84,12 @@ def generic(lcov: str, root: Path) -> tuple[str, int, int]:
     out = ['<coverage version="1">']
     total = ran = 0
     for name, (counts, forks) in sorted(files.items()):
-        left_out, _problems = markers((root / name).read_text(encoding="utf-8"), name)
+        text = (root / name).read_text(encoding="utf-8")
+        left_out, _problems = markers(text, name)
+        unasked = promises(text)
         out.append(f"  <file path={quoteattr(name)}>")
         for line, count in sorted(counts.items()):
-            if line in left_out:
+            if line in left_out or line in unasked:
                 continue
             total += 1
             ran += count > 0

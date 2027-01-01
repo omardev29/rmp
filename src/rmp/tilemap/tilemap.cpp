@@ -844,8 +844,10 @@ Rectangle placed_extent(const MapData &data, const Layer &layer,
 bool chunk_span(const Layer &layer, Rectangle r, int &c0, int &r0, int &c1, int &r1) {
     if (layer.chunk_columns <= 0 || layer.chunk_rows <= 0) return false;
     if (!(r.width >= 0) || !(r.height >= 0)) return false;
-    const double x0 = std::floor(r.x / layer.chunk_width);
-    const double y0 = std::floor(r.y / layer.chunk_height);
+    // All four in double. In float, past 16 million pixels, the quotient could round up to
+    // the next chunk from just before it, and an area a hair wide began past its end.
+    const double x0 = std::floor(static_cast<double>(r.x) / layer.chunk_width);
+    const double y0 = std::floor(static_cast<double>(r.y) / layer.chunk_height);
     const double x1 =
         std::floor((static_cast<double>(r.x) + r.width) / layer.chunk_width);
     const double y1 =
@@ -942,6 +944,7 @@ void tilemap::detail::index_map(MapData &data) {
             if (!chunk_span(layer, placed_extent(data, layer, layer.placed[i]), c0, r0,
                             c1, r1))
                 continue;
+            RMP_INVARIANT(c0 <= c1 && r0 <= r1, "a tile is in one chunk at least");
             for (int cr = r0; cr <= r1; ++cr) {
                 for (int cc = c0; cc <= c1; ++cc) {
                     layer
@@ -1346,6 +1349,7 @@ bool visible_cells(const MapData &data, const Layer &layer, Vector2 base, Rectan
     r0 = static_cast<int>(std::clamp(y0, 0.0, rows));
     c1 = static_cast<int>(std::clamp(x1, 0.0, cols));
     r1 = static_cast<int>(std::clamp(y1, 0.0, rows));
+    RMP_INVARIANT(c0 <= c1 && r0 <= r1, "an area goes from its first one to its last");
     return true;
 }
 
@@ -1392,6 +1396,7 @@ void draw_map(const MapData &data, std::optional<Rectangle> area) {
             const Rectangle local{ area->x - base.x, area->y - base.y, area->width,
                                    area->height };
             if (!chunk_span(layer, local, c0, r0, c1, r1)) continue;
+            RMP_INVARIANT(c0 <= c1 && r0 <= r1, "a view is over one chunk at least");
             visible.clear();
             for (int cr = r0; cr <= r1; ++cr) {
                 for (int cc = c0; cc <= c1; ++cc) {

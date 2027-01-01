@@ -1464,7 +1464,11 @@ one back.
   start without it, and a machine without valgrind is told once -- except
   under `RMP_REQUIRE_SANITIZERS=1`, which refuses. Each night `rmp ci nightly
   valgrind` (`tools/ci/nightly.sh`) runs the unit tests and every example's
-  boot under it, with the .toml put back however the run ends; the build
+  boot under it, with the .toml put back however the run ends; and beside it
+  `rmp ci nightly valgrind release`, what a player downloads: the unit tests, the
+  layout and the game built as `tools/linux_build.sh` builds a release, where no
+  sanitizer is and the optimiser has been. Its game is not asked for leaks, for
+  the OpenGL driver keeps what it likes until the process ends; its tests are. The build
   image carries valgrind and `libc6-dbg`, whose symbols valgrind needs to
   start at all, and what memcheck finds is a finding of kind `valgrind`
   (`tools/finding.py`). rr is listed by `rmp doctor` and is not in the image:
@@ -1728,6 +1732,25 @@ one back.
   - Each of the two needs a secret that only the owner has. Until it is there it is in
     `NOT_YET`, where its job passes saying what it waits for, and so does its badge. Once
     the secret is there its name comes out of that list, and a run without it fails.
+- **A finding of Coverity's is mended when it is a real fault that can happen.** In our own
+  code, any real one. In `thirdparty/`, one in code that runs in a game and that a file or
+  the player can reach. Every other is marked in Coverity, as false or as intentional, and
+  nothing is changed to please it. Its results are confidential by its own agreement: **they
+  never go into an issue, a pull request, a commit, a comment or the docs.** A bug it led to
+  is told in our words, as any other is.
+- **The framework asks itself what it takes for granted, in Debug.** `RMP_INVARIANT(holds,
+  "a promise, as a sentence")` (`src/rmp/invariant.h`) is for what is true whatever the GAME
+  does: an index that was looked up is inside, a walk that ends had begun, what is saved can
+  be read back. One that is broken names its file, its line and the promise, and stops the
+  program there. Whoever writes code that leans on such a thing writes it down this way, and
+  not as a comment alone.
+  - Never for a mistake of the game's (`RMP_REPORT_ONCE`), nor for a file, a device or a disk
+    that is not as it should be: those are answered.
+  - A release has none: the condition is compiled, and no code is made of it. So it changes
+    nothing, and nothing leans on its having been asked.
+  - What is asked for each object is a comparison. What walks them all is asked once a pass.
+  - It is off where the TESTS are measured (coverage, mutation), or it would hide what no test
+    sees. Where ESBMC proves a piece of `src/rmp`, each one it reaches is proved too.
 - **raylib's own rules are asked of every call in a Debug build.**
   `[dev] check_raylib` (`cmake/raylib_check.cmake`): a window before
   what needs one, `BeginDrawing()` before what is drawn, an open device for a
@@ -1854,6 +1877,11 @@ one back.
 
   The quota is told by the API's own word, never by "gcloud failed". A game that failed is never
   asked again on another device, and a quota message beside a game that closed changes nothing.
+
+  The phone's build, a debug one, runs with Android's GWP-ASan in every start
+  (`GWP_ASAN` in `raymob/app/build.gradle`): a use after free or a write past the end of what
+  it watches closes the game there, which is red. It watches some allocations and not all.
+  A release is left as Android has it.
   Only a project with no billing was used. Test Lab is shut down on September 30, 2027.
 - **One fast lane per TWO stages; a debug lane when it is red; the full
   matrix once, at the very end of the plan.** Stages are
@@ -2224,10 +2252,11 @@ Each of these was a real bug, found by reproducing rather than by reading.
 - **`TakeScreenshot` needs `rlDrawRenderBatchActive()` first**, or the file is
   blank. It also mangles absolute paths.
 - **DRM renders a different hash, and that is correct.** `linux-x64-glibc-drm`
-  gives a hash of its own where every other target gives `a5fc1872`, because
+  gives a hash of its own where every other target gives the one in
+  `tests/fixtures/render_hash.txt`, because
   it rasterises through OpenGL ES on llvmpipe and the golden hash comes from
   raylib's own software renderer. The pixel count and the coverage ratio are
-  identical (`pixels=97702 ratio=0.27139`), which is what says the geometry is
+  identical, which is what says the geometry is
   the same and only the shading differs. Do not "fix" it by copying one hash
   over the other. (The text is measured the way it is drawn since Stage E's
   P7, which moved both hashes; `drm-x64-run` prints DRM's.) And a smoke run

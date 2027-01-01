@@ -14,6 +14,7 @@
 // PROVED BY IKOS, in the framework's tests/prove/ikos.txt: copy_name
 
 #include "internal.h"
+#include "../invariant.h"
 
 #include "../scene/scene_internal.h" // running(): which of the two says who is playing
 
@@ -238,6 +239,7 @@ void move_focus(const int delta, const bool entering) {
         next = ((next + dir) % count + count) % count;
         if (reachable(lists.previous[next])) --steps;
     }
+    RMP_INVARIANT(next >= 0 && next < count, "the focus goes to a control there is");
     focus_entry(lists.previous[next]);
     // Into a HUD over a game, it was chosen; anywhere else it is a menu's.
     target.choice = lists.previous[next].guarded ? Choice::CHOSEN : Choice::NONE;
@@ -474,6 +476,8 @@ void end_pass_focus() {
     }
     if (!navigation.enabled) return;
     if (hud.guarded) return; // a HUD over a game: it waits for Tab
+    RMP_INVARIANT(lists.pass_first >= 0 && lists.current_count <= MAX_FOCUSABLES,
+                  "a pass's controls are in the frame's list");
     if (lists.current_count <= lists.pass_first) return; // nothing focusable in it
     for (int i = 0; i < lists.current_count; ++i) {
         if (lists.current[i].id == target.id) return; // already somebody's

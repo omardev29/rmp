@@ -8,6 +8,7 @@
 // ===========================================================================
 
 #include "yarn.h"
+#include "../invariant.h"
 
 #include <algorithm>
 #include <cctype>
@@ -116,6 +117,24 @@ std::string stem_of(std::string_view file) {
         out += (std::isalnum(static_cast<unsigned char>(c)) != 0) ? c : '_';
     return out;
 }
+
+// RMP_COVERAGE_OFF(an invariant's: off where the tests are measured)
+// An invariant's: every jump of a node was given its place, further on and no further than
+// its end.
+[[maybe_unused]] bool jumps_land(const std::vector<Instruction> &code) {
+    for (std::size_t at = 0; at < code.size(); ++at) {
+        const Instruction &i = code[at];
+        int to = static_cast<int>(at) + 1;
+        if (i.op == Op::JUMP_TO || i.op == Op::JUMP_IF_FALSE || i.op == Op::ADD_OPTION)
+            to = i.a;
+        else if (i.op == Op::ADD_SALIENCY_CANDIDATE)
+            to = i.b;
+        if (std::cmp_less_equal(to, at) || std::cmp_greater(to, code.size()))
+            return false;
+    }
+    return true;
+}
+// RMP_COVERAGE_ON
 
 // The diagnostics below are built by joining their parts: once per mistake
 // in a script, never on a path a game runs every frame.
@@ -469,7 +488,7 @@ private:
             Signature s;
             for (const Expr &a : e.args) s.params.push_back(type_of(a, {}, ctx));
             s.result = want;
-            _functions[e.text] = s;
+            _functions[e.text] = std::move(s);
             _changed = true;
             return want;
         }
@@ -607,9 +626,9 @@ private:
             _changed = false;
             for (auto &[name, v] : _vars) {
                 if (!v.declared || !v.init) continue;
-                const std::string t = type_of(*v.init, v.type, Ctx{ v.file, false });
+                std::string t = type_of(*v.init, v.type, Ctx{ v.file, false });
                 if (v.type.empty() && !t.empty()) {
-                    v.type = t;
+                    v.type = std::move(t);
                     _changed = true;
                 }
             }
@@ -808,6 +827,7 @@ private:
                 // The end of a node: back to the node that detoured here, or
                 // the end of the dialogue.
                 em.add(Op::RETURN);
+                RMP_INVARIANT(jumps_land(out.code), "a jump goes on, inside its node");
                 _out.program.nodes.push_back(std::move(out));
             }
         }
@@ -840,6 +860,7 @@ private:
             (void)none;
             em.add(Op::POP);
             em.add(Op::RETURN);
+            RMP_INVARIANT(jumps_land(hub.code), "a jump goes on, inside its node");
             _out.program.nodes.push_back(std::move(hub));
         }
         // Smart variables: their expressions, to be run when read.
@@ -922,13 +943,13 @@ private:
                 text += p.text;
             }
         }
-        const std::string id = line_id(l);
+        std::string id = line_id(l);
         if (_out.program.line_index(id) >= 0) {
             error(_file, l.at, "two lines have the id " + id);
         }
         LineInfo info;
         info.id = id;
-        info.text = text;
+        info.text = std::move(text);
         info.node = _node;
         info.tags = l.tags;
         info.shadow = l.shadow;
@@ -938,7 +959,7 @@ private:
                   "a shadow line cannot have expressions: it shows its source's");
         }
         _out.program.lines.push_back(std::move(info));
-        return { id, n };
+        return { std::move(id), n };
     }
 
     void shadows() {
@@ -1012,9 +1033,9 @@ private:
                     em.add(Op::JUMP_IF_FALSE);
                     em.add(Op::POP);
                     mark_once(em, st.line, id);
-                    const auto [lid, n] = line_text(em, st.line);
+                    auto [lid, n] = line_text(em, st.line);
                     Instruction &run = em.add(Op::RUN_LINE);
-                    run.s = lid;
+                    run.s = std::move(lid);
                     run.a = n;
                     const int to_end = em.here();
                     em.add(Op::JUMP_TO);
@@ -1022,9 +1043,9 @@ private:
                     em.add(Op::POP);
                     em.code[static_cast<std::size_t>(to_end)].a = em.here();
                 } else {
-                    const auto [lid, n] = line_text(em, st.line);
+                    auto [lid, n] = line_text(em, st.line);
                     Instruction &run = em.add(Op::RUN_LINE);
-                    run.s = lid;
+                    run.s = std::move(lid);
                     run.a = n;
                 }
                 break;
@@ -1046,7 +1067,7 @@ private:
                     break;
                 }
                 Instruction &c = em.add(Op::RUN_COMMAND);
-                c.s = text;
+                c.s = std::move(text);
                 c.a = n;
                 break;
             }
@@ -1164,7 +1185,7 @@ private:
         std::vector<std::string> ids;
         for (const Item &item : st.items) {
             const std::string id = peek_id(item.line);
-            const auto [lid, n] = line_text(em, item.line);
+            auto [lid, n] = line_text(em, item.line);
             int unused = 0;
             const bool has = line_condition(em, item.line, id, unused);
             adds.push_back(em.here());
@@ -1172,7 +1193,7 @@ private:
             add.s = lid;
             add.b = n;
             add.c = has ? 1 : 0;
-            ids.push_back(lid);
+            ids.push_back(std::move(lid));
         }
         const int show = em.here();
         em.add(Op::SHOW_OPTIONS);
@@ -1194,7 +1215,6 @@ private:
 
     void line_group(const Emitter &em, const Stmt &st) {
         std::vector<int> adds;
-        std::vector<std::string> ids;
         // Each item's id is taken here, in order, so the lines below reuse them.
         std::vector<LineSpec> specs;
         for (const Item &item : st.items) {
@@ -1207,7 +1227,6 @@ private:
             Instruction &add = em.add(Op::ADD_SALIENCY_CANDIDATE);
             add.s = spec.id;
             add.a = complexity;
-            ids.push_back(spec.id);
             specs.push_back(std::move(spec));
         }
         em.add(Op::SELECT_SALIENCY_CANDIDATE);
@@ -1220,10 +1239,10 @@ private:
         for (std::size_t i = 0; i < st.items.size(); ++i) {
             em.code[static_cast<std::size_t>(adds[i])].b = em.here();
             em.add(Op::POP);
-            mark_once(em, specs[i], ids[i]);
-            const auto [lid, n] = line_text(em, specs[i]);
+            mark_once(em, specs[i], specs[i].id);
+            auto [lid, n] = line_text(em, specs[i]);
             Instruction &run = em.add(Op::RUN_LINE);
-            run.s = lid;
+            run.s = std::move(lid);
             run.a = n;
             block(em, st.items[i].body);
             to_end.push_back(em.here());

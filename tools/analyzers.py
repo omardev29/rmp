@@ -111,8 +111,13 @@ ANALYZERS = (
         ("-fsanitize=thread",)),
     Analyzer("Valgrind", DYNAMIC, (
         (DEEP, r"\./rmp ci nightly valgrind\b"),
-        ("tools/ci/nightly.sh", r"""sanitize_for_the_run '\["valgrind"\]'""")),
+        ("tools/ci/nightly.sh", r"""sanitize_for_the_run '\["valgrind"\]'"""),
+        ("tools/ci/nightly.sh", r"memcheck=\(valgrind ")),
         ("valgrind",)),
+    Analyzer("GWP-ASan", DYNAMIC, (
+        (".github/workflows/_firebase.yml", r"\./rmp ci firebase run\b"),
+        ("raymob/app/build.gradle", r"manifestPlaceholders\['GWP_ASAN'\] = 'always'")),
+        ("gwpAsanMode",)),
 )
 
 # What each of them waits for, and the secret it comes in. The owner adds the secret in GitHub.

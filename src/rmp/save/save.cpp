@@ -155,6 +155,14 @@ const char *unsavable(const Value &v, int depth) {
     return nullptr;
 }
 
+// RMP_COVERAGE_OFF(an invariant's: off where the tests are measured)
+// An invariant's: what a save became, read as the next session will.
+[[maybe_unused]] bool reads_back(const detail::Bytes &bytes, const bool sealed) {
+    Value back;
+    return detail::decode(bytes, &back, sealed) == Status::OK;
+}
+// RMP_COVERAGE_ON
+
 // A Value into a new cJSON tree, once unsavable() has said it can be. Null
 // only when cJSON runs out of memory. Object members that are NONE are left out: a key
 // holding nothing and a missing key read the same, and writing the first as
@@ -883,6 +891,8 @@ bool write(std::string_view slot, const Value &value, const WriteOptions &option
     }
     detail::Bytes bytes;
     if (!detail::encode(value, RMP_SAVE_VERSION, options.encrypted, &bytes)) return false;
+    RMP_INVARIANT(bytes.size() > MAX_FILE || reads_back(bytes, options.encrypted),
+                  "what is saved can be read back");
     // More than read() opens, and it would have been the last anybody saw of what
     // is in the slot now.
     if (bytes.size() > MAX_FILE) {

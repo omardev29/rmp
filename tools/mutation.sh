@@ -185,7 +185,7 @@ run_cxx() {
         -DPRODUCTION_BUILD=OFF -DBUILD_TESTS=ON -DBUILD_UI_TESTS="$ui" -DPLATFORM=Memory \
         -DRMP_SANITIZE=OFF -DRMP_DEV_TOOLCHAIN=OFF -DCMAKE_C_COMPILER=clang \
         -DCMAKE_CXX_COMPILER=clang++ \
-        "-DCMAKE_CXX_FLAGS=-fpass-plugin=$MULL_PLUGIN -g -grecord-command-line" \
+        "-DCMAKE_CXX_FLAGS=-fpass-plugin=$MULL_PLUGIN -g -grecord-command-line -DRMP_INVARIANTS=0" \
         > "$dir.configure.log" 2>&1 \
     || { tail -40 "$dir.configure.log"; echo "FAIL: $module's mutation build did not configure"; exit 1; }
   MULL_CONFIG="$PWD/$dir/mull.yml" cmake --build "$dir" --target "${targets[@]}" \

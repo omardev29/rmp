@@ -179,6 +179,8 @@ Camera2D Camera::raylib() const {
     // The position at the middle of the game's area -- of the window, unless
     // LETTERBOX left bars -- so the stretch moves and scales the world and
     // nothing else, and to_screen()/to_world() carry it with them.
+    RMP_INVARIANT(ppu > 0 && std::isfinite(ppu) && finite(drawn),
+                  "raylib is handed a camera that looks somewhere");
     return Camera2D{ .offset = Vector2{ fit.area.x + fit.area.width / 2,
                                         fit.area.y + fit.area.height / 2 },
                      .target = drawn,

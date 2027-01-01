@@ -147,6 +147,14 @@ std::vector<unsigned> &indices_for_or_add(const Scene *scene) {
     return pool.by_scene.back().indices;
 }
 
+// RMP_COVERAGE_OFF(an invariant's: off where the tests are measured)
+// An invariant's.
+[[maybe_unused]] bool spawned_by(const Object &object, const Scene &scene) {
+    const Ref<Scene> made = Storage::spawned_in(object);
+    return made && &*made == &scene;
+}
+// RMP_COVERAGE_ON
+
 // The object in a slot, alive or not; empty when nothing is in it.
 Ref<Object> object_at(unsigned index) {
     if (!pool.slots.taken(index) || !pool.slots.at(index)) return {};
@@ -364,6 +372,8 @@ std::optional<float> Storage::left_at(const Object &object) {
     return object.left_at() < 0 ? std::nullopt : std::optional<float>(object.left_at());
 }
 void Storage::set_left_at(Object &object, const std::optional<float> share) {
+    RMP_INVARIANT(!share || (*share >= 0 && *share < 1),
+                  "what leaves, leaves at a moment of the step");
     object.set_left_at(share.value_or(-1.0f));
 }
 
@@ -609,6 +619,7 @@ Object &Scene::detail_spawn(std::unique_ptr<Object> owned, const ObjectOptions &
     }
     const detail::SlotKey key = pool.slots.take();
     const unsigned index = key.index;
+    RMP_INVARIANT(pool.slots.at(index) == nullptr, "a place that is taken was empty");
     pool.slots.at(index) = std::move(owned);
 
     made->attach(*this, index, key.generation, options.position);
@@ -620,6 +631,8 @@ Object &Scene::detail_spawn(std::unique_ptr<Object> owned, const ObjectOptions &
             ->listeners.push_back(index);
     objects::detail::bump_world_version();
     made->_ready();
+    RMP_INVARIANT(pool.slots.at(index).get() == made,
+                  "what was spawned is in its place when its _ready() ends");
     // The object as the scene keeps it, read again: _ready() may have spawned
     // and moved the slots, never this object.
     return *pool.slots.at(index);
@@ -668,6 +681,7 @@ void set_test_screen(const float width, const float height) {
 }
 
 void mark_for_release(unsigned index) {
+    RMP_INVARIANT(pool.slots.taken(index), "what is destroyed has a place to give back");
     pool.pending_free.push_back(index);
     bump_world_version();
 }
@@ -1049,8 +1063,10 @@ void input(const Scene &scene, const rmp::input::detail::Delivery &turn) {
     // A list of its own, because _input() is the game's code and may spawn. The
     // objects stay where they are until collect(), at the end of the frame.
     pool.hearing.clear();
-    for (const unsigned index : entry->listeners)
+    for (const unsigned index : entry->listeners) {
+        RMP_INVARIANT(object_at(index), "who listens is there until the frame ends");
         pool.hearing.push_back(pool.slots.at(index).get());
+    }
     sort_by_layer(pool.hearing);
     // The one drawn last is in front of the others. Turned round, and not walked with
     // std::views::reverse, which Visual Studio 2019's C++20 leaves out.
@@ -1086,6 +1102,9 @@ void update(const Scene &scene, float delta) {
         const Ref<Object> found = object_at(index);
         if (!found) continue;
         Object *object = &*found;
+        RMP_INVARIANT(Storage::slot_index(*object) == index,
+                      "an object is in the place it says it is in");
+        RMP_INVARIANT(spawned_by(*object, scene), "a scene lists its own objects");
         // Left its bounds, and no collision pass has come since.
         if (Storage::left_at(*object)) finish_leaving(*object);
         if (!object->alive()) continue;
@@ -1258,6 +1277,8 @@ std::optional<Vector2> nearest_offset(const Scene &scene, const Object &self,
 
     MagnetRun &run = pool.magnets;
     run.requested = true;
+    RMP_INVARIANT(run.used <= run.groups.size(),
+                  "a run has as many masks as it has room for");
     Ref<Collectors> fill;
     if (run.can_reuse(self)) {
         std::size_t i = 0;
@@ -1266,6 +1287,9 @@ std::optional<Vector2> nearest_offset(const Scene &scene, const Object &self,
             const Collectors &group = run.groups[i];
             if (group.count <= group.members.size()) {
                 for (std::size_t j = 0; j < group.count; ++j) {
+                    RMP_INVARIANT(group.members[j]->alive() &&
+                                      (group.members[j]->collision_layer & layers) != 0,
+                                  "no game code ran since the run found its collectors");
                     consider(*group.members[j]);
                 }
                 return result;
@@ -1467,6 +1491,26 @@ void end_spawn_budget() {
     if (!spawning.budgets.empty()) spawning.budgets.pop_back();
 }
 
+namespace {
+
+// RMP_COVERAGE_OFF(an invariant's: off where the tests are measured)
+// Every place a scene lists is taken, and as many listen as there are. Each object is in
+// one list, once, so the lists together are no longer than the pool. An invariant's.
+[[maybe_unused]] bool lists_are_right() {
+    std::size_t listed = 0;
+    const auto there = [](const unsigned index) { return pool.slots.taken(index); };
+    for (const SceneObjects &entry : pool.by_scene) {
+        if (!std::ranges::all_of(entry.indices, there)) return false;
+        if (!std::ranges::all_of(entry.listeners, there)) return false;
+        if (entry.listeners.size() > entry.indices.size()) return false;
+        listed += entry.indices.size();
+    }
+    return listed <= pool.slots.size();
+}
+// RMP_COVERAGE_ON
+
+} // namespace
+
 void collect() {
     if (++pool.frame == 0) pool.frame = 1; // 0 is no frame: see FrameStamp
     // The inert ones go with the frame they were handed out in, and what was
@@ -1496,6 +1540,8 @@ void collect() {
     }
     // And only now to be used again: an object a destructor spawned into one of
     // them would have been in its scene's list twice.
+    RMP_INVARIANT(lists_are_right(),
+                  "a scene lists nobody who is gone, and nobody twice");
     for (const unsigned index : pool.freed) pool.slots.give_back(index);
     bump_world_version();
 }
@@ -1519,6 +1565,10 @@ void release_scene(Scene &scene) {
             return entry.scene == &scene;
         });
     pool.by_scene.erase(gone.begin(), gone.end());
+    RMP_INVARIANT(indices_for(&scene) == nullptr, "a scene that closed has no objects");
+    RMP_INVARIANT(!spawning.closing.empty() &&
+                      spawning.closing.back() == Ref<const Scene>(scene),
+                  "scenes close one inside another");
     spawning.closing.pop_back();
     free_inert(); // what a destructor spawned on the way
     bump_world_version();

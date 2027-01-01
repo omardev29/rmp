@@ -35,7 +35,7 @@ cpp_version = 20
 # width    The window's size when it opens on desktop, and the DESIGN
 # height   resolution: rmp::ui lays out at this size and scales to the real
 #          one, and the camera starts centred on it.
-title  = "Raylib is Multiplatform!"
+title  = "rmp_demo"
 width  = 800
 height = 450
 # "landscape" | "portrait" | "unspecified" — applied to Android and iOS at once:
@@ -432,9 +432,10 @@ deployment_target = "15.6"
 # resources.rres and shipped with the game, and your launcher icon is a build
 # input, not a game asset.
 source = "branding/icon.png"
-# Behind the adaptive icon on Android 8+. Hex, or "" to use the source image
-# as its own background.
-adaptive_background = "#3DDC84"
+# Behind the adaptive icon on Android 8+, and under what is transparent in the
+# source on iOS, which takes no icon with a hole in it. Hex, or "" to use the
+# source image as its own background (black, on iOS).
+adaptive_background = "#810104"
 
 [raylib]
 # Modules you do not use, to shrink the binary. rcore and rlgl are mandatory

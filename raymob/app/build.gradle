@@ -109,7 +109,9 @@ android {
             'APP_CATEGORY': project.properties['app.category'] ?: "DEFAULT",
             'REQUIRE_GYROSCOPE': project.properties['requirements.gyroscope'] ?: "false",
             'REQUIRE_ACCELEROMETER': project.properties['requirements.accelerometer'] ?: "false",
-            'ADMOB_APP_ID': project.properties['admob.app_id'] ?: googleTestAds.app_id
+            'ADMOB_APP_ID': project.properties['admob.app_id'] ?: googleTestAds.app_id,
+            // Android's own sampling detector of memory errors: see buildTypes.debug.
+            'GWP_ASAN': 'default'
         ]
 
         // Give to CMake the name of the library
@@ -258,6 +260,14 @@ android {
             buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"${googleTestAds.interstitial_id}\"")
             buildConfigField("String", "ADMOB_REWARDED_ID", "\"${googleTestAds.rewarded_id}\"")
             manifestPlaceholders['ADMOB_APP_ID'] = googleTestAds.app_id
+
+            // GWP-ASan in every start of a debug build, and so in every one on a
+            // phone of Firebase Test Lab: a use after free or a write past the end
+            // of what it watches closes the game there and says where, on the
+            // processor and the allocator the players have, which no test on Linux
+            // is. A release leaves it to Android, which watches a start in a hundred
+            // and closes nothing. Android 11 and later; before, nobody reads it.
+            manifestPlaceholders['GWP_ASAN'] = 'always'
         }
         release {
             minifyEnabled true

@@ -465,7 +465,8 @@ a function with no code in the proof.
    `draw()`, the assets -- and the new lines of `tools/perf_budget.txt` in
    the same pull request when they move; `rmp test perf` says what it does
    on this machine's GPU.
-4. `rmp test ikos NAME` in the image for a file that says `// PROVED BY IKOS`.
-5. A new optimisation gets a section here, a `CRITICAL`/`WARNING` comment that
+4. What your change takes for granted is an `RMP_INVARIANT` (`invariant.h`), not a comment.
+5. `rmp test ikos NAME` in the image for a file that says `// PROVED BY IKOS`.
+6. A new optimisation gets a section here, a `CRITICAL`/`WARNING` comment that
    names it, and a test that compares it with the plain way -- seen red on a
    copy that breaks it.

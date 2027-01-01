@@ -21,6 +21,8 @@
 #include <rmp/assets.h> // rmp::detail::SlotKey
 #include <rmp/config.h>
 
+#include "../invariant.h"
+
 #include <cstddef>
 #include <limits>
 #include <utility>
@@ -39,6 +41,7 @@ public:
         } else {
             _free = _cells[index].place;
         }
+        RMP_INVARIANT(_cells[index].generation != 0, "a key is never the key of nothing");
         _cells[index].place = TAKEN;
         return SlotKey{ index, _cells[index].generation };
     }
@@ -52,8 +55,12 @@ public:
     }
 
     // What is in a place that is there: below size().
-    [[nodiscard]] T &at(unsigned index) RMP_LIFETIMEBOUND { return _cells[index].value; }
+    [[nodiscard]] T &at(unsigned index) RMP_LIFETIMEBOUND {
+        RMP_INVARIANT(taken(index), "what is asked for is in its place");
+        return _cells[index].value;
+    }
     [[nodiscard]] const T &at(unsigned index) const RMP_LIFETIMEBOUND {
+        RMP_INVARIANT(taken(index), "what is asked for is in its place");
         return _cells[index].value;
     }
 

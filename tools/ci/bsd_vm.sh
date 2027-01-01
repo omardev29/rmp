@@ -46,9 +46,10 @@ case "$OS" in
       -DCMAKE_CXX_COMPILER_AR=/usr/bin/ar -DCMAKE_CXX_COMPILER_RANLIB=/usr/bin/ranlib" ;;
   netbsd)
     # The base system has pkg_add and no pkgin: point it at pkgsrc's binary
-    # packages for this release. They are built against a newer curl and
-    # nghttp2 than the image has, and pkg_add will not upgrade in place, so
-    # the old ones go first. pkgsrc's "ninja" is an IRC client, so the build
+    # packages for this release. They are built against newer libraries than
+    # the image has, and which ones changes with every build of pkgsrc's: -u
+    # said twice brings a dependency that is too old up to date too. curl and
+    # nghttp2, which the image has for itself, go first. pkgsrc's "ninja" is an IRC client, so the build
     # is GNU make's. pkgsrc names arm64 aarch64.
     case "$ARCH" in
       x86-64) PKG_ARCH="amd64" ;;
@@ -57,7 +58,7 @@ case "$OS" in
     esac
     sudo /usr/sbin/pkg_delete curl nghttp2 < /dev/null 2>/dev/null || true
     sudo env PKG_PATH="https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/$PKG_ARCH/$VERSION/All/" \
-      /usr/sbin/pkg_add cmake pkgconf gmake < /dev/null
+      /usr/sbin/pkg_add -u -u cmake pkgconf gmake < /dev/null
     GENERATOR="Unix Makefiles"
     EXTRA_CMAKE="-DCMAKE_MAKE_PROGRAM=/usr/pkg/bin/gmake \
       -DCMAKE_AR=/usr/bin/ar -DCMAKE_RANLIB=/usr/bin/ranlib \

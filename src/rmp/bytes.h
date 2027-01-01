@@ -97,6 +97,7 @@ public:
 
 private:
     bool take(std::size_t count) {
+        RMP_INVARIANT(_at <= _bytes.size(), "a reader is inside what it reads");
         if (!_ok || count > _bytes.size() - _at) {
             _ok = false;
             return false;

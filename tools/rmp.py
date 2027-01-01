@@ -102,6 +102,7 @@ BUILD_DIRS = {
     "pvs-studio": "tools/ci/pvs_studio.sh: PVS-Studio, unpacked for one run, and its report",
     "sast": "tools/ci/sast.sh: the compile database PVS-Studio and SonarQube read",
     "bits32": "tools/bits32_check.sh: the tests as a 32-bit program, under ASan and UBSan",
+    "valgrind-release": "tools/ci/nightly.sh: a release and its tests, for valgrind's memcheck",
     "variants": "tools/variants_check.sh: the tests as a release, and with every check of the library",
     "examples": "rmp example",
     "examples-drm": "rmp example on a Linux console",

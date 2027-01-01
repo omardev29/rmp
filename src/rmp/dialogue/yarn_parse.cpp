@@ -125,7 +125,7 @@ public:
             }
             _at = i;
             t.is = closed ? Token::Is::STRING : Token::Is::ERROR;
-            t.text = closed ? out : "a string with no closing quote";
+            t.text = closed ? std::move(out) : "a string with no closing quote";
             return t;
         }
         if (c == '$') {
@@ -154,27 +154,27 @@ public:
             } else if (word == "as") {
                 t.is = Token::Is::AS;
             } else if (word == "is" || word == "eq") {
-                t = op(t, "==");
+                op(t, "==");
             } else if (word == "neq") {
-                t = op(t, "!=");
+                op(t, "!=");
             } else if (word == "lt") {
-                t = op(t, "<");
+                op(t, "<");
             } else if (word == "gt") {
-                t = op(t, ">");
+                op(t, ">");
             } else if (word == "lte") {
-                t = op(t, "<=");
+                op(t, "<=");
             } else if (word == "gte") {
-                t = op(t, ">=");
+                op(t, ">=");
             } else if (word == "and") {
-                t = op(t, "&&");
+                op(t, "&&");
             } else if (word == "or") {
-                t = op(t, "||");
+                op(t, "||");
             } else if (word == "xor") {
-                t = op(t, "^");
+                op(t, "^");
             } else if (word == "not") {
-                t = op(t, "!");
+                op(t, "!");
             } else if (word == "to") {
-                t = op(t, "=");
+                op(t, "=");
             } else {
                 t.is = Token::Is::ID;
             }
@@ -184,7 +184,8 @@ public:
              { "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=" }) {
             if (rest.starts_with(two)) {
                 _at += 2;
-                return op(t, two);
+                op(t, two);
+                return t;
             }
         }
         ++_at;
@@ -211,7 +212,8 @@ public:
             case '!':
             case '^':
             case '=':
-                return op(t, std::string_view(&c, 1));
+                op(t, std::string_view(&c, 1));
+                return t;
             default:
                 break;
         }
@@ -221,10 +223,9 @@ public:
     }
 
 private:
-    static Token op(Token t, std::string_view text) {
+    static void op(Token &t, std::string_view text) {
         t.is = Token::Is::OP;
-        t.text = std::string(text);
-        return t;
+        t.text = text;
     }
 
     std::string_view _text;
@@ -1089,7 +1090,7 @@ private:
             }
             text += content[i++];
         }
-        if (!text.empty()) spec.pieces.push_back({ text, {} });
+        if (!text.empty()) spec.pieces.push_back({ std::move(text), {} });
         return spec;
     }
 

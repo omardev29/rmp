@@ -35,6 +35,8 @@ import re
 import shlex
 import shutil
 import textwrap
+import tomllib
+import struct
 import subprocess
 import importlib.util
 import io
@@ -45,6 +47,7 @@ import tempfile
 import unittest
 import unittest.mock
 import zipfile
+import zlib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -14276,7 +14279,7 @@ class PackagingShipsOneArchiveShapeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "resources" / "art").mkdir(parents=True)
-            (root / "resources" / "rabbit.png").write_bytes(b"png")
+            (root / "resources" / "logo.png").write_bytes(b"png")
             (root / "resources" / "art" / "tree.png").write_bytes(b"png")
             if packed:
                 (root / "resources" / "resources.rres").write_bytes(b"rres")
@@ -14298,7 +14301,7 @@ class PackagingShipsOneArchiveShapeTest(unittest.TestCase):
         code, shipped = self.ship(framework=False, packed=True)
         self.assertEqual(code, 0)
         self.assertEqual(shipped, ["resources/PACK_SKIPPED.txt", "resources/art/tree.png",
-                                   "resources/rabbit.png"])
+                                   "resources/logo.png"])
 
     def test_every_archive_ships_the_pack_or_says_why_it_does_not(self):
         for name, body in self.package_steps():
@@ -16458,6 +16461,149 @@ class NightlyValgrindTest(unittest.TestCase):
         self.assertIn("no valgrind here: the build image carries it", out)
         self.assertEqual(toml, self.TOML)
         self.assertEqual(seen, "")
+
+
+class NightlyValgrindReleaseTest(unittest.TestCase):
+    """`rmp ci nightly valgrind release`: what a player downloads, and its tests, built as a release
+    is and run under memcheck. The .toml is not touched, and a build that is no release is red."""
+
+    HARD = "echo '-- === RELEASE HARDENING: all of it ==='"
+    DONE = ('case "$*" in *--leak-check=no*) '
+            'printf "INFO: %s\\n" "RAY_TEST_BOOT_OK assets_failed=0 " RAY_TEST_RENDER_OK '
+            '"RAY_TEST_DONE_FRAMES rendered=30" RAY_TEST_REPORTS=0 ;; esac')
+
+    def job(self, build=HARD, memcheck=DONE, game=DONE, name="demo"):
+        stubs = {"python3": 'case "$*" in *--print-name) echo ' + name + ' ;; esac',
+                 "tools/linux_build.sh": build, "valgrind": memcheck, "xvfb-run": game}
+        box = CiSandbox(stubs, isolate=True)
+        try:
+            (box.root / "rmp.toml").write_text("kept")
+            code, out = box.run("tools/ci/nightly.sh", "valgrind", "release")
+            self.assertEqual((box.root / "rmp.toml").read_text(), "kept")
+            return code, out, box.calls()
+        finally:
+            box.close()
+
+    def test_the_tests_are_asked_for_leaks_and_the_game_for_what_it_reads(self):
+        code, out, calls = self.job()
+        self.assertEqual(code, 0, out)
+        built = [c for c in calls if "tools/linux_build.sh" in c]
+        self.assertEqual(len(built), 1, calls)
+        for word in ("build/valgrind-release", "-DBUILD_TESTS=ON", "-DRMP_LINKER_CAN_STRIP=OFF"):
+            self.assertIn(word, built[0])
+        tests = [c for c in calls if c.startswith("valgrind")]
+        self.assertEqual([c.split()[-1] if "ui_layout" in c else "unit" for c in tests],
+                         ["unit", "build/valgrind-release/ui_layout_test"])
+        for call in tests:
+            self.assertIn("--errors-for-leak-kinds=definite,indirect", call)
+            self.assertIn("--error-exitcode=99", call)
+        game = [c for c in calls if c.startswith("xvfb-run")]
+        self.assertEqual(len(game), 1, calls)
+        self.assertIn("--leak-check=no build/valgrind-release/demo", game[0])
+        self.assertIn("--error-exitcode=99", game[0])
+        self.assertFalse([c for c in calls if "finding.py record" in c], calls)
+
+    def test_what_memcheck_finds_is_recorded_and_red(self):
+        for stubs in ({"memcheck": "exit 99"}, {"game": "exit 99"}):
+            with self.subTest(stubs):
+                code, out, calls = self.job(**stubs)
+                self.assertEqual(code, 1, out)
+                self.assertIn("memcheck found something in the release (status 99)", out)
+                record = [c for c in calls if "finding.py record valgrind release" in c]
+                self.assertEqual(len(record), 1, calls)
+        code, out, calls = self.job(memcheck="exit 99")
+        self.assertFalse([c for c in calls if c.startswith("xvfb-run")], calls)
+
+    def test_a_run_that_proves_nothing_is_red(self):
+        for stubs, said in (({"build": "true"}, "not built as a release is"),
+                            ({"build": "exit 1"}, "the release did not build"),
+                            ({"game": "true"}, "it did not boot, or an asset failed to load"),
+                            ({"game": self.DONE.replace("RAY_TEST_RENDER_OK", "")}, "it drew nothing")):
+            with self.subTest(said):
+                code, out, _ = self.job(**stubs)
+                self.assertEqual(code, 1, out)
+                self.assertIn(said, out)
+
+    def test_the_night_runs_both(self):
+        deep = (REPO / ".github" / "workflows" / "deep.yml").read_text()
+        job = deep[deep.index("\n  valgrind:\n"):deep.index("\n  tsan:\n")]
+        self.assertIn("build: [debug, release]", job)
+        self.assertIn('./rmp ci nightly valgrind "$BUILD"', job)
+        self.assertIn("finding-valgrind-${{ matrix.build }}", job)
+
+
+class GwpAsanTest(unittest.TestCase):
+    """Android's own detector of memory errors, in every start of a debug build -- the one a phone
+    of Firebase Test Lab starts -- and left to Android in a release."""
+
+    def test_a_debug_build_always_and_a_release_as_android_says(self):
+        manifest = (REPO / "raymob" / "app" / "AndroidManifest.template.xml").read_text()
+        application = manifest[manifest.index("<application"):manifest.index("<activity")]
+        self.assertIn('android:gwpAsanMode="${GWP_ASAN}"', application)
+        gradle = (REPO / "raymob" / "app" / "build.gradle").read_text()
+        types = gradle[gradle.index("buildTypes {"):]
+        debug, release = types.split("release {", 1)
+        self.assertIn("manifestPlaceholders['GWP_ASAN'] = 'always'", debug)
+        self.assertNotIn("GWP_ASAN", release)
+        self.assertIn("'GWP_ASAN': 'default'", gradle[:gradle.index("buildTypes {")])
+
+
+class OpaqueIconTest(unittest.TestCase):
+    """iOS takes no icon with a hole in it, and rounds the corners itself: what is transparent in
+    [icon] source is filled with the background there, and nothing else of the picture changes."""
+
+    @staticmethod
+    def png(colour_type, rows, *extra):
+        def chunk(kind, body):
+            return len(body).to_bytes(4, "big") + kind + body + zlib.crc32(kind + body).to_bytes(4, "big")
+        step = {2: 3, 3: 1, 6: 4}[colour_type]
+        header = struct.pack(">IIBBBBB", len(rows[0]) // step, len(rows), 8, colour_type, 0, 0, 0)
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + b"".join(chunk(*e) for e in extra)
+                + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + r for r in rows))) + chunk(b"IEND", b""))
+
+    def test_a_palette_is_mended_with_no_image_library(self):
+        source = self.png(3, [bytes([0, 1]), bytes([2, 0])],
+                          (b"PLTE", bytes([9, 9, 9, 200, 100, 0, 1, 2, 3])), (b"tRNS", bytes([0, 128])))
+        with unittest.mock.patch.dict(sys.modules, {"PIL": None}):
+            made = cfgmod.opaque_png(source, "#810104")
+        self.assertNotIn(b"tRNS", made)
+        at = made.index(b"PLTE") + 4
+        self.assertEqual(list(made[at:at + 9]), [0x81, 1, 4, 165, 51, 2, 1, 2, 3])
+        self.assertEqual(made[made.index(b"IDAT"):], source[source.index(b"IDAT"):])
+        for i in range(8, len(made) - 12):  # every chunk's sum is right
+            if made[i + 4:i + 8] in (b"IHDR", b"PLTE", b"IDAT"):
+                size = int.from_bytes(made[i:i + 4], "big")
+                self.assertEqual(int.from_bytes(made[i + 8 + size:i + 12 + size], "big"),
+                                 zlib.crc32(made[i + 4:i + 8 + size]))
+
+    def test_what_has_no_hole_is_the_same_file(self):
+        for source in (self.png(2, [bytes(6)]), self.png(3, [bytes(2)], (b"PLTE", bytes(3)))):
+            self.assertIs(cfgmod.opaque_png(source, "#810104"), source)
+
+    def test_any_other_is_left_alone_without_pillow(self):
+        source = self.png(6, [bytes([10, 20, 30, 0, 10, 20, 30, 255])])
+        with unittest.mock.patch.dict(sys.modules, {"PIL": None}):
+            self.assertIs(cfgmod.opaque_png(source, "#810104"), source)
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "no Pillow here")
+    def test_any_other_is_filled_by_pillow(self):
+        from PIL import Image
+        source = self.png(6, [bytes([10, 20, 30, 0, 10, 20, 30, 255])])
+        with Image.open(io.BytesIO(cfgmod.opaque_png(source, "#810104"))) as made:
+            self.assertEqual(made.mode, "RGB")
+            self.assertEqual([made.getpixel((x, 0)) for x in (0, 1)], [(0x81, 1, 4), (10, 20, 30)])
+
+    def test_the_framework_s_own_is_square_rounded_and_whole_on_ios(self):
+        source = (REPO / "branding" / "icon.png").read_bytes()
+        self.assertEqual(cfgmod.png_size(REPO / "branding" / "icon.png"), (1024, 1024))
+        self.assertIn(b"tRNS", source)
+        behind = tomllib.loads((REPO / "rmp.toml").read_text())["icon"]["adaptive_background"]
+        made = cfgmod.opaque_png(source, behind)
+        self.assertNotIn(b"tRNS", made)
+        # The corners are the colour the picture is on already: nobody sees where it was cut.
+        palette = made[made.index(b"PLTE") + 4:]
+        corner = [int(behind[i:i + 2], 16) for i in (1, 3, 5)]
+        self.assertIn(corner, [list(palette[i:i + 3]) for i in range(0, 768, 3)])
 
 
 class Sdl3Test(unittest.TestCase):

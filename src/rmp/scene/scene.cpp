@@ -142,6 +142,7 @@ namespace {
 // the top for as long as each scene lets the one below it through. Returns an
 // index into scene_stack.items; the stack is never empty when this is called.
 template <class Policy> int lowest_participant(Policy lets_through) {
+    RMP_INVARIANT(!scene_stack.items.empty(), "nobody asks this of no scene at all");
     int i = static_cast<int>(scene_stack.items.size()) - 1;
     while (i > 0 && lets_through(*scene_stack.items[static_cast<size_t>(i)])) --i;
     return i;
@@ -152,6 +153,7 @@ template <class Policy> int lowest_participant(Policy lets_through) {
 // deep answers correctly without anything having to be kept in step.
 bool reachable_by_input(int index) {
     const int top = static_cast<int>(scene_stack.items.size()) - 1;
+    RMP_INVARIANT(index >= 0 && index <= top, "a scene that is asked about is there");
     for (int above = index + 1; above <= top; ++above) {
         if (!scene_stack.items[static_cast<size_t>(above)]->input_below) return false;
     }
@@ -159,6 +161,9 @@ bool reachable_by_input(int index) {
 }
 
 void end_top() {
+    RMP_INVARIANT(!scene_stack.items.empty() &&
+                      scene_stack.items.size() == scene_stack.heard.size(),
+                  "what is heard is known of every scene there is");
     scene_stack.items.back()->_end();
     // The scene's objects go with it, each getting its _end(), and they go
     // AFTER the scene's own _end() so that a scene tidying up can still walk
@@ -171,6 +176,7 @@ void end_top() {
 }
 
 void enter(std::unique_ptr<Scene> next) {
+    RMP_INVARIANT(next != nullptr, "a scene that is entered was made");
     scene_stack.items.push_back(std::move(next));
     scene_stack.heard.push_back(Heard::NOTHING_YET);
     scene_stack.items.back()->_ready();
@@ -261,6 +267,8 @@ void update(float delta) {
         // gameplay: a scene that is still running under a HUD that took the
         // input reads every action as false, so `if (just_pressed("fire"))`
         // simply does not fire. Nothing in that scene says so.
+        RMP_INVARIANT(static_cast<int>(scene_stack.items.size()) == top + 1,
+                      "no scene comes or goes while they are updated");
         rmp::input::detail::set_layer_input(reachable_by_input(i));
         Scene &scene = *scene_stack.items[static_cast<size_t>(i)];
         // What was read before this scene's turn is not this scene's.
@@ -314,6 +322,8 @@ void draw() {
         // widget in it can be hovered or clicked. A HUD under an open pause
         // menu is drawn, is not interactive, and neither scene wrote a line
         // about it.
+        RMP_INVARIANT(static_cast<int>(scene_stack.items.size()) == top + 1,
+                      "no scene comes or goes while they are drawn");
         rmp::ui::detail::set_pass_input(reachable_by_input(i));
         // Over a game being played, or not: what this scene read in this
         // frame's update. A draw with no update before it (a test) read

@@ -128,6 +128,8 @@ void put(std::string_view key, std::string_view context, int column, std::string
     if (row.size() <= static_cast<std::size_t>(column)) {
         row.resize(static_cast<std::size_t>(column) + 1);
     }
+    RMP_INVARIANT(static_cast<std::size_t>(column) < lang.codes.size(),
+                  "a text is of a language that is known");
     row[static_cast<std::size_t>(column)] = std::move(text);
 }
 

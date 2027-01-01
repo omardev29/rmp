@@ -262,6 +262,8 @@ int picture_parts(const DrawRecord &r, Rectangle dest, PictureParts &out) {
                                 dy[row + 1] - dy[row] };
             if (part.width <= 0 || part.height <= 0 || to.width <= 0 || to.height <= 0)
                 continue;
+            RMP_INVARIANT(static_cast<std::size_t>(n) < out.size(),
+                          "a picture has nine parts at most");
             out[static_cast<std::size_t>(n++)] = PicturePart{ part, to };
         }
     }
@@ -283,6 +285,8 @@ int shadow_layers(const DrawRecord &r, Clay_BoundingBox box, float alpha,
                               box.y + r.shadow_offset.y - grow, box.width + 2 * grow,
                               box.height + 2 * grow };
         if (rect.width <= 0 || rect.height <= 0) continue;
+        RMP_INVARIANT(static_cast<std::size_t>(n) < out.size(),
+                      "a shadow has no more layers than there is room for");
         const Color layer{ c.r, c.g, c.b,
                            static_cast<unsigned char>(std::clamp(share, 1.0f, 255.0f)) };
         out[static_cast<std::size_t>(n++)] =
@@ -295,6 +299,8 @@ int outline_offsets(float width, OutlineOffsets &out) {
     // Eight copies around a letter, and eight more between them past two
     // pixels, where gaps between the first eight would show.
     const int steps = width > 2.0f ? 16 : 8;
+    RMP_INVARIANT(static_cast<std::size_t>(steps) <= out.size(),
+                  "an outline has no more copies than there is room for");
     for (int i = 0; i < steps; ++i) {
         const float angle = 2.0f * std::numbers::pi_v<float> * static_cast<float>(i) /
             static_cast<float>(steps);
@@ -317,6 +323,7 @@ int Motions::leave(Clay_BoundingBox box) {
         left += _boxes[static_cast<std::size_t>(_depth - 1)].matrix ? 1 : 0;
         --_depth;
     }
+    RMP_INVARIANT(left >= 0 && _depth >= 0, "what is left was entered");
     return left;
 }
 

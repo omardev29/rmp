@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import math
 import os
@@ -53,6 +54,7 @@ import shutil
 import struct
 import sys
 import tomllib
+import zlib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -3461,11 +3463,59 @@ def png_size(path: Path) -> tuple[int, int]:
     return (int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big"))
 
 
+def opaque_png(data: bytes, background: str) -> bytes:
+    """A PNG with what is transparent in it put over `background`, "#RRGGBB".
+
+    The App Store refuses an icon with an alpha channel, and iOS rounds the
+    corners itself: one that comes with round corners of its own is filled to
+    its edges here. One with a palette is a matter of its colours, so it needs
+    no image library, and the framework's own icon is one. Any other needs
+    Pillow, and comes back as it was without it: a simulator takes it all the
+    same, and Xcode says so when the archive is validated.
+    """
+    under = [int(background[i:i + 2], 16) for i in (1, 3, 5)]
+    chunks, at = [], 8
+    while at + 8 <= len(data):
+        size = int.from_bytes(data[at:at + 4], "big")
+        chunks.append((data[at + 4:at + 8], data[at + 8:at + 8 + size]))
+        at += 12 + size
+    kinds = dict(chunks)
+    if data[25] == 3:  # a colour is a place in PLTE, and tRNS the alpha of each
+        colours, alphas = bytearray(kinds.get(b"PLTE", b"")), kinds.get(b"tRNS")
+        if alphas is None:
+            return data
+        for i, alpha in enumerate(alphas[:len(colours) // 3]):
+            for c in range(3):
+                over = colours[3 * i + c]
+                colours[3 * i + c] = (over * alpha + under[c] * (255 - alpha) + 127) // 255
+        out = data[:8]
+        for kind, body in chunks:
+            if kind == b"tRNS":
+                continue
+            body = bytes(colours) if kind == b"PLTE" else body
+            out += (len(body).to_bytes(4, "big") + kind + body
+                    + zlib.crc32(kind + body).to_bytes(4, "big"))
+        return out
+    if data[25] not in (4, 6):
+        return data
+    try:
+        from PIL import Image
+    except ImportError:
+        return data
+    with Image.open(io.BytesIO(data)) as picture:
+        above = picture.convert("RGBA")
+    filled = Image.new("RGBA", above.size, (*under, 255))
+    filled.alpha_composite(above)
+    made = io.BytesIO()
+    filled.convert("RGB").save(made, format="PNG")
+    return made.getvalue()
+
+
 def generate_ios_icon(cfg: dict, src: Path) -> None:
     """The iOS app icon, without Pillow.
 
     Since Xcode 14 a single 1024x1024 image is a complete AppIcon — Xcode
-    derives every other size. So this is a file copy, not a resize, which means
+    derives every other size. So nothing is resized, which means
     iOS icons work on a macOS runner that has no image library at all. Only
     Android needs real resampling.
     """
@@ -3477,7 +3527,8 @@ def generate_ios_icon(cfg: dict, src: Path) -> None:
         warn(f"[icon] {cfg['icon']['source']} is {w}x{w}; the App Store requires exactly "
              "1024x1024. Simulator builds will still work.")
     appicon.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, appicon / "icon-1024.png")
+    (appicon / "icon-1024.png").write_bytes(
+        opaque_png(src.read_bytes(), cfg["icon"]["adaptive_background"] or "#000000"))
     (appicon / "Contents.json").write_text(json.dumps({
         "images": [{"filename": "icon-1024.png", "idiom": "universal",
                     "platform": "ios", "size": "1024x1024"}],

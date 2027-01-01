@@ -43,6 +43,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── scenes/               # your scenes, one per file
 │   └── rmp/                  # THE framework's implementation, compiled once into `rmp` -- not yours
 │       ├── internal.h        #   private seams: the clock, report_once, the resources root, the pack
+│       ├── invariant.h       #   RMP_INVARIANT: what the framework takes for granted, asked in Debug
 │       ├── still.h           #   [window] redraw = "changed": which frames are drawn, proved
 │       ├── clock.cpp         #   the one GetFrameTime(): step_delta(), and a test's fixed step and seed
 │       ├── report.cpp        #   RMP_REPORT_ONCE: one line per mistake, [dev] strict
@@ -1498,7 +1499,8 @@ would force software rendering on every player.
 The gate is the **ratio** on every target, because llvmpipe, ANGLE-on-Metal, SwiftShader and
 mobile GPUs disagree about text antialiasing and texture filtering. The hash is asserted **too**,
 but only where it is deterministic: the targets that render through raylib's own software
-rasteriser (`PLATFORM=Memory` locally, the BSDs and macOS in CI) all produce `a5fc1872`, and
+rasteriser (`PLATFORM=Memory` locally, the BSDs and macOS in CI) all produce the one in
+`tests/fixtures/render_hash.txt`, and
 `tools/render_check.sh` fails on anything else. It is deterministic because a smoke run
 (`RAY_TEST_MAX_FRAMES`) steps every frame exactly 1/60 s, as the e2e driver does: with the
 machine's clock the fifth frame caught the theme's appearing fade wherever that machine's frames

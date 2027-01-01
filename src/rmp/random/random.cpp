@@ -150,7 +150,9 @@ int range(int min, int max) {
     const uint32_t gap = static_cast<uint32_t>(max) - static_cast<uint32_t>(min);
     const uint32_t word = next_u32();
     const uint32_t offset = gap == UINT32_MAX ? word : word % (gap + 1u);
-    return static_cast<int>(static_cast<uint32_t>(min) + offset);
+    const int drawn = static_cast<int>(static_cast<uint32_t>(min) + offset);
+    RMP_INVARIANT(drawn >= min && drawn <= max, "what is drawn is between the ends");
+    return drawn;
 }
 
 bool chance(float probability) {
