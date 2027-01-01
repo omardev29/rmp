@@ -221,7 +221,7 @@ python_suites() {
   [ -n "$want" ] || ci_fail "which Python: 3.11, 3.13, ... or next"
   ci_stage "uv, and CPython $want"
   rm -rf "$tools"
-  python3 -m pip install --quiet --disable-pip-version-check --target "$tools" uv
+  python3 -m pip install --quiet --disable-pip-version-check --only-binary :all: --target "$tools" uv
   local uv="$tools/bin/uv"
   if [ "$want" = next ]; then
     want=$("$uv" python list --all-versions --only-downloads \

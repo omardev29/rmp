@@ -42,11 +42,16 @@ namespace rmp::ui {
 
 namespace {
 
+// The Theme a game starts with, by the word [ui] theme has.
+Theme first_theme(const std::string_view word) {
+    return word == "light" ? theme_light() : theme_dark();
+}
+
 // The active Theme lives inside a function so that it is constructed on first
 // use rather than at load time. current_theme() is reachable from a static
 // constructor in the user's code, and a global would make that a coin flip.
 Theme &active() {
-    static Theme t = (RMP_UI_THEME[0] == 'l') ? theme_light() : theme_dark();
+    static Theme t = first_theme(RMP_UI_THEME);
     return t;
 }
 

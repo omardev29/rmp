@@ -2067,9 +2067,9 @@ def validate_ui(cfg: dict) -> None:
         raise ConfigError("[ui] font must be a string; \"\" means raylib's built-in font.")
     if not isinstance(ui["font_size"], int) or not (6 <= ui["font_size"] <= 200):
         raise ConfigError(f"[ui] font_size = {ui['font_size']!r} must be an integer between 6 and 200.")
-    # `!= itself` is nan, which passes `< 0` and `> 8` both: see [app] max_delta.
+    # Asked as what it is and not as what it is not: nan passes `< 0` and `> 8` both.
     if not isinstance(ui["scale"], (int, float)) or isinstance(ui["scale"], bool) \
-            or ui["scale"] != ui["scale"] or ui["scale"] < 0 or ui["scale"] > 8:
+            or not 0 <= ui["scale"] <= 8:
         raise ConfigError(f"[ui] scale = {ui['scale']!r} must be a number between 0 and 8 "
                           "(0 = derive it from [window] and the real window size).")
     if _c_float_lost(ui["scale"]):

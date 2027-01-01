@@ -101,7 +101,7 @@ pinned_ninja() {
   local dir="$TOOLS/ninja-$version"
   rm -rf "$dir"
   mkdir -p "$dir"
-  curl -fsSL -o "$dir/ninja-mac.zip" \
+  curl -fsSL --proto '=https' --proto-redir '=https' -o "$dir/ninja-mac.zip" \
     "https://github.com/ninja-build/ninja/releases/download/v${version}/ninja-mac.zip"
   verify "$dir/ninja-mac.zip" "$sha" ninja
   unzip -o -q "$dir/ninja-mac.zip" -d "$dir"
@@ -123,7 +123,7 @@ pinned_xcodegen() {
   local dir="$TOOLS/xcodegen-$version"
   rm -rf "$dir"
   mkdir -p "$dir"
-  curl -fsSL -o "$dir/xcodegen.zip" \
+  curl -fsSL --proto '=https' --proto-redir '=https' -o "$dir/xcodegen.zip" \
     "https://github.com/yonaskolb/XcodeGen/releases/download/${version}/xcodegen.zip"
   verify "$dir/xcodegen.zip" "$sha" xcodegen
   unzip -o -q "$dir/xcodegen.zip" -d "$dir"

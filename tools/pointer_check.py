@@ -284,7 +284,7 @@ class Walker:
             if judged:
                 spelt = node.get("type", {}).get("qualType", "")
                 returned = split_function_type(spelt)
-                hidden = self.aliases.get(re.sub(r"^const |[ &]+$", "", returned).strip())
+                hidden = self.aliases.get(re.sub(r"(^const )|([ &]+$)", "", returned).strip())
                 if "*" in returned or C_STRING.search(returned) or hidden:
                     self.report(qualified, "returns", returned, public, at)
             for child in inner:

@@ -6944,6 +6944,24 @@ class EntryPointGuardTest(unittest.TestCase):
         self.assertIn("rmp_entry_point_is_declared_exactly_once", said)
 
 
+class DownloadsStayOnHttpsTest(unittest.TestCase):
+    """Every download of ours is held to a sha256 after it. And before it, a redirect may not take
+    it to plain http, where anybody on the way reads what was asked and hands back another thing."""
+
+    def test_a_curl_that_follows_redirects_follows_them_on_https_alone(self):
+        found, read = [], 0
+        for path in sorted([*(REPO / "tools").rglob("*.sh"), *WORKFLOW_DIR.glob("*.yml")]):
+            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                asked = re.search(r"(?<![`\w])curl (-[a-zA-Z]*L[a-zA-Z]*)\b(.*)", line.split(" #")[0])
+                if not asked or line.lstrip().startswith("#"):
+                    continue
+                read += 1
+                if "--proto '=https'" not in line:
+                    found.append(f"{path.relative_to(REPO)}:{n}")
+        self.assertEqual(found, [])
+        self.assertGreaterEqual(read, 6)
+
+
 class EveryGameIsCppTest(unittest.TestCase):
     """A game is C++ and keeps src/rmp/, the framework. It could be C once, with
     src/rmp/ deleted, and each script had a branch for it: one more way to ship a
@@ -15953,7 +15971,8 @@ class AppleJobTest(unittest.TestCase):
         # Chosen for nobody: no xcode-select, and no DEVELOPER_DIR either.
         self.assertIn("DEVELOPER_DIR=unset", env)
         self.assertNotIn("xcode-select", "\n".join(calls))
-        self.assertIn("curl -fsSL -o build/ci/tools/ninja-1.13.2/ninja-mac.zip "
+        self.assertIn("curl -fsSL --proto =https --proto-redir =https "
+                      "-o build/ci/tools/ninja-1.13.2/ninja-mac.zip "
                       "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip",
                       calls)
         self.assertIn("ninja sha256 mismatch: expected " + "c" * 64, out)

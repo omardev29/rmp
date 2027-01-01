@@ -113,7 +113,7 @@ def frame(index):
 
     header = u32(len(chunks) + 16)
     header += u16(0xF1FA)
-    header += u16(count if count < 0xFFFF else 0xFFFF)  # old chunk count
+    header += u16(count)  # old chunk count
     header += u16(FRAMES[index][0])  # duration, milliseconds
     header += b"\x00" * 2  # reserved
     header += u32(count)  # new chunk count
