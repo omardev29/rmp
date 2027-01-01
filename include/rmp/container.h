@@ -292,7 +292,8 @@ public:
     [[nodiscard]] constexpr std::string_view view() const RMP_LIFETIMEBOUND {
         return std::string_view(_bytes.data(), _size);
     }
-    // NOLINTNEXTLINE(google-explicit-constructor): it is a text, for whatever takes one
+    // The same, for whatever takes a text.
+    // NOLINTNEXTLINE(google-explicit-constructor): so that it is written as one
     constexpr operator std::string_view() const RMP_LIFETIMEBOUND { return view(); }
 
     // `text` in place of what there was, or after it. False, and nothing changed: it does not fit.
