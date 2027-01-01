@@ -166,7 +166,7 @@ class WriteTest(BadgesTestCase):
         workflow = "https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml"
         self.assertEqual(said[3], f"[![SonarQube]({workflow}/badge.svg?branch=main)]"
                                   f"({workflow}?query=branch%3Amain)")
-        self.assertEqual(said[4].message, "ASan, UBSan, TSan, Valgrind")
+        self.assertEqual(said[4].message, "ASan, UBSan, TSan, Valgrind, GWP-ASan")
 
     def test_big_numbers(self):
         numbers = MEASURED | {"tests": 1798, "code": 30399}
