@@ -223,10 +223,12 @@ public:
     [[nodiscard]] std::span<T> items() RMP_LIFETIMEBOUND {
         return std::span<T>(_room.places.all).first(_room.used);
     }
+    // The same, to read.
     // NOLINTNEXTLINE(clang-diagnostic-lifetime-safety-*): a span of a span of ours
     [[nodiscard]] std::span<const T> items() const RMP_LIFETIMEBOUND {
         return std::span<const T>(_room.places.all).first(_room.used);
     }
+    // From the first one to past the last, for a loop and for the standard's algorithms.
     [[nodiscard]] auto begin() RMP_LIFETIMEBOUND { return items().begin(); }
     [[nodiscard]] auto end() RMP_LIFETIMEBOUND { return items().end(); }
     [[nodiscard]] auto begin() const RMP_LIFETIMEBOUND { return items().begin(); }
