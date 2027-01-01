@@ -1498,7 +1498,8 @@ would force software rendering on every player.
 The gate is the **ratio** on every target, because llvmpipe, ANGLE-on-Metal, SwiftShader and
 mobile GPUs disagree about text antialiasing and texture filtering. The hash is asserted **too**,
 but only where it is deterministic: the targets that render through raylib's own software
-rasteriser (`PLATFORM=Memory` locally, the BSDs and macOS in CI) all produce `a5fc1872`, and
+rasteriser (`PLATFORM=Memory` locally, the BSDs and macOS in CI) all produce the one in
+`tests/fixtures/render_hash.txt`, and
 `tools/render_check.sh` fails on anything else. It is deterministic because a smoke run
 (`RAY_TEST_MAX_FRAMES`) steps every frame exactly 1/60 s, as the e2e driver does: with the
 machine's clock the fifth frame caught the theme's appearing fade wherever that machine's frames

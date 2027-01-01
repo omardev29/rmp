@@ -11,8 +11,9 @@ void MainMenuScene::_ready() {
     // file in resources/ otherwise. Same call either way. Asking twice for this
     // name gives the same texture back, not a second copy: the name is the key.
     _logo = rmp::assets::load_texture("logo.png");
-    // Smooth at any size. raylib's own way, the nearest pixel, is pixel art's.
-    SetTextureFilter(_logo, TEXTURE_FILTER_BILINEAR);
+    // Smooth at any size: raylib's own way, the nearest pixel, is pixel art's. In a
+    // test there is no window, so no picture either, and nothing to smooth.
+    if (_logo) SetTextureFilter(_logo, TEXTURE_FILTER_BILINEAR);
 }
 
 // Every frame, in screen space. Nothing here mentions a coordinate, a size, a

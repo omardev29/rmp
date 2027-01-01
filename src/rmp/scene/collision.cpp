@@ -837,8 +837,9 @@ void build_grid(const std::vector<Entry> &entries, Grid *grid, std::vector<int> 
         }
     }
     // Each head has come to where the next cell starts, which its own count said.
-    RMP_INVARIANT(std::equal(cursor->begin(), cursor->end() - 1, grid->starts.begin() + 1),
-                  "a cell holds as many as were counted for it");
+    RMP_INVARIANT(
+        std::equal(cursor->begin(), cursor->end() - 1, grid->starts.begin() + 1),
+        "a cell holds as many as were counted for it");
 }
 
 // Two objects interact when either one's mask touches the other's layer.

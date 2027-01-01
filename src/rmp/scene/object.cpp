@@ -1275,7 +1275,8 @@ std::optional<Vector2> nearest_offset(const Scene &scene, const Object &self,
 
     MagnetRun &run = pool.magnets;
     run.requested = true;
-    RMP_INVARIANT(run.used <= run.groups.size(), "a run has as many masks as it has room for");
+    RMP_INVARIANT(run.used <= run.groups.size(),
+                  "a run has as many masks as it has room for");
     Ref<Collectors> fill;
     if (run.can_reuse(self)) {
         std::size_t i = 0;
@@ -1535,7 +1536,8 @@ void collect() {
     }
     // And only now to be used again: an object a destructor spawned into one of
     // them would have been in its scene's list twice.
-    RMP_INVARIANT(lists_are_right(), "a scene lists nobody who is gone, and nobody twice");
+    RMP_INVARIANT(lists_are_right(),
+                  "a scene lists nobody who is gone, and nobody twice");
     for (const unsigned index : pool.freed) pool.slots.give_back(index);
     bump_world_version();
 }

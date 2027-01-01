@@ -12,5 +12,5 @@
 lines            95
 mcdc             70
 functions        2144
-tests            1939
-code             31423
+tests            1947
+code             31703

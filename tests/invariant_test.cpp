@@ -88,7 +88,8 @@ TEST_SUITE("invariant") {
     TEST_CASE("it is one statement, wherever a statement goes") {
         const Counting counting;
         // NOLINTNEXTLINE(readability-braces-around-statements): what it is about
-        if (heard.broken == 0) RMP_INVARIANT(false, "the if's");
+        if (heard.broken == 0)
+            RMP_INVARIANT(false, "the if's");
         else
             RMP_INVARIANT(false, "the else's");
         CHECK(heard.broken == 1);
