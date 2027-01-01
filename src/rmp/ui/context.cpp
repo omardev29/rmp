@@ -295,13 +295,17 @@ struct PassId {
     uint32_t clip;
     bool floating;
 };
-// The pass being described: which one, whether it takes input, the ids handed
-// out in it -- so that capture_pass_bounds() knows what to ask Clay about when
-// the pass closes -- and its next layer. Cleared per pass.
+// The ids handed out in the pass being described, so that capture_pass_bounds()
+// knows what to ask Clay about when it closes. Cleared per pass. Apart from
+// this_pass, which starts at -1: with it, 6 KB of nothing would be in every binary.
+struct {
+    rmp::container::FixedVector<PassId, MAX_BOUNDS> ids;
+} handed_out;
+// The pass being described: which one, whether it takes input, and its next layer.
+// Cleared per pass.
 struct {
     int index = -1;
     bool input = true;
-    rmp::container::FixedVector<PassId, MAX_BOUNDS> ids;
     int16_t layer_z = 0;
     uint32_t last_control = 0; // see note_control()
     // Behind a pass that was in front of it last frame (set_pass_modal()):
@@ -880,7 +884,7 @@ namespace {
 // capture_pass_bounds() is where that gets said out loud, once.
 void remember_id(uint32_t id) {
     const uint32_t clip = clips.stack.empty() ? 0u : clips.stack.back();
-    (void)this_pass.ids.try_push_back({ .id = id, .clip = clip, .floating = false });
+    (void)handed_out.ids.try_push_back({ .id = id, .clip = clip, .floating = false });
 }
 } // namespace
 
@@ -889,7 +893,7 @@ void reset_id_counters() {
     labels.overflow = 0;
     this_pass.layer_z = 0;
     this_pass.last_control = 0;
-    this_pass.ids.clear();
+    handed_out.ids.clear();
     clips.stack.clear();
     clips.overflow = 0;
 }
@@ -933,7 +937,7 @@ uint32_t take_last_control() {
 // finished, and write them where the next frame's matching pass will look.
 void capture_pass_bounds() {
     auto &entries = bounds.entries[bounds.front];
-    for (const PassId &mine : this_pass.ids) {
+    for (const PassId &mine : handed_out.ids) {
         if (entries.full()) {
             RMP_REPORT_ONCE("UI: more than %d elements in one frame; the extra ones lose "
                             "their remembered geometry, so a grid or slider among them "
@@ -955,7 +959,7 @@ void capture_pass_bounds() {
 // --- clipping and occlusion, declared by the containers -------------------
 
 void push_floating_clip(Clay_ElementId id) {
-    for (PassId &mine : this_pass.ids) {
+    for (PassId &mine : handed_out.ids) {
         if (mine.id == id.id) mine.floating = true;
     }
     push_clip(id);
