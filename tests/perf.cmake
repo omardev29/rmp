@@ -21,6 +21,12 @@ if(RMP_PERF)
   rmp_apply_compile_flags(perf_rmp)
   rmp_apply_link_flags(perf_rmp)
   rmp_apply_warnings(perf_rmp)
+  # PERF_ALLOCS counts the C libraries' too: every malloc() of the program goes
+  # through perf_rmp.cpp's. A linker that reads --wrap, which is ELF's.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_compile_definitions(perf_rmp PRIVATE RMP_PERF_WRAPS_MALLOC=1)
+    target_link_options(perf_rmp PRIVATE -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc)
+  endif()
 
   add_executable(perf_raylib "${_perf}/perf_raylib.c")
   set_property(TARGET perf_raylib PROPERTY C_STANDARD 11)

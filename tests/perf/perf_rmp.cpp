@@ -22,8 +22,10 @@
 // Under callgrind (--collect-atstart=no) the measured frames are exactly the
 // instructions collected: CALLGRIND_TOGGLE_COLLECT at the first and after the
 // last. Without it, each frame's wall time, from one _update to the next.
-// PERF_ALLOCS is how many times the measured frames asked for memory with
-// operator new, whoever did: a menu nobody touches never does.
+// PERF_ALLOCS is how many times the measured frames asked for memory, whoever
+// did: with operator new, and on Linux with malloc(), calloc() and realloc() too,
+// which is how raylib and the other C libraries ask (the linker's --wrap, in
+// tests/perf.cmake).
 // It runs under the smoke test's fixed 1/60 s step (RAY_TEST_MAX_FRAMES), so
 // a run is the same run every time and its instructions a number that
 // does not move.
@@ -58,22 +60,50 @@
 #include <string_view>
 #include <vector>
 
-// Every operator new of the program, counted while the frames are measured.
-// NOLINTBEGIN(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory,misc-new-delete-overloads,custom-rmp-raw-pointer)
+// Every time the program asks for memory, counted while the frames are measured.
+// NOLINTBEGIN(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory,misc-new-delete-overloads,custom-rmp-raw-pointer,bugprone-reserved-identifier,readability-identifier-naming)
 static struct {
     bool counting = false;
     std::int64_t asked = 0;
+
+    void ask() {
+        if (counting) ++asked;
+    }
 } memory;
 
+#if defined(RMP_PERF_WRAPS_MALLOC)
+// The linker hands every malloc() of the program to __wrap_malloc(), and the real
+// one is __real_malloc(): the names are its own.
+extern "C" {
+void *__real_malloc(std::size_t size);
+void *__real_calloc(std::size_t count, std::size_t size);
+void *__real_realloc(void *old, std::size_t size);
+void *__wrap_malloc(std::size_t size) {
+    memory.ask();
+    return __real_malloc(size);
+}
+void *__wrap_calloc(std::size_t count, std::size_t size) {
+    memory.ask();
+    return __real_calloc(count, size);
+}
+void *__wrap_realloc(void *old, std::size_t size) {
+    memory.ask();
+    return __real_realloc(old, size);
+}
+}
+#endif
+
 void *operator new(std::size_t size) {
-    if (memory.counting) ++memory.asked;
+#if !defined(RMP_PERF_WRAPS_MALLOC)
+    memory.ask();
+#endif
     void *got = std::malloc(size == 0 ? 1 : size);
     if (got == nullptr) std::abort();
     return got;
 }
 void operator delete(void *p) noexcept { std::free(p); }
 void operator delete(void *p, std::size_t /*size*/) noexcept { std::free(p); }
-// NOLINTEND(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory,misc-new-delete-overloads,custom-rmp-raw-pointer)
+// NOLINTEND(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory,misc-new-delete-overloads,custom-rmp-raw-pointer,bugprone-reserved-identifier,readability-identifier-naming)
 
 // The behaviors below are interface implementations: their signatures belong
 // to the contract, as tests/property/behavior_prop.cpp's do.
