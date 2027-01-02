@@ -111,10 +111,9 @@ TEST_SUITE("container: total") {
         FixedVector<std::unique_ptr<int>, 3> all;
         CHECK(all.try_push_back(std::make_unique<int>(1)));
         CHECK(all.try_push_back(std::make_unique<int>(2)));
-        const std::optional<std::unique_ptr<int>> last = take_last(all);
-        REQUIRE(last.has_value());
-        REQUIRE(*last != nullptr);
-        CHECK(**last == 2);
+        const std::unique_ptr<int> last = take_last(all).value_or(nullptr);
+        REQUIRE(last != nullptr);
+        CHECK(*last == 2);
         CHECK(all.size() == 1);
     }
 
@@ -146,7 +145,7 @@ TEST_SUITE("container: total") {
                 FixedVector<int, 6> all = numbers<6>(size);
                 drop_if(all, goes);
                 std::vector<int> expected;
-                for (int i = 0; i < static_cast<int>(size); ++i) {
+                for (const int i : numbers<6>(size)) {
                     if (!goes(i)) expected.push_back(i);
                 }
                 CHECK(as_list(all) == expected);
@@ -175,8 +174,8 @@ TEST_SUITE("container: total") {
             CHECK(all.size() == 3);
             {
                 const std::optional<Alive> last = take_last(all);
-                REQUIRE(last.has_value());
-                CHECK(last->value == 3);
+                CHECK(last.has_value());
+                if (last) CHECK(last->value == 3);
                 CHECK(Alive::now == 3);
             }
             CHECK(Alive::now == 2);

@@ -79,17 +79,23 @@ void nest(const std::span<const int> kinds, const std::string &name) {
     const auto inside = [&] { nest(kinds.subspan(1), name); };
     switch (kinds.front()) {
         case 0:
-            return rmp::ui::scroll(inside);
+            rmp::ui::scroll(inside);
+            break;
         case 1:
-            return rmp::ui::grid(2, [&] { rmp::ui::cell(inside); });
+            rmp::ui::grid(2, [&] { rmp::ui::cell(inside); });
+            break;
         case 2:
-            return rmp::ui::at(Vector2{ 300, 300 }, inside);
+            rmp::ui::at(Vector2{ 300, 300 }, inside);
+            break;
         case 3:
-            return rmp::ui::overlay(inside);
+            rmp::ui::overlay(inside);
+            break;
         case 4:
-            return rmp::ui::row(inside);
+            rmp::ui::row(inside);
+            break;
         default:
-            return rmp::ui::panel(inside);
+            rmp::ui::panel(inside);
+            break;
     }
 }
 
@@ -191,8 +197,10 @@ TEST_SUITE("limits: properties") {
                         made[i]->destroy();
                 }
                 rmp::objects::detail::collect();
-                const auto living = std::ranges::count_if(
-                    made, [](const rmp::Handle<rmp::Object> &one) { return bool(one); });
+                const auto living =
+                    std::ranges::count_if(made, [](const rmp::Handle<rmp::Object> &one) {
+                        return static_cast<bool>(one);
+                    });
                 RC_ASSERT(spawner.alive() >= 0);
                 RC_ASSERT(spawner.alive() <= living);
                 RC_ASSERT(spawner.alive() <= rmp::behavior::MAX_SPAWNED);
@@ -218,9 +226,9 @@ TEST_SUITE("limits: properties") {
             }
             for (int frame = 0; frame < 3; ++frame) {
                 step(world, 1.0f);
-                for (std::size_t i = 0; i < all.size(); ++i) {
-                    RC_ASSERT(std::isfinite(all[i]->position.x));
-                    RC_ASSERT(std::isfinite(all[i]->position.y));
+                for (const rmp::Ref<rmp::Object> &one : all) {
+                    RC_ASSERT(std::isfinite(one->position.x));
+                    RC_ASSERT(std::isfinite(one->position.y));
                 }
             }
         });

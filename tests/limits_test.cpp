@@ -577,9 +577,10 @@ TEST_SUITE("limits: world") {
         World world;
         std::vector<rmp::Ref<rmp::Object>> all;
         for (int i = 0; i < 80; ++i) {
+            const int row = i / 10;
             rmp::Object &one = world.spawn({
                 .position = { static_cast<float>(i % 10) * 14,
-                              static_cast<float>(i / 10) * 14 },
+                              static_cast<float>(row) * 14 },
                 .shape = i % 2 == 0 ? rmp::rect({ 10, 10 }) : rmp::circle(5),
             });
             one.solid = true;
@@ -588,7 +589,7 @@ TEST_SUITE("limits: world") {
         }
         for (int frame = 0; frame < 60; ++frame) {
             for (std::size_t i = 0; i < all.size(); ++i) {
-                const float turn =
+                const auto turn =
                     static_cast<float>((i * 37) + static_cast<std::size_t>(frame));
                 if (!all[i]->immovable)
                     all[i]->velocity = { std::cos(turn) * 9000, std::sin(turn) * 9000 };
