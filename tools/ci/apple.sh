@@ -136,6 +136,15 @@ is_framework() {
   [ "$(python3 tools/rmp.py --mode)" = framework ]
 }
 
+# What counts the heap for `rmp run perf --verbose` stands in front of malloc() in a way
+# of macOS's own (tools/heap_count.c), and only a Mac can show it. The framework's alone:
+# a game has not got its test.
+heap_counter() {
+  is_framework || return 0
+  ci_stage "The heap a program asks for, counted"
+  python3 -m unittest -v tests.rmp_test.HeapCounterTest
+}
+
 # The one-liner a Mac user pastes, `curl -fsSL .../install.sh | sh`, under
 # both shells it meets here: /bin/sh (bash 3.2 in POSIX mode) and zsh, each
 # into a temporary HOME. The script arrives on stdin, as it does through
@@ -263,6 +272,7 @@ macos() {
   /bin/bash tools/versions_check.sh
   zsh ./rmp test config
 
+  heap_counter
   install_sh
 
   ci_stage "Package"

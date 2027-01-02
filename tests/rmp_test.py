@@ -2569,6 +2569,11 @@ class HeapCounterTest(unittest.TestCase):
                              check=False)
         self.assertEqual((ran.returncode, ran.stdout), (0, "38890\n"))
 
+    def test_a_mac_runs_this(self):
+        text = (REPO / "tools" / "ci" / "apple.sh").read_text()
+        self.assertIn("  python3 -m unittest -v tests.rmp_test.HeapCounterTest\n", text)
+        self.assertIn("\n  heap_counter\n", text)
+
     def test_it_says_why_there_is_none(self):
         ctx = rmp.Ctx(REPO)
         with unittest.mock.patch.object(rmp, "on_windows", return_value=True):
