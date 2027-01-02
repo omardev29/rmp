@@ -416,7 +416,7 @@ TEST_SUITE("limits: interface") {
             CAPTURE(frame);
             player.at = Clay_Vector2{ static_cast<float>((frame * 389) % 4000),
                                       static_cast<float>((frame * 151) % 900) };
-            player.down = frame % 2 == 1;
+            player.down = frame % 2 != 0;
             player.nav.y = (frame % 3) - 1;
             player.nav.x = (frame % 5) - 2 < 0 ? -1 : 1;
             player.nav.activate = frame % 4 == 3;
