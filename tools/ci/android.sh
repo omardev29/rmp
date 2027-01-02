@@ -135,7 +135,7 @@ gradle() {
 }
 
 build() {
-  local apk list mode bundle signer expect apksigner aab
+  local apk list mode bundle signer expect apksigner aab clang
   mkdir -p "$CI_DIR"   # jarsigner's and keytool's answers are read from files there
   ci_stage "Build image manifest"
   cat /etc/rmp-image-build.json 2> /dev/null || echo "(not in the build image: no /etc/rmp-image-build.json)"
@@ -154,6 +154,16 @@ build() {
   bash tools/versions_check.sh
 
   gradle
+
+  # Android's own C library and compiler, on this machine: linked static, the program
+  # needs nothing of a phone's.
+  if [ -f tests/stack_canary.cpp ]; then
+    ci_stage "The stack running out is said"
+    clang=$(find "${ANDROID_HOME:-/opt/android-sdk}/ndk" -path '*/bin/x86_64-linux-android29-clang++' | sed -n 1p)
+    [ -n "$clang" ] || ci_fail "no x86_64-linux-android29-clang++ in the NDK"
+    "$clang" -std=c++20 -O2 -static src/rmp/app/stack.cpp tests/stack_canary.cpp -o "$CI_DIR/stack_canary"
+    sh tools/stack_check.sh "$CI_DIR/stack_canary"
+  fi
 
   ci_stage "Build debug APK"
   chmod +x raymob/gradlew

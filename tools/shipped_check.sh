@@ -76,6 +76,15 @@ no_reports() {
     fi
 }
 
+# Nor more stack than a game may use (src/rmp/app/stack.h): it measures its own.
+stack_held() {
+    grep -q "RAY_TEST_STACK_OK" "$1" || {
+        grep "RAY_TEST_STACK" "$1" || true
+        echo "FAIL: it used too much stack (the line above), or did not measure it"
+        exit 1
+    }
+}
+
 LOG="$ROOT/$BUILD/source-tree.log"
 if RAY_TEST_MAX_FRAMES=5 "./$BUILD/$NAME" > "$LOG" 2>&1 < /dev/null; then RC=0; else RC=$?; fi
 tail -5 "$LOG"
@@ -85,6 +94,7 @@ grep -q "RAY_TEST_BOOT_OK assets_failed=0 " "$LOG" || {
     echo "      directory's, and must not move away from it"; exit 1; }
 exited "$RC"
 no_reports "$LOG"
+stack_held "$LOG"
 echo "  ok    from the project folder it reads the root's resources/"
 
 LOG="$ROOT/$BUILD/shipped.log"
@@ -101,6 +111,7 @@ case "$(uname -s)" in
             echo "FAIL: started from its own folder, the release failed to load an asset"; exit 1; }
         exited "$RC"
         no_reports "$LOG"
+        stack_held "$LOG"
         echo "PASS: $(uname -s) reads resources/ from the working directory, and says so"
         exit 0
         ;;
@@ -115,4 +126,5 @@ grep -q "RAY_TEST_BOOT_OK assets_failed=0 " "$LOG" || {
     echo "      its resources/ -- it has to read the one next to the executable"; exit 1; }
 exited "$RC"
 no_reports "$LOG"
+stack_held "$LOG"
 echo "PASS: the release found its resources/ from another folder"

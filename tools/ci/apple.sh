@@ -136,6 +136,15 @@ is_framework() {
   [ "$(python3 tools/rmp.py --mode)" = framework ]
 }
 
+# What counts the heap for `rmp run perf --verbose` stands in front of malloc() in a way
+# of macOS's own (tools/heap_count.c), and only a Mac can show it. The framework's alone:
+# a game has not got its test.
+heap_counter() {
+  is_framework || return 0
+  ci_stage "The heap a program asks for, counted"
+  python3 -m unittest -v tests.rmp_test.HeapCounterTest
+}
+
 # The one-liner a Mac user pastes, `curl -fsSL .../install.sh | sh`, under
 # both shells it meets here: /bin/sh (bash 3.2 in POSIX mode) and zsh, each
 # into a temporary HOME. The script arrives on stdin, as it does through
@@ -263,6 +272,7 @@ macos() {
   /bin/bash tools/versions_check.sh
   zsh ./rmp test config
 
+  heap_counter
   install_sh
 
   ci_stage "Package"
@@ -482,6 +492,17 @@ if found:
   # texture=0x0 meant the app booted and its assets were not in the bundle,
   # which is what this caught the first time it ran: the marks hold it.
   ci_boot_check "$out/game.log"
+
+  # The same file in the same simulator, as a program of its own.
+  if [ -f tests/stack_canary.cpp ]; then
+    ci_stage "The stack running out is said"
+    xcrun --sdk iphonesimulator clang++ -std=c++20 -O2 \
+      -target "$(uname -m)-apple-ios16.0-simulator" \
+      src/rmp/app/stack.cpp tests/stack_canary.cpp -o "$out/stack_canary"
+    codesign --force --sign - "$out/stack_canary"
+    sh tools/stack_check.sh "$out/stack_canary" xcrun simctl spawn "$udid"
+    rm -f "$out/stack_canary"
+  fi
 
   # And once more with no budget, to be looked at. The run above is the test:
   # a picture that cannot be taken is not a failure of the game's.

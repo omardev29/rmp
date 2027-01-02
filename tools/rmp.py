@@ -1089,7 +1089,7 @@ SOFTWARE_GL = re.compile(r"llvmpipe|softpipe|swrast|swiftshader|lavapipe|softwar
 # empty and may hold spaces.
 RECORD_KEYS = {"refresh": 1, "vsync": 1, "fps": 1, "capped": 1, "dpi": 0, "batch": 3,
                "textures": 2, "largest": 3, "render_textures": 2, "fonts": 2, "shaders": 1,
-               "sounds": 2, "music": 1, "images": 2, "frames": 1}
+               "sounds": 2, "music": 1, "images": 2, "stack": 2, "heap": 3, "frames": 1}
 
 
 class FrameRecord:
@@ -1097,7 +1097,9 @@ class FrameRecord:
     vsync and fps, what the vsync watch capped at (0 none), the window's DPI
     scale and raylib's batch, the framework's resources at their most, and
     each frame in milliseconds, in the order drawn, with what it drew and held:
-    (draw calls, vertices, batches drawn, objects, scenes)."""
+    (draw calls, vertices, batches drawn, objects, scenes, allocations). In the
+    header too: the most stack the run used and how much there is, and whether
+    the heap was counted, the most the game held and what it held at the end."""
 
     def __init__(self, head: dict[str, list[int]], dpi: float, largest_name: str,
                  frames: list[float], samples: list[tuple[int, ...]]):
@@ -1111,8 +1113,8 @@ def read_frame_record(text: str) -> FrameRecord:
     """The file the framework's frame record writes: a header and a line a
     frame. Anything else is refused, with what was wrong."""
     lines = text.splitlines()
-    if not lines or lines[0] != "rmp-perf 2":
-        raise Refused("the frame record does not start with `rmp-perf 2`: not one this rmp reads")
+    if not lines or lines[0] != "rmp-perf 3":
+        raise Refused("the frame record does not start with `rmp-perf 3`: not one this rmp reads")
     head: dict[str, list[int]] = {}
     dpi, name = 0.0, ""
     keys = list(RECORD_KEYS)
@@ -1142,8 +1144,8 @@ def read_frame_record(text: str) -> FrameRecord:
     for line in lines[len(keys) + 1:]:
         columns = line.split(" ")
         try:
-            if len(columns) != 6:
-                raise ValueError(f"{line!r} holds {len(columns)} numbers, not 6")
+            if len(columns) != 7:
+                raise ValueError(f"{line!r} holds {len(columns)} numbers, not 7")
             frames.append(float(columns[0]))
             samples.append(tuple(int(c) for c in columns[1:]))
         except ValueError as e:
@@ -1226,12 +1228,56 @@ def mib(count: int) -> str:
     return f"{count / (1 << 20):.1f} MiB"
 
 
+def size_text(count: int) -> str:
+    """A stack's or a small game's heap, in the unit that says something."""
+    if count < 1 << 20:
+        return f"{count / 1024:.1f} KB"
+    return f"{count / (1 << 20):.1f} MB"
+
+
+# stack.h's STACK_PAINTED: a run that used all of it used that or more.
+STACK_PAINTED = 512 * 1024
+# What puts a library in front of malloc(), by system.
+IN_FRONT = {"darwin": "DYLD_INSERT_LIBRARIES"}
+
+
+def heap_counter(ctx: Ctx, folder: Path) -> tuple[dict[str, str], str]:
+    """tools/heap_count.c, compiled here and now by the machine's C compiler,
+    and the variable that puts it in front of the game's malloc() -- or no
+    variable, and why nothing can count the heap here."""
+    if on_windows():
+        return {}, "Windows has no way to put a counter in front of a program's memory"
+    if os.environ.get(IN_FRONT.get(sys.platform, "LD_PRELOAD")):
+        return {}, "another library is in front of the game already (" + \
+            IN_FRONT.get(sys.platform, "LD_PRELOAD") + ")"
+    asked = os.environ.get("CC")
+    found = [*([shlex.split(asked)] if asked else []), ["cc"], ["gcc"], ["clang"], ["zig", "cc"]]
+    compiler = next((c for c in found if c and shutil.which(c[0])), None)
+    if compiler is None:
+        return {}, "no C compiler to build its counter with (cc, gcc, clang or zig)"
+    library = (folder / "heap_count.so").resolve()
+    library.unlink(missing_ok=True)
+    made = subprocess.run(
+        [*compiler, "-O2", "-fPIC", "-fvisibility=hidden",
+         *(["-dynamiclib"] if sys.platform == "darwin" else ["-shared"]),
+         "-o", str(library), str(ctx.root / "tools" / "heap_count.c"),
+         *(["-lc++"] if sys.platform == "darwin" else []),
+         *(["-ldl"] if sys.platform.startswith("linux") else [])],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+        check=False)
+    if made.returncode != 0 or not library.is_file():
+        said = made.stdout.strip().splitlines()
+        return {}, f"{' '.join(compiler)} did not build tools/heap_count.c" + \
+            (f": {said[0]}" if said else "")
+    return {IN_FRONT.get(sys.platform, "LD_PRELOAD"): str(library)}, ""
+
+
 def perf_details(record: FrameRecord, log: str, use: ProcessUse | None,
-                 unmeasured: str = "") -> list[str]:
+                 unmeasured: str = "", uncounted: str = "") -> list[str]:
     """What `rmp run perf --verbose` adds: the GPU and the
     window as raylib named them, what a frame drew, raylib's batch, the
-    framework's resources at their most, the objects and scenes, and what the
-    process used. Medians and the most over the frames the summary kept."""
+    framework's resources at their most, the objects and scenes, the stack and
+    the heap the game used, and what the process did. Medians and the most over the frames the summary kept."""
     facts = {key: rx.search(log) for key, rx in LOG_FACTS.items()}
     out: list[str] = []
     gl = [facts[k].group(1) for k in ("version", "glsl") if facts[k]]
@@ -1301,6 +1347,21 @@ def perf_details(record: FrameRecord, log: str, use: ProcessUse | None,
     if kept:
         out.append(f"  objects  {spread(3, 'object', 'objects')} a frame, in "
                    f"{spread(4, 'scene', 'scenes')}")
+    used, size = record.head["stack"]
+    if used:
+        most = f"{size_text(used)} at most" if used < STACK_PAINTED else \
+            f"{size_text(STACK_PAINTED)} or more"
+        out.append(f"  stack    {most}" + (f", of the {size_text(size)} this system gives" if size
+                                            else ""))
+    counted, most_held, held = record.head["heap"]
+    if counted:
+        out.append(f"  heap     {size_text(most_held)} at most, {size_text(held)} as it ended: what "
+                   "the game asked for, not the graphics driver")
+        if kept:
+            out.append(f"           {spread(5, 'allocation', 'allocations')} a frame")
+    else:
+        out.append("  heap     not counted: " +
+                   (uncounted or "the game did not find the counter: is it linked static?"))
     if use is not None:
         out.append(f"  memory   {mib(use.peak)} at most (what the process held in RAM)")
         share = 100 * use.cpu / use.wall if use.wall > 0 else 0
@@ -1318,8 +1379,13 @@ def run_perf(ctx: Ctx, exe: Path, sudo: bool, verbose: bool = False) -> int:
     frames.unlink(missing_ok=True)
     print(f"  perf     {exe.name}, the release: play it, and close it for the numbers")
     # An absolute path: a desktop release changes into its own folder.
-    done = start_game(ctx, exe, env={"RMP_PERF_FRAMES": str(frames.resolve())}, sudo=sudo,
-                      debug=False, tee=log)
+    env = {"RMP_PERF_FRAMES": str(frames.resolve())}
+    uncounted = ""
+    if verbose:
+        in_front, uncounted = ({}, "the game runs under sudo, which lets nothing in front of it") \
+            if sudo else heap_counter(ctx, folder)
+        env |= in_front
+    done = start_game(ctx, exe, env=env, sudo=sudo, debug=False, tee=log)
     if not frames.is_file():
         print(f"  perf     the game wrote no frames to {frames.relative_to(ctx.root)}: it ended "
               f"with {done.returncode} before its loop did")
@@ -1335,7 +1401,7 @@ def run_perf(ctx: Ctx, exe: Path, sudo: bool, verbose: bool = False) -> int:
         use = None if sudo else getattr(done, "use", None)
         why = ("the game ran under sudo, and the system counts sudo's own use" if sudo
                else "this system does not say what a program used (Windows)")
-        print("\n".join(perf_details(record, text, use, why)))
+        print("\n".join(perf_details(record, text, use, why, uncounted)))
     return done.returncode
 
 
@@ -3098,6 +3164,7 @@ INCLUDE = (
     "tools/configure.py", "tools/license_db.py", "tools/rres_pack.c", "tools/md5.c",
     "tools/md5.h", "tools/linux_build.sh", "tools/glibc_check.sh", "tools/upx_pack.sh",
     "tools/render_check.sh", "tools/shipped_check.sh", "tools/ship_resources.sh",
+    "tools/heap_count.c",
     "tools/versions_check.sh", "tools/cppcheck_check.sh", "tools/perf_check.py",
     "tools/dev_shell.sh",
     "tools/raylib_check.py", "tools/analyze.py", "tools/prove.py", "tools/prove_lib/",
@@ -3151,6 +3218,10 @@ FRAMEWORK_ONLY = {
     "tools/ci/prove.sh": "CI's prove job: the framework's tests/prove/, with ESBMC; a game's "
                          "is a stage of tools/ci/lint.sh",
     "tools/ci/ikos.sh": "CI's ikos job: what IKOS proves of the framework",
+    ".github/scripts/web_stack_test.js": "the web workflow's stack job, the framework's alone: how "
+                                         "much stack its examples use in a browser",
+    "tools/stack_check.sh": "src/rmp/app/stack.cpp says that the stack ran out, on every platform "
+                            "CI has: with tests/stack_canary.cpp, which a game has not got",
     "tools/ci/coverity.sh": "the framework captured and submitted to Coverity Scan",
     "tools/ci/codeql.sh": "what the framework's CodeQL workflow builds and says",
     "tools/codeql_report.py": "what CodeQL or PVS-Studio found in the framework, less what is not "

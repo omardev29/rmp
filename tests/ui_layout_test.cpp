@@ -920,6 +920,16 @@ void run_element_ceiling() {
           "more elements than the ceiling is something Clay reports");
     check(rmp::detail::report_count() == 1,
           "and it reaches the user once, in our words, naming [ui] max_elements");
+    check(rmp::ui::detail::last_pass_commands().length == 0,
+          "and nothing is drawn: not Clay's own line, in English and in red");
+
+    // Clay's element map was full from here on, with every place in it given back.
+    rmp::ui::detail::reset_clay_errors_for_tests();
+    for (int frame = 0; frame < 3; ++frame) draw_menu();
+    Clay_BoundingBox play{};
+    check(rmp::ui::detail::bounds_of("Play", 0, 0, &play) && play.width > 0,
+          "the next frame that fits is laid out");
+    check(rmp::ui::detail::clay_error_count() == 0, "and Clay complains of nothing");
 }
 
 // Two scenes drawing in one frame. The pass index is a block of element
@@ -4106,11 +4116,6 @@ TEST_CASE("scale limits") {
           "set_scale(0) goes back to automatic");
 }
 
-// LAST, and it has to be: Clay's element hashmap never shrinks once it has
-// filled, so a frame that crosses the ceiling leaves the context unable to
-// lay anything out for the rest of the process. That is the reason the
-// warning it produces says "until the game is restarted", and it is why no
-// test may run after this one.
 TEST_CASE("the element ceiling") { run_element_ceiling(); }
 
 } // namespace

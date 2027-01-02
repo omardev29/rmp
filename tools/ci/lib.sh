@@ -145,10 +145,25 @@ ci_project_name() {
   python3 tools/configure.py --print-name
 }
 
+# The stack running out is said on the machine a target runs on, and nothing else is
+# called that (tools/stack_check.sh): the canary of the build in TREE, started by
+# RUNNER where this machine cannot start it. The framework's alone: a game has not got
+# the canary, nor what it tests to change.
+ci_stack_check() {
+  local tree=$1 program
+  shift
+  [ -f tests/stack_canary.cpp ] || return 0
+  ci_stage "The stack running out is said"
+  cmake --build "$tree" --target stack_canary
+  program=$tree/stack_canary
+  [ -f "$program" ] || program=$program.exe
+  sh tools/stack_check.sh "$program" "$@"
+}
+
 # What every boot is held to, read off what the game printed: it opened its
 # window and loaded every asset, drew a frame that was not blank (unless
-# "no-render": a boot that only proves it starts), ran its frames to the end,
-# and reported no mistake of the game's (RMP_REPORT_ONCE), as `rmp test`'s
+# "no-render": a boot that only proves it starts), ran its frames to the end, used
+# no more stack than the smallest a player's system gives leaves room for, and reported no mistake of the game's (RMP_REPORT_ONCE), as `rmp test`'s
 # smoke step requires.
 ci_boot_check() {
   local out=$1 render=${2:-render}
@@ -158,6 +173,10 @@ ci_boot_check() {
     grep -q "RAY_TEST_RENDER_OK" "$out" || ci_fail "it drew nothing (no RAY_TEST_RENDER_OK: a blank frame?)"
   fi
   grep -q "RAY_TEST_DONE_FRAMES" "$out" || ci_fail "it died before the end (no RAY_TEST_DONE_FRAMES)"
+  if ! grep -q "RAY_TEST_STACK_OK" "$out"; then
+    grep "RAY_TEST_STACK" "$out" || true
+    ci_fail "it used too much stack (the RAY_TEST_STACK_FAIL line above), or did not measure it"
+  fi
   if ! grep -q 'RAY_TEST_REPORTS=0$' "$out"; then
     grep -E 'WARNING|RAY_TEST_REPORTS' "$out" || true
     ci_fail "the framework reported a mistake in the game (the WARNING lines above), or printed no RAY_TEST_REPORTS line"

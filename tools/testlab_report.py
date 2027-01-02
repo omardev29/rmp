@@ -177,6 +177,8 @@ def look(results: Path, crashed: bool) -> Seen:
         name = re.search(r"^ASSETS: '(.*)' is not in ", said, re.M)
         problems.append(f"{boot[1]} of the {boot[2]} files the game asked for did not load"
                         + (f": {name[1]} was not found" if name else ""))
+    if stack := re.search(r"^RAY_TEST_STACK_FAIL used=(\d+) limit=(\d+)", said, re.M):
+        problems.append(f"the game used {stack[1]} bytes of stack, over its limit of {stack[2]}")
 
     actions = results / "actions.json"
     numbers = screens(actions.read_text(encoding="utf-8")) if actions.is_file() else []
@@ -194,6 +196,8 @@ def look(results: Path, crashed: bool) -> Seen:
 
     facts = {name: line.text.removeprefix(mark).strip()
              for name, mark in FACTS.items() for line in ours if line.text.startswith(mark)}
+    if stack := re.search(r"^RAY_TEST_STACK_\w+ used=(\d+) limit=(\d+)", said, re.M):
+        facts["Stack"] = f"{int(stack[1]) // 1024} KB used, of the {int(stack[2]) // 1024} KB it may"
     if boot:
         facts["Files"] = f"{int(boot[2]) - int(boot[1])} of {boot[2]} loaded"
     return Seen(problems, facts, [line.text for line in ours if line.level in "WEF"],

@@ -26,7 +26,11 @@ const { PNG } = require('pngjs');
 // save into IndexedDB, reads it back and removes it before RAY_TEST_BOOT_OK.
 // Without it the web target never exercised its own save folder.
 const base = process.argv[2] || 'http://localhost:8000/index.html';
-const url = base + (base.includes('?') ? '&' : '?') + 'ray_test_save=1';
+// ray_test_stack=1 has the stack painted before main() (cmake/web/rmp_web.js), so that
+// this can say how much of it the boot used.
+const url = base + (base.includes('?') ? '&' : '?') + 'ray_test_save=1&ray_test_stack=1';
+// A game that only starts and is near the end of its stack has none left to be played.
+const MAX_STACK = 0.75;
 const BOOT_TIMEOUT_MS = 60000;   // total boot budget
 const SETTLE_MS = 15000;         // time to let the engine render a few frames
 
@@ -172,6 +176,18 @@ function contentRatio(pngBuffer) {
     // canvas came up, and a game with every texture missing prints it too.
     if (!logs.some((l) => /RAY_TEST_BOOT_OK assets_failed=0 /.test(l))) {
       errors.push('no "RAY_TEST_BOOT_OK assets_failed=0 " in the console: it did not boot, or an asset failed to load');
+    }
+
+    // How much of its stack ([web] stack) the game has used to start.
+    const stack = await page.evaluate(() => (globalThis.rmpStack ? globalThis.rmpStack() : null));
+    if (!stack) {
+      errors.push('the stack was not measured: cmake/web/rmp_web.js is not in this page');
+    } else {
+      console.log('stack: ' + stack.used + ' bytes used, of ' + stack.size);
+      if (stack.used > stack.size * MAX_STACK) {
+        errors.push('the game used ' + stack.used + ' of its ' + stack.size + ' bytes of stack to start: ' +
+          'raise [web] stack in rmp.toml, or keep its big arrays on the heap');
+      }
     }
 
     if (errors.length > 0) {

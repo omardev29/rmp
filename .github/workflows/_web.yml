@@ -18,6 +18,11 @@ on:
       build_image:
         required: true
         type: string
+      # The framework's own repository: its examples are built and their stack
+      # measured too. A game has none.
+      framework:
+        required: true
+        type: boolean
 
 permissions:
   contents: read
@@ -103,3 +108,52 @@ jobs:
           path: build/ci/web_canvas.png
           if-no-files-found: ignore
           retention-days: 7
+
+  # How much stack the demo game and every example use in a browser, each held to
+  # WEB_STACK_USED_KB (tools/configure.py): the number [web] stack's minimum is
+  # made of, so that it stays what the framework needs. The pages are built in the
+  # image and played outside it, as the two jobs above do and for their reason.
+  stack-build:
+    if: inputs.framework
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ inputs.build_image }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: rmp ci web stack-build
+        run: ./rmp ci web stack-build
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: web-stack-pages
+          path: |
+            build/web/*.html
+            build/web/*.js
+            build/web/*.wasm
+            build/web/*.data
+          if-no-files-found: error
+          retention-days: 3
+
+  stack:
+    needs: stack-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Download the pages
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: web-stack-pages
+          path: web-stack
+
+      - name: rmp ci web stack
+        run: ./rmp ci web stack web-stack

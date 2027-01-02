@@ -797,6 +797,37 @@ class ConfigureValidateTest(unittest.TestCase):
             with self.subTest(value=value):
                 self.assert_rejects(base_config(web={"memory": value, "grow": False}))
 
+    def test_web_stack(self):
+        least, most = cfgmod.WEB_STACK_MIN_KB, cfgmod.WEB_STACK_MAX_KB
+        for memory, stack in ((64, least), (64, 1024), (64, 2048), (128, most), (4096, most), (16, 4096)):
+            with self.subTest(memory=memory, stack=stack), quiet():
+                cfgmod.validate(base_config(web__memory=memory, web__stack=stack), False)
+        for memory, stack, why in (
+                (64, least - 16, f"less than the {least} kilobytes the framework needs"),
+                (64, 1, "It is in kilobytes: 1024 is 1 MB"), (64, 0, "less than"), (64, -1024, "less than"),
+                (4096, most + 16, "8 MB, what Linux gives a program"),
+                (16, 4096 + 16, "a quarter of [web] memory"), (64, 1048576, "is more than 8192 kilobytes"),
+                (64, 1000, "a multiple of 16 kilobytes: 992 or 1008"),
+                ("x", "1024", "a whole number of kilobytes"), (64, 1024.0, "a whole number of kilobytes"),
+                (64, True, "a whole number of kilobytes"), (64, [1024], "a whole number of kilobytes"),
+                (64, "1 MB", "a whole number of kilobytes")):
+            with self.subTest(memory=memory, stack=stack):
+                self.assert_rejects(base_config(web__memory=64 if memory == "x" else memory,
+                                                web__stack=stack), why)
+
+    def test_the_least_web_stack_is_what_was_measured(self):
+        """Never under what the framework uses, whoever edits the numbers: the minimum is
+        the measured peak and some room, and CI's web job holds the peak
+        (.github/scripts/web_stack_test.js is handed WEB_STACK_USED_KB)."""
+        self.assertEqual(cfgmod.WEB_STACK_MIN_KB, cfgmod.WEB_STACK_USED_KB + cfgmod.WEB_STACK_SPARE_KB)
+        self.assertGreaterEqual(cfgmod.WEB_STACK_SPARE_KB, 8)
+        self.assertEqual(cfgmod.DEFAULTS["web"]["stack"], 1024)
+        self.assertIn("WEB_STACK_USED_KB", (REPO / "tools" / "ci" / "web.sh").read_text())
+        toml = (REPO / "rmp.toml").read_text()
+        comment = toml[toml.rindex("\n\n", 0, toml.index("\nstack = ")):toml.index("\nstack = ")]
+        self.assertIn(str(cfgmod.WEB_STACK_MIN_KB), comment)
+        self.assertIn(str(cfgmod.WEB_STACK_MAX_KB), comment)
+
     def test_linux_backend_and_protocol(self):
         self.assert_rejects(base_config(linux={"backend": "win32"}))
         for value, words in ((["X11"], "lowercase: 'x11'"), (["wayand"], "Did you mean 'wayland'"),
@@ -1875,7 +1906,7 @@ class TomlCheckTest(unittest.TestCase):
                 return bytes(out)
 
     def wasm(self, initial: int, maximum: int | None, imported: bool = False,
-             shared: bool = False) -> bytes:
+             shared: bool = False, stack: int = 1 << 20) -> bytes:
         flags = (1 if maximum is not None else 0) | (2 if shared else 0)
         limits = (bytes([flags]) + self.uleb(initial) + self.uleb(maximum) if maximum is not None
                   else bytes([flags]) + self.uleb(initial))
@@ -1888,15 +1919,57 @@ class TomlCheckTest(unittest.TestCase):
             # A function first, then the memory, as Emscripten's minified imports do.
             imports = (self.uleb(2) + name("a") + name("a") + b"\x00\x00"
                        + name("a") + name("memory") + b"\x02" + limits)
-            return head + section(2, imports)
-        return head + section(5, self.uleb(1) + limits) + section(0, name("name") + b"x")
+            return head + section(2, imports) + self.stack_section(stack)
+        return (head + section(5, self.uleb(1) + limits) + self.stack_section(stack)
+                + section(0, name("name") + b"x"))
+
+    def stack_section(self, stack: int, head: bytes = b"\x7f\x01\x41") -> bytes:
+        """The globals of a module whose first is its stack pointer: i32, mutable, and the
+        size of the stack, signed."""
+        value = b""
+        while True:
+            byte, stack = stack & 0x7F, stack >> 7
+            last = stack == 0 and not byte & 0x40
+            value += bytes([byte | (0 if last else 0x80)])
+            if last:
+                break
+        body = self.uleb(2) + head + value + b"\x0b" + b"\x7f\x00\x41\x05\x0b"
+        return b"\x06" + self.uleb(len(body)) + body
+
+    def test_the_stack_the_module_has(self):
+        for stack in (65536, 1048576, 8 << 20, 8128, 64):
+            with self.subTest(stack=stack):
+                self.assertEqual(self.tool.wasm_stack(self.wasm(1024, 1024, stack=stack)), stack)
+        for bad, why in ((b"\0asm\x01\0\0\0", "no global section"),
+                         (b"\0asm\x01\0\0\0" + self.stack_section(65536, b"\x7e\x01\x42"),
+                          "not a stack pointer"),
+                         (b"\0asm\x01\0\0\0" + self.stack_section(65536, b"\x7f\x00\x41"),
+                          "not a stack pointer"),
+                         (b"\0asm\x01\0\0\0\x06\x05\x01\x7f\x01\x41\x80", "cut short")):
+            with self.subTest(why=why), self.assertRaisesRegex(self.tool.NotReadable, why):
+                self.tool.wasm_stack(bad)
+        self.assertEqual(self.tool.sleb(b"\x7f", 0), -1)
+
+    def test_the_web_stack_is_the_tomls(self):
+        for key, stack, bad in ((1024, 1048576, 0), (1024, 65536, 1), (64, 65536, 0), (2048, 1048576, 1),
+                                (None, 1048576, 0), (None, 65536, 1)):
+            with self.subTest(key=key, stack=stack):
+                cfg = self.cfg()
+                cfg["web"]["stack"] = key
+                if key is None:  # a .toml from before the key
+                    del cfg["web"]["stack"]
+                module = self.wasm(1024, 1024, stack=stack) + self.tool.WEB_GLFW_WASM
+                wrong = self.failed(self.tool.web_findings(cfg, module, self.tool.WEB_GLFW_JS))
+                self.assertEqual(len(wrong), bad, wrong)
+                if bad:
+                    self.assertIn("[web] stack", wrong[0])
 
     def test_the_memory_the_module_declares(self):
         for args, want in (((1024, 1024), (1024, 1024)), ((2048, None), (2048, None)),
                            ((16, 32768, True), (16, 32768)), ((1, None, True), (1, None))):
             with self.subTest(args=args):
                 self.assertEqual(self.tool.wasm_memory(self.wasm(*args)), want)
-        for bad in (b"\x7fELF", b"\0asm\x01\0\0\0", self.wasm(1024, 1024)[:-12]):
+        for bad in (b"\x7fELF", b"\0asm\x01\0\0\0", self.wasm(1024, 1024)[:18]):
             with self.subTest(bad=bad[:12]), self.assertRaises(self.tool.NotReadable):
                 self.tool.wasm_memory(bad)
 
@@ -5470,7 +5543,7 @@ class AFailedBootFailsTheRunTest(unittest.TestCase):
         if found < 0 or found < ready.find("rmp::smoke_test::report_boot("):
             out.append("after_ready() does not take the window's word after the boot is reported")
         stop = cls.body(app, "void end_stop() {")
-        leave = stop.find("if (!boot.failed) return;")
+        leave = stop.find("if (!boot.failed && !stack_run.failed) return;")
         exit_at = stop.find("std::exit(EXIT_FAILURE);")
         guard = stop.find(cls.GUARD)
         if not 0 <= leave < guard < exit_at:
@@ -5505,9 +5578,9 @@ class AFailedBootFailsTheRunTest(unittest.TestCase):
         app, linux = self.sources()
         for old, new in (("boot.failed = true;", ""),
                          ("boot.failed = !IsWindowReady();", "boot.failed = false;"),
-                         ("if (!boot.failed) return;", ""),
+                         ("if (!boot.failed && !stack_run.failed) return;", ""),
                          ("std::exit(EXIT_FAILURE);", "std::exit(EXIT_SUCCESS);"),
-                         ("#else\n    TraceLog(LOG_ERROR, \"APP: the boot failed", "#endif\n#if 0\n    TraceLog(LOG_ERROR, \"APP: the boot failed")):
+                         ("#else\n    TraceLog(LOG_ERROR, \"APP: the run failed", "#endif\n#if 0\n    TraceLog(LOG_ERROR, \"APP: the run failed")):
             with self.subTest(app=old):
                 self.assertIn(old, app)
                 self.assertNotEqual(self.problems(app.replace(old, new, 1), linux), [])
@@ -8725,26 +8798,27 @@ endfunction()
         stubs = REPO / "cmake" / "generated" / "module_stubs.c"
         for cfg, wanted in (
                 (base_config(project={"name": "one", "cpp_version": 20}, resources={"rres_password": ""},
-                             web={"memory": 64, "grow": True, "backend": "web", "threads": False},
+                             web={"memory": 64, "grow": True, "backend": "web", "threads": False, "stack": 2048},
                              windows={"backend": "glfw"},
                              linux={"backend": "glfw", "protocol": ["x11", "wayland"]},
                              dialogue={"build": "auto"}, ecs={"flecs": False},
                              dev={"check_raylib": True, "sanitize": ["address", "undefined"], "pch": False},
                              raylib={"disabled_modules": []}),
-                 ["one", "", "67108864", "1", "web", "OFF", "glfw", "glfw", "glfw", "x11;wayland", "auto",
+                 ["one", "", "67108864", "1", "web", "OFF", "2097152", "262144", "glfw", "glfw", "glfw", "x11;wayland", "auto",
                   "OFF", "ON", "OFF", "address;undefined", ""]),
                 (base_config(project={"name": "two", "cpp_version": 23}, resources={"rres_password": "a b"},
-                             web={"memory": 100, "grow": False, "backend": "rgfw", "threads": True},
+                             web={"memory": 100, "grow": False, "backend": "rgfw", "threads": True, "stack": 64},
                              windows={"backend": "win32"},
                              linux={"backend": "rgfw", "protocol": ["x11"]}, macos={"backend": "sdl"},
                              dialogue={"build": "embedded"}, ecs={"flecs": True},
                              dev={"check_raylib": False, "sanitize": [], "pch": True},
                              raylib={"disabled_modules": ["raudio"]}),
-                 ["two", "a b", "104857600", "0", "rgfw", "ON", "win32", "rgfw", "sdl", "x11", "embedded",
+                 ["two", "a b", "104857600", "0", "rgfw", "ON", "65536", "65536", "win32", "rgfw", "sdl", "x11", "embedded",
                   "ON", "OFF", "ON", "", "@/module_stubs.c"])):
             names = ["TEMPLATE_PROJECT_NAME", "TEMPLATE_RRES_PASSWORD", "TEMPLATE_WEB_TOTAL_MEMORY",
                      "TEMPLATE_WEB_ALLOW_MEMORY_GROWTH", "TEMPLATE_WEB_BACKEND",
-                     "TEMPLATE_WEB_THREADS", "TEMPLATE_WINDOWS_BACKEND", "TEMPLATE_LINUX_BACKEND",
+                     "TEMPLATE_WEB_THREADS", "TEMPLATE_WEB_STACK_SIZE", "TEMPLATE_WEB_THREAD_STACK_SIZE",
+                     "TEMPLATE_WINDOWS_BACKEND", "TEMPLATE_LINUX_BACKEND",
                      "TEMPLATE_MACOS_BACKEND", "TEMPLATE_LINUX_PROTOCOLS", "TEMPLATE_DIALOGUE_BUILD", "TEMPLATE_ECS_FLECS",
                      "TEMPLATE_DEV_CHECK_RAYLIB", "TEMPLATE_DEV_PCH", "RMP_DEV_SANITIZE", "RAYLIB_STUB_SOURCES"]
             written = {}
@@ -10646,6 +10720,7 @@ class NumbersAtTheirLimitsTest(unittest.TestCase):
         "audio.master": (0, 1, 0.001), "audio.music": (0, 1, 0.001), "audio.sfx": (0, 1, 0.001),
         "ui.font_size": (6, 200, 1), "ui.scale": (0, 8, 0.001), "ui.max_elements": (16, 65536, 1),
         "save.version": (1, 2_000_000_000, 1), "web.memory": (16, 4096, 1),
+        "web.stack": (cfgmod.WEB_STACK_MIN_KB, cfgmod.WEB_STACK_MAX_KB, 16),
         "android.min_sdk": (21, 36, 1), "upx.max_size_mb": (1, cfgmod.UPX_HARD_LIMIT_MB, 1),
         "deploy.ssh.port": (1, 65535, 1),
     }
@@ -12742,6 +12817,7 @@ class ConfigureEveryRejectionFiresTest(unittest.TestCase):
         "[linux] protocol":           ("linux", ("protocol",), "x11"),
         "[web] memory":               ("web", ("memory",), 8),
         "[web] grow":                 ("web", ("grow",), "true"),
+        "[web] stack":                ("web", ("stack",), "1024"),
         "[web] threads":              ("web", ("threads",), "yes"),
         "[project] name":             ("project", ("name",), "9lives"),
         "[window] title":             ("window", ("title",), "two\nlines"),
@@ -13966,7 +14042,8 @@ def linux_release(target: str, cache: str | None = "RMP_RELEASE_PIE:BOOL=ON\n",
 ELF_MACHINE = {"linux-x64": b"\x3e\x00", "linux-arm64": b"\xb7\x00", "linux-riscv64": b"\xf3\x00"}
 BOOT_MARKERS = ("INFO: RAY_TEST_BOOT_OK assets_failed=0 assets_requested=1\n"
                 "INFO: RAY_TEST_RENDER_OK frame=5 hash=0badf00d\n"
-                "INFO: RAY_TEST_DONE_FRAMES rendered=10\nINFO: RAY_TEST_REPORTS=0\n")
+                "INFO: RAY_TEST_DONE_FRAMES rendered=10\n"
+                "INFO: RAY_TEST_STACK_OK used=9000 limit=262144\nINFO: RAY_TEST_REPORTS=0\n")
 
 
 @contextlib.contextmanager
@@ -15273,6 +15350,7 @@ cat > build/memory/game <<'GAME'
 echo "INFO: RAY_TEST_BOOT_OK assets_failed=0 assets_requested=1 vsync=1"
 echo "INFO: RAY_TEST_RENDER_OK frame=5 pixels=1 ratio=0.1 hash=0badf00d"
 echo "INFO: RAY_TEST_DONE_FRAMES rendered=10"
+echo "INFO: RAY_TEST_STACK_${STUB_STACK:-OK} used=9000 limit=262144"
 printf '%b' "$STUB_EXTRA"
 if [ -n "$STUB_REPORTS" ]; then echo "INFO: RAY_TEST_REPORTS=$STUB_REPORTS"; fi
 exit "$STUB_STATUS"
@@ -15298,6 +15376,7 @@ cat > "$dir/game" <<'GAME'
 #!/bin/sh
 echo "INFO: RAY_TEST_BOOT_OK assets_failed=0 assets_requested=1 vsync=1"
 echo "INFO: RAY_TEST_DONE_FRAMES rendered=5"
+echo "INFO: RAY_TEST_STACK_${STUB_STACK:-OK} used=9000 limit=262144"
 count=$STUB_REPORTS
 if [ "$(basename "$PWD")" = elsewhere ] && [ -n "$STUB_ELSEWHERE" ]; then count=$STUB_ELSEWHERE; fi
 if [ -n "$count" ]; then
@@ -15332,7 +15411,7 @@ case " $* " in
         e2e_*) printf '#!/bin/sh\necho "RAY_TEST_BOOT_OK assets_failed=0 x"\necho "E2E PASS"\necho %s >> "$PLAY_LOG"\n' "$t" > "$B/$t" ;;
         platformer_play) printf '#!/bin/sh\necho "PLAY PASS"\n' > "$B/$t" ;;
         input_play) printf '#!/bin/sh\necho "INPUT PASS"\n' > "$B/$t" ;;
-        *) printf '#!/bin/sh\necho "RAY_TEST_BOOT_OK assets_failed=0 x"\necho "RAY_TEST_RENDER_OK pixels=1 ratio=0.1"\necho "RAY_TEST_DONE_FRAMES"\necho png > "$RAY_TEST_SCREENSHOT"\necho "%s${RAY_TEST_WINDOW:+ at $RAY_TEST_WINDOW}" >> "$BOOT_LOG"\n' "$t" > "$B/$t"
+        *) printf '#!/bin/sh\necho "RAY_TEST_BOOT_OK assets_failed=0 x"\necho "RAY_TEST_RENDER_OK pixels=1 ratio=0.1"\necho "RAY_TEST_DONE_FRAMES"\necho "RAY_TEST_STACK_${FAKE_STACK:-OK} used=9000 limit=262144"\necho png > "$RAY_TEST_SCREENSHOT"\necho "%s${RAY_TEST_WINDOW:+ at $RAY_TEST_WINDOW}" >> "$BOOT_LOG"\n' "$t" > "$B/$t"
            # Every example counts the mistakes it made. And scenes/02_stretch, opened
            # at another size, draws a letterbox (FAKE_LETTERBOX).
            case "$t" in
@@ -15454,6 +15533,16 @@ class ExamplesBuildModesTest(unittest.TestCase):
         self.assertIn("the framework reported a mistake in it, and an example makes none",
                       got.stdout)
         self.assertIn("  FAIL  example_ui_01_menu", got.stdout)
+
+    def test_boot_fails_an_example_that_uses_too_much_stack(self):
+        for said in ("FAIL", "NOT_MEASURED"):
+            with self.subTest(said=said):
+                self.fault = {"FAKE_STACK": said}
+                got, _, _, _ = self.run_script("boot")
+                self.assertEqual(got.returncode, 1, got.stdout)
+                self.assertIn("  FAIL  example_ui_01_menu", got.stdout)
+        self.fault = {}
+        self.assertIn("stack=9000", self.run_script("boot")[0].stdout)
 
     def test_boot_reads_the_letterbox_off_the_picture(self):
         got, _, _, _ = self.run_script("boot")
@@ -15577,7 +15666,7 @@ class RenderCheckReadsTheExitTest(unittest.TestCase):
     after RAY_TEST_DONE_FRAMES, with a status nothing read. The script runs
     here in a copy of the tree, against a cmake that writes a stand-in game."""
 
-    def run_check(self, status, extra="", reports="0"):
+    def run_check(self, status, extra="", reports="0", stack="OK"):
         import shutil
         import subprocess
         if sys.platform == "win32" or shutil.which("sh") is None:
@@ -15594,7 +15683,8 @@ class RenderCheckReadsTheExitTest(unittest.TestCase):
             (fake / "cmake").write_text(FAKE_CMAKE)
             (fake / "cmake").chmod(0o755)
             env = dict(os.environ, PATH=f"{fake}{os.pathsep}{os.environ['PATH']}",
-                       STUB_STATUS=str(status), STUB_EXTRA=extra, STUB_REPORTS=reports)
+                       STUB_STATUS=str(status), STUB_EXTRA=extra, STUB_REPORTS=reports,
+                       STUB_STACK=stack)
             got = subprocess.run(["sh", "tools/render_check.sh", "Ninja", "", "game"], cwd=root,
                                  env=env, capture_output=True, text=True,
                                  stdin=subprocess.DEVNULL)
@@ -15626,6 +15716,11 @@ class RenderCheckReadsTheExitTest(unittest.TestCase):
         that is not 0, or none at all, fails the game, and says
         the framework's WARNING lines. Seen red: render_check.sh passed all
         three."""
+        for stack in ("FAIL", "NOT_MEASURED"):
+            with self.subTest(stack=stack):
+                code, out = self.run_check(0, stack=stack)
+                self.assertEqual(code, 1, out)
+                self.assertIn("FAIL: it used too much stack", out)
         for reports in ("2", "10", ""):
             with self.subTest(reports=reports):
                 code, out = self.run_check(
@@ -15642,7 +15737,7 @@ class ShippedCheckReadsTheCountTest(unittest.TestCase):
     and each start's log is held to RAY_TEST_REPORTS=0. A copy of the tree with a cmake that writes a stand-in release.
     Seen red: the script passed every count."""
 
-    def shipped(self, reports="0", elsewhere=""):
+    def shipped(self, reports="0", elsewhere="", stack="OK"):
         import shutil
         import subprocess
         if sys.platform == "win32" or shutil.which("sh") is None:
@@ -15659,7 +15754,7 @@ class ShippedCheckReadsTheCountTest(unittest.TestCase):
             (fake / "cmake").write_text(FAKE_RELEASE_CMAKE)
             (fake / "cmake").chmod(0o755)
             env = dict(os.environ, PATH=f"{fake}{os.pathsep}{os.environ['PATH']}",
-                       STUB_REPORTS=reports, STUB_ELSEWHERE=elsewhere)
+                       STUB_REPORTS=reports, STUB_ELSEWHERE=elsewhere, STUB_STACK=stack)
             got = subprocess.run(["sh", "tools/shipped_check.sh", "Ninja", "", "game"], cwd=root,
                                  env=env, capture_output=True, text=True,
                                  stdin=subprocess.DEVNULL, timeout=60)
@@ -15669,6 +15764,14 @@ class ShippedCheckReadsTheCountTest(unittest.TestCase):
         code, out = self.shipped()
         self.assertEqual(code, 0, out)
         self.assertIn("PASS: the release found its resources/", out)
+
+    def test_too_much_stack_fails_it(self):
+        for stack in ("FAIL", "NOT_MEASURED"):
+            with self.subTest(stack=stack):
+                code, out = self.shipped(stack=stack)
+                self.assertEqual(code, 1, out)
+                self.assertIn(f"RAY_TEST_STACK_{stack} used=9000", out)
+                self.assertIn("FAIL: it used too much stack", out)
 
     def test_a_count_that_is_not_0_fails_each_start(self):
         for reports, elsewhere in (("3", ""), ("", ""), ("0", "1")):
@@ -15893,13 +15996,17 @@ class CiLibTest(unittest.TestCase):
         return self.script(f"ci_boot_check {log} {render}")
 
     def test_a_boot_is_held_to_every_marker(self):
-        good = "RAY_TEST_BOOT_OK assets_failed=0 w=1\nRAY_TEST_RENDER_OK\nRAY_TEST_DONE_FRAMES 10\n"
+        good = ("RAY_TEST_BOOT_OK assets_failed=0 w=1\nRAY_TEST_RENDER_OK\nRAY_TEST_DONE_FRAMES 10\n"
+                "RAY_TEST_STACK_OK used=9000 limit=262144\n")
         self.assertEqual(self.boot(good + "RAY_TEST_REPORTS=0\n", True)[0], 0)
         for text, why in (
                 (good.replace("assets_failed=0", "assets_failed=1"), "did not boot"),
                 (good.replace("RAY_TEST_RENDER_OK\n", ""), "drew nothing"),
                 (good.replace("RAY_TEST_DONE_FRAMES 10\n", ""), "died before the end"),
                 (good, "printed no RAY_TEST_REPORTS line"),
+                (good.replace("STACK_OK", "STACK_FAIL") + "RAY_TEST_REPORTS=0\n", "used too much stack"),
+                (good.replace("RAY_TEST_STACK_OK used=9000 limit=262144\n", "") + "RAY_TEST_REPORTS=0\n",
+                 "did not measure it"),
                 (good + "RAY_TEST_REPORTS=2\n", "reported a mistake in the game")):
             with self.subTest(why=why):
                 code, out = self.boot(text, True)
@@ -15996,7 +16103,8 @@ class IosSimulatorTest(unittest.TestCase):
     fault is not told as the game's."""
 
     BOOTED = ("RAY_TEST_BOOT_OK assets_failed=0 assets_requested=1\r\nRAY_TEST_RENDER_OK frame=5\r\n"
-              "RAY_TEST_DONE_FRAMES rendered=60\r\nRAY_TEST_REPORTS=0\r\n")
+              "RAY_TEST_DONE_FRAMES rendered=60\r\nRAY_TEST_STACK_OK used=9000 limit=262144\r\n"
+              "RAY_TEST_REPORTS=0\r\n")
     DEVICES = {"devices": {
         "com.apple.CoreSimulator.SimRuntime.iOS-9-3": [{"name": "iPhone 5", "udid": "OLD", "isAvailable": True}],
         "com.apple.CoreSimulator.SimRuntime.iOS-26-2": [
@@ -16315,7 +16423,7 @@ class NightlyValgrindReleaseTest(unittest.TestCase):
     HARD = "echo '-- === RELEASE HARDENING: all of it ==='"
     DONE = ('case "$*" in *--leak-check=no*) '
             'printf "INFO: %s\\n" "RAY_TEST_BOOT_OK assets_failed=0 " RAY_TEST_RENDER_OK '
-            '"RAY_TEST_DONE_FRAMES rendered=30" RAY_TEST_REPORTS=0 ;; esac')
+            '"RAY_TEST_DONE_FRAMES rendered=30" "RAY_TEST_STACK_OK used=9" RAY_TEST_REPORTS=0 ;; esac')
 
     def job(self, build=HARD, memcheck=DONE, game=DONE, name="demo"):
         stubs = {"python3": 'case "$*" in *--print-name) echo ' + name + ' ;; esac',
@@ -16967,6 +17075,71 @@ class CanaryJobTest(unittest.TestCase):
                               '"windows_runner":"windows-latest","mesa":"latest"}', outputs)
 
 
+class StackCheckTest(unittest.TestCase):
+    """tools/stack_check.sh reads what the canary said of each of its ends, here a
+    stand-in for it: a right one passes, and each thing it may get wrong is red."""
+
+    RIGHT = {"deep": "the stack ran out.:139", "array": "the stack ran out.:139",
+             "twice": "the stack ran out.:139", "wild": "a crash:139", "sent": "a crash:139",
+             "unwatched": "a crash:139", "used": "used=101000 of 524288:0"}
+
+    def check(self, runner=(), **said):
+        if sys.platform == "win32" or shutil.which("sh") is None:
+            self.skipTest("stack_check.sh is POSIX sh")
+        with tempfile.TemporaryDirectory() as tmp:
+            canary = Path(tmp) / "canary"
+            cases = "".join(f"{how}) echo '{line.rpartition(':')[0]}'; exit {line.rpartition(':')[2]} ;;\n"
+                            for how, line in {**self.RIGHT, **said}.items())
+            canary.write_text(f'#!/bin/sh\necho "$@" >> {tmp}/asked\ncase "$1" in\n{cases}esac\n')
+            canary.chmod(0o755)
+            got = subprocess.run(["sh", str(REPO / "tools" / "stack_check.sh"), str(canary), *runner],
+                                 capture_output=True, text=True, check=False)
+            return got.returncode, got.stdout + got.stderr, (Path(tmp) / "asked").read_text().split("\n")
+
+    def test_a_right_one_passes_and_is_asked_every_way(self):
+        code, out, asked = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(asked, ["deep", "array", "twice", "wild", "sent", "unwatched", "used 100000", ""])
+        # With what starts it elsewhere in front.
+        code, out, asked = self.check(runner=("env", "A=1"))
+        self.assertEqual((code, len(asked)), (0, 8), out)
+
+    def test_each_mistake_is_red(self):
+        for how, line, why in (
+                ("deep", "nothing:139", "nothing said that the stack ran out"),
+                ("array", "the stack ran out.:0", "ended with status 0"),
+                ("twice", ":139", "nothing said"),
+                ("wild", "the stack ran out.:139", "and is not one"),
+                ("sent", "the stack ran out.:139", "and is not one"),
+                ("unwatched", "a crash:0", "ended with status 0"),
+                ("used", "used=99999 of 524288:0", "measured as 99999"),
+                ("used", "used=160001 of 524288:0", "measured as 160001"),
+                ("used", "used=101000 of 524288:3", "status 3"), ("used", "no number:0", "measured as nothing")):
+            with self.subTest(how=how, line=line):
+                code, out, _ = self.check(**{how: line})
+                self.assertEqual(code, 1, out)
+                self.assertIn(f"  FAIL  {how}", out)
+                self.assertIn(why, out)
+        self.assertEqual(self.check(used="used=40 of 524288 sanitized:0")[0], 0)
+        self.assertEqual(self.check(used="used=0 of 524288 sanitized:0")[0], 1)
+
+    def test_it_is_looked_at_on_every_system(self):
+        """The signal, the register the stack pointer is in and the alternate stack are each
+        system's own: src/rmp/app/stack.cpp is seen working where it ships."""
+        ci = REPO / "tools" / "ci"
+        for path, wanted in (
+                (ci / "linux.sh", "ci_stack_check build/release"),
+                (ci / "linux.sh", "ci_stack_check build/release qemu-riscv64-static -L /"),
+                (ci / "windows.sh", 'ci_stack_check build/windows "$wine"'),
+                (ci / "windows_native.ps1", "tools/stack_check.sh build/release/stack_canary.exe"),
+                (ci / "android.sh", 'sh tools/stack_check.sh "$CI_DIR/stack_canary"'),
+                (ci / "apple.sh", 'sh tools/stack_check.sh "$out/stack_canary" xcrun simctl spawn "$udid"'),
+                # macOS and the five BSDs run it, and lint on Linux.
+                (REPO / "tools" / "render_check.sh", "sh tools/stack_check.sh build/memory/stack_canary")):
+            with self.subTest(path=path.name):
+                self.assertIn(wanted, without_comments(path.read_text()))
+
+
 class WebBackendJobTest(unittest.TestCase):
     """tools/ci/web.sh backend: an unknown backend is refused before anything
     is touched, and rmp.toml comes back as it was however the job ends."""
@@ -17006,6 +17179,58 @@ class WebBackendJobTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("python3 tools/web_serve.py web --port 8000", calls)
         self.assertIn("node .github/scripts/web_boot_test.js http://localhost:8000/demo.html", calls)
+
+    def stack(self, pages, played=0, framework=True):
+        """`rmp ci web stack web`, where there is the demo game and two examples."""
+        mode = "framework" if framework else "game"
+        box = CiSandbox({"python3": f'case "$*" in -c*) echo 57344 ;; *--mode) echo {mode} ;; esac',
+                         "npm": "", "npx": "", "node": f"exit {played}"})
+        try:
+            for example in ("ui/01_menu", "ui/02_more"):
+                (box.root / "examples" / example / "src").mkdir(parents=True)
+                (box.root / "examples" / example / "src" / "main.cpp").write_text("")
+            (box.root / "web").mkdir()
+            for page in pages:
+                (box.root / "web" / page).write_text("")
+            return *box.run("tools/ci/web.sh", "stack", "web"), box.calls()
+        finally:
+            box.close()
+
+    PAGES = ("demo.html", "example_ui_01_menu.html", "example_ui_02_more.html")
+
+    def test_the_stack_of_every_page_is_held(self):
+        code, out, calls = self.stack(self.PAGES)
+        self.assertEqual(code, 0, out)
+        self.assertIn("python3 tools/web_serve.py web --port 8000", calls)
+        self.assertIn("node .github/scripts/web_stack_test.js http://localhost:8000 57344 "
+                      + " ".join(self.PAGES), calls)
+
+    def test_a_page_over_its_stack_or_not_built_fails_the_job(self):
+        code, out, _ = self.stack(self.PAGES, played=1)
+        self.assertEqual(code, 1, out)
+        self.assertIn("a page uses too much stack", out)
+        for pages in ((), self.PAGES[:1], self.PAGES[:2]):
+            with self.subTest(pages=pages):
+                code, out, calls = self.stack(pages)
+                self.assertEqual(code, 1, out)
+                self.assertIn(f"{len(pages)} pages in web, for the demo game and 2 examples", out)
+                self.assertFalse([c for c in calls if c.startswith("node ")])
+
+    def test_a_game_has_no_examples_to_hold(self):
+        code, out, calls = self.stack((), framework=False)
+        self.assertEqual((code, calls), (0, ["python3 tools/rmp.py --mode"]), out)
+
+    def test_the_browsers_half_reads_what_the_game_says(self):
+        """The line cmake/web/rmp_web.js says when the stack runs out is the one
+        web_stack_test.js waits for, and both ask the page for the same number."""
+        ours = (REPO / "cmake" / "web" / "rmp_web.js").read_text()
+        test = (REPO / ".github" / "scripts" / "web_stack_test.js").read_text()
+        boot = (REPO / ".github" / "scripts" / "web_boot_test.js").read_text()
+        self.assertIn("rmp: the stack ran out", ours)
+        self.assertIn("/^rmp: the stack ran out/", test)
+        for text in (ours, test, boot):
+            self.assertIn("ray_test_stack=1", text)
+            self.assertIn("rmpStack", text)
 
     def test_the_pages_named_are_booted_after_the_game(self):
         box = CiSandbox({"python3": 'case "$1 $2" in "tools/configure.py --print-name") echo demo ;; esac',
@@ -17511,6 +17736,7 @@ class NamingCheckTest(unittest.TestCase):
     def test_r4_another_objects_private_member(self):
         self.assert_red("R4", "Resource(const Resource &other) : _slot(other._slot) {}")
         self.assert_red("R4", "void f(Object *o) { o->_index = 0; }")
+        self.assert_red("R4", "void f(Object *o) { o->_Index = 0; }")
 
     def test_r4_allows_a_call_to_a_hook(self):
         self.assert_green("void f(Object &a, Object &b) { a._collision(b); b->_update(1); }",

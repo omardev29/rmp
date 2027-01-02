@@ -688,6 +688,15 @@ TEST_SUITE("app: the vsync watch") {
 
 namespace {
 
+// The counter `rmp run perf --verbose` puts in front of malloc(), as the framework finds it:
+// by its name, in what is loaded. The program's own here (ENABLE_EXPORTS, CMakeLists.txt).
+struct FakeCounter {
+    std::array<std::uint64_t, 3> numbers{};
+    std::vector<int> asked;
+    bool listening = false;
+};
+FakeCounter counter;
+
 // A clock that moves when the test says, a header the test chose, and the
 // record ended however the case went.
 struct Recorded {
@@ -718,12 +727,14 @@ struct Recorded {
                       .objects = static_cast<int>(samples) * 10,
                       .scenes = 1 };
             });
+        rmp::app::detail::set_heap_provider([](rmp::app::detail::HeapCount &, bool) {});
         rmp::detail::release_all();
     }
     ~Recorded() {
         rmp::app::detail::begin_frame_record({});
         rmp::app::detail::set_frame_record_provider({});
         rmp::app::detail::set_frame_sample_provider({});
+        rmp::app::detail::set_heap_provider({});
         rmp::detail::release_all();
         rmp::app::detail::set_clock_provider({}, {});
         rmp::app::detail::reset_pace_for_tests();
@@ -803,10 +814,11 @@ TEST_SUITE("app: the frame record") {
         // The begin reads a sample to start the counts afresh (1), then one a
         // frame (2, 3, 4): the first frame has none before it to time it from.
         CHECK(written() ==
-              "rmp-perf 2\nrefresh 144\nvsync 1\nfps 0\ncapped 144\ndpi 1.50\n"
+              "rmp-perf 3\nrefresh 144\nvsync 1\nfps 0\ncapped 144\ndpi 1.50\n"
               "batch 8192 1 256\ntextures 0 0\nlargest 0 0 0 \nrender_textures 0 0\n"
-              "fonts 0 0\nshaders 0\nsounds 0 0\nmusic 0\nimages 0 0\nframes 2\n"
-              "12.5000 3 300 1 30 1\n12.5000 4 400 1 40 1\n");
+              "fonts 0 0\nshaders 0\nsounds 0 0\nmusic 0\nimages 0 0\nstack 0 0\n"
+              "heap 0 0 0\nframes 2\n"
+              "12.5000 3 300 1 30 1 0\n12.5000 4 400 1 40 1 0\n");
         // Written once: the record is over.
         CHECK(rmp::app::detail::recorded_frames().empty());
         CHECK(rmp::app::detail::recorded_samples().empty());
@@ -814,6 +826,52 @@ TEST_SUITE("app: the frame record") {
         CHECK(rmp::app::detail::end_frame_record());
         CHECK_FALSE(std::filesystem::exists(path));
     }
+
+    // The counter as a test's: every ask of the heap is ten more, and what the record
+    // itself keeps is asked with the counting off.
+    TEST_CASE_FIXTURE(Recorded, "the heap's count is each frame's own, and the most") {
+        int asked = 0;
+        bool counting = true;
+        rmp::app::detail::set_heap_provider(
+            [&](rmp::app::detail::HeapCount &h, const bool on) {
+                if (counting) asked += 10;
+                counting = on;
+                h = { .counted = true,
+                      .allocations = static_cast<std::uint64_t>(asked),
+                      .held = 2048,
+                      .most = 5000000000 };
+            });
+        rmp::app::detail::begin_frame_record(path);
+        draw_at(1.0);
+        draw_at(1.016);
+        draw_at(1.032);
+        const auto kept = rmp::app::detail::recorded_samples();
+        REQUIRE(kept.size() == 2);
+        CHECK(kept[0].allocations == 10);
+        CHECK(kept[1].allocations == 10);
+        CHECK(counting); // between two frames it is the game's turn
+        CHECK(rmp::app::detail::end_frame_record());
+        CHECK_FALSE(counting);
+        CHECK(written().find("\nheap 1 5000000000 2048\n") != std::string::npos);
+    }
+
+#if defined(RMP_TEST_HEAP_COUNTER)
+    TEST_CASE_FIXTURE(Recorded, "the counter in front of malloc() is found by its name") {
+        rmp::app::detail::set_heap_provider({});
+        counter = { .numbers = { 7, 300, 900 }, .asked = {}, .listening = true };
+        rmp::app::detail::begin_frame_record(path);
+        draw_at(1.0);
+        counter.numbers = { 12, 400, 950 };
+        draw_at(1.016);
+        CHECK(rmp::app::detail::end_frame_record());
+        counter.listening = false;
+        // Off while the record is written in, on for the game between two frames.
+        CHECK(counter.asked == std::vector{ 0, 1, 0, 1, 0, 1, 0 });
+        const std::string text = written();
+        CHECK(text.find("\nheap 1 950 400\n") != std::string::npos);
+        CHECK(text.ends_with(" 5\n"));
+    }
+#endif
 
     TEST_CASE_FIXTURE(Recorded, "each recorded frame keeps the counts it drew and held") {
         rmp::app::detail::begin_frame_record(path);
@@ -936,3 +994,12 @@ TEST_SUITE("app: the frame record") {
         CHECK(rmp::app::detail::recorded_frames().empty());
     }
 }
+
+#if defined(RMP_TEST_HEAP_COUNTER)
+// NOLINTNEXTLINE(custom-rmp-raw-pointer): the signature of a C function
+extern "C" [[gnu::visibility("default"), gnu::used]] void
+rmp_heap_count(const int counting, std::uint64_t *numbers) {
+    if (counter.listening) counter.asked.push_back(counting);
+    std::ranges::copy(counter.numbers, numbers);
+}
+#endif

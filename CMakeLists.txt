@@ -1195,6 +1195,11 @@ else()
   target_compile_definitions(rmp PUBLIC RMP_PRODUCTION_BUILD=0)
 endif()
 target_link_libraries(rmp PUBLIC raylib_static)
+# dlsym(), before glibc 2.34: `rmp run perf --verbose`'s heap counter is found by its
+# name while the game runs (src/rmp/app/clock.cpp).
+if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID)
+  target_link_libraries(rmp PUBLIC ${CMAKE_DL_LIBS})
+endif()
 # rmp_yarnc: the framework's Yarn compiler, built for the machine that builds,
 # to compile a game's .yarn into it at build time ([dialogue] build). Only
 # where that machine is the target too: a cross build compiles at runtime.
@@ -1396,8 +1401,19 @@ function(rmp_add_game NAME DIR)
           # TOTAL_MEMORY and ALLOW_MEMORY_GROWTH come from [web] in the .toml.
           # The failure mode when it is too small is specific and worth knowing:
           # the tab dies with "Cannot enlarge memory arrays", not a raylib error.
+          #
+          # The stack ([web] stack) is the first thing in that memory, and not
+          # after the game's own variables, where Emscripten's default leaves it:
+          # past its end there is then no memory at all, and running out of it
+          # stops the game at once. After them, a release wrote over them and
+          # went on. STACK_OVERFLOW_CHECK=1 makes Emscripten say what the stop
+          # was, and cmake/web/rmp_web.js says it in our words; it costs nothing
+          # as the game runs. A thread's stack is its own ([web] threads).
           LINK_FLAGS "-s TOTAL_MEMORY=${TEMPLATE_WEB_TOTAL_MEMORY} \
 -s ALLOW_MEMORY_GROWTH=${TEMPLATE_WEB_ALLOW_MEMORY_GROWTH} \
+-s STACK_SIZE=${TEMPLATE_WEB_STACK_SIZE} \
+-s DEFAULT_PTHREAD_STACK_SIZE=${TEMPLATE_WEB_THREAD_STACK_SIZE} \
+-s STACK_OVERFLOW_CHECK=1 -Wl,--stack-first \
 -lidbfs.js --pre-js ${CMAKE_CURRENT_SOURCE_DIR}/cmake/generated/rmp_web_name.js \
 --pre-js ${CMAKE_CURRENT_SOURCE_DIR}/cmake/web/rmp_web.js \
 --preload-file ${_res_dir}@/resources/"
@@ -1693,6 +1709,12 @@ if(BUILD_TESTS AND UNIT_TEST_SOURCES)
   add_executable(unit_test ${UNIT_TEST_SOURCES})
   target_compile_definitions(rmp PRIVATE RMP_TEST_SCENE_WALKS=1)
   target_compile_definitions(unit_test PRIVATE RMP_TEST_SCENE_WALKS=1)
+  # The heap counter of `rmp run perf --verbose` is found by its name while the game runs:
+  # tests/clock_test.cpp has one, which the loader finds in a program that exports it.
+  if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID)
+    set_property(TARGET unit_test PROPERTY ENABLE_EXPORTS ON)
+    target_compile_definitions(unit_test PRIVATE RMP_TEST_HEAP_COUNTER=1)
+  endif()
   set_property(TARGET unit_test PROPERTY CXX_STANDARD 20)
   # The e2e script's grammar and the pixel comparison, which tests/e2e_test.cpp
   # checks without playing anything.
@@ -1783,6 +1805,37 @@ if(BUILD_TESTS AND UNIT_TEST_SOURCES)
     add_dependencies(unit_test console_canary)
     target_compile_definitions(unit_test PRIVATE
       RMP_CONSOLE_CANARY="$<TARGET_FILE:console_canary>")
+  endif()
+endif()
+
+# What `rmp run perf --verbose` counts the heap with. rmp compiles it itself, the moment it
+# needs it (heap_counter() in tools/rmp.py); here it is for the editor and for clang-tidy,
+# which read how a file is compiled.
+if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID)
+  add_library(heap_count MODULE EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/heap_count.c")
+  set_property(TARGET heap_count PROPERTY C_STANDARD 11)
+  target_link_libraries(heap_count PRIVATE ${CMAKE_DL_LIBS})
+  rmp_apply_warnings(heap_count)
+endif()
+
+
+# The program that runs out of stack, for tools/stack_check.sh and tests/stack_test.cpp:
+# src/rmp/app/stack.cpp and it, and nothing else, so that every platform's job builds it
+# in a second (`cmake --build TREE --target stack_canary`) and sees the notice come out
+# there. Not in `all`.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/stack_canary.cpp" AND NOT EMSCRIPTEN)
+  add_executable(stack_canary EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/stack_canary.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/rmp/app/stack.cpp")
+  set_property(TARGET stack_canary PROPERTY CXX_STANDARD 20)
+  rmp_apply_compile_flags(stack_canary)
+  rmp_apply_link_flags(stack_canary)
+  rmp_apply_warnings(stack_canary)
+  if(TARGET unit_test)
+    add_dependencies(unit_test stack_canary)
+    target_compile_definitions(unit_test PRIVATE
+      RMP_STACK_CANARY="$<TARGET_FILE:stack_canary>")
   endif()
 endif()
 

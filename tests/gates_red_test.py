@@ -83,6 +83,8 @@ GATES = {
                               "a continued line, in a workflow's run block; each early reader "
                               "under pipefail, and the e2e verdict that had one; and the tree",
     "shipped_check.sh": "here",
+    "stack_check.sh": "configure_test.py::StackCheckTest: a stand-in canary that gets each of its "
+                      "ends wrong, one at a time",
     "style_check.sh": "here",
     "versions_check.sh": "configure_test.py::VersionsCheckRunImageTest: a digest planted in "
                          "a copy of the tree, each way the two places can disagree",
@@ -864,7 +866,7 @@ STUB_CMAKE = textwrap.dedent("""\
     case "$(pwd)" in */elsewhere) where=elsewhere ;; *) where=here ;; esac
     case " $STUB_GAME " in *" boot-$where "*)
         echo "RAY_TEST_BOOT_OK assets_failed=0 frames=5" ;; esac
-    case " $STUB_GAME " in *" done "*) echo "RAY_TEST_DONE_FRAMES 5"; echo "RAY_TEST_REPORTS=0" ;; esac
+    case " $STUB_GAME " in *" done "*) echo "RAY_TEST_DONE_FRAMES 5"; echo "RAY_TEST_STACK_OK used=9"; echo "RAY_TEST_REPORTS=0" ;; esac
     case " $STUB_GAME " in *" ui-pass "*) echo "PASS" ;; esac
     case " $STUB_GAME " in *" doctest-pass "*)
         echo "[doctest] test cases: 1 | 1 passed | 0 failed | 0 skipped"

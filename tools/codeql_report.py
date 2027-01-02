@@ -23,6 +23,7 @@ from pathlib import Path
 
 VENDORED = ("thirdparty/", "raymob/", "ios/")
 ON_PURPOSE = ("tests/console_canary.cpp", "tests/race_canary.cpp", "tests/sanitizer_canary.cpp",
+              "tests/stack_canary.cpp",
               "tools/prove_lib/ikos/canaries.cpp")
 
 

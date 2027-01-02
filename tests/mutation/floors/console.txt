@@ -1,12 +1,15 @@
 # A Linux console's terminal, put back however a DRM/KMS game ends (Stage G):
 # src/rmp/app/console.cpp. tests/console_test.cpp runs the handler in-process and
-# tests/console_canary.cpp dies every way on a pseudo-terminal.
+# tests/console_canary.cpp dies every way on a pseudo-terminal. And the other handler of a
+# fatal signal, which says that the stack ran out: src/rmp/app/stack.cpp, with
+# tests/stack_test.cpp and tests/stack_canary.cpp.
 kind     cxx
-sources  src/rmp/app/console.cpp
-tests    unit_test -sf=*console_test.cpp
+sources  src/rmp/app/console.cpp src/rmp/app/stack.cpp src/rmp/app/stack.h
+tests    unit_test -sf=*console_test.cpp,*stack_test.cpp
 # Measured by the weekly run 43890582535 (9f6652d), the first that finished
 # this shard: 53 of 83, 63.86 %. Every earlier one lost GitHub's runner here -- the
 # canaries' and the crashed mutants' cores, piped to the runner's
 # systemd-coredump, which a core limit of 0 does not stop and 1 byte does
 # (tools/mutation.sh, bounded()).
-floor    60
+# With stack.cpp, in the pinned image: 107 of 163, 65.64 %.
+floor    65

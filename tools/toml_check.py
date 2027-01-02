@@ -296,6 +296,38 @@ def memory_limits(data: bytes) -> tuple[int, int | None, bool]:
     raise NotReadable("no memory section")
 
 
+def wasm_stack(data: bytes) -> int:
+    """Where the stack pointer starts: the module's first global. The stack is the first
+    thing in the memory (CMakeLists.txt's --stack-first) and grows down to 0, so that is
+    also its size."""
+    at = 8
+    while at < len(data):
+        section, at = data[at], at + 1
+        size, at = uleb(data, at)
+        body, at = data[at:at + size], at + size
+        if section != 6:  # global
+            continue
+        _, i = uleb(body, 0)
+        # i32, mutable, i32.const
+        if body[i:i + 3] != b"\x7f\x01\x41":
+            raise NotReadable("its first global is not a stack pointer")
+        return sleb(body, i + 3)
+    raise NotReadable("no global section")
+
+
+def sleb(data: bytes, at: int) -> int:
+    value = shift = 0
+    while True:
+        if at >= len(data):
+            raise NotReadable("cut short inside a number")
+        byte = data[at]
+        at += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if byte < 0x80:
+            return value - (1 << shift) if byte & 0x40 else value
+
+
 def memory_of(body: bytes, at: int) -> tuple[int, int | None, bool]:
     """A memory's limits at `at`: its flags' bit 1 says it is shared."""
     initial, maximum, _ = limits(body, at)
@@ -330,6 +362,13 @@ def web_findings(cfg: dict, wasm: bytes, js: bytes) -> list[Finding]:
     out.append((initial == pages, f"starts with {web['memory']} MB ({initial} pages), as [web] "
                 "memory says" if initial == pages else f"[web] memory is {web['memory']} MB, "
                 f"{pages} pages, and the module starts with {initial} ({initial * WASM_PAGE // 2**20} MB)"))
+    stack_kb = web.get("stack", 1024)  # its default, for a .toml written before the key
+    stack = wasm_stack(wasm)
+    out.append((stack == stack_kb * 1024,
+                f"has {stack_kb} KB of stack, as [web] stack says"
+                if stack == stack_kb * 1024 else
+                f"[web] stack is {stack_kb} KB, and the module's stack is {stack} bytes, or is "
+                "not the first thing in its memory"))
     if web["grow"]:
         grows = maximum is None or maximum > initial
         out.append((grows, "may grow, as [web] grow says" if grows else

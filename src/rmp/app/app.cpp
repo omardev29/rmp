@@ -15,6 +15,7 @@
 #include "../audio/audio_internal.h"
 #include "../dialogue/dialogue_internal.h"
 #include "../internal.h"
+#include "stack.h"
 #include "still.h"
 #include "../scene/scene_internal.h"
 #include "../ui/ui_internal.h"
@@ -131,6 +132,28 @@ struct {
 struct {
     bool failed = false;
 } boot;
+
+// How much of the stack a run used: measured in a smoke run, and in an Android debug
+// build, whose run in Test Lab has no frame budget to ask for one with.
+#if defined(__ANDROID__) && !defined(NDEBUG)
+#define RMP_STACK_SAID_ANYWAY
+constexpr int STACK_REPORT_FRAME = 120;
+#endif
+
+struct {
+    int frames = 0;
+    bool failed = false; // over STACK_LIMIT: the run's status says it, in end_stop()
+} stack_run;
+
+bool measures_stack() {
+#if defined(RMP_STACK_SAID_ANYWAY)
+    return true;
+#else
+    return rmp::smoke_test::run.max_frames > 0;
+#endif
+}
+
+void report_stack() { stack_run.failed = !detail::say_stack(detail::stack_used()); }
 
 #if RMP_PRODUCTION_BUILD && !defined(PLATFORM_WEB) && !defined(__EMSCRIPTEN__) && \
     !defined(PLATFORM_ANDROID) && !defined(__ANDROID__) && !defined(PLATFORM_IOS)
@@ -333,6 +356,8 @@ void begin_run() {
     rmp_raylib_report = [](const char *what) { RMP_REPORT_ONCE_KEYED(what, "%s", what); };
 #endif
     rmp::smoke_test::begin();
+    watch_stack(); // the stack running out is said, on every platform (stack.cpp)
+    if (measures_stack() || perf != nullptr) paint_stack();
     guard_console(); // DRM/KMS: the terminal back however the game ends (console.cpp)
 #if defined(PLATFORM_IOS)
     ChangeDirectory((std::string(GetApplicationDirectory()) + "/_game").c_str());
@@ -445,8 +470,12 @@ void end_frame() {
     // After the runner has closed a frame the game left open, which is one of
     // them -- before it, one left open on the last frame only went uncounted.
     if (rmp::smoke_test::tick()) {
+        report_stack(); // before the count, which is the last line a run is waited for
         TraceLog(LOG_INFO, "RAY_TEST_REPORTS=%d", rmp::detail::report_count());
     }
+#if defined(RMP_STACK_SAID_ANYWAY)
+    if (++stack_run.frames == STACK_REPORT_FRAME) report_stack();
+#endif
 
     // Last, so that whoever is watching sees the frame finished: drawn, its
     // scene changes applied. Nobody is, unless a test installed an observer
@@ -507,7 +536,7 @@ void end_stop() {
     rmp::assets::shutdown();
     // The UI is gone: a warning from here on is said in the log only.
     rmp::detail::set_report_sink({});
-    if (!boot.failed) return;
+    if (!boot.failed && !stack_run.failed) return;
     // A boot that failed is a run that failed, and its exit status says so:
     // the runner's main() ends with `return 0` after this, and that is what a
     // DRM game with no card returned. Everything above has run, so this is
@@ -516,10 +545,10 @@ void end_stop() {
     // where nothing reads a status.
 #if !defined(PLATFORM_IOS) && !defined(PLATFORM_WEB) && !defined(__EMSCRIPTEN__) && \
     !defined(PLATFORM_ANDROID) && !defined(__ANDROID__)
-    TraceLog(LOG_ERROR, "APP: the boot failed (RAY_TEST_BOOT_FAIL above): exit status 1");
+    TraceLog(LOG_ERROR, "APP: the run failed (the RAY_TEST_ line above): exit status 1");
     std::exit(EXIT_FAILURE);
 #else
-    TraceLog(LOG_ERROR, "APP: the boot failed (RAY_TEST_BOOT_FAIL above)");
+    TraceLog(LOG_ERROR, "APP: the run failed (the RAY_TEST_ line above)");
 #endif
 }
 

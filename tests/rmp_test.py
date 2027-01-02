@@ -2022,13 +2022,13 @@ class RunPerfTest(unittest.TestCase):
     HEAD = {"refresh": 60, "vsync": 1, "fps": 0, "capped": 0, "dpi": "1.00",
             "batch": "8192 1 256", "textures": "0 0", "largest": "0 0 0 ",
             "render_textures": "0 0", "fonts": "0 0", "shaders": 0, "sounds": "0 0",
-            "music": 0, "images": "0 0"}
+            "music": 0, "images": "0 0", "stack": "35328 8388608", "heap": "0 0 0"}
 
     @classmethod
     def record(cls, frames, samples=None, **head):
         values = {**cls.HEAD, **head}
-        samples = samples or [(0, 0, 0, 0, 0)] * len(frames)
-        lines = ["rmp-perf 2", *(f"{k} {values[k]}" for k in cls.HEAD), f"frames {len(frames)}"]
+        samples = samples or [(0, 0, 0, 0, 0, 0)] * len(frames)
+        lines = ["rmp-perf 3", *(f"{k} {values[k]}" for k in cls.HEAD), f"frames {len(frames)}"]
         lines += [f"{f:.4f} " + " ".join(str(c) for c in s) for f, s in zip(frames, samples)]
         return "\n".join(lines) + "\n"
 
@@ -2043,7 +2043,7 @@ class RunPerfTest(unittest.TestCase):
 
     def test_a_record_that_is_not_one_is_refused_with_what_is_wrong(self):
         good = self.record([1.0, 2.0])
-        for bad, says in ((good.replace("rmp-perf 2", "rmp-perf 1"), "rmp-perf 2"),
+        for bad, says in ((good.replace("rmp-perf 3", "rmp-perf 2"), "rmp-perf 3"),
                           (good.replace("refresh 60", "refresh sixty"), "refresh sixty"),
                           (good.replace("capped 0", "cap 0"), "where capped goes"),
                           (good.replace("dpi 1.00", "dpi one"), "dpi one"),
@@ -2051,9 +2051,9 @@ class RunPerfTest(unittest.TestCase):
                           (good.replace("batch 8192 1 256", "batch 8192 1 256 9"), "256 9"),
                           (good.replace("textures 0 0", "textures 0 -1"), "textures 0 -1"),
                           (good.replace("frames 2", "frames 3"), "says 3 frames and holds 2"),
-                          (good.replace("2.0000 0 0 0 0 0", "two 0 0 0 0 0"), "not a number"),
-                          (good.replace("2.0000 0 0 0 0 0", "2.0000 0 0 0 0"), "holds 5 numbers"),
-                          ("rmp-perf 2\nrefresh 60\n", "ends after"), ("", "rmp-perf 2")):
+                          (good.replace("2.0000 0 0 0 0 0 0", "two 0 0 0 0 0 0"), "not a number"),
+                          (good.replace("2.0000 0 0 0 0 0 0", "2.0000 0 0 0 0 0"), "holds 6 numbers"),
+                          ("rmp-perf 3\nrefresh 60\n", "ends after"), ("", "rmp-perf 3")):
             with self.subTest(says=says):
                 with self.assertRaises(rmp.Refused) as caught:
                     rmp.read_frame_record(bad)
@@ -2063,19 +2063,19 @@ class RunPerfTest(unittest.TestCase):
         # The record tests/clock_test.cpp holds src/rmp/app/clock.cpp to: one
         # writer, one reader, and the two cannot drift.
         test = (REPO / "tests" / "clock_test.cpp").read_text()
-        start = test.index('"rmp-perf 2')
+        start = test.index('"rmp-perf 3')
         literal = test[start:test.index(");", start)]
         written = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', literal))
         r = rmp.read_frame_record(written.encode().decode("unicode_escape"))
         self.assertEqual((r.refresh, r.vsync, r.capped, r.dpi), (144, True, 144, 1.5))
         self.assertEqual(r.head["batch"], [8192, 1, 256])
         self.assertEqual(r.frames, [12.5, 12.5])
-        self.assertEqual(r.samples, [(3, 300, 1, 30, 1), (4, 400, 1, 40, 1)])
+        self.assertEqual(r.samples, [(3, 300, 1, 30, 1, 0), (4, 400, 1, 40, 1, 0)])
         self.assertEqual(r.largest_name, "")
 
     def test_the_header_keys_are_the_writers_in_its_order(self):
         source = (REPO / "src" / "rmp" / "app" / "clock.cpp").read_text()
-        start = source.index('"rmp-perf 2')
+        start = source.index('"rmp-perf 3')
         literals = source[start:source.index("h.refresh", start)]
         fmt = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', literals))
         keys = [line.split(" ")[0] for line in fmt.split("\\n")[1:] if line]
@@ -2177,7 +2177,7 @@ class RunPerfTest(unittest.TestCase):
                 started.append((argv, env, path))
                 if wrote:
                     Path(env["RMP_PERF_FRAMES"]).write_text(
-                        self.record([12.5] * 100, [(2, 8, 1, 3, 1)] * 100))
+                        self.record([12.5] * 100, [(2, 8, 1, 3, 1, 0)] * 100))
                 path.write_text("INFO:     > Renderer: AMD Radeon RX 7600 (radeonsi)\n")
                 done = subprocess.CompletedProcess(argv, code)
                 done.use = use
@@ -2220,14 +2220,14 @@ class RunPerfTest(unittest.TestCase):
            "INFO:     > Render size:  2560 x 1440\n")
 
     def details(self, samples=None, use=None, unmeasured="", log=LOG, **head):
-        frames = [16.0] * len(samples or [(0, 0, 0, 0, 0)] * 10)
+        frames = [16.0] * len(samples or [(0, 0, 0, 0, 0, 0)] * 10)
         record = rmp.read_frame_record(self.record(frames, samples, **head))
         return "\n".join(rmp.perf_details(record, log, use, unmeasured))
 
     def test_the_whole_of_verbose_when_there_is_one_of_each(self):
-        one = self.details([(1, 1, 2, 1, 2)] * 10, rmp.ProcessUse(cpu=1.0, peak=150 << 20, wall=0.5),
+        one = self.details([(1, 1, 2, 1, 2, 1)] * 10, rmp.ProcessUse(cpu=1.0, peak=150 << 20, wall=0.5),
                            refresh=144, dpi="2.00", batch="16384 1 512", textures=f"1 {4 << 20}",
-                           largest=f"1024 1024 {4 << 20} ", music=1)
+                           largest=f"1024 1024 {4 << 20} ", music=1, heap="1 1572864 2048")
         self.assertEqual(one, (
             "  OpenGL   4.6 (Core Profile) Mesa 24.0.5, GLSL 4.60, by AMD\n"
             "  window   DESKTOP (GLFW - X11); 1280x720, drawn at 2560x1440; DPI scale 2.00; "
@@ -2239,6 +2239,10 @@ class RunPerfTest(unittest.TestCase):
             "  textures 1 at most, 4.0 MiB on the GPU; the heaviest 1024x1024, 4.0 MiB\n"
             "  audio    0 sounds at most, 0.0 MiB; 1 music stream\n"
             "  objects  1 object (most 1) a frame, in 2 scenes (most 2)\n"
+            "  stack    34.5 KB at most, of the 8.0 MB this system gives\n"
+            "  heap     1.5 MB at most, 2.0 KB as it ended: what the game asked for, not the "
+            "graphics driver\n"
+            "           1 allocation (most 1) a frame\n"
             "  memory   150.0 MiB at most (what the process held in RAM)\n"
             "  CPU      1.0 s in 0.5 s of play: 200 % of one core (every thread)"))
 
@@ -2255,7 +2259,7 @@ class RunPerfTest(unittest.TestCase):
         for steady, most in ((rmp.PERF_WARMUP, 999), (rmp.PERF_WARMUP + 1, 12)):
             with self.subTest(steady=steady):
                 self.assertIn(f"(most {most})", self.details(
-                    [(999, 0, 0, 0, 1)] * rmp.PERF_WARMUP + [(12, 0, 0, 0, 1)] * steady))
+                    [(999, 0, 0, 0, 1, 0)] * rmp.PERF_WARMUP + [(12, 0, 0, 0, 1, 0)] * steady))
 
     def test_verbose_names_the_opengl_and_the_window(self):
         out = self.details(refresh=144, dpi="2.00")
@@ -2267,9 +2271,10 @@ class RunPerfTest(unittest.TestCase):
         self.assertNotIn("OpenGL", "\n".join(rmp.perf_details(record, "", None)))
 
     def test_verbose_says_what_a_frame_drew_past_the_start(self):
-        start = [(999, 99999, 9, 0, 1)] * rmp.PERF_WARMUP
-        steady = [(12, 4800, 1, 100, 1)] * 60 + [(40, 20000, 3, 150, 2)]
-        out = self.details(start + steady)
+        start = [(999, 99999, 9, 0, 1, 70)] * rmp.PERF_WARMUP
+        steady = [(12, 4800, 1, 100, 1, 0)] * 60 + [(40, 20000, 3, 150, 2, 7)]
+        out = self.details(start + steady, heap="1 900 800")
+        self.assertIn("           0 allocations (most 7) a frame", out)
         self.assertIn("draws    a frame: 12 draw calls (most 40), 4,800 vertices (most 20,000), "
                       "1 batch drawn (most 3)", out)
         self.assertIn("objects  100 objects (most 150) a frame, in 1 scene (most 2)", out)
@@ -2278,12 +2283,12 @@ class RunPerfTest(unittest.TestCase):
         self.assertNotIn("filled up", out)
 
     def test_verbose_says_when_the_batch_fills_up(self):
-        out = self.details([(3, 40000, 3, 10, 1)] * 10, batch="16384 2 512")
+        out = self.details([(3, 40000, 3, 10, 1, 0)] * 10, batch="16384 2 512")
         self.assertIn("16,384 quads, 2 buffers, 512 draw calls", out)
         self.assertIn("a bigger [raylib.batch] quads draws the same frame in fewer calls", out)
 
     def test_verbose_says_when_nothing_was_counted(self):
-        out = self.details([(0, 0, 0, 5, 1)] * 10, batch="0 0 0")
+        out = self.details([(0, 0, 0, 5, 1, 0)] * 10, batch="0 0 0")
         self.assertIn("not counted: this renderer draws without raylib's batch", out)
         self.assertNotIn("batch    ", out)
 
@@ -2395,6 +2400,38 @@ class RunPerfTest(unittest.TestCase):
                     self.assertEqual(started, [(game / "demo.bin", sudo, False,
                                                 game / rmp.PERF_RUN_DIR / "log.txt")])
 
+    def test_verbose_says_how_much_stack(self):
+        for stack, says in (("0 8388608", None), ("1024 0", "  stack    1.0 KB at most\n"),
+                            (f"{rmp.STACK_PAINTED - 8} 1048576",
+                             "  stack    512.0 KB at most, of the 1.0 MB this system gives\n"),
+                            (f"{rmp.STACK_PAINTED} 1048576",
+                             "  stack    512.0 KB or more, of the 1.0 MB this system gives\n")):
+            with self.subTest(stack=stack):
+                out = self.details(stack=stack)
+                if says is None:
+                    self.assertNotIn("stack ", out)
+                else:
+                    self.assertIn(says, out)
+        header = (REPO / "src" / "rmp" / "app" / "stack.h").read_text()
+        self.assertIn("STACK_LIMIT = std::size_t{ 256 } * 1024;", header)
+        self.assertIn("STACK_PAINTED = 2 * STACK_LIMIT;", header)
+        self.assertEqual(rmp.STACK_PAINTED, 2 * 256 * 1024)
+
+    def test_verbose_says_why_the_heap_was_not_counted(self):
+        self.assertIn("  heap     not counted: the game did not find the counter", self.details())
+        record = rmp.read_frame_record(self.record([16.0]))
+        self.assertIn("  heap     not counted: no compiler",
+                      "\n".join(rmp.perf_details(record, "", None, "", "no compiler")))
+
+    def test_only_verbose_puts_a_counter_in_front(self):
+        for args, counted in ((["run", "perf"], False), (["run", "perf", "--verbose"], True)):
+            with self.subTest(args=args), unittest.mock.patch.object(
+                    rmp, "heap_counter", return_value=({"LD_PRELOAD": "/x.so"}, "")) as asked:
+                status, out = self.run_it(args)
+                self.assertEqual(status, 0, out)
+                self.assertEqual(asked.called, counted)
+                self.assertEqual(self.started[0][1].get("LD_PRELOAD"), "/x.so" if counted else None)
+
     def test_verbose_goes_with_perf_alone(self):
         for args in (["run", "--verbose"], ["run", "release", "--verbose"]):
             with self.subTest(args=args):
@@ -2415,6 +2452,143 @@ class RunPerfTest(unittest.TestCase):
         self.assertIn("wrote no frames", out)
         status, out = self.run_it(["run", "perf"], wrote=False, code=0)
         self.assertEqual(status, rmp.FAILED, out)
+
+
+# A program of the game's side: what it asks of the heap, and what the counter says.
+HEAP_PROGRAM = """
+#include <dlfcn.h>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <new>
+#include <string>
+#include <thread>
+#include <vector>
+using Count = void (*)(int, std::uint64_t *);
+Count count;
+std::uint64_t n[3];
+void show(const char *what) {
+    const std::uint64_t before = n[0];
+    count(1, n);
+    std::printf("%s %d %d %d\\n", what, (int)(n[0] - before), (int)n[1], (int)n[2]);
+}
+struct alignas(64) Wide { char bytes[128]; };
+int main() {
+    count = reinterpret_cast<Count>(dlsym(RTLD_DEFAULT, "rmp_heap_count"));
+    if (count == nullptr) { std::puts("no counter"); return 2; }
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    count(1, n);
+    show("start");
+    void *volatile a = std::malloc(100);
+    show("malloc");
+    a = std::realloc(a, 300);
+    show("realloc");
+    std::free(a);
+    show("free");
+    a = std::calloc(10, 7);
+    std::free(a);
+    show("calloc");
+    { std::vector<int> v(1000); show("vector"); }
+    { std::string s; s.append(100, 'x'); show("string"); }
+    { auto wide = std::make_unique<Wide>(); show("wide"); }
+    a = ::operator new(40, std::align_val_t{ 1 });
+    ::operator delete(a, std::align_val_t{ 1 });
+    show("narrow");
+    std::free(nullptr);
+    std::FILE *file = std::fopen("/dev/null", "r");
+    std::fclose(file);
+    show("libc");
+    count(0, n);
+    a = std::malloc(5000);
+    show("off");
+    std::free(a);
+    show("its-free");
+    {
+        std::vector<std::thread> threads;
+        threads.reserve(4);
+        for (int t = 0; t < 4; ++t)
+            threads.emplace_back([] {
+                std::vector<void *> all;
+                all.reserve(40000);
+                for (int i = 0; i < 40000; ++i) all.push_back(std::malloc(16));
+                for (void *one : all) std::free(one);
+            });
+        for (auto &t : threads) t.join();
+    }
+    show("threads");
+}
+"""
+
+
+@unittest.skipIf(rmp.on_windows(), "nothing can be put in front of a program's malloc() on Windows")
+class HeapCounterTest(unittest.TestCase):
+    """tools/heap_count.c, built as `rmp run perf --verbose` builds it and in
+    front of a real program: every number it says is that program's own."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.folder = Path(cls.tmp.name)
+        cls.compiler = next((c for c in ("c++", "g++", "clang++") if shutil.which(c)), None)
+        if cls.compiler is None:
+            raise unittest.SkipTest("no C++ compiler")
+        (cls.folder / "program.cpp").write_text(HEAP_PROGRAM)
+        # -O0: what nobody reads, Clang does not ask the heap for at all.
+        subprocess.run([cls.compiler, "-std=c++20", "-O0", "-o", str(cls.folder / "program"),
+                        str(cls.folder / "program.cpp"), "-pthread",
+                        *(["-ldl"] if sys.platform.startswith("linux") else [])], check=True)
+        env = {k: v for k, v in os.environ.items() if k not in ("LD_PRELOAD", "CC")}
+        with unittest.mock.patch.dict(os.environ, env, clear=True):
+            cls.env, cls.why = rmp.heap_counter(rmp.Ctx(REPO), cls.folder)
+
+    def test_every_number_is_the_programs(self):
+        self.assertEqual(self.why, "")
+        ran = subprocess.run([str(self.folder / "program")], env={**os.environ, **self.env},
+                             stdout=subprocess.PIPE, text=True, check=False)
+        self.assertEqual(ran.returncode, 0, ran.stdout)
+        said = {w: (int(a), int(b), int(c)) for w, a, b, c in
+                (line.split() for line in ran.stdout.splitlines())}
+        base = said["start"][1]
+        for what, asked, more in (
+                ("malloc", 1, 100), ("realloc", 1, 300), ("free", 0, 0), ("calloc", 1, 0),
+                ("vector", 1, 4000), ("wide", 1, 128), ("narrow", 1, 0), ("libc", 0, 0), ("off", 0, 0),
+                ("its-free", 0, 0)):
+            with self.subTest(what=what):
+                self.assertEqual(said[what][:2], (asked, base + more))
+        self.assertEqual(said["string"][0], 1)
+        self.assertGreaterEqual(said["string"][1], base + 100)
+        self.assertEqual(said["vector"][2], base + 4000)
+        self.assertGreaterEqual(said["threads"][0], 4 * 40001)
+        self.assertEqual(said["threads"][1], base)
+        self.assertGreaterEqual(said["threads"][2], base + 40000 * (16 + 8))
+
+    def test_a_program_that_knows_nothing_of_it_runs_the_same(self):
+        ran = subprocess.run([sys.executable, "-I", "-c", "print(sum(len(str(i)) for i in range(10**4)))"],
+                             env={**os.environ, **self.env}, stdout=subprocess.PIPE, text=True,
+                             check=False)
+        self.assertEqual((ran.returncode, ran.stdout), (0, "38890\n"))
+
+    def test_a_mac_runs_this(self):
+        text = (REPO / "tools" / "ci" / "apple.sh").read_text()
+        self.assertIn("  python3 -m unittest -v tests.rmp_test.HeapCounterTest\n", text)
+        self.assertIn("\n  heap_counter\n", text)
+
+    def test_it_says_why_there_is_none(self):
+        ctx = rmp.Ctx(REPO)
+        with unittest.mock.patch.object(rmp, "on_windows", return_value=True):
+            self.assertIn("Windows", rmp.heap_counter(ctx, self.folder)[1])
+        with unittest.mock.patch.dict(os.environ, {rmp.IN_FRONT.get(sys.platform, "LD_PRELOAD"): "/a.so"}):
+            self.assertIn("another library is in front", rmp.heap_counter(ctx, self.folder)[1])
+        with unittest.mock.patch.dict(os.environ, clear=True), \
+                unittest.mock.patch.object(rmp.shutil, "which", return_value=None):
+            self.assertIn("no C compiler", rmp.heap_counter(ctx, self.folder)[1])
+        with unittest.mock.patch.dict(os.environ, {"CC": f"{sys.executable} -c 1/0"}):
+            os.environ.pop("LD_PRELOAD", None)
+            env, why = rmp.heap_counter(ctx, self.folder)
+            self.assertEqual(env, {})
+            self.assertIn("did not build tools/heap_count.c", why)
 
 
 class ValgrindRunTest(unittest.TestCase):
@@ -5456,7 +5630,8 @@ class WhatAProgramAnswersTest(unittest.TestCase):
                 "boot_without_a_screen": "a boot's, searched for the markers",
                 "cmd_example": "a configure's, shown when it fails",
                 "doctor_report": "a boot's, searched for its frames"}
-        mixed = {"run": "Ctx.run itself", "tee_run": "a game's, shown as it comes"}
+        mixed = {"run": "Ctx.run itself", "tee_run": "a game's, shown as it comes",
+                 "heap_counter": "a compiler's, whose first line is said when it fails"}
         source = ast.parse((REPO / "tools" / "rmp.py").read_text(encoding="utf-8"))
         asks, merges = set(), set()
         for function in ast.walk(source):
@@ -6105,6 +6280,9 @@ class CiModeTest(unittest.TestCase):
         "tests/prove": (
             "compgen -G 'tests/prove/*.cpp'",
             "a game's own proofs: proved where its author wrote some"),
+        **dict.fromkeys(("tests/stack_canary.cpp", "tools/stack_check.sh"), (
+            ("-f tests/stack_canary.cpp", 'Test-Path "tests/stack_canary.cpp"'),
+            "the framework's canary of the stack running out, and what reads it")),
     }
 
     PATH_RE = re.compile(r"(?<![\w.$/-])((?:tools|tests|cmake|examples|\.github/scripts)"
@@ -6257,7 +6435,8 @@ class CiModeTest(unittest.TestCase):
                     for path in self.PATH_RE.findall(code):
                         path = path.replace("\\", "/").rstrip("/")
                         if path in self.OPTIONAL:
-                            if self.OPTIONAL[path][0] not in code:
+                            asks = self.OPTIONAL[path][0]
+                            if not any(a in code for a in ([asks] if isinstance(asks, str) else asks)):
                                 found.append(f"{where} reads {path} without asking if it is there")
                             continue
                         under = [t for t in tracked if t == path or t.startswith(path + "/")]
@@ -6289,7 +6468,7 @@ class CiModeTest(unittest.TestCase):
              '    if (-not (is_framework)) { Write-Host "  skip: a game has no examples/"; return }\n',
              "",
              "_windows.yml: x64 / rmp ci windows_native x64 uses examples/", 1),
-            ("tools/ci/apple.sh", "  is_framework || return 0\n", "",
+            ("tools/ci/apple.sh", "install_sh() {\n  is_framework || return 0\n", "install_sh() {\n",
              "_apple.yml: build / rmp ci apple macos uses tools/install.sh, "
              "which a game does not get", 1),
             ("tools/ci/lint.sh", "if ! compgen -G 'tests/prove/*.cpp' > /dev/null; then",
@@ -11259,7 +11438,7 @@ class ConsoleInCiTest(unittest.TestCase):
         (artifact / "linux-x64-glibc-drm-build.zip").write_text("zip")
         out = tmp / "out.txt"
         boot = ("RAY_TEST_BOOT_OK assets_failed=0 frames=10\nRAY_TEST_RENDER_OK pixels=1\n"
-                "RAY_TEST_DONE_FRAMES 10\n"
+                "RAY_TEST_DONE_FRAMES 10\nINFO: RAY_TEST_STACK_OK used=9000 limit=262144\n"
                 + ("" if reports is None else f"INFO: RAY_TEST_REPORTS={reports}\n"))
         out.write_text("\n".join([
             f"  console  {decision}",

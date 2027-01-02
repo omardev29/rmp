@@ -49,6 +49,8 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       ├── report.cpp        #   RMP_REPORT_ONCE: one line per mistake, [dev] strict
 │       ├── app.cpp           #   rmp::app -- the frame, quit(), compiled into EACH executable
 │       ├── console.cpp       #   a Linux console's terminal back, however a DRM/KMS game ends
+│       ├── stack.h           #   the stack: its end, said on every platform, and how much of it a run used
+│       ├── stack.cpp         #   ...how: a signal, an exception, and the stack painted
 │       ├── stretch.cpp       #   rmp::app::stretch() -- how the world fits the window, in numbers
 │       ├── global.cpp        #   rmp::global<T>() registry and its destruction order
 │       ├── scene.cpp         #   the scene stack, transitions, the frame order
@@ -197,6 +199,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── lint.sh               # clang-tidy over src/, tests/ and examples/ (rmp lint, and CI)
 │   ├── analyze.py            # clang-tidy over a game's own code (rmp analyze, and a game's CI)
 │   ├── game.clang-tidy       # what it asks: a game's .clang-tidy, which rmp new puts at its top
+│   ├── heap_count.c          # what a game asks of the heap, counted in front of malloc() (rmp run perf --verbose)
 │   ├── strip.py              # rmp strip: code and the .toml without their comments, shown, saved in a game, and back
 │   ├── prove.py              # the proofs of tests/prove/, with ESBMC: the framework's (rmp test prove), a game's (rmp analyze esbmc)
 │   ├── prove_ikos.py         # what IKOS proves of the framework (rmp test ikos): the list of tests/prove/ikos.txt
@@ -204,6 +207,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── analyzers.py          # the analyzers the README names, held to what CI runs
 │   ├── badges.py             # the README's badges: how much there is, is tested and is proved (badges.txt, the proofs, the budget)
 │   ├── prove_lib/            # what a proof is written with (prove.h, raylib_rules.h) and the C++ library it runs on (std/, and ikos/ for IKOS)
+│   ├── stack_check.sh        # the stack running out is said, on the system it runs on (tests/stack_canary.cpp)
 │   ├── examples_build.sh     # builds and boots every example headless, with a screenshot each, and plays tests/e2e/
 │   ├── fuzz.sh               # the fuzz targets: build, replay (every input, or fail), run, merge
 │   ├── mutation.sh           # Mull and mutmut, one module at a time; mutation_report.py holds the floors
@@ -218,7 +222,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │   ├── configure_hook.cmake  # runs the generator before project()
 │   ├── find_python.cmake     # the first Python on PATH that is 3.11+, asked, not assumed
 │   ├── generated/            # GENERATED, git-ignored (LICENSES.txt lives here, per family)
-│   ├── web/rmp_web.js        # --pre-js of every web build: IndexedDB for saves, key-press audio unlock
+│   ├── web/rmp_web.js        # --pre-js of every web build: IndexedDB for saves, key-press audio unlock, the stack running out
 │   └── toolchain-riscv64-linux.cmake
 ├── raymob/                   # Android app shell (Gradle). See "Android (raymob)".
 │   ├── generated.properties  # GENERATED, git-ignored
@@ -1485,6 +1489,13 @@ variables.
 `rmp test smoke` requires `RAY_TEST_REPORTS=0` -- in a game `rmp new` makes as in the framework --
 and prints the `WARNING` lines when it is not; every boot in `tools/examples_build.sh` and the
 coverage boot (`tools/coverage_check.sh`) require it too.
+
+`RAY_TEST_STACK_OK used=<bytes> limit=<bytes>` comes just before it: the most stack the run used,
+which the game measures itself by painting it at the start (`src/rmp/app/stack.cpp`). Over the
+limit it is `RAY_TEST_STACK_FAIL` and the run ends with 1. An Android debug build, which Test Lab
+plays with no budget, says it at its 120th frame. A page says it when it is asked,
+`?ray_test_stack=1`, through `rmpStack()`: `web_boot_test.js` prints it for a game, and
+`rmp ci web stack` for the demo game and every example.
 
 Booting is not the interesting part. A broken shader, a lost texture binding or a draw call
 that silently no-ops still boots, still exits 0, and used to pass. So each of these asserts

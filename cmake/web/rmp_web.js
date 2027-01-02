@@ -24,6 +24,49 @@
   document.addEventListener('keydown', onKey, true);
 })();
 
+// THE STACK RAN OUT, SAID. It is the first thing in the module's memory (CMakeLists.txt),
+// so past its end there is nothing and the browser stops the game with "memory access out
+// of bounds", which says little. Where the stack pointer was left tells this one from any
+// other: under 0, or read as unsigned, over the stack's own base.
+//
+// And for CI: a page opened with ?ray_test_stack=1 has its stack painted before main(),
+// and rmpStack() says how far down it is not any more.
+(function () {
+  var ranOut = function () {
+    try {
+      var at = _emscripten_stack_get_current();
+      return at <= 0 || at > _emscripten_stack_get_base();
+    } catch (e) {
+      return false;
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('error', function () {
+      if (!ranOut()) return;
+      console.error(
+        'rmp: the stack ran out. A function calls itself without end, or a big array is a ' +
+          'local of one: a std::vector keeps its own on the heap. [web] stack in rmp.toml ' +
+          'is its size.'
+      );
+    });
+  }
+  if (typeof location === 'undefined' || !/[?&]ray_test_stack=1(&|$)/.test(location.search)) return;
+  var PAINT = 0xa5;
+  var COOKIE = 16; // Emscripten's own mark, at the very end
+  var before = Module['onRuntimeInitialized'];
+  Module['onRuntimeInitialized'] = function () {
+    var base = _emscripten_stack_get_base();
+    var end = _emscripten_stack_get_end() + COOKIE;
+    HEAPU8.fill(PAINT, end, base);
+    globalThis['rmpStack'] = function () {
+      var at = end;
+      while (at < base && HEAPU8[at] === PAINT) ++at;
+      return { used: base - at, size: base - end + COOKIE };
+    };
+    if (before) before();
+  };
+})();
+
 // SAVES: IndexedDB mounted at /rmp_save/<game> BEFORE main() runs.
 //
 // <game> is [project] name, set by cmake/generated/rmp_web_name.js, which runs

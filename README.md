@@ -12,7 +12,7 @@
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/omardev29/rmp?label=OpenSSF%20Scorecard&cacheSeconds=86400)](https://scorecard.dev/viewer/?uri=github.com/omardev29/rmp)
 [![Licence: MIT](.github/img/badges/licence.svg)](LICENSE)
 <!-- tools/badges.py writes these: `python3 tools/badges.py write` -->
-[![1992 framework tests](.github/img/badges/framework-tests.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
+[![2015 framework tests](.github/img/badges/framework-tests.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#at-a-glance)
 [![Lines the tests run: 95 %](.github/img/badges/line-coverage.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#coverage)
 [![MC/DC: 70 % of the conditions](.github/img/badges/mc-dc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#mcdc)
 
@@ -21,10 +21,10 @@
 [![PVS-Studio waits for its licence](.github/img/badges/pvs-studio.svg)](https://github.com/omardev29/rmp/actions/workflows/pvs-studio.yml?query=branch%3Amain)
 [![SonarQube](https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml/badge.svg?branch=main)](https://github.com/omardev29/rmp/actions/workflows/sonarqube.yml?query=branch%3Amain)
 [![Dynamic analysis: AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer, Valgrind, GWP-ASan](.github/img/badges/dynamic-analysis.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#sanitizers)
-[![Proved by ESBMC: 223 functions](.github/img/badges/proved-by-esbmc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
+[![Proved by ESBMC: 224 functions](.github/img/badges/proved-by-esbmc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
 [![Proved by IKOS: 106 functions](.github/img/badges/proved-by-ikos.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#any-size)
 
-[![32.0k lines of code, with no comment and no empty line](.github/img/badges/lines-of-code.svg)](src/rmp)
+[![32.4k lines of code, with no comment and no empty line](.github/img/badges/lines-of-code.svg)](src/rmp)
 [![The demo game packed for Linux x64: 456 KB](.github/img/badges/demo-game-linux-x64.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#sizes)
 [![31 examples](.github/img/badges/examples.svg)](https://omardev29.github.io/rmp-docs/examples/index.html)
 <!-- the end of what it writes -->

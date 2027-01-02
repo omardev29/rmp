@@ -179,6 +179,15 @@ class ProblemsTest(Results):
                   (6293, "W", "raylib  ", "ASSETS: 'maps/a b.ldtk' is not in resources/")])
         self.failed("2 of the 3 files the game asked for did not load: maps/a b.ldtk was not found")
 
+    def test_a_game_that_uses_too_much_stack(self):
+        line = (6293, "E", "raylib  ", "RAY_TEST_STACK_FAIL used=300000 limit=262144: a function keeps")
+        self.log([*GOOD, line])
+        self.failed("the game used 300000 bytes of stack, over its limit of 262144")
+        self.log([*GOOD, (6293, "I", "raylib  ", "RAY_TEST_STACK_OK used=34816 limit=262144")])
+        code, out = self.report()
+        self.assertEqual(code, 0, out)
+        self.assertIn("34 KB used, of the 256 KB it may", out)
+
     def test_a_game_that_draws_nothing(self):
         (self.results / "artifacts/1.png").write_bytes(png(screen(things=())))
         self.failed("the game draws nothing: its pictures are of one colour")

@@ -1735,6 +1735,7 @@ rmp.toml: key [upx.max_size_mb]: 600
 rmp.toml: key [web.backend]: "glfw"
 rmp.toml: key [web.grow]: false
 rmp.toml: key [web.memory]: 64
+rmp.toml: key [web.stack]: 1024
 rmp.toml: key [web.threads]: false
 rmp.toml: key [window.fps]: 0
 rmp.toml: key [window.height]: 450

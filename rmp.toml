@@ -646,6 +646,17 @@ pch = false
 memory = 64
 grow   = false
 
+# stack    Kilobytes of `memory` the stack takes: what the functions in course keep
+#          their own variables in. 1024 is 1 MB, what Windows, iOS and Android give
+#          a game, so a game that fits there fits here. Only the web has a key for it:
+#          everywhere else it is the system's. Emscripten's own 64 would do for a
+#          menu, and not for a game with functions inside functions. Never under 64,
+#          which is what the framework and its examples were measured to need and a
+#          little more, nor over a quarter of `memory` or 8192.
+#          A game that runs past it stops at once, with a line in the browser's
+#          console that says so.
+stack = 1024
+
 # threads  Whether the game may start threads in the browser: Flecs's
 #          workers (set_threads()), std::thread, a job system of the game's.
 #          true compiles and links everything -- the game, raylib, Flecs --

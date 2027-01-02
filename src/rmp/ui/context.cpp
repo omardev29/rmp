@@ -37,6 +37,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // Defaults, so this still compiles against a generated header from before the
@@ -393,6 +394,7 @@ struct {
     // latches -- and printing that too only sends the reader looking for a bug
     // in their layout.
     bool over_capacity = false;
+    bool did_not_fit = false; // the layout being made, until it is asked
 } clay;
 
 // One name per error, so RMP_REPORT_ONCE_KEYED gives each KIND of failure its
@@ -429,17 +431,18 @@ void on_clay_error(Clay_ErrorData e) {
 
     // The ceiling, translated. Clay's own text says to call
     // Clay_SetMaxElementCount() with a higher value — a function the user
-    // cannot reach, naming neither the number nor the file it lives in. And it
-    // is worse than one bad frame: Clay's element hashmap never shrinks again
-    // once it has filled, so from here the interface lays out nothing at all
-    // until the game is restarted. That is worth saying in full, once.
+    // cannot reach, naming neither the number nor the file it lives in. It is
+    // that frame's interface that is not laid out, whole, and the next one is as
+    // good as any: our patch of Clay's element map (thirdparty/clay/PATCHES.md),
+    // which once full used to refuse every frame until the game was restarted.
     if (e.errorType == CLAY_ERROR_TYPE_ELEMENTS_CAPACITY_EXCEEDED ||
         e.errorType == CLAY_ERROR_TYPE_HASH_MAP_CAPACITY_EXCEEDED) {
         clay.over_capacity = true;
+        clay.did_not_fit = true;
         RMP_REPORT_ONCE(
-            "UI: more than max_elements (%d) elements in one frame. The interface "
-            "will not lay out again until the game is restarted. Raise max_elements "
-            "in the [ui] section of rmp.toml, or draw less at once.",
+            "UI: more than max_elements (%d) elements in one frame, whose interface is "
+            "not drawn. Raise max_elements in the [ui] section of rmp.toml, or draw "
+            "less at once.",
             RMP_UI_MAX_ELEMENTS);
         return;
     }
@@ -1520,6 +1523,8 @@ bool bounds_of(std::string_view label, unsigned occurrence, int pass,
     if (out != nullptr) *out = data.boundingBox;
     return true;
 }
+
+bool layout_did_not_fit() { return std::exchange(clay.did_not_fit, false); }
 
 int clay_error_count() { return clay.errors; }
 Clay_ErrorType first_clay_error() { return clay.first_error; }
