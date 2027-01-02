@@ -213,14 +213,14 @@ TEST_SUITE("container: properties") {
 
     TEST_CASE(
         "what src/rmp asks of a FixedVector always has an answer, and the right one") {
-        rmp::test::check("of numbers", [] {
+        rmp::test::check("asked of one of numbers", [] {
             FixedVector<int, 7> ours;
             std::vector<int> theirs;
             const int calls = *rc::gen::inRange(0, 90);
             for (int i = 0; i < calls; ++i)
                 one_total_call(ours, theirs, [] { return *rc::gen::inRange(-5, 6); });
         });
-        rmp::test::check("of texts, which have to be ended", [] {
+        rmp::test::check("asked of one of texts", [] {
             FixedVector<std::string, 5> ours;
             std::vector<std::string> theirs;
             const int calls = *rc::gen::inRange(0, 60);
@@ -229,7 +229,7 @@ TEST_SUITE("container: properties") {
                     return std::string(*rc::gen::inRange<std::size_t>(0, 40), 'x');
                 });
         });
-        rmp::test::check("with room for one", [] {
+        rmp::test::check("asked of one with room for one", [] {
             FixedVector<int, 1> ours;
             std::vector<int> theirs;
             const int calls = *rc::gen::inRange(0, 30);

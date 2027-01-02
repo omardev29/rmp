@@ -183,9 +183,10 @@ int index_of(uint32_t id) {
                                       : static_cast<int>(at - lists.previous.begin());
 }
 
-std::optional<Entry> previous_at(const int index) {
-    if (index < 0) return std::nullopt;
-    return rmp::detail::at_of(lists.previous, static_cast<std::size_t>(index));
+// What the last frame had there. Where it had nothing, a control of nobody's.
+Entry previous_at(const int index) {
+    return rmp::detail::at_of(lists.previous, static_cast<std::size_t>(index))
+        .value_or(Entry{});
 }
 
 // Nothing has the focus, and the keys are nobody's.
@@ -223,14 +224,12 @@ void move_focus(const int delta, const bool entering) {
     // step. The positive-modulo idiom, so it wraps either way.
     while (steps > 0) {
         next = ((next + dir) % count + count) % count;
-        const std::optional<Entry> entry = previous_at(next);
-        if (!entry || reachable(*entry)) --steps;
+        if (reachable(previous_at(next))) --steps;
     }
-    const std::optional<Entry> entry = previous_at(next);
-    if (!entry) return;
-    focus_entry(*entry);
+    const Entry entry = previous_at(next);
+    focus_entry(entry);
     // Into a HUD over a game, it was chosen; anywhere else it is a menu's.
-    target.choice = entry->guarded ? Choice::CHOSEN : Choice::NONE;
+    target.choice = entry.guarded ? Choice::CHOSEN : Choice::NONE;
     // The player moved it here, so a text field it lands on is the one they
     // are about to type into. Anything else holding this id never asks.
     capture.keyboard_id = target.id;

@@ -29,6 +29,7 @@ src/rmp/behavior/behaviors_talk.cpp  100 75
 src/rmp/behavior/behaviors_world.cpp 99 84
 src/rmp/bytes.h                      100 100
 src/rmp/container/container.cpp      100 100
+src/rmp/container/total.h            100
 src/rmp/dialogue/dialogue.cpp        96 58
 src/rmp/dialogue/yarn.h              100
 src/rmp/dialogue/yarn_bytes.cpp      96 86
@@ -60,7 +61,7 @@ src/rmp/tilemap/tilemap_internal.h   100 100
 src/rmp/ui/at.cpp                    100 92
 src/rmp/ui/backdrop.cpp              100 35
 src/rmp/ui/containers.cpp            97 44
-src/rmp/ui/context.cpp               92 59
+src/rmp/ui/context.cpp               93 61
 src/rmp/ui/controls.cpp              99 83
 src/rmp/ui/dialogue_ui.cpp           98 66
 src/rmp/ui/focus.cpp                 97 87
