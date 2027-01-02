@@ -34,11 +34,11 @@
 #include <span>
 
 #if defined(__EMSCRIPTEN__)
-#define RMP_STACK_WATCH_NONE 1
+#define RMP_STACK_WATCH_NONE
 #elif defined(_WIN32)
-#define RMP_STACK_WATCH_WINDOWS 1
+#define RMP_STACK_WATCH_WINDOWS
 #else
-#define RMP_STACK_WATCH_SIGNALS 1
+#define RMP_STACK_WATCH_SIGNALS
 #endif
 
 #if defined(RMP_STACK_WATCH_SIGNALS)
@@ -136,15 +136,15 @@ std::uintptr_t stack_pointer_of(const void *context) {
 #elif defined(__NetBSD__)
     return static_cast<std::uintptr_t>(_UC_MACHINE_SP(at));
 #elif defined(__linux__) && defined(__x86_64__)
-    return static_cast<std::uintptr_t>(at->uc_mcontext.gregs[REG_RSP]);
+    return static_cast<std::uintptr_t>(std::span(at->uc_mcontext.gregs)[REG_RSP]);
 #elif defined(__linux__) && defined(__i386__)
-    return static_cast<std::uintptr_t>(at->uc_mcontext.gregs[REG_ESP]);
+    return static_cast<std::uintptr_t>(std::span(at->uc_mcontext.gregs)[REG_ESP]);
 #elif defined(__linux__) && defined(__aarch64__)
     return static_cast<std::uintptr_t>(at->uc_mcontext.sp);
 #elif defined(__linux__) && defined(__arm__)
     return static_cast<std::uintptr_t>(at->uc_mcontext.arm_sp);
 #elif defined(__linux__) && defined(__riscv)
-    return static_cast<std::uintptr_t>(at->uc_mcontext.__gregs[2]); // x2 is the sp
+    return static_cast<std::uintptr_t>(std::span(at->uc_mcontext.__gregs)[2]); // x2 is the sp
 #else
     return 0;
 #endif

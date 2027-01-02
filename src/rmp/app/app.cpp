@@ -136,7 +136,7 @@ struct {
 // How much of the stack a run used: measured in a smoke run, and in an Android debug
 // build, whose run in Test Lab has no frame budget to ask for one with.
 #if defined(__ANDROID__) && !defined(NDEBUG)
-#define RMP_STACK_SAID_ANYWAY 1
+#define RMP_STACK_SAID_ANYWAY
 constexpr int STACK_REPORT_FRAME = 120;
 #endif
 

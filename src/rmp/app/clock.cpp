@@ -50,7 +50,7 @@
 // A program of its own, with a loader that another library can be put in front of.
 #if !defined(_WIN32) && !defined(PLATFORM_WEB) && !defined(__EMSCRIPTEN__) && \
     !defined(__ANDROID__) && !defined(PLATFORM_IOS)
-#define RMP_HEAP_COUNTER 1
+#define RMP_HEAP_COUNTER
 #include <dlfcn.h>
 #endif
 
@@ -294,10 +294,10 @@ HeapCount read_heap(const bool counting) {
         record_heap()(heap, counting);
         return heap;
     }
-    static const CountHeap count = find_heap_counter();
-    if (count == nullptr) return heap;
+    static const CountHeap COUNT = find_heap_counter();
+    if (COUNT == nullptr) return heap;
     std::array<std::uint64_t, 3> numbers{};
-    count(counting ? 1 : 0, numbers.data());
+    COUNT(counting ? 1 : 0, numbers.data());
     return { .counted = true,
              .allocations = numbers[0],
              .held = numbers[1],

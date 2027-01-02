@@ -16,7 +16,7 @@
 // ---------------------------------------------------------------------------
 
 #if !defined(_GNU_SOURCE)
-#define _GNU_SOURCE
+#define _GNU_SOURCE // NOLINT(bugprone-reserved-identifier): what glibc asks for RTLD_NEXT
 #endif
 
 #include <dlfcn.h>
@@ -25,15 +25,16 @@
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
+#include <stdlib.h>
 #else
 #include <link.h>
+_Noreturn void abort(void); // all that is wanted of <stdlib.h>, which declares what is here
 #endif
 
 #if !defined(MAP_ANONYMOUS)
@@ -328,6 +329,7 @@ void *OURS(aligned_alloc)(size_t alignment, size_t size) {
 // C++'s new, where the C++ library is not linked into the game: the caller is who wrote
 // `new`, and not the library that would ask malloc() for it. It cannot throw from here:
 // with no memory left, the run ends.
+// NOLINTBEGIN(bugprone-reserved-identifier): C++'s own names, as the linker knows them
 #if defined(__LP64__)
 
 static void *made(void *block) {
@@ -369,6 +371,7 @@ void *OURS(_ZnamSt11align_val_t)(size_t size, size_t alignment) {
 }
 
 #endif
+// NOLINTEND(bugprone-reserved-identifier)
 
 #pragma GCC visibility pop
 

@@ -1802,6 +1802,18 @@ if(BUILD_TESTS AND UNIT_TEST_SOURCES)
   endif()
 endif()
 
+# What `rmp run perf --verbose` counts the heap with. rmp compiles it itself, the moment it
+# needs it (heap_counter() in tools/rmp.py); here it is for the editor and for clang-tidy,
+# which read how a file is compiled.
+if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID)
+  add_library(heap_count MODULE EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/heap_count.c")
+  set_property(TARGET heap_count PROPERTY C_STANDARD 11)
+  target_link_libraries(heap_count PRIVATE ${CMAKE_DL_LIBS})
+  rmp_apply_warnings(heap_count)
+endif()
+
+
 # The program that runs out of stack, for tools/stack_check.sh and tests/stack_test.cpp:
 # src/rmp/app/stack.cpp and it, and nothing else, so that every platform's job builds it
 # in a second (`cmake --build TREE --target stack_canary`) and sees the notice come out
