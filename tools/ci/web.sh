@@ -398,9 +398,9 @@ stack_build() {
 }
 
 stack() {
+  is_framework || return 0
   local dir=${1:-build/web} limit server status=0 page examples
   local -a pages=()
-  is_framework || return 0
   limit=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import configure; print(configure.WEB_STACK_USED_KB * 1024)')
   for page in "$dir"/*.html; do
     [ -f "$page" ] && pages+=("$(basename "$page")")

@@ -5624,7 +5624,8 @@ class WhatAProgramAnswersTest(unittest.TestCase):
                 "boot_without_a_screen": "a boot's, searched for the markers",
                 "cmd_example": "a configure's, shown when it fails",
                 "doctor_report": "a boot's, searched for its frames"}
-        mixed = {"run": "Ctx.run itself", "tee_run": "a game's, shown as it comes"}
+        mixed = {"run": "Ctx.run itself", "tee_run": "a game's, shown as it comes",
+                 "heap_counter": "a compiler's, whose first line is said when it fails"}
         source = ast.parse((REPO / "tools" / "rmp.py").read_text(encoding="utf-8"))
         asks, merges = set(), set()
         for function in ast.walk(source):

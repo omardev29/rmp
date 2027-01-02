@@ -49,7 +49,8 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       ├── report.cpp        #   RMP_REPORT_ONCE: one line per mistake, [dev] strict
 │       ├── app.cpp           #   rmp::app -- the frame, quit(), compiled into EACH executable
 │       ├── console.cpp       #   a Linux console's terminal back, however a DRM/KMS game ends
-│       ├── stack.cpp         #   the stack: its end, said on every platform, and how much of it a run used
+│       ├── stack.h           #   the stack: its end, said on every platform, and how much of it a run used
+│       ├── stack.cpp         #   ...how: a signal, an exception, and the stack painted
 │       ├── stretch.cpp       #   rmp::app::stretch() -- how the world fits the window, in numbers
 │       ├── global.cpp        #   rmp::global<T>() registry and its destruction order
 │       ├── scene.cpp         #   the scene stack, transitions, the frame order
