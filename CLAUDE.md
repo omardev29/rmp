@@ -1665,9 +1665,17 @@ one back.
   and its property against the standard's own.
   - **Past its room it never goes to the heap and never writes.** `push_back()` on
     a full one, and `[]` outside of what is in it, stop the program with a message, in
-    a release too; `try_push_back()` says so instead. Inside the framework it is always
-    `try_push_back()`: a limit of ours is a report or something left out, never a game
-    that closes.
+    a release too; `try_push_back()` says so instead. That is a game's to choose, and
+    **never the framework's**: a limit of ours is a report or something left out, never a
+    game that closes. So `src/rmp` calls nothing of a `FixedVector` that can stop. It
+    puts with `try_push_back()`, and takes and reads with `at_of()`, `last_of()`,
+    `take_last()`, `with_last()` and `drop_if()` (`src/rmp/container/total.h`, proved),
+    which have an answer for an empty one and for a full one. clang-tidy refuses the
+    others (`custom-rmp-total`), a guard beside them or not, for a guard is what the
+    next edit takes away; there is no list of exceptions and no `NOLINT`. And each
+    `FixedVector` there is has a test that fills it and asks for one more, `// fills:`
+    over it (`tests/limits_test.cpp`): a new one without it fails
+    (`FrameworkNeverStopsTest`).
   - **An array with a count beside it is a `FixedVector`**, and a short text that
     is kept is a `FixedString`, which is never cut without being asked to, nor in the
     middle of a letter.

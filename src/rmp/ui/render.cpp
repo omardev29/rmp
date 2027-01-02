@@ -13,6 +13,7 @@
 
 // PROVED BY IKOS, in the framework's tests/prove/ikos.txt: corners_of, roundness, same_corners
 
+#include "../container/total.h"
 #include "../internal.h" // counted
 #include "internal.h"
 
@@ -154,14 +155,14 @@ void box_outline(Clay_BoundingBox b, Corners c, Clay_BorderWidth inset, Outline 
 }
 
 Clay_BoundingBox push_scissor(ScissorStack &stack, Clay_BoundingBox box) {
-    if (!stack.boxes.empty()) {
+    if (const std::optional<Clay_BoundingBox> around =
+            rmp::detail::last_of(stack.boxes)) {
         // What both let show. Two that do not meet leave a box with no area,
         // and raylib's scissor then clips everything, which is right.
-        const Clay_BoundingBox &around = stack.boxes.back();
-        const float left = std::fmax(box.x, around.x);
-        const float top = std::fmax(box.y, around.y);
-        const float right = std::fmin(box.x + box.width, around.x + around.width);
-        const float bottom = std::fmin(box.y + box.height, around.y + around.height);
+        const float left = std::fmax(box.x, around->x);
+        const float top = std::fmax(box.y, around->y);
+        const float right = std::fmin(box.x + box.width, around->x + around->width);
+        const float bottom = std::fmin(box.y + box.height, around->y + around->height);
         box = Clay_BoundingBox{ left, top, right > left ? right - left : 0.0f,
                                 bottom > top ? bottom - top : 0.0f };
     }
@@ -174,11 +175,10 @@ Clay_BoundingBox push_scissor(ScissorStack &stack, Clay_BoundingBox box) {
 std::optional<Clay_BoundingBox> pop_scissor(ScissorStack &stack) {
     if (stack.overflow > 0) {
         --stack.overflow;
-    } else if (!stack.boxes.empty()) {
-        stack.boxes.pop_back();
+    } else {
+        (void)rmp::detail::take_last(stack.boxes);
     }
-    if (stack.boxes.empty()) return std::nullopt;
-    return stack.boxes.back();
+    return rmp::detail::last_of(stack.boxes);
 }
 
 // A slice of no length is "". Clay hands out one of length -1: a word too wide
@@ -314,22 +314,22 @@ bool inside(Clay_BoundingBox inner, Clay_BoundingBox outer) {
 
 int Motions::leave(Clay_BoundingBox box) {
     int left = 0;
-    while (!_boxes.empty() && !inside(box, _boxes.back().box)) {
-        left += _boxes.back().matrix ? 1 : 0;
-        _boxes.pop_back();
+    for (std::optional<Moving> around = rmp::detail::last_of(_boxes);
+         around && !inside(box, around->box); around = rmp::detail::last_of(_boxes)) {
+        left += around->matrix ? 1 : 0;
+        (void)rmp::detail::take_last(_boxes);
     }
     return left;
 }
 
-float Motions::alpha() const { return _boxes.empty() ? 1.0f : _boxes.back().alpha; }
+float Motions::alpha() const {
+    return rmp::detail::last_of(_boxes).value_or(Moving{}).alpha;
+}
 
 bool Motions::enter(Clay_BoundingBox box, const DrawRecord &r) {
     const bool matrix = r.scale != 1.0f || r.offset.x != 0.0f || r.offset.y != 0.0f;
-    if ((!matrix && r.alpha == 1.0f) || _boxes.full()) return false;
-    // In two steps: GCC 10 adds one to the depth before it asks alpha(), and a fade in
-    // another was its own.
-    _boxes.push_back({ box, alpha() * r.alpha, matrix });
-    return matrix;
+    if (!matrix && r.alpha == 1.0f) return false;
+    return _boxes.try_push_back({ box, alpha() * r.alpha, matrix }) && matrix;
 }
 
 int Motions::depth() const { return static_cast<int>(_boxes.size()); }

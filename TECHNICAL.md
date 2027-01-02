@@ -100,6 +100,7 @@ Notes for whoever maintains the framework: how the build, the resource pack, the
 │       │   ├── ecs_internal.h #    the tests' way to the one-by-one drawing
 │       ├── container/        #   rmp::container -- the half that is no template
 │       │   ├── container.cpp #     how a full one stops, and where a text is cut
+│       │   ├── total.h       #     what src/rmp asks of one, which never stops
 │       ├── utils/            #   rmp::utils -- println() and the formatter under it
 │       │   ├── utils.cpp     #     the half that runs: numbers, texts, lists, where a line goes
 │       │   ├── letters.h     #     Unicode's tables of what is one letter with the one before

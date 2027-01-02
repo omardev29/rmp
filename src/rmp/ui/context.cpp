@@ -11,6 +11,7 @@
 //     px, ui_scale, whole_pixels, whole_pixels_up_to
 
 #include "internal.h"
+#include "../container/total.h"
 #include "../input/input_internal.h"
 #include "../internal.h"
 #include "../scene/scene_internal.h" // running(): whose frame this is, RMP_GAME's or the runner's
@@ -883,7 +884,7 @@ namespace {
 // only consequence is that one element forgets how big it was last frame, and
 // capture_pass_bounds() is where that gets said out loud, once.
 void remember_id(uint32_t id) {
-    const uint32_t clip = clips.stack.empty() ? 0u : clips.stack.back();
+    const uint32_t clip = rmp::detail::last_of(clips.stack).value_or(0u);
     (void)handed_out.ids.try_push_back({ .id = id, .clip = clip, .floating = false });
 }
 } // namespace
@@ -938,21 +939,20 @@ uint32_t take_last_control() {
 void capture_pass_bounds() {
     auto &entries = bounds.entries[bounds.front];
     for (const PassId &mine : handed_out.ids) {
-        if (entries.full()) {
+        Clay_ElementId key{};
+        key.id = mine.id;
+        const Clay_ElementData d = Clay_GetElementData(key);
+        if (!d.found) continue;
+        if (!entries.try_push_back(BoundsEntry{ .id = mine.id,
+                                                .clip = mine.clip,
+                                                .box = d.boundingBox,
+                                                .floating = mine.floating })) {
             RMP_REPORT_ONCE("UI: more than %d elements in one frame; the extra ones lose "
                             "their remembered geometry, so a grid or slider among them "
                             "may size itself oddly",
                             MAX_BOUNDS);
             return;
         }
-        Clay_ElementId key{};
-        key.id = mine.id;
-        const Clay_ElementData d = Clay_GetElementData(key);
-        if (!d.found) continue;
-        entries.push_back(BoundsEntry{ .id = mine.id,
-                                       .clip = mine.clip,
-                                       .box = d.boundingBox,
-                                       .floating = mine.floating });
     }
 }
 
@@ -979,8 +979,8 @@ void push_clip(Clay_ElementId id) {
 void pop_clip() {
     if (clips.overflow > 0) {
         --clips.overflow;
-    } else if (!clips.stack.empty()) {
-        clips.stack.pop_back();
+    } else {
+        (void)rmp::detail::take_last(clips.stack);
     }
 }
 
@@ -1779,8 +1779,8 @@ void claim_pointer_over_painted(Clay_RenderCommandArray commands) {
             case CLAY_RENDER_COMMAND_TYPE_SCISSOR_END:
                 if (overflow > 0) {
                     --overflow;
-                } else if (!open_clips.empty()) {
-                    open_clips.pop_back();
+                } else {
+                    (void)rmp::detail::take_last(open_clips);
                 }
                 break;
             case CLAY_RENDER_COMMAND_TYPE_TEXT: // over the game, text is not a wall

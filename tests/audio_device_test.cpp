@@ -318,6 +318,7 @@ TEST_SUITE("audio: device") {
         rmp::detail::reset_reports_for_tests();
     }
 
+    // fills: src/rmp/audio/audio.cpp <Voice, VOICES>
     TEST_CASE("past its four voices, a sound takes the one that has rung longest") {
         const Device device;
         if (!device.ok) return;

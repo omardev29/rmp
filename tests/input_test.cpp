@@ -252,6 +252,7 @@ TEST_SUITE("input actions") {
         rmp::detail::reset_reports_for_tests();
     }
 
+    // fills: src/rmp/input/input.cpp <Binding, MAX_BINDINGS>
     TEST_CASE("more bindings than the table holds is truncated, not overflowed") {
         const Fixture fix;
         rmp::input::action("many", KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H,

@@ -7,10 +7,12 @@
 // ===========================================================================
 
 #include "internal.h"
+#include "../container/total.h"
 #include "../internal.h"
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 namespace rmp::ui {
@@ -364,34 +366,18 @@ void close_grid() {
         // This one never pushed a frame, so it pops nothing. Grids nest, so the
         // overflowing ones are always the innermost and this is exact LIFO.
         --grids.overflow;
-    } else if (!grids.frames.empty()) {
+    } else if (const std::optional<GridFrame> g = rmp::detail::take_last(grids.frames)) {
         // A grid whose last row is not full still has that row open. Closing it
         // here is why a grid of five items with four columns does not corrupt
         // everything after it.
-        if (grids.frames.back().row_open) Clay__CloseElement();
-        grids.frames.pop_back();
+        if (g->row_open) Clay__CloseElement();
     }
     Clay__CloseElement();
 }
 
-void open_cell() {
-    if (!frame_ready("cell", {})) return;
-    if (grids.frames.empty() || grids.overflow > 0) {
-        // A cell outside a grid is a plain box rather than an error: it keeps
-        // the tree balanced, and the mistake is visible on screen instead of
-        // corrupting the frame. A cell inside a grid nested past the limit is
-        // the same case — it has no frame of its own, and using the innermost
-        // one that has would shuffle THAT grid's rows.
-        Clay_ElementDeclaration d{};
-        d.layout.sizing.width = axis(false, 0);
-        d.layout.sizing.height = axis(false, 0);
-        Clay__OpenElement();
-        Clay__ConfigureOpenElement(d);
-        note_row(); // left to right, Clay's default, as a cell in a grid is
-        return;
-    }
-
-    GridFrame &g = grids.frames.back();
+namespace {
+// A cell of the grid whose frame this is.
+void open_cell_of(GridFrame &g) {
     if (g.index % g.columns == 0) {
         if (g.row_open) Clay__CloseElement();
         open_grid_row(g.gap);
@@ -413,6 +399,23 @@ void open_cell() {
     Clay__ConfigureOpenElement(d);
     note_row(); // its direction is Clay's default: left to right
     ++g.index;
+}
+} // namespace
+
+void open_cell() {
+    if (!frame_ready("cell", {})) return;
+    if (grids.overflow == 0 && rmp::detail::with_last(grids.frames, open_cell_of)) return;
+    // A cell outside a grid is a plain box rather than an error: it keeps
+    // the tree balanced, and the mistake is visible on screen instead of
+    // corrupting the frame. A cell inside a grid nested past the limit is
+    // the same case — it has no frame of its own, and using the innermost
+    // one that has would shuffle THAT grid's rows.
+    Clay_ElementDeclaration d{};
+    d.layout.sizing.width = axis(false, 0);
+    d.layout.sizing.height = axis(false, 0);
+    Clay__OpenElement();
+    Clay__ConfigureOpenElement(d);
+    note_row(); // left to right, Clay's default, as a cell in a grid is
 }
 
 void close_cell() {
