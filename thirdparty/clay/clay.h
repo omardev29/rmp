@@ -1800,18 +1800,42 @@ bool Clay__PointIsInsideRect(Clay_Vector2 point, Clay_BoundingBox rect) {
     return point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height;
 }
 
+// PATCHED FOR THIS TEMPLATE: the end of Clay_EndLayout(), as it was, in a function of its
+// own, so that Clay__AddHashMapItem() can ask for it too. See PATCHES.md.
+void Clay__PruneHashMap(void) {
+    Clay_Context* context = Clay_GetCurrentContext();
+    for (int i = 0; i < context->layoutElementsHashMap.capacity; ++i) {
+        int32_t currentElementIndex = context->layoutElementsHashMap.internalArray[i];
+        int32_t previousElementIndex = -1;
+        while (currentElementIndex != -1) {
+            Clay_LayoutElementHashMapItem* currentItem = Clay__LayoutElementHashMapItemArray_Get(&context->layoutElementsHashMapInternal, currentElementIndex);
+            int32_t nextIndex = currentItem->nextIndex;
+            // Needs to be pruned
+            if (currentItem->generation <= context->generation) {
+                // Delete the underlying item and add it to the freelist
+                Clay__LayoutElementHashMapItemArray_Set(&context->layoutElementsHashMapInternal, currentElementIndex, CLAY__INIT(Clay_LayoutElementHashMapItem) { .nextIndex = -1 });
+                Clay__int32_tArray_Add(&context->layoutElementsHashMapFreeList, currentElementIndex);
+                // If it's the very top of the bucket, rewrite the first bucket pointer
+                if (previousElementIndex == -1) {
+                    Clay__int32_tArray_Set(&context->layoutElementsHashMap, i, nextIndex);
+                    currentElementIndex = nextIndex;
+                    previousElementIndex = -1;
+                } else {
+                    // Rewrite previous pointer
+                    Clay_LayoutElementHashMapItem* previousItem = Clay__LayoutElementHashMapItemArray_Get(&context->layoutElementsHashMapInternal, previousElementIndex);
+                    previousItem->nextIndex = nextIndex;
+                    currentElementIndex = nextIndex;
+                }
+            } else {
+                previousElementIndex = currentElementIndex;
+                currentElementIndex = nextIndex;
+            }
+        }
+    }
+}
+
 Clay_LayoutElementHashMapItem* Clay__AddHashMapItem(Clay_ElementId elementId, Clay_LayoutElement* layoutElement) {
     Clay_Context* context = Clay_GetCurrentContext();
-    if (context->layoutElementsHashMapInternal.length == context->layoutElementsHashMapInternal.capacity - 1) {
-        if (!context->booleanWarnings.hashMapCapacityExceeded) {
-            context->errorHandler.errorHandlerFunction(CLAY__INIT(Clay_ErrorData) {
-                .errorType = CLAY_ERROR_TYPE_HASH_MAP_CAPACITY_EXCEEDED,
-                .errorText = CLAY_STRING("Clay has run out of space in it's internal element ID hashmap.  Try using Clay_SetMaxElementCount() with a higher value."),
-                .userData = context->errorHandler.userData });
-            context->booleanWarnings.hashMapCapacityExceeded = true;
-        }
-        return NULL;
-    }
     Clay_LayoutElementHashMapItem item = { .elementId = elementId, .layoutElement = layoutElement, .nextIndex = -1, .generation = context->generation + 1, .appearedThisFrame = true };
     uint32_t hashBucket = elementId.id % context->layoutElementsHashMap.capacity;
     int32_t hashItemPrevious = -1;
@@ -1847,6 +1871,23 @@ Clay_LayoutElementHashMapItem* Clay__AddHashMapItem(Clay_ElementId elementId, Cl
     if (context->layoutElementsHashMapFreeList.length > 0) {
         indexToUse = Clay__int32_tArray_GetValue(&context->layoutElementsHashMapFreeList, context->layoutElementsHashMapFreeList.length - 1);
         context->layoutElementsHashMapFreeList.length--;
+    // PATCHED FOR THIS TEMPLATE: upstream asks this at the top of the function, before it
+    // looks for the id and for a place given back. The length only grows, so one frame that
+    // filled the map left every later frame refused, with the map empty. And what fills it
+    // may be the layout before this one, which is pruned first. See PATCHES.md.
+    } else if (context->layoutElementsHashMapInternal.length == context->layoutElementsHashMapInternal.capacity - 1) {
+        Clay__PruneHashMap();
+        if (context->layoutElementsHashMapFreeList.length > 0) {
+            return Clay__AddHashMapItem(elementId, layoutElement);
+        }
+        if (!context->booleanWarnings.hashMapCapacityExceeded) {
+            context->errorHandler.errorHandlerFunction(CLAY__INIT(Clay_ErrorData) {
+                .errorType = CLAY_ERROR_TYPE_HASH_MAP_CAPACITY_EXCEEDED,
+                .errorText = CLAY_STRING("Clay has run out of space in it's internal element ID hashmap.  Try using Clay_SetMaxElementCount() with a higher value."),
+                .userData = context->errorHandler.userData });
+            context->booleanWarnings.hashMapCapacityExceeded = true;
+        }
+        return NULL;
     } else {
         indexToUse = context->layoutElementsHashMapInternal.length;
     }
@@ -2057,10 +2098,21 @@ bool Clay__MemCmp(const char *s1, const char *s2, int32_t length);
     }
 #endif
 
+// PATCHED FOR THIS TEMPLATE: upstream only remembers it here, and its one word on it was the
+// element map's, which was full by then. See PATCHES.md.
+void Clay__SayElementsExceeded(Clay_Context* context) {
+    if (context->booleanWarnings.maxElementsExceeded) { return; }
+    context->booleanWarnings.maxElementsExceeded = true;
+    context->errorHandler.errorHandlerFunction(CLAY__INIT(Clay_ErrorData) {
+        .errorType = CLAY_ERROR_TYPE_ELEMENTS_CAPACITY_EXCEEDED,
+        .errorText = CLAY_STRING("Clay has run out of space for the elements of one layout. Try using Clay_SetMaxElementCount() with a higher value."),
+        .userData = context->errorHandler.userData });
+}
+
 void Clay__OpenElement(void) {
     Clay_Context* context = Clay_GetCurrentContext();
     if (context->layoutElements.length == context->layoutElements.capacity - 1 || context->booleanWarnings.maxElementsExceeded) {
-        context->booleanWarnings.maxElementsExceeded = true;
+        Clay__SayElementsExceeded(context);
         return;
     }
     Clay_LayoutElement layoutElement = CLAY__DEFAULT_STRUCT;
@@ -2083,7 +2135,7 @@ void Clay__OpenElement(void) {
 void Clay__OpenElementWithId(Clay_ElementId elementId) {
     Clay_Context* context = Clay_GetCurrentContext();
     if (context->layoutElements.length == context->layoutElements.capacity - 1 || context->booleanWarnings.maxElementsExceeded) {
-        context->booleanWarnings.maxElementsExceeded = true;
+        Clay__SayElementsExceeded(context);
         return;
     }
     Clay_LayoutElement layoutElement = CLAY__DEFAULT_STRUCT;
@@ -2102,7 +2154,7 @@ void Clay__OpenElementWithId(Clay_ElementId elementId) {
 void Clay__OpenTextElement(Clay_String text, Clay_TextElementConfig textConfig) {
     Clay_Context* context = Clay_GetCurrentContext();
     if (context->layoutElements.length == context->layoutElements.capacity - 1 || context->booleanWarnings.maxElementsExceeded) {
-        context->booleanWarnings.maxElementsExceeded = true;
+        Clay__SayElementsExceeded(context);
         return;
     }
     Clay_LayoutElement *parentElement = Clay__GetOpenLayoutElement();
@@ -4812,34 +4864,7 @@ Clay_RenderCommandArray Clay_EndLayout(float deltaTime) {
         }
     }
 
-    for (int i = 0; i < context->layoutElementsHashMap.capacity; ++i) {
-        int32_t currentElementIndex = context->layoutElementsHashMap.internalArray[i];
-        int32_t previousElementIndex = -1;
-        while (currentElementIndex != -1) {
-            Clay_LayoutElementHashMapItem* currentItem = Clay__LayoutElementHashMapItemArray_Get(&context->layoutElementsHashMapInternal, currentElementIndex);
-            int32_t nextIndex = currentItem->nextIndex;
-            // Needs to be pruned
-            if (currentItem->generation <= context->generation) {
-                // Delete the underlying item and add it to the freelist
-                Clay__LayoutElementHashMapItemArray_Set(&context->layoutElementsHashMapInternal, currentElementIndex, CLAY__INIT(Clay_LayoutElementHashMapItem) { .nextIndex = -1 });
-                Clay__int32_tArray_Add(&context->layoutElementsHashMapFreeList, currentElementIndex);
-                // If it's the very top of the bucket, rewrite the first bucket pointer
-                if (previousElementIndex == -1) {
-                    Clay__int32_tArray_Set(&context->layoutElementsHashMap, i, nextIndex);
-                    currentElementIndex = nextIndex;
-                    previousElementIndex = -1;
-                } else {
-                    // Rewrite previous pointer
-                    Clay_LayoutElementHashMapItem* previousItem = Clay__LayoutElementHashMapItemArray_Get(&context->layoutElementsHashMapInternal, previousElementIndex);
-                    previousItem->nextIndex = nextIndex;
-                    currentElementIndex = nextIndex;
-                }
-            } else {
-                previousElementIndex = currentElementIndex;
-                currentElementIndex = nextIndex;
-            }
-        }
-    }
+    Clay__PruneHashMap();
 
     return context->renderCommands;
 }

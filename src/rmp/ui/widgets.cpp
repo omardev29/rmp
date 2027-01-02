@@ -216,7 +216,10 @@ void detail::close_frame(const bool draw) {
     Clay__CloseElement(); // the content column
     Clay__CloseElement(); // the root
 
-    const Clay_RenderCommandArray commands = Clay_EndLayout(detail::frame_time());
+    Clay_RenderCommandArray commands = Clay_EndLayout(detail::frame_time());
+    // A layout that did not fit is one line of Clay's own, in English and in red, that
+    // blames its debug view. The report said it: nothing is drawn.
+    if (detail::layout_did_not_fit()) commands.length = 0;
     last_pass.commands = commands;
 
     // AFTER the layout, not before it. Clay hit-tests against the tree it holds

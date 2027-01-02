@@ -695,6 +695,8 @@ Clay_RenderCommandArray last_pass_commands();
 // the only way a test can see that a frame produced a duplicate id or ran out
 // of elements.
 int clay_error_count();
+// Whether the layout just ended had more elements than [ui] max_elements. Asked once.
+bool layout_did_not_fit();
 Clay_ErrorType first_clay_error();
 void reset_clay_errors_for_tests();
 

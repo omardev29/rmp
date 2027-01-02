@@ -144,6 +144,18 @@ int screen_of(const int count) {
     return pressed;
 }
 
+// A screen of `many` buttons whose names begin with `name`.
+void crowd(const int many, const std::string &name) {
+    rmp::ui::begin();
+    for (int i = 0; i < many; ++i) (void)rmp::ui::button(name + std::to_string(i));
+    rmp::ui::end();
+}
+
+bool shown(const std::string &label) {
+    Clay_BoundingBox box{};
+    return rmp::ui::detail::bounds_of(label, 0, 0, &box) && box.width > 0;
+}
+
 template <class Inside> void scrolls(const int deep, const Inside &inside) {
     if (deep == 0) return inside();
     rmp::ui::scroll([&] { scrolls(deep - 1, inside); });
@@ -263,6 +275,96 @@ TEST_SUITE("limits: interface") {
         CHECK(remembered("b2000", 2));
         CHECK_FALSE(remembered("b5109", 5));
         rmp::ui::detail::end_frame();
+    }
+
+    // Over [ui] max_elements (512) a frame's interface is not laid out. It was every later
+    // one that was not, either: Clay's element map, full once, was full for good.
+    TEST_CASE_FIXTURE(Interface, "a frame over max_elements is that frame's trouble alone") {
+        for (const int many : { 600, 2000 }) {
+            CAPTURE(many);
+            rmp::detail::reset_reports_for_tests();
+            crowd(many, "big");
+            // It, and that so many names are more than it numbers.
+            const int reports = rmp::detail::report_count();
+            CHECK(reports > 0);
+            CHECK_FALSE(shown("big0"));
+            for (int frame = 0; frame < 3; ++frame) {
+                crowd(3, "small");
+                CHECK(shown("small0"));
+                CHECK(shown("small2"));
+            }
+            CHECK(rmp::detail::report_count() == reports);
+        }
+    }
+
+    TEST_CASE_FIXTURE(Interface, "frames over max_elements, again and again") {
+        for (int turn = 0; turn < 60; ++turn) {
+            CAPTURE(turn);
+            for (int big = 0; big <= turn % 4; ++big)
+                crowd(520 + (turn * 7), "big" + std::to_string(turn));
+            crowd(4, "small" + std::to_string(turn));
+            REQUIRE(shown("small" + std::to_string(turn) + "3"));
+        }
+    }
+
+    TEST_CASE_FIXTURE(Interface, "every number of elements around the limit") {
+        bool refused = false;
+        for (int many = 150; many < 280; ++many) {
+            CAPTURE(many);
+            const int before = rmp::ui::detail::clay_error_count();
+            crowd(many, "n");
+            const bool over = rmp::ui::detail::clay_error_count() != before;
+            CHECK(shown("n0") == !over);
+            // Once over, every greater number is over: nothing is left from the one before.
+            CHECK((over || !refused));
+            refused = refused || over;
+            crowd(2, "after");
+            REQUIRE(shown("after1"));
+        }
+        CHECK(refused);
+    }
+
+    TEST_CASE_FIXTURE(Interface, "screens of other names, one after another, for ever") {
+        const int before = rmp::ui::detail::clay_error_count();
+        for (int screen = 0; screen < 400; ++screen) {
+            crowd(20, "screen" + std::to_string(screen) + "_");
+            REQUIRE(shown("screen" + std::to_string(screen) + "_19"));
+        }
+        CHECK(rmp::ui::detail::clay_error_count() == before);
+    }
+
+    TEST_CASE_FIXTURE(Interface, "two scenes that go over the limit together") {
+        rmp::ui::detail::begin_frame();
+        for (int pass = 0; pass < 2; ++pass) {
+            rmp::ui::begin();
+            for (int i = 0; i < 180; ++i) rmp::ui::text("x");
+            rmp::ui::end();
+        }
+        rmp::ui::detail::end_frame();
+        for (int frame = 0; frame < 2; ++frame) {
+            rmp::ui::detail::begin_frame();
+            for (int pass = 0; pass < 2; ++pass) {
+                rmp::ui::begin();
+                rmp::ui::button(pass == 0 ? "Below" : "Above");
+                rmp::ui::end();
+                CHECK(box_of(pass == 0 ? "Below" : "Above", pass).width > 0);
+            }
+            rmp::ui::detail::end_frame();
+        }
+    }
+
+    TEST_CASE_FIXTURE(Interface, "a button works right after a frame over the limit") {
+        crowd(1, "go");
+        player.at = middle_of(box_of("go0"));
+        crowd(900, "big");
+        int pressed = 0;
+        for (const bool down : { false, true, false, false }) {
+            player.down = down;
+            rmp::ui::begin();
+            if (rmp::ui::button("go0")) ++pressed;
+            rmp::ui::end();
+        }
+        CHECK(pressed == 1);
     }
 
     // fills: src/rmp/ui/context.cpp <PassId, MAX_BOUNDS>
