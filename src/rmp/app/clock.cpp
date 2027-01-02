@@ -464,6 +464,18 @@ bool end_frame_record() {
     return ok;
 }
 
+bool say_stack(const std::size_t used) {
+    if (used <= STACK_LIMIT) {
+        TraceLog(LOG_INFO, "RAY_TEST_STACK_OK used=%zu limit=%zu", used, STACK_LIMIT);
+        return true;
+    }
+    TraceLog(LOG_ERROR,
+             "RAY_TEST_STACK_FAIL used=%zu limit=%zu: a function keeps a big array of its "
+             "own, or calls go too deep, for the 1 MB some systems give a game",
+             used, STACK_LIMIT);
+    return false;
+}
+
 void frame_skipped(const double seconds) {
     timing.drawn = 0;
     record.last = 0;

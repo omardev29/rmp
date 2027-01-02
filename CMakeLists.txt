@@ -1709,6 +1709,12 @@ if(BUILD_TESTS AND UNIT_TEST_SOURCES)
   add_executable(unit_test ${UNIT_TEST_SOURCES})
   target_compile_definitions(rmp PRIVATE RMP_TEST_SCENE_WALKS=1)
   target_compile_definitions(unit_test PRIVATE RMP_TEST_SCENE_WALKS=1)
+  # The heap counter of `rmp run perf --verbose` is found by its name while the game runs:
+  # tests/clock_test.cpp has one, which the loader finds in a program that exports it.
+  if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID)
+    set_property(TARGET unit_test PROPERTY ENABLE_EXPORTS ON)
+    target_compile_definitions(unit_test PRIVATE RMP_TEST_HEAP_COUNTER=1)
+  endif()
   set_property(TARGET unit_test PROPERTY CXX_STANDARD 20)
   # The e2e script's grammar and the pixel comparison, which tests/e2e_test.cpp
   # checks without playing anything.

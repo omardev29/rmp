@@ -109,7 +109,7 @@ AlternateStack alternate;
 // The handlers ours stands in front of. Written before it is installed, only read after.
 struct Watch {
     std::array<struct sigaction, FAULTS.size()> previous{};
-    bool set = false;
+    bool set = false; // ours is in place: it goes at the first fault
 };
 
 Watch watch;
@@ -185,6 +185,7 @@ void on_fault(int signal, siginfo_t *info, void *context) {
     for (std::size_t i = 0; i < FAULTS.size(); ++i) {
         if (FAULTS[i] == signal) sigaction(signal, &watch.previous[i], nullptr);
     }
+    watch.set = false; // for whoever lived through it, which a test does
     if (sent) raise(signal);
 }
 
@@ -217,7 +218,10 @@ void watch_stack() {
     if (watch.set) return;
     watch.set = true;
     for (std::size_t i = 0; i < FAULTS.size(); ++i) {
-        if (sigaction(FAULTS.at(i), nullptr, &watch.previous.at(i)) != 0) continue;
+        struct sigaction now{};
+        if (sigaction(FAULTS.at(i), nullptr, &now) != 0) continue;
+        if ((now.sa_flags & SA_SIGINFO) != 0 && now.sa_sigaction == on_fault) continue;
+        watch.previous.at(i) = now;
         struct sigaction ours{};
         ours.sa_sigaction = on_fault;
         ours.sa_flags = SA_SIGINFO | SA_ONSTACK;

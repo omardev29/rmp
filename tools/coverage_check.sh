@@ -216,7 +216,7 @@ export LLVM_PROFILE_FILE="$PWD/$PROF/input_play_boot_fail-%p.profraw"
 failed=$(RAY_TEST_MAX_FRAMES=5 RAY_TEST_WINDOW=nope "$BUILD/input_play" < /dev/null 2>&1) \
   || failed_status=$?
 unset LLVM_PROFILE_FILE
-for marker in 'RAY_TEST_BOOT_FAIL RAY_TEST_WINDOW="nope"' 'APP: the boot failed'; do
+for marker in 'RAY_TEST_BOOT_FAIL RAY_TEST_WINDOW="nope"' 'APP: the run failed'; do
   if [ "$failed_status" -ne 1 ] || ! grep -q "$marker" <<< "$failed"; then
     printf '%s\n' "$failed" | tail -30 | sed 's/^/      /'
     echo "FAIL: input_play with RAY_TEST_WINDOW=nope did not say $marker and exit 1 (exit $failed_status)"

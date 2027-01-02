@@ -314,6 +314,10 @@ void set_frame_sample_provider(rmp::Callback<FrameSample &> sample);
 // keeps its frames on the heap too, and they are not the game's.
 void set_heap_provider(rmp::Callback<HeapCount &, bool> heap);
 
+// The line a smoke run ends with about its stack, RAY_TEST_STACK_OK or _FAIL (clock.cpp;
+// the limit is stack.h's STACK_LIMIT). False for what is over it: the run's status says so too.
+bool say_stack(std::size_t used);
+
 // --- console.cpp -----------------------------------------------------------
 // The Linux console back, however a DRM/KMS game ends. guard_console() runs
 // before InitWindow: on a DRM/KMS build it remembers the terminal raylib is

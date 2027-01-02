@@ -6,9 +6,13 @@
 // come after our line.
 
 #include "../src/rmp/app/stack.h"
+#include "../src/rmp/internal.h"
 #include "doctest.h"
 
+#include <raylib.h>
+
 #include <array>
+#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
@@ -16,7 +20,13 @@
 
 #if !defined(_WIN32)
 #include <csignal>
+#include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
+#include <unistd.h>
+#if defined(__linux__)
+#include <ucontext.h>
+#endif
 #endif
 
 namespace {
@@ -57,9 +67,163 @@ std::size_t times_said(const std::string &out) {
     return pages == 0 ? page[0] : use_stack(pages - 1) + page[1];
 }
 
+#if defined(__linux__) && defined(__x86_64__)
+int signals_seen = 0;
+void seen(int /*signal*/) { ++signals_seen; }
+
+// Ours in front of a handler that counts, and everything as it was afterwards. What it
+// writes to the terminal goes to a file.
+struct Watched {
+    Watched() {
+        signals_seen = 0;
+        struct sigaction counting{};
+        counting.sa_handler = seen;
+        sigaction(SIGSEGV, &counting, &before);
+        watch_stack();
+        sigaction(SIGSEGV, nullptr, &ours);
+        std::fflush(stderr);
+        terminal = dup(STDERR_FILENO);
+        const int file = open(path.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0600);
+        dup2(file, STDERR_FILENO);
+        close(file);
+    }
+    ~Watched() {
+        dup2(terminal, STDERR_FILENO);
+        close(terminal);
+        sigaction(SIGSEGV, &before, nullptr);
+        std::remove(path.c_str());
+    }
+    Watched(const Watched &) = delete;
+    Watched &operator=(const Watched &) = delete;
+    Watched(Watched &&) = delete;
+    Watched &operator=(Watched &&) = delete;
+
+    // A fault of an instruction at `address`, as the kernel tells it.
+    void fault(const std::uintptr_t address, const int code = SEGV_MAPERR) const {
+        siginfo_t info{};
+        info.si_code = code;
+        // NOLINTNEXTLINE(performance-no-int-to-ptr): an address, which nobody follows
+        info.si_addr = reinterpret_cast<void *>(address);
+        ucontext_t context{};
+        context.uc_mcontext.gregs[REG_RSP] = static_cast<greg_t>(SP);
+        ours.sa_sigaction(SIGSEGV, &info, &context);
+    }
+    [[nodiscard]] std::string said() const {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory,custom-rmp-raw-pointer): closed below
+        FILE *file = std::fopen(path.c_str(), "r");
+        REQUIRE(file != nullptr);
+        std::array<char, 1024> text{};
+        const std::size_t size = std::fread(text.data(), 1, text.size(), file);
+        std::fclose(file); // NOLINT(cppcoreguidelines-owning-memory)
+        return { text.data(), size };
+    }
+    [[nodiscard]] static bool gone() {
+        struct sigaction now{};
+        sigaction(SIGSEGV, nullptr, &now);
+        return now.sa_handler == seen;
+    }
+
+    static constexpr std::uintptr_t SP = 0x7ffc00000000;
+    struct sigaction before{};
+    struct sigaction ours{};
+    int terminal = -1;
+    std::string path = "/tmp/rmp_stack_" + std::to_string(getpid());
+};
+#endif
+
 } // namespace
 
 TEST_SUITE("stack") {
+#if defined(__linux__) && defined(__x86_64__)
+    TEST_CASE_FIXTURE(Watched, "a fault by the stack is said, and is whoever's had it") {
+        fault(SP - 64);
+        CHECK(said() == overflow_notice());
+        CHECK(gone()); // the instruction faults again, and then it is theirs
+        CHECK(signals_seen == 0);
+    }
+
+    TEST_CASE_FIXTURE(Watched, "a fault elsewhere says nothing, and is theirs too") {
+        fault(16);
+        CHECK(said().empty());
+        CHECK(gone());
+        CHECK(signals_seen == 0);
+    }
+
+    TEST_CASE_FIXTURE(Watched, "a signal somebody sent is sent on, and says nothing") {
+        for (const int code : std::array<int, 5>{ SI_USER, SI_QUEUE, SI_TKILL, 0, -60 }) {
+            CAPTURE(code);
+            const int before_it = signals_seen;
+            watch_stack();
+            fault(SP - 64, code); // whatever address it has
+            CHECK(said().empty());
+            CHECK(signals_seen == before_it + 1);
+            CHECK(gone());
+        }
+        // Really sent: the same, by the kernel's hand.
+        watch_stack();
+        CHECK_FALSE(gone());
+        const int before_it = signals_seen;
+        CHECK(std::raise(SIGSEGV) == 0);
+        CHECK(signals_seen == before_it + 1);
+        CHECK(said().empty());
+    }
+
+    TEST_CASE_FIXTURE(Watched, "a handler with nothing to go by says nothing") {
+        ours.sa_sigaction(SIGSEGV, nullptr, nullptr);
+        CHECK(said().empty());
+        CHECK(signals_seen == 1);
+        watch_stack();
+        siginfo_t info{};
+        info.si_code = SEGV_MAPERR;
+        ours.sa_sigaction(SIGSEGV, &info, nullptr);
+        CHECK(said().empty());
+        CHECK(signals_seen == 1);
+    }
+
+    TEST_CASE_FIXTURE(Watched, "watched again and again, it never stands behind itself") {
+        for (int i = 0; i < 3; ++i) {
+            watch_stack();
+            fault(SP - 64);
+            CHECK(gone());
+            struct sigaction bus{};
+            sigaction(SIGBUS, nullptr, &bus);
+            watch_stack();
+            watch_stack();
+        }
+        fault(SP - 64);
+        CHECK(gone());
+        CHECK(signals_seen == 0);
+    }
+
+    TEST_CASE("how much stack there is") {
+        struct rlimit before{};
+        REQUIRE(getrlimit(RLIMIT_STACK, &before) == 0);
+        struct rlimit now = before;
+        now.rlim_cur = 4096 * 1024;
+        REQUIRE(setrlimit(RLIMIT_STACK, &now) == 0);
+        CHECK(stack_size() == std::size_t{ 4096 } * 1024);
+        setrlimit(RLIMIT_STACK, &before);
+        if (before.rlim_cur == RLIM_INFINITY) CHECK(stack_size() == 0);
+    }
+#endif
+
+    TEST_CASE("the run's line about its stack, and its word on it") {
+        static std::string heard;
+        // NOLINTNEXTLINE(custom-rmp-raw-pointer): raylib's TraceLogCallback, a C signature
+        SetTraceLogCallback([](const int level, const char *text, va_list args) {
+            std::array<char, 512> line{};
+            std::vsnprintf(line.data(), line.size(), text, args);
+            heard = (level == LOG_ERROR ? "ERROR: " : "INFO: ") + std::string(line.data());
+        });
+        CHECK(say_stack(0));
+        CHECK(heard == "INFO: RAY_TEST_STACK_OK used=0 limit=262144");
+        CHECK(say_stack(STACK_LIMIT));
+        CHECK(heard == "INFO: RAY_TEST_STACK_OK used=262144 limit=262144");
+        CHECK_FALSE(say_stack(STACK_LIMIT + 1));
+        CHECK(heard.starts_with("ERROR: RAY_TEST_STACK_FAIL used=262145 limit=262144: "));
+        SetTraceLogCallback(nullptr);
+    }
+
     TEST_CASE("a fault by the stack pointer is the stack having run out") {
         constexpr std::uintptr_t SP = 0x7ffc00000000;
         struct Case {

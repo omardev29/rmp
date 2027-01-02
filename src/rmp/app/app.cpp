@@ -153,18 +153,7 @@ bool measures_stack() {
 #endif
 }
 
-void report_stack() {
-    const std::size_t used = detail::stack_used();
-    stack_run.failed = used > detail::STACK_LIMIT;
-    if (!stack_run.failed) {
-        TraceLog(LOG_INFO, "RAY_TEST_STACK_OK used=%zu limit=%zu", used, detail::STACK_LIMIT);
-        return;
-    }
-    TraceLog(LOG_ERROR,
-             "RAY_TEST_STACK_FAIL used=%zu limit=%zu: a function keeps a big array of its "
-             "own, or calls go too deep, for the 1 MB some systems give a game",
-             used, detail::STACK_LIMIT);
-}
+void report_stack() { stack_run.failed = !detail::say_stack(detail::stack_used()); }
 
 #if RMP_PRODUCTION_BUILD && !defined(PLATFORM_WEB) && !defined(__EMSCRIPTEN__) && \
     !defined(PLATFORM_ANDROID) && !defined(__ANDROID__) && !defined(PLATFORM_IOS)
@@ -548,9 +537,6 @@ void end_stop() {
     // The UI is gone: a warning from here on is said in the log only.
     rmp::detail::set_report_sink({});
     if (!boot.failed && !stack_run.failed) return;
-    const std::string why =
-        boot.failed ? "the boot failed (RAY_TEST_BOOT_FAIL above)"
-                    : "the run used too much stack (RAY_TEST_STACK_FAIL above)";
     // A boot that failed is a run that failed, and its exit status says so:
     // the runner's main() ends with `return 0` after this, and that is what a
     // DRM game with no card returned. Everything above has run, so this is
@@ -559,10 +545,10 @@ void end_stop() {
     // where nothing reads a status.
 #if !defined(PLATFORM_IOS) && !defined(PLATFORM_WEB) && !defined(__EMSCRIPTEN__) && \
     !defined(PLATFORM_ANDROID) && !defined(__ANDROID__)
-    TraceLog(LOG_ERROR, "APP: %s: exit status 1", why.c_str());
+    TraceLog(LOG_ERROR, "APP: the run failed (the RAY_TEST_ line above): exit status 1");
     std::exit(EXIT_FAILURE);
 #else
-    TraceLog(LOG_ERROR, "APP: %s", why.c_str());
+    TraceLog(LOG_ERROR, "APP: the run failed (the RAY_TEST_ line above)");
 #endif
 }
 

@@ -5580,7 +5580,7 @@ class AFailedBootFailsTheRunTest(unittest.TestCase):
                          ("boot.failed = !IsWindowReady();", "boot.failed = false;"),
                          ("if (!boot.failed && !stack_run.failed) return;", ""),
                          ("std::exit(EXIT_FAILURE);", "std::exit(EXIT_SUCCESS);"),
-                         ("#else\n    TraceLog(LOG_ERROR, \"APP: %s\"", "#endif\n#if 0\n    TraceLog(LOG_ERROR, \"APP: %s\"")):
+                         ("#else\n    TraceLog(LOG_ERROR, \"APP: the run failed", "#endif\n#if 0\n    TraceLog(LOG_ERROR, \"APP: the run failed")):
             with self.subTest(app=old):
                 self.assertIn(old, app)
                 self.assertNotEqual(self.problems(app.replace(old, new, 1), linux), [])
