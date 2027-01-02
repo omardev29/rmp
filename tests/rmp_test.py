@@ -6467,7 +6467,7 @@ class CiModeTest(unittest.TestCase):
              '    if (-not (is_framework)) { Write-Host "  skip: a game has no examples/"; return }\n',
              "",
              "_windows.yml: x64 / rmp ci windows_native x64 uses examples/", 1),
-            ("tools/ci/apple.sh", "  is_framework || return 0\n", "",
+            ("tools/ci/apple.sh", "install_sh() {\n  is_framework || return 0\n", "install_sh() {\n",
              "_apple.yml: build / rmp ci apple macos uses tools/install.sh, "
              "which a game does not get", 1),
             ("tools/ci/lint.sh", "if ! compgen -G 'tests/prove/*.cpp' > /dev/null; then",
