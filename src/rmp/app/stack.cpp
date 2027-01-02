@@ -168,8 +168,8 @@ bool was_sent(const siginfo_t &info) {
 #if defined(SI_LWP)
     if (code == SI_LWP) return true;
 #endif
-#if defined(__APPLE__)
-    // Its code is a fault's here. The address is 0, and a fault at 0 that is raised again
+#if defined(__APPLE__) || defined(__OpenBSD__)
+    // Its code is a fault's on these. The address is 0, and a fault at 0 that is raised again
     // is the same crash, at the same place.
     if (info.si_addr == nullptr) return true;
 #endif

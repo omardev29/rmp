@@ -225,7 +225,8 @@ TEST_SUITE("stack") {
     }
 
     TEST_CASE("a fault by the stack pointer is the stack having run out") {
-        constexpr std::uintptr_t SP = 0x7ffc00000000;
+        constexpr auto SP = static_cast<std::uintptr_t>(
+            sizeof(std::uintptr_t) == 8 ? 0x7ffc00000000ULL : 0xbffc0000ULL);
         struct Case {
             std::uintptr_t address;
             std::uintptr_t stack_pointer;
@@ -243,7 +244,7 @@ TEST_SUITE("stack") {
                  Case{ SP + 1024 * KB + 1, SP, false },
                  Case{ 0, SP, false }, // a null pointer
                  Case{ 16, SP, false },
-                 Case{ 0x5555deadbeef, SP, false }, // somewhere in the heap
+                 Case{ static_cast<std::uintptr_t>(0x5555deadbeefULL), SP, false }, // somewhere in the heap
                  Case{ std::numeric_limits<std::uintptr_t>::max(), SP, false },
                  // A system that does not say where the stack pointer was says nothing.
                  Case{ 0, 0, false },

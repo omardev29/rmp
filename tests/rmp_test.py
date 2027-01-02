@@ -2535,7 +2535,8 @@ class HeapCounterTest(unittest.TestCase):
         if cls.compiler is None:
             raise unittest.SkipTest("no C++ compiler")
         (cls.folder / "program.cpp").write_text(HEAP_PROGRAM)
-        subprocess.run([cls.compiler, "-std=c++20", "-O1", "-o", str(cls.folder / "program"),
+        # -O0: what nobody reads, Clang does not ask the heap for at all.
+        subprocess.run([cls.compiler, "-std=c++20", "-O0", "-o", str(cls.folder / "program"),
                         str(cls.folder / "program.cpp"), "-pthread",
                         *(["-ldl"] if sys.platform.startswith("linux") else [])], check=True)
         env = {k: v for k, v in os.environ.items() if k not in ("LD_PRELOAD", "CC")}
