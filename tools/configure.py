@@ -567,7 +567,7 @@ DEFAULTS: dict = {
                            "models": ["obj", "mtl", "iqm", "gltf", "vox", "m3d"]},
                "batch": {"quads": 0, "buffers": 1, "draw_calls": 256},
                "shaders": {"textures": 4, "locations": 32}},
-"web": {"memory": 64, "grow": False, "backend": "glfw", "threads": False},
+"web": {"memory": 64, "grow": False, "stack": 1024, "backend": "glfw", "threads": False},
     "input": {"deadzone": 0.2},
     "audio": {"master": 1.0, "music": 0.8, "sfx": 1.0, "latency_ms": 0},
     "save": {"portable": False, "encrypt": False, "version": 1},
@@ -618,7 +618,7 @@ RESERVED_NAMES = {
     "ui_layout_test", "ui_render_test", "input_tap_test", "platformer_play", "input_play", "assembler", "rmp_yarnc",
     "sdl_backend_test", "SDL3", "SDL3-static", "SDL3-shared", "SDL3_Headers", "SDL3_test", "SDL_uclibc",
     "pack_resources", "unpack_resources", "game_test", "sanitizer_canary", "race_canary",
-    "rmp_e2e_driver", "console_canary", "tcc_runtime", "tcc_fixup_lint", "flecs",
+    "rmp_e2e_driver", "console_canary", "stack_canary", "tcc_runtime", "tcc_fixup_lint", "flecs",
     "rmp_raylib_check",
 }
 WINDOWS_DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)),
@@ -1135,6 +1135,43 @@ def validate_dev_compiler(cfg: dict) -> None:
             "file is quick to try; release builds never read it.")
 
 
+# The stack of a web game, in kilobytes. USED is the most that the demo game or any
+# example was seen to use in a browser, which CI measures on every pull request
+# (`rmp ci web stack`): over it, the job is red, and this number goes up with the
+# minimum it makes. SPARE is for what the game adds to it before it asks for more.
+WEB_STACK_USED_KB = 56
+WEB_STACK_SPARE_KB = 8
+WEB_STACK_MIN_KB = WEB_STACK_USED_KB + WEB_STACK_SPARE_KB
+# What Linux and macOS give a program. More than that is a recursion with no end, or
+# what belongs on the heap.
+WEB_STACK_MAX_KB = 8192
+# A thread's ([web] threads), and there is one for each processor of the player's.
+WEB_THREAD_STACK_KB = 256
+
+
+def validate_web_stack(stack: object, memory: int) -> None:
+    """[web] stack: kilobytes, over what the framework uses and under a part of the
+    memory it is taken from."""
+    if not isinstance(stack, int) or isinstance(stack, bool):
+        raise ConfigError(f"[web] stack = {stack!r} has to be a whole number of kilobytes: "
+                          "1024 is 1 MB, the default.")
+    if stack < WEB_STACK_MIN_KB:
+        raise ConfigError(
+            f"[web] stack = {stack} is less than the {WEB_STACK_MIN_KB} kilobytes the framework "
+            f"needs: its own examples use up to {WEB_STACK_USED_KB}, and a stack that runs out "
+            "ends the game. It is in kilobytes: 1024 is 1 MB, the default.")
+    most = min(WEB_STACK_MAX_KB, memory * 1024 // 4)
+    if stack > most:
+        why = ("a quarter of [web] memory, which it is taken from: raise `memory` too"
+               if most < WEB_STACK_MAX_KB else
+               "8 MB, what Linux gives a program: what needs more belongs on the heap, in a "
+               "std::vector")
+        raise ConfigError(f"[web] stack = {stack} is more than {most} kilobytes, {why}.")
+    if stack % 16:
+        raise ConfigError(f"[web] stack = {stack} has to be a multiple of 16 kilobytes: "
+                          f"{stack // 16 * 16} or {(stack // 16 + 1) * 16}.")
+
+
 def validate_web(cfg: dict) -> None:
     """[web]: memory, growth, the backend and threads."""
     web_memory = cfg["web"]["memory"]
@@ -1145,6 +1182,7 @@ def validate_web(cfg: dict) -> None:
             "module can address at all.")
     if not isinstance(cfg["web"]["grow"], bool):
         raise ConfigError("[web] grow has to be true or false")
+    validate_web_stack(cfg["web"]["stack"], web_memory)
     # isinstance first, and the reason is one line up in this file's history:
     # `x in some_dict` raises TypeError on an unhashable value exactly the way
     # `x in some_set` does, and backend = ["glfw"] is a typo a TOML can hold.
@@ -2618,6 +2656,8 @@ set(TEMPLATE_CPP_MINIMUMS_SAID "{";".join(said for _, said in minimums.values())
 set(TEMPLATE_RRES_PASSWORD "{cmake_escape(cfg['resources']['rres_password'])}")
 set(TEMPLATE_WEB_TOTAL_MEMORY {total_memory})
 set(TEMPLATE_WEB_ALLOW_MEMORY_GROWTH {grow})
+set(TEMPLATE_WEB_STACK_SIZE {web["stack"] * 1024})
+set(TEMPLATE_WEB_THREAD_STACK_SIZE {min(web["stack"], WEB_THREAD_STACK_KB) * 1024})
 set(TEMPLATE_WEB_BACKEND "{cfg["web"]["backend"]}")
 set(TEMPLATE_WEB_THREADS {"ON" if web["threads"] else "OFF"})
 set(TEMPLATE_WINDOWS_BACKEND "{cfg["windows"]["backend"]}")

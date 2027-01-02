@@ -89,6 +89,17 @@ grep -q "RAY_TEST_RENDER_OK" "$LOG" || { echo "FAIL: it drew nothing"; exit 1; }
 grep -q "RAY_TEST_DONE_FRAMES" "$LOG" || {
     echo "FAIL: it died before the end of its frame budget"; exit 1; }
 
+# And its end is said, where this system runs (the framework's alone).
+if [ -f tests/stack_canary.cpp ]; then
+    cmake --build build/memory --target stack_canary
+    sh tools/stack_check.sh build/memory/stack_canary
+fi
+
+# How much stack it used, measured by the game itself (src/rmp/app/stack.cpp).
+grep -q "RAY_TEST_STACK_OK" "$LOG" || {
+    grep "RAY_TEST_STACK" "$LOG" || true
+    echo "FAIL: it used too much stack (the line above), or did not measure it"; exit 1; }
+
 # And no mistake of the game's: RAY_TEST_REPORTS=<n>, after the last frame, is
 # how many the framework reported (RMP_REPORT_ONCE), each once -- 0, as `rmp
 # test`'s smoke step requires (tools/rmp.py). Here, it is every BSD's, the

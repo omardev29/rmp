@@ -28,6 +28,7 @@
 // ---------------------------------------------------------------------------
 
 #include "../internal.h"
+#include "stack.h"
 
 #include <string>
 #include <string_view>
@@ -65,14 +66,6 @@ namespace {
 constexpr std::array FATAL_SIGNALS{ SIGSEGV, SIGBUS,  SIGFPE, SIGILL,  SIGTRAP, SIGSYS,
                                     SIGABRT, SIGTERM, SIGINT, SIGQUIT, SIGHUP };
 
-// A stack overflow is a SIGSEGV with no stack left to run its handler on, and
-// the kernel then ends the process without one, the terminal still broken. So
-// the handler runs on an alternate stack: ASan's, which it sets up for its own
-// report of the overflow, or -- in a build without it, a release -- this one.
-// Far more than put_back() and a sigaction need, and than the largest signal
-// frame a machine pushes (arm64's with SVE).
-constexpr std::size_t ALTERNATE_STACK_SIZE = std::size_t{ 64 } * 1024;
-
 // The terminal as it was, and the handlers ours stand in front of. Written
 // before a handler is installed and only read after, so a handler never sees
 // half of it.
@@ -84,21 +77,10 @@ struct Guard {
     bool exit_registered = false;
     std::array<struct sigaction, FATAL_SIGNALS.size()> previous{};
     std::array<bool, FATAL_SIGNALS.size()> installed{};
-    bool stack_installed = false; // the alternate stack below is the thread's
+    bool stack_installed = false; // the alternate stack was given for this guard
 };
 
 Guard guard;
-
-// The alternate stack, apart from Guard: Guard starts with fd = -1, so it is
-// initialised data and every byte of it is written into the binary -- 64 KiB
-// of zeros in every DRM/KMS build, which put linux-arm64-glibc-drm 10.19 % over
-// its size budget. All zeros and on its own, it is .bss: it costs the file
-// nothing, and the loader hands it out zeroed.
-struct AlternateStack {
-    alignas(16) std::array<std::byte, ALTERNATE_STACK_SIZE> bytes{};
-};
-
-AlternateStack alternate;
 
 // Async-signal-safe throughout: it runs inside a signal handler.
 void put_back() {
@@ -183,21 +165,14 @@ bool guard_terminal(int fd) {
             continue;
         struct sigaction ours{};
         ours.sa_sigaction = on_fatal_signal;
-        // On the alternate stack (ALTERNATE_STACK_SIZE says whose), which is
-        // what lets a stack overflow still reach it.
+        // On the alternate stack, which is what lets a stack overflow still
+        // reach it (stack.cpp).
         ours.sa_flags = SA_SIGINFO | SA_ONSTACK;
         sigemptyset(&ours.sa_mask);
         guard.previous.at(i) = current;
         guard.installed.at(i) = sigaction(FATAL_SIGNALS.at(i), &ours, nullptr) == 0;
     }
-    stack_t current{};
-    if (!guard.stack_installed && sigaltstack(nullptr, &current) == 0 &&
-        (current.ss_flags & SS_DISABLE) != 0) {
-        stack_t ours{};
-        ours.ss_sp = alternate.bytes.data();
-        ours.ss_size = alternate.bytes.size();
-        guard.stack_installed = sigaltstack(&ours, nullptr) == 0;
-    }
+    if (lend_alternate_stack()) guard.stack_installed = true;
 #if defined(RMP_SANITIZE) && __has_include(<sanitizer/common_interface_defs.h>)
     on_sanitizer_death(put_back);
 #endif
@@ -215,9 +190,7 @@ void unguard_terminal() {
         guard.installed.at(i) = false;
     }
     if (guard.stack_installed) {
-        stack_t off{};
-        off.ss_flags = SS_DISABLE;
-        sigaltstack(&off, nullptr);
+        take_alternate_stack_back();
         guard.stack_installed = false;
     }
 #if defined(RMP_SANITIZE) && __has_include(<sanitizer/common_interface_defs.h>)

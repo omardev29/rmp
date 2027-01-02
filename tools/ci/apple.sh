@@ -483,6 +483,17 @@ if found:
   # which is what this caught the first time it ran: the marks hold it.
   ci_boot_check "$out/game.log"
 
+  # The same file in the same simulator, as a program of its own.
+  if [ -f tests/stack_canary.cpp ]; then
+    ci_stage "The stack running out is said"
+    xcrun --sdk iphonesimulator clang++ -std=c++20 -O2 \
+      -target "$(uname -m)-apple-ios16.0-simulator" \
+      src/rmp/app/stack.cpp tests/stack_canary.cpp -o "$out/stack_canary"
+    codesign --force --sign - "$out/stack_canary"
+    sh tools/stack_check.sh "$out/stack_canary" xcrun simctl spawn "$udid"
+    rm -f "$out/stack_canary"
+  fi
+
   # And once more with no budget, to be looked at. The run above is the test:
   # a picture that cannot be taken is not a failure of the game's.
   if limit 60 xcrun simctl launch "$udid" "$bundle_id" < /dev/null; then sleep 5; fi

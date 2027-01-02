@@ -14,6 +14,14 @@
 #                       the committed package-lock.json -- until the canvas
 #                       holds a frame that was drawn: the game's page, then
 #                       each PAGE named (example_ecs_02_flecs.html).
+#   rmp ci web stack-build
+#                       in the build image, the framework's alone: build the
+#                       demo game and every example for the web, into build/web
+#   rmp ci web stack [DIR]
+#                       where Node is: play each of those pages in headless
+#                       Chromium and hold the most stack it used to
+#                       WEB_STACK_USED_KB (tools/configure.py), which is what the
+#                       least a game may ask for in [web] stack is made of
 #   rmp ci web threads  in the build image: build with [web] threads = true --
 #                       the game and examples/ecs/02_flecs, whose Flecs starts
 #                       four threads -- and prove it reached the build: raylib,
@@ -43,7 +51,7 @@ cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ci_trap
 
 usage() {
-  echo "usage: rmp ci web build | boot [ZIP | DIR] [PAGE...] | backend BACKEND | threads"
+  echo "usage: rmp ci web build | boot [ZIP | DIR] [PAGE...] | backend BACKEND | threads | stack-build | stack [DIR]"
   exit 2
 }
 
@@ -111,6 +119,16 @@ build() {
   python3 tools/toml_check.py web "build/web/$name.wasm"
 }
 
+# Pinned by the committed package-lock.json. The Chromium build is keyed to
+# the Playwright version, so `npm ci` pins the browser too.
+browser() {
+  ci_stage "Playwright and Chromium"
+  command -v npm > /dev/null || ci_fail "no npm on PATH: the boot needs Node, and Playwright through it"
+  export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$PWD/.pw-browsers}
+  npm ci --ignore-scripts < /dev/null
+  npx --no-install playwright install chromium --with-deps < /dev/null
+}
+
 boot() {
   local zip=${1:-web-build.zip} name dir server status=0 page
   local -a pages
@@ -133,13 +151,7 @@ boot() {
   fi
   ls -la "$dir"
 
-  # Pinned by the committed package-lock.json. The Chromium build is keyed to
-  # the Playwright version, so `npm ci` pins the browser too.
-  ci_stage "Playwright and Chromium"
-  command -v npm > /dev/null || ci_fail "no npm on PATH: the boot needs Node, and Playwright through it"
-  export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$PWD/.pw-browsers}
-  npm ci --ignore-scripts < /dev/null
-  npx --no-install playwright install chromium --with-deps < /dev/null
+  browser
 
   # Cross-origin isolated, as a threaded build needs and a page with one
   # thread does not mind: the server a developer starts too (`rmp web` says
@@ -377,8 +389,40 @@ PY
   done
 }
 
+stack_build() {
+  is_framework || return 0
+  ci_stage "Build the demo game and every example"
+  cmake --preset web -DRMP_BUILD_EXAMPLES=ON
+  cmake --build build/web 2>&1 | tee build-web.log
+  python3 tools/build_noise.py check build-web.log
+}
+
+stack() {
+  local dir=${1:-build/web} limit server status=0 page
+  local -a pages=()
+  is_framework || return 0
+  limit=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import configure; print(configure.WEB_STACK_USED_KB * 1024)')
+  for page in "$dir"/*.html; do
+    [ -f "$page" ] && pages+=("$(basename "$page")")
+  done
+  # The demo game and each example: one that was not built would pass unmeasured.
+  [ "${#pages[@]}" -gt 1 ] || ci_fail "no pages in $dir: \`rmp ci web stack-build\` makes them"
+
+  browser
+  ci_stage "The stack each page uses"
+  mkdir -p "$CI_DIR"
+  python3 tools/web_serve.py "$dir" --port 8000 > "$CI_DIR/web-server.log" 2>&1 &
+  server=$!
+  sleep 3
+  node .github/scripts/web_stack_test.js http://localhost:8000 "$limit" "${pages[@]}" < /dev/null || status=$?
+  kill "$server" 2> /dev/null || echo "the server had already stopped: $(cat "$CI_DIR/web-server.log")"
+  [ "$status" -eq 0 ] || ci_fail "a page uses too much stack, or did not run (status $status)"
+}
+
 case "${1:-}" in
   build) shift; build "$@" ;;
+  stack-build) shift; stack_build "$@" ;;
+  stack) shift; stack "$@" ;;
   threads) shift; threads "$@" ;;
   backend) shift; backend "$@" ;;
   boot) shift; boot "$@" ;;

@@ -320,6 +320,7 @@ function boot([string]$Name) {
         if ($all -notmatch "RAY_TEST_SAVE_OK dir=.*Jos") { ci_fail "the save round trip did not use the non-ASCII APPDATA" }
         if ($all -notmatch "RAY_TEST_RENDER_OK") { ci_fail "render marker missing (blank frame?)" }
         if ($all -notmatch "RAY_TEST_DONE_FRAMES") { ci_fail "frame marker missing" }
+        if ($all -notmatch "RAY_TEST_STACK_OK") { ci_fail "it used too much stack (RAY_TEST_STACK_FAIL says how much), or did not measure it" }
         # No mistake of the game's that the framework reported
         # (RMP_REPORT_ONCE), as `rmp test`'s smoke step requires.
         if ($all -notmatch '(?m)RAY_TEST_REPORTS=0\r?$') {
@@ -375,6 +376,7 @@ function x64 {
     pillow_and_icon
     configure_and_build
     examples_compile_with_msvc
+    stack_check
 
     ci_stage "Pack resources (AES rres)"
     & cmake --build --preset release --target pack_resources
@@ -492,7 +494,19 @@ function clang_build {
     $pe = [System.BitConverter]::ToInt32($bytes, 0x3C)
     $subsystem = [System.BitConverter]::ToUInt16($bytes, $pe + 0x5C)
     if ($subsystem -ne 2) { ci_fail "the release's subsystem is $subsystem, not 2: it opens a console" }
+    stack_check
     Write-Host "PASS: release with clang ($((Get-Item $exe).Length) bytes, no console, nothing to install)"
+}
+
+# The stack running out is said on Windows too, in the release preset's tree, whose
+# compiler the caller chose: lib.sh's ci_stack_check, by Git's own shell.
+function stack_check {
+    if (-not (Test-Path "tests/stack_canary.cpp")) { return }
+    ci_stage "The stack running out is said"
+    & cmake --build --preset release --target stack_canary
+    ci_check "cmake --build --target stack_canary"
+    & "$env:ProgramFiles\Git\bin\sh.exe" tools/stack_check.sh build/release/stack_canary.exe
+    ci_check "tools/stack_check.sh"
 }
 
 # `rmp` from the two Windows shells. The launchers are the part of rmp the

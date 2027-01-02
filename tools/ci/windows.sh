@@ -72,6 +72,7 @@ mingw() {
   grep -E "RAY_TEST|FATAL|WARNING" "$out" || echo "(no marker at all)"
   [ "$status" -eq 0 ] || { tail -40 "$out"; ci_fail "the .exe ended with status $status under Wine"; }
   ci_boot_check "$out"
+  WINEDEBUG=-all WINEPREFIX="${WINEPREFIX:-$ci_dir/wineprefix}" ci_stack_check build/windows "$wine"
   echo "PASS: windows-x64 (MinGW-w64) built, checked and started under Wine"
 }
 

@@ -366,6 +366,14 @@ release() {
       ci_stage "It needs nothing but musl"
       python3 tools/binary_check.py elf --musl "build/memory/$name" ;;
   esac
+  # The DRM one is the same file by the same compiler as the desktop's.
+  case "$target" in
+    *-drm) ;;
+    linux-riscv64-glibc)
+      if native "$target"; then ci_stack_check build/release
+      else ci_stack_check build/release qemu-riscv64-static -L /; fi ;;
+    *) ci_stack_check build/release ;;
+  esac
   package "$target" "$name"
 
   # The binary as linked and the copy that ships, each held to its line in
