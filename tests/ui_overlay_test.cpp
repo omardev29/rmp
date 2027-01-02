@@ -695,6 +695,7 @@ TEST_SUITE("ui: overlay") {
         }
     }
 
+    // fills: src/rmp/ui/overlay.cpp <Opened, MAX_DEPTH>
     TEST_CASE_FIXTURE(HeadlessUi, "deeper than its stack, every overlay still closes") {
         const int errors = rmp::ui::detail::clay_error_count();
         const int reports = rmp::detail::report_count();

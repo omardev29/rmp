@@ -810,6 +810,7 @@ TEST_SUITE("ui: floating") {
         CHECK(rmp::ui::detail::clay_error_count() == errors);
     }
 
+    // fills: src/rmp/ui/at.cpp <Open, MAX_DEPTH>
     TEST_CASE_FIXTURE(HeadlessUi, "at() nested past eight deep is said once, and holds") {
         rmp::detail::reset_reports_for_tests();
         const int errors = rmp::ui::detail::clay_error_count();
@@ -832,6 +833,7 @@ TEST_SUITE("ui: floating") {
         CHECK(rmp::detail::report_count() == 0);
     }
 
+    // fills: src/rmp/ui/at.cpp <LayerRange, MAX_RANGES>
     TEST_CASE_FIXTURE(HeadlessUi,
                       "what floats inside at() lets the pointer through, however many "
                       "layers come between") {

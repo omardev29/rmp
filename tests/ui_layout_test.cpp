@@ -824,6 +824,7 @@ void run_arena_overflow() {
 // unrecorded label used to come back as occurrence 0, so two "Use" buttons late
 // in a list became one element: hovering one lit both, clicking either fired the
 // wrong one, and nothing was logged.
+// fills: src/rmp/ui/context.cpp <LabelCount, MAX_LABELS>
 void run_label_overflow() {
     rmp::ui::detail::set_test_viewport(1280, 720);
     rmp::detail::reset_reports_for_tests();
@@ -845,6 +846,7 @@ void run_label_overflow() {
 // A grid nested past the limit used to open a Clay element without a frame to
 // close it with, so its close consumed the grid ABOVE it and everything after
 // was off by one.
+// fills: src/rmp/ui/containers.cpp <GridFrame, MAX_GRID_DEPTH>
 void run_nested_grids() {
     rmp::ui::detail::set_test_viewport(1280, 720);
     rmp::ui::detail::reset_clay_errors_for_tests();
@@ -2955,6 +2957,7 @@ void run_scissor_stack() {
     (void)pop_scissor(s);
 
     // Deeper than it holds: the opens and the closes still pair up.
+    // fills: src/rmp/ui/internal.h <Clay_BoundingBox, MAX_SCISSORS>
     int restored = 0;
     for (int i = 0; i < rmp::ui::detail::MAX_SCISSORS + 3; ++i)
         (void)push_scissor(s, outer);

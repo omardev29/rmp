@@ -1760,6 +1760,7 @@ TEST_SUITE("ui: the arithmetic of the looks") {
         CHECK(m.leave(Clay_BoundingBox{ 500, 500, 5, 5 }) == 1); // out of the growing one
         CHECK(m.depth() == 0);
         CHECK(m.alpha() == 1.0f);
+        // fills: src/rmp/ui/internal.h <Moving, MAX_MOTIONS>
         for (int i = 0; i < detail::MAX_MOTIONS + 3; ++i)
             m.enter(Clay_BoundingBox{ 0, 0, 10, 10 }, grows);
         CHECK(m.depth() == detail::MAX_MOTIONS);

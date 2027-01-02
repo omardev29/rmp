@@ -1011,6 +1011,7 @@ TEST_CASE_FIXTURE(Fixture, "Collectible: an intervening report can change layers
     CHECK(coin.velocity.x == 0);
 }
 
+// fills: src/rmp/scene/object.cpp <Ref<const Object>, 32>
 TEST_CASE_FIXTURE(Fixture,
                   "Collectible: dense and extra masks still see the last target") {
     World world;
