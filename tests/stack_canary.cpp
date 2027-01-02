@@ -19,6 +19,7 @@
 #include "../src/rmp/app/stack.h"
 
 #include <array>
+#include <charconv>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
@@ -36,7 +37,8 @@
 // of Android's, and here it is the terminal.
 #include <unistd.h>
 // NOLINTNEXTLINE(custom-rmp-raw-pointer): liblog's own signature
-extern "C" int __android_log_write(int /*priority*/, const char * /*tag*/, const char *text) {
+extern "C" int __android_log_write(int /*priority*/, const char * /*tag*/,
+                                   const char *text) {
     const std::string_view said(text);
     return static_cast<int>(write(STDERR_FILENO, said.data(), said.size()));
 }
@@ -45,7 +47,8 @@ extern "C" int __android_log_write(int /*priority*/, const char * /*tag*/, const
 namespace {
 
 // `limit` is never reached, and the compiler cannot know: the call stays a call.
-template <std::size_t BYTES> RMP_NOT_INLINED int recurse(const int depth, const int limit) {
+template <std::size_t BYTES>
+RMP_NOT_INLINED int recurse(const int depth, const int limit) {
     std::array<volatile char, BYTES> frame{};
     frame[static_cast<std::size_t>(depth) % BYTES] = static_cast<char>(depth);
     if (depth == limit) return frame[0];
@@ -58,6 +61,33 @@ RMP_NOT_INLINED void write_to(const std::uintptr_t address) {
     *target = 1;
 }
 
+int number(const std::string_view text) {
+    int value = 0;
+    std::from_chars(text.data(), text.data() + text.size(), value);
+    return value;
+}
+
+#if !defined(_WIN32)
+// NOLINTNEXTLINE(custom-rmp-raw-pointer,misc-const-correctness): the signature sigaction() calls
+void tell(int /*signal*/, siginfo_t *info, void * /*context*/) {
+    std::printf("sent: code=%d address=%p\n", info->si_code, info->si_addr);
+    std::fflush(stdout);
+}
+
+// How this system tells a signal somebody sent, for whoever reads that it was taken for
+// something else: each has its own way.
+void what_the_system_says() {
+    struct sigaction ours{};
+    struct sigaction watching{};
+    ours.sa_sigaction = tell;
+    ours.sa_flags = SA_SIGINFO;
+    sigemptyset(&ours.sa_mask);
+    sigaction(SIGSEGV, &ours, &watching);
+    std::raise(SIGSEGV);
+    sigaction(SIGSEGV, &watching, nullptr);
+}
+#endif
+
 } // namespace
 
 // NOLINTNEXTLINE(custom-rmp-raw-pointer,misc-const-correctness): main's own signature
@@ -69,11 +99,12 @@ int main(int argc, char **argv) {
     }
     const std::string_view how = argv[1];
     // No core file of a crash made on purpose, and no way for the compiler to know.
-    const int never = argc > 2 && how != "used" ? std::atoi(argv[2]) : -1;
+    const int never = argc > 2 && how != "used" ? number(argv[2]) : -1;
     if (how != "unwatched") rmp::app::detail::watch_stack();
     if (how == "twice") rmp::app::detail::watch_stack();
 
-    if (how == "deep" || how == "twice" || how == "unwatched") return recurse<256>(0, never);
+    if (how == "deep" || how == "twice" || how == "unwatched")
+        return recurse<256>(0, never);
     if (how == "array") return recurse<32768>(0, never);
     if (how == "wild") {
         write_to(static_cast<std::uintptr_t>(argc) * 8);
@@ -83,18 +114,20 @@ int main(int argc, char **argv) {
 #if defined(_WIN32)
         write_to(static_cast<std::uintptr_t>(argc) * 8);
 #else
+        what_the_system_says();
         std::raise(SIGSEGV);
 #endif
         return 0;
     }
     if (how == "used" && argc > 2) {
-        const int bytes = std::atoi(argv[2]);
+        const int bytes = number(argv[2]);
         rmp::app::detail::paint_stack();
         const int kept = recurse<1024>(0, bytes / 1024);
 #if defined(RMP_SANITIZE)
         std::puts("sanitized");
 #endif
-        std::printf("used=%zu asked=%d kept=%d\n", rmp::app::detail::stack_used(), bytes, kept);
+        std::printf("used=%zu asked=%d kept=%d\n", rmp::app::detail::stack_used(), bytes,
+                    kept);
         return 0;
     }
     return 2;

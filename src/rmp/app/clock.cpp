@@ -298,10 +298,9 @@ HeapCount read_heap(const bool counting) {
     if (COUNT == nullptr) return heap;
     std::array<std::uint64_t, 3> numbers{};
     COUNT(counting ? 1 : 0, numbers.data());
-    return { .counted = true,
-             .allocations = numbers[0],
-             .held = numbers[1],
-             .most = numbers[2] };
+    return {
+        .counted = true, .allocations = numbers[0], .held = numbers[1], .most = numbers[2]
+    };
 }
 
 FrameSample read_sample() {
@@ -445,8 +444,7 @@ bool end_frame_record() {
                  m.sound_bytes, m.music, m.images, m.image_bytes, h.stack_used,
                  h.stack_size, heap.counted ? 1 : 0,
                  static_cast<unsigned long long>(heap.most),
-                 static_cast<unsigned long long>(heap.held),
-                 record.seconds.size()) > 0;
+                 static_cast<unsigned long long>(heap.held), record.seconds.size()) > 0;
         for (std::size_t i = 0; i < record.seconds.size(); ++i) {
             const FrameSample &s = record.samples[i];
             ok = ok &&
@@ -469,10 +467,11 @@ bool say_stack(const std::size_t used) {
         TraceLog(LOG_INFO, "RAY_TEST_STACK_OK used=%zu limit=%zu", used, STACK_LIMIT);
         return true;
     }
-    TraceLog(LOG_ERROR,
-             "RAY_TEST_STACK_FAIL used=%zu limit=%zu: a function keeps a big array of its "
-             "own, or calls go too deep, for the 1 MB some systems give a game",
-             used, STACK_LIMIT);
+    TraceLog(
+        LOG_ERROR,
+        "RAY_TEST_STACK_FAIL used=%zu limit=%zu: a function keeps a big array of its "
+        "own, or calls go too deep, for the 1 MB some systems give a game",
+        used, STACK_LIMIT);
     return false;
 }
 

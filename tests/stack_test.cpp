@@ -31,7 +31,17 @@
 
 namespace {
 
-using namespace rmp::app::detail;
+using rmp::app::detail::is_overflow;
+using rmp::app::detail::lend_alternate_stack;
+using rmp::app::detail::overflow_notice;
+using rmp::app::detail::paint_stack;
+using rmp::app::detail::say_stack;
+using rmp::app::detail::STACK_LIMIT;
+using rmp::app::detail::STACK_PAINTED;
+using rmp::app::detail::stack_size;
+using rmp::app::detail::stack_used;
+using rmp::app::detail::take_alternate_stack_back;
+using rmp::app::detail::watch_stack;
 
 #if defined(RMP_STACK_CANARY) && !defined(_WIN32)
 struct Run {
@@ -41,7 +51,8 @@ struct Run {
 
 Run canary(const std::string &how) {
     Run run;
-    const std::string command = std::string("'") + RMP_STACK_CANARY + "' " + how + " 2>&1 < /dev/null";
+    const std::string command =
+        std::string("'") + RMP_STACK_CANARY + "' " + how + " 2>&1 < /dev/null";
     // NOLINTNEXTLINE(bugprone-command-processor, custom-rmp-raw-pointer): our own binary
     FILE *pipe = popen(command.c_str(), "r");
     REQUIRE(pipe != nullptr);
@@ -84,6 +95,7 @@ struct Watched {
         std::fflush(stderr);
         terminal = dup(STDERR_FILENO);
         const int file = open(path.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0600);
+        REQUIRE(file >= 0);
         dup2(file, STDERR_FILENO);
         close(file);
     }
@@ -199,7 +211,7 @@ TEST_SUITE("stack") {
         struct rlimit before{};
         REQUIRE(getrlimit(RLIMIT_STACK, &before) == 0);
         struct rlimit now = before;
-        now.rlim_cur = 4096 * 1024;
+        now.rlim_cur = rlim_t{ 4096 } * 1024;
         REQUIRE(setrlimit(RLIMIT_STACK, &now) == 0);
         CHECK(stack_size() == std::size_t{ 4096 } * 1024);
         setrlimit(RLIMIT_STACK, &before);
@@ -213,7 +225,8 @@ TEST_SUITE("stack") {
         SetTraceLogCallback([](const int level, const char *text, va_list args) {
             std::array<char, 512> line{};
             std::vsnprintf(line.data(), line.size(), text, args);
-            heard = (level == LOG_ERROR ? "ERROR: " : "INFO: ") + std::string(line.data());
+            heard =
+                (level == LOG_ERROR ? "ERROR: " : "INFO: ") + std::string(line.data());
         });
         CHECK(say_stack(0));
         CHECK(heard == "INFO: RAY_TEST_STACK_OK used=0 limit=262144");
@@ -239,12 +252,14 @@ TEST_SUITE("stack") {
                  Case{ SP - 4096, SP, true }, // a probe
                  Case{ SP - 64 * KB, SP, true },
                  Case{ SP - 64 * KB - 1, SP, false },
-                 Case{ SP + 32 * KB, SP, true }, // a big local, its room taken in one step
+                 Case{ SP + 32 * KB, SP,
+                       true }, // a big local, its room taken in one step
                  Case{ SP + 1024 * KB, SP, true },
                  Case{ SP + 1024 * KB + 1, SP, false },
                  Case{ 0, SP, false }, // a null pointer
                  Case{ 16, SP, false },
-                 Case{ static_cast<std::uintptr_t>(0x5555deadbeefULL), SP, false }, // somewhere in the heap
+                 Case{ static_cast<std::uintptr_t>(0x5555deadbeefULL), SP,
+                       false }, // somewhere in the heap
                  Case{ std::numeric_limits<std::uintptr_t>::max(), SP, false },
                  // A system that does not say where the stack pointer was says nothing.
                  Case{ 0, 0, false },
@@ -267,7 +282,8 @@ TEST_SUITE("stack") {
         CHECK(said.find("std::vector") != std::string::npos);
         CHECK(said.find('\n') == said.size() - 1);
         // Android's log takes a C string.
-        CHECK(overflow_notice().data()[overflow_notice().size()] == '\0');
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): that it ends is the question
+        CHECK(std::string(overflow_notice().data()) == said);
     }
 
     TEST_CASE("what a run used is measured") {
@@ -322,7 +338,7 @@ TEST_SUITE("stack") {
 
 #if defined(RMP_STACK_CANARY) && !defined(_WIN32)
     TEST_CASE("a game that runs out of stack says so, once, and still crashes") {
-        for (const char *how : { "deep", "array", "twice" }) {
+        for (const std::string how : { "deep", "array", "twice" }) {
             CAPTURE(how);
             const Run run = canary(how);
             CAPTURE(run.out);
@@ -338,7 +354,7 @@ TEST_SUITE("stack") {
     }
 
     TEST_CASE("another crash is not called that") {
-        for (const char *how : { "wild", "sent", "unwatched" }) {
+        for (const std::string how : { "wild", "sent", "unwatched" }) {
             CAPTURE(how);
             const Run run = canary(how);
             CAPTURE(run.out);

@@ -356,7 +356,7 @@ void begin_run() {
     rmp_raylib_report = [](const char *what) { RMP_REPORT_ONCE_KEYED(what, "%s", what); };
 #endif
     rmp::smoke_test::begin();
-    watch_stack();   // the stack running out is said, on every platform (stack.cpp)
+    watch_stack(); // the stack running out is said, on every platform (stack.cpp)
     if (measures_stack() || perf != nullptr) paint_stack();
     guard_console(); // DRM/KMS: the terminal back however the game ends (console.cpp)
 #if defined(PLATFORM_IOS)

@@ -24,7 +24,7 @@
 [![Proved by ESBMC: 224 functions](.github/img/badges/proved-by-esbmc.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#proofs)
 [![Proved by IKOS: 106 functions](.github/img/badges/proved-by-ikos.svg)](https://omardev29.github.io/rmp-docs/framework/testing.html#any-size)
 
-[![32.3k lines of code, with no comment and no empty line](.github/img/badges/lines-of-code.svg)](src/rmp)
+[![32.4k lines of code, with no comment and no empty line](.github/img/badges/lines-of-code.svg)](src/rmp)
 [![The demo game packed for Linux x64: 456 KB](.github/img/badges/demo-game-linux-x64.svg)](https://omardev29.github.io/rmp-docs/framework/security.html#sizes)
 [![31 examples](.github/img/badges/examples.svg)](https://omardev29.github.io/rmp-docs/examples/index.html)
 <!-- the end of what it writes -->

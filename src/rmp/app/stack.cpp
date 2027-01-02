@@ -63,9 +63,10 @@ extern "C" {
 __declspec(dllimport) void *__stdcall
 AddVectoredExceptionHandler(unsigned long First,
                             long(__stdcall *Handler)(struct _EXCEPTION_POINTERS *));
-__declspec(dllimport) int __stdcall SetThreadStackGuarantee(unsigned long *StackSizeInBytes);
-__declspec(dllimport) void __stdcall GetCurrentThreadStackLimits(std::uintptr_t *LowLimit,
-                                                                 std::uintptr_t *HighLimit);
+__declspec(dllimport) int __stdcall
+SetThreadStackGuarantee(unsigned long *StackSizeInBytes);
+__declspec(dllimport) void __stdcall
+GetCurrentThreadStackLimits(std::uintptr_t *LowLimit, std::uintptr_t *HighLimit);
 __declspec(dllimport) void *__stdcall GetStdHandle(unsigned long nStdHandle);
 __declspec(dllimport) int __stdcall WriteFile(void *hFile, const void *lpBuffer,
                                               unsigned long nNumberOfBytesToWrite,
@@ -144,7 +145,8 @@ std::uintptr_t stack_pointer_of(const void *context) {
 #elif defined(__linux__) && defined(__arm__)
     return static_cast<std::uintptr_t>(at->uc_mcontext.arm_sp);
 #elif defined(__linux__) && defined(__riscv)
-    return static_cast<std::uintptr_t>(std::span(at->uc_mcontext.__gregs)[2]); // x2 is the sp
+    return static_cast<std::uintptr_t>(
+        std::span(at->uc_mcontext.__gregs)[2]); // x2 is the sp
 #else
     return 0;
 #endif
@@ -192,7 +194,13 @@ void on_fault(int signal, siginfo_t *info, void *context) {
         if (FAULTS[i] == signal) sigaction(signal, &watch.previous[i], nullptr);
     }
     watch.set = false; // for whoever lived through it, which a test does
-    if (sent) raise(signal);
+    if (!sent) return;
+    // Here and now, and not once this returns: on OpenBSD the program went on.
+    sigset_t again{};
+    sigemptyset(&again);
+    sigaddset(&again, signal);
+    sigprocmask(SIG_UNBLOCK, &again, nullptr);
+    raise(signal);
 }
 
 } // namespace
@@ -202,7 +210,8 @@ bool lend_alternate_stack() {
     if (sigaltstack(nullptr, &current) != 0) return false;
     if ((current.ss_flags & SS_DISABLE) == 0) return false;
     stack_t ours{};
-#if defined(__FreeBSD__) || defined(__APPLE__) || defined(__NetBSD__) || defined(__OpenBSD__)
+#if defined(__FreeBSD__) || defined(__APPLE__) || defined(__NetBSD__) || \
+    defined(__OpenBSD__)
     ours.ss_sp = reinterpret_cast<decltype(ours.ss_sp)>(alternate.bytes.data());
 #else
     ours.ss_sp = alternate.bytes.data();
@@ -305,9 +314,11 @@ std::size_t stack_size() { return 0; }
 #if defined(_MSC_VER) && !defined(__clang__)
 #define RMP_ON_THE_BARE_STACK __declspec(noinline) __declspec(no_sanitize_address)
 #elif defined(__clang__)
-#define RMP_ON_THE_BARE_STACK [[gnu::noinline, clang::no_sanitize("address", "undefined")]]
+#define RMP_ON_THE_BARE_STACK \
+    [[gnu::noinline, clang::no_sanitize("address", "undefined")]]
 #else
-#define RMP_ON_THE_BARE_STACK [[gnu::noinline, gnu::no_sanitize_address, gnu::no_sanitize_undefined]]
+#define RMP_ON_THE_BARE_STACK \
+    [[gnu::noinline, gnu::no_sanitize_address, gnu::no_sanitize_undefined]]
 #endif
 
 namespace {
@@ -375,7 +386,8 @@ RMP_ON_THE_BARE_STACK void paint_stack() {
 
 RMP_ON_THE_BARE_STACK std::size_t stack_used() {
     if (painted.lowest == 0) return 0;
-    std::size_t untouched = 0; // NOLINT(misc-const-correctness): the loop below counts in it
+    std::size_t untouched =
+        0; // NOLINT(misc-const-correctness): the loop below counts in it
     for (const volatile std::uint64_t &word : words(painted.lowest, painted.top - OWN)) {
         if (word != PAINT) break;
         untouched += sizeof(word);

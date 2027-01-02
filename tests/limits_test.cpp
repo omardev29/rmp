@@ -279,7 +279,8 @@ TEST_SUITE("limits: interface") {
 
     // Over [ui] max_elements (512) a frame's interface is not laid out. It was every later
     // one that was not, either: Clay's element map, full once, was full for good.
-    TEST_CASE_FIXTURE(Interface, "a frame over max_elements is that frame's trouble alone") {
+    TEST_CASE_FIXTURE(Interface,
+                      "a frame over max_elements is that frame's trouble alone") {
         for (const int many : { 600, 2000 }) {
             CAPTURE(many);
             rmp::detail::reset_reports_for_tests();

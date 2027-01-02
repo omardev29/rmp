@@ -997,8 +997,8 @@ TEST_SUITE("app: the frame record") {
 
 #if defined(RMP_TEST_HEAP_COUNTER)
 // NOLINTNEXTLINE(custom-rmp-raw-pointer): the signature of a C function
-extern "C" [[gnu::visibility("default"), gnu::used]] void rmp_heap_count(const int counting,
-                                                                         std::uint64_t *numbers) {
+extern "C" [[gnu::visibility("default"), gnu::used]] void
+rmp_heap_count(const int counting, std::uint64_t *numbers) {
     if (counter.listening) counter.asked.push_back(counting);
     std::ranges::copy(counter.numbers, numbers);
 }
