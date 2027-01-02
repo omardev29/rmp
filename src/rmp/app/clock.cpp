@@ -20,6 +20,7 @@
 #include "../internal.h"
 #include "../scene/object_internal.h"
 #include "../scene/scene_internal.h"
+#include "stack.h"
 #include "still.h"
 
 #include <rmp/app.h>
@@ -35,6 +36,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -44,6 +46,13 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+// A program of its own, with a loader that another library can be put in front of.
+#if !defined(_WIN32) && !defined(PLATFORM_WEB) && !defined(__EMSCRIPTEN__) && \
+    !defined(__ANDROID__) && !defined(PLATFORM_IOS)
+#define RMP_HEAP_COUNTER 1
+#include <dlfcn.h>
+#endif
 
 namespace rmp::app::detail {
 
@@ -248,6 +257,7 @@ struct {
     std::vector<FrameSample> samples; // one a time in `seconds`
     rmp::detail::ResourceCensus most; // each count and weight at its most
     double last = 0; // read_clock().now at the frame drawn before; 0 = none
+    std::uint64_t allocations = 0; // the heap's count at the frame before
 } record;
 
 rmp::Callback<FrameRecordHeader &> &record_header() {
@@ -258,6 +268,40 @@ rmp::Callback<FrameRecordHeader &> &record_header() {
 rmp::Callback<FrameSample &> &record_sample() {
     static rmp::Callback<FrameSample &> sample;
     return sample;
+}
+
+rmp::Callback<HeapCount &, bool> &record_heap() {
+    static rmp::Callback<HeapCount &, bool> heap;
+    return heap;
+}
+
+// The counter `rmp run perf --verbose` put in front of malloc(), by its name.
+// NOLINTNEXTLINE(custom-rmp-raw-pointer): the signature of a C function
+using CountHeap = void (*)(int counting, std::uint64_t *numbers);
+
+CountHeap find_heap_counter() {
+#if defined(RMP_HEAP_COUNTER)
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): what dlsym() is for
+    return reinterpret_cast<CountHeap>(dlsym(RTLD_DEFAULT, "rmp_heap_count"));
+#else
+    return nullptr;
+#endif
+}
+
+HeapCount read_heap(const bool counting) {
+    HeapCount heap;
+    if (record_heap()) {
+        record_heap()(heap, counting);
+        return heap;
+    }
+    static const CountHeap count = find_heap_counter();
+    if (count == nullptr) return heap;
+    std::array<std::uint64_t, 3> numbers{};
+    count(counting ? 1 : 0, numbers.data());
+    return { .counted = true,
+             .allocations = numbers[0],
+             .held = numbers[1],
+             .most = numbers[2] };
 }
 
 FrameSample read_sample() {
@@ -314,6 +358,8 @@ std::string one_line(std::string text) {
 
 FrameRecordHeader read_record_header() {
     FrameRecordHeader h;
+    h.stack_used = stack_used();
+    h.stack_size = stack_size();
     if (record_header()) {
         record_header()(h);
         return h;
@@ -349,10 +395,13 @@ void begin_frame_record(const std::string_view path) {
     record.samples.clear();
     record.most = {};
     record.last = 0;
+    record.allocations = 0;
     if (!record.path.empty()) {
+        (void)read_heap(false);
         record.seconds.reserve(4096);
         record.samples.reserve(4096);
         (void)read_sample(); // what was drawn before the record is not a frame's
+        record.allocations = read_heap(true).allocations;
     }
 }
 
@@ -368,8 +417,13 @@ void set_frame_sample_provider(rmp::Callback<FrameSample &> sample) {
     record_sample() = std::move(sample);
 }
 
+void set_heap_provider(rmp::Callback<HeapCount &, bool> heap) {
+    record_heap() = std::move(heap);
+}
+
 bool end_frame_record() {
     if (record.path.empty()) return true;
+    const HeapCount heap = read_heap(false);
     const std::string path = std::exchange(record.path, {});
     const FrameRecordHeader h = read_record_header();
     const rmp::detail::ResourceCensus &m = record.most;
@@ -378,23 +432,28 @@ bool end_frame_record() {
     if (ok) {
         ok = std::fprintf(
                  file.get(),
-                 "rmp-perf 2\nrefresh %d\nvsync %d\nfps %d\ncapped %d\ndpi %.2f\n"
+                 "rmp-perf 3\nrefresh %d\nvsync %d\nfps %d\ncapped %d\ndpi %.2f\n"
                  "batch %d %d %d\ntextures %d %zu\nlargest %d %d %zu %s\n"
                  "render_textures %d %zu\nfonts %d %zu\nshaders %d\n"
-                 "sounds %d %zu\nmusic %d\nimages %d %zu\nframes %zu\n",
+                 "sounds %d %zu\nmusic %d\nimages %d %zu\nstack %zu %zu\n"
+                 "heap %d %llu %llu\nframes %zu\n",
                  h.refresh, h.vsync ? 1 : 0, h.fps, h.capped, static_cast<double>(h.dpi),
                  h.batch_quads, h.batch_buffers, h.batch_draw_calls, m.textures,
                  m.texture_bytes, m.largest_width, m.largest_height, m.largest_bytes,
                  one_line(m.largest_name).c_str(), m.render_textures,
                  m.render_texture_bytes, m.fonts, m.font_bytes, m.shaders, m.sounds,
-                 m.sound_bytes, m.music, m.images, m.image_bytes,
+                 m.sound_bytes, m.music, m.images, m.image_bytes, h.stack_used,
+                 h.stack_size, heap.counted ? 1 : 0,
+                 static_cast<unsigned long long>(heap.most),
+                 static_cast<unsigned long long>(heap.held),
                  record.seconds.size()) > 0;
         for (std::size_t i = 0; i < record.seconds.size(); ++i) {
             const FrameSample &s = record.samples[i];
             ok = ok &&
-                std::fprintf(file.get(), "%.4f %u %u %u %d %d\n",
+                std::fprintf(file.get(), "%.4f %u %u %u %d %d %u\n",
                              static_cast<double>(record.seconds[i]) * 1000.0, s.draws,
-                             s.vertices, s.flushes, s.objects, s.scenes) > 0;
+                             s.vertices, s.flushes, s.objects, s.scenes,
+                             s.allocations) > 0;
         }
     }
     record.seconds.clear();
@@ -420,7 +479,10 @@ void frame_drawn() {
     const double now = read_clock().now;
     // Read every frame, so that a frame's counts are its own: rlgl's restart
     // from 0 each time they are read.
-    const FrameSample sample = read_sample();
+    const HeapCount heap = read_heap(false);
+    FrameSample sample = read_sample();
+    sample.allocations = static_cast<unsigned>(heap.allocations - record.allocations);
+    record.allocations = heap.allocations;
     keep_most(record.most, rmp::detail::resource_census());
     if (record.last > 0 && record.seconds.size() < MOST_RECORDED_FRAMES) {
         record.seconds.push_back(static_cast<float>(now - record.last));
@@ -429,6 +491,7 @@ void frame_drawn() {
                       "a frame on record has its time and its sample");
     }
     record.last = now;
+    (void)read_heap(true);
 }
 
 // ---------------------------------------------------------------------------

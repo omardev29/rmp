@@ -274,6 +274,10 @@ struct FrameRecordHeader {
     int batch_quads = 0;
     int batch_buffers = 0;
     int batch_draw_calls = 0;
+    // The deepest the stack went, and how much of it the system gives (stack.h); 0 =
+    // not measured, unknown.
+    std::size_t stack_used = 0;
+    std::size_t stack_size = 0;
 };
 // What one frame drew and held, for `rmp run perf --verbose`:
 // rlgl's counts since the frame before (raylib's
@@ -285,6 +289,16 @@ struct FrameSample {
     unsigned flushes = 0; // batches drawn with something in them
     int objects = 0;
     int scenes = 0;
+    unsigned allocations = 0; // what the game asked the heap for; 0 with no counter
+};
+// What the heap counter says so far, of the game's own: how many times it asked, what it
+// holds and the most it held at once, in bytes. `rmp run perf --verbose` puts one in front
+// of malloc() for its run (tools/heap_count.c); with none, nothing is counted.
+struct HeapCount {
+    bool counted = false;
+    std::uint64_t allocations = 0;
+    std::uint64_t held = 0;
+    std::uint64_t most = 0;
 };
 void begin_frame_record(std::string_view path);
 // False when the file could not be written, said with a WARNING; true, and
@@ -296,6 +310,9 @@ std::span<const FrameSample> recorded_samples(); // one a recorded frame, for te
 void set_frame_record_provider(rmp::Callback<FrameRecordHeader &> header);
 // What each frame's sample says, from rlgl and the scene stack or from a test.
 void set_frame_sample_provider(rmp::Callback<FrameSample &> sample);
+// The heap counter, or a test's. It is told whether what comes next counts: the record
+// keeps its frames on the heap too, and they are not the game's.
+void set_heap_provider(rmp::Callback<HeapCount &, bool> heap);
 
 // --- console.cpp -----------------------------------------------------------
 // The Linux console back, however a DRM/KMS game ends. guard_console() runs

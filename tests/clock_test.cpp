@@ -803,16 +803,46 @@ TEST_SUITE("app: the frame record") {
         // The begin reads a sample to start the counts afresh (1), then one a
         // frame (2, 3, 4): the first frame has none before it to time it from.
         CHECK(written() ==
-              "rmp-perf 2\nrefresh 144\nvsync 1\nfps 0\ncapped 144\ndpi 1.50\n"
+              "rmp-perf 3\nrefresh 144\nvsync 1\nfps 0\ncapped 144\ndpi 1.50\n"
               "batch 8192 1 256\ntextures 0 0\nlargest 0 0 0 \nrender_textures 0 0\n"
-              "fonts 0 0\nshaders 0\nsounds 0 0\nmusic 0\nimages 0 0\nframes 2\n"
-              "12.5000 3 300 1 30 1\n12.5000 4 400 1 40 1\n");
+              "fonts 0 0\nshaders 0\nsounds 0 0\nmusic 0\nimages 0 0\nstack 0 0\n"
+              "heap 0 0 0\nframes 2\n"
+              "12.5000 3 300 1 30 1 0\n12.5000 4 400 1 40 1 0\n");
         // Written once: the record is over.
         CHECK(rmp::app::detail::recorded_frames().empty());
         CHECK(rmp::app::detail::recorded_samples().empty());
         std::filesystem::remove(path);
         CHECK(rmp::app::detail::end_frame_record());
         CHECK_FALSE(std::filesystem::exists(path));
+    }
+
+    // The counter as a test's: every ask of the heap is ten more, and what the record
+    // itself keeps is asked with the counting off.
+    TEST_CASE_FIXTURE(Recorded, "the heap's count is each frame's own, and the most") {
+        int asked = 0;
+        bool counting = true;
+        rmp::app::detail::set_heap_provider(
+            [&](rmp::app::detail::HeapCount &h, const bool on) {
+                if (counting) asked += 10;
+                counting = on;
+                h = { .counted = true,
+                      .allocations = static_cast<std::uint64_t>(asked),
+                      .held = 2048,
+                      .most = 5000000000 };
+            });
+        rmp::app::detail::begin_frame_record(path);
+        draw_at(1.0);
+        draw_at(1.016);
+        draw_at(1.032);
+        const auto kept = rmp::app::detail::recorded_samples();
+        REQUIRE(kept.size() == 2);
+        CHECK(kept[0].allocations == 10);
+        CHECK(kept[1].allocations == 10);
+        CHECK(counting); // between two frames it is the game's turn
+        CHECK(rmp::app::detail::end_frame_record());
+        CHECK_FALSE(counting);
+        CHECK(written().find("\nheap 1 5000000000 2048\n") != std::string::npos);
+        rmp::app::detail::set_heap_provider({});
     }
 
     TEST_CASE_FIXTURE(Recorded, "each recorded frame keeps the counts it drew and held") {
