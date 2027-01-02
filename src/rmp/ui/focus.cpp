@@ -14,6 +14,7 @@
 // PROVED BY IKOS, in the framework's tests/prove/ikos.txt: drop_focus, focus_entry
 
 #include "internal.h"
+#include "../container/total.h"
 #include "../invariant.h"
 
 #include "../scene/scene_internal.h" // running(): which of the two says who is playing
@@ -182,6 +183,11 @@ int index_of(uint32_t id) {
                                       : static_cast<int>(at - lists.previous.begin());
 }
 
+std::optional<Entry> previous_at(const int index) {
+    if (index < 0) return std::nullopt;
+    return rmp::detail::at_of(lists.previous, static_cast<std::size_t>(index));
+}
+
 // Nothing has the focus, and the keys are nobody's.
 void drop_focus() {
     target.id = 0;
@@ -217,12 +223,14 @@ void move_focus(const int delta, const bool entering) {
     // step. The positive-modulo idiom, so it wraps either way.
     while (steps > 0) {
         next = ((next + dir) % count + count) % count;
-        if (reachable(lists.previous[static_cast<std::size_t>(next)])) --steps;
+        const std::optional<Entry> entry = previous_at(next);
+        if (!entry || reachable(*entry)) --steps;
     }
-    const Entry &entry = lists.previous[static_cast<std::size_t>(next)];
-    focus_entry(entry);
+    const std::optional<Entry> entry = previous_at(next);
+    if (!entry) return;
+    focus_entry(*entry);
     // Into a HUD over a game, it was chosen; anywhere else it is a menu's.
-    target.choice = entry.guarded ? Choice::CHOSEN : Choice::NONE;
+    target.choice = entry->guarded ? Choice::CHOSEN : Choice::NONE;
     // The player moved it here, so a text field it lands on is the one they
     // are about to type into. Anything else holding this id never asks.
     capture.keyboard_id = target.id;
@@ -312,7 +320,7 @@ void end_focus_frame() {
     // This frame's declaration order becomes what the next frame navigates.
     // Only what there is of it is copied, and not the room for the rest.
     lists.previous.clear();
-    for (const Entry &entry : lists.current) lists.previous.push_back(entry);
+    for (const Entry &entry : lists.current) (void)lists.previous.try_push_back(entry);
 
     // A name asked for between frames that this frame's controls did not
     // carry: it named nothing, and it must not lie in wait for a control

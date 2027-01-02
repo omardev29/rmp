@@ -40,6 +40,7 @@
 #include <rmp/object.h>
 #include <rmp/scene.h>
 
+#include "../container/total.h"
 #include "../internal.h"
 #include "object_internal.h"
 #include "scene_internal.h"
@@ -1233,7 +1234,11 @@ Turned &way_of(const int i) {
 std::size_t legs_of(const int i) { return went_straight(i) ? 1 : way_of(i).size(); }
 
 Leg leg_of(const std::vector<Entry> &entries, const int i, const std::size_t which) {
-    if (!went_straight(i)) return way_of(i)[which];
+    RMP_INVARIANT(which < legs_of(i), "a leg of a way is one it has");
+    if (!went_straight(i)) {
+        if (const std::optional<Leg> leg = rmp::detail::at_of(way_of(i), which))
+            return *leg;
+    }
     const Entry &e = entry_at(entries, i);
     const Point from{ e.from.x, e.from.y };
     return Leg{ .since = 0,
@@ -1306,7 +1311,7 @@ bool turn(const std::vector<Entry> &entries, const int i, const Leg &now,
           const Point normal, const double along, const double pace) {
     if (went_straight(i)) {
         Turned straight;
-        straight.push_back(leg_of(entries, i, 0));
+        (void)straight.try_push_back(leg_of(entries, i, 0));
         this_step.turned[static_cast<std::size_t>(i)] =
             static_cast<int>(this_step.ways.size());
         this_step.ways.push_back(straight);
@@ -1323,8 +1328,7 @@ bool turn(const std::vector<Entry> &entries, const int i, const Leg &now,
         next.by = { normal.x * pace, normal.y * pace };
     }
     RMP_INVARIANT(!way.empty(), "a way that turns has begun");
-    way.push_back(next);
-    return true;
+    return way.try_push_back(next);
 }
 
 // The two of a stop have met, and whoever goes into the other stops doing so.

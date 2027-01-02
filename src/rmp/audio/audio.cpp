@@ -180,9 +180,10 @@ Voice &pick_voice(Effect &e RMP_LIFETIMEBOUND) {
         if (!v.paused && !v.waits && !IsSoundPlaying(v.sound)) return v;
     }
     if (!e.voices.full()) {
-        Voice &v = e.voices.emplace_back();
-        v.sound = LoadSoundAlias(e.base);
-        return v;
+        // Never played, so it is the one that has been playing longest, below.
+        Voice made;
+        made.sound = LoadSoundAlias(e.base);
+        (void)e.voices.try_push_back(made);
     }
     return *std::ranges::min_element(e.voices, {}, &Voice::started);
 }

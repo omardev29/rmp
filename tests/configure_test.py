@@ -18514,6 +18514,225 @@ class ClangTidyGuidelineTest(unittest.TestCase):
         self.assertNotIn("custom-rmp-raw-pointer", got.stdout + got.stderr)
 
 
+class FrameworkNeverStopsTest(unittest.TestCase):
+    """No game ends because of the framework. A rmp::container::FixedVector ends the program
+    when it is asked for what it cannot do, so nothing in src/rmp asks it for that: clang-tidy's
+    custom-rmp-total refuses each way there is to, with no exception; and every FixedVector
+    there is has a test that fills it and asks for one more."""
+
+    # What may end the game, a line each.
+    WRONG = (
+        "v.push_back(1);", "v.emplace_back(2);", "v.insert(0, 1);", "v.resize(3);", "v.erase(0);",
+        "v.pop_back();", "(void)v.front();", "(void)c.front();", "(void)v.back();",
+        "(void)c.back();", "(void)v[1];", "(void)c[1];", "(void)v.items()[0];",
+        "(void)v.items().front();", "(void)c.items().back();", "(void)*v.begin();",
+        "(void)v.begin()[1];", "const Few three{ 1, 2, 3 };", "const Few two = { 1, 2 };",
+        "generic(v);",
+    )
+    # And what always has an answer.
+    RIGHT = (
+        "(void)v.try_push_back(1);", "(void)rmp::detail::at_of(c, 2);",
+        "(void)rmp::detail::last_of(c);", "(void)rmp::detail::take_last(v);",
+        "(void)rmp::detail::with_last(v, [](int &one) { ++one; });",
+        "rmp::detail::drop_if(v, [](const int one) { return one == 0; });", "v.clear();",
+        "const Few none{};", "const Few copy = v;", "for (const int one : c) use(one);",
+        "std::ranges::sort(v);", "use(static_cast<int>(c.size()));", "if (c.empty()) use(0);",
+        "if (c.full()) use(1);", "std::vector<int> other; other.push_back(1);",
+        "use(std::array<int, 2>{ 1, 2 }.back());",
+    )
+    FILLS = re.compile(r"^\s*//\s*fills:\s*(\S+) (<.+>)\s*$", re.M)
+    NEVER = re.compile(r"^\s*//\s*never full:\s*(\S+) (<.+?>): (\S.*)$", re.M)
+
+    @staticmethod
+    def probe(lines):
+        body = "\n".join(f"    {line}" for line in lines)
+        return ("#include <rmp/container.h>\n"
+                f'#include "{REPO / "src/rmp/container/total.h"}"\n'
+                "#include <algorithm>\n#include <array>\n#include <vector>\n"
+                "using Few = rmp::container::FixedVector<int, 4>;\n"
+                "void use(int one);\n"
+                "template <class T> void generic(T &all) { all.push_back(1); }\n"
+                "inline void probe(Few &v, const Few &c) {\n" + body + "\n}\n")
+
+    def tidy_lines(self, where, lines, suffix=".cpp"):
+        """The lines of `lines` custom-rmp-total warns of, in a file of its own under `where`."""
+        import shutil
+        import subprocess
+        tidy = shutil.which("clang-tidy")
+        if tidy is None:
+            if os.environ.get("RMP_REQUIRE_CLANG_TIDY") == "1":
+                self.fail("clang-tidy is required here (RMP_REQUIRE_CLANG_TIDY=1)")
+            self.skipTest("clang-tidy not installed")
+        folder = Path(tempfile.mkdtemp(prefix=".tidy-probe-", dir=REPO / where))
+        beside = Path(tempfile.mkdtemp(prefix=".tidy-probe-", dir=REPO / "src"))
+        try:
+            text = self.probe(lines)
+            (folder / f"probe{suffix}").write_text(text)
+            source = folder / "probe.cpp"
+            if suffix == ".h":
+                source = beside / "probe.cpp"
+                source.write_text(f'#include "{folder / "probe.h"}"\n')
+            got = subprocess.run(
+                [tidy, "--quiet", "--experimental-custom-checks", "--checks=-*,custom-rmp-total",
+                 str(source), "--", "-std=c++20", f"-I{REPO / 'include'}",
+                 "-isystem", str(REPO / "thirdparty/raylib/src"),
+                 "-isystem", str(REPO / "thirdparty")], capture_output=True, text=True)
+        finally:
+            shutil.rmtree(folder)
+            shutil.rmtree(beside)
+        out = got.stdout + got.stderr
+        self.assertNotRegex(out, r"error:|Error parsing", out)
+        first = text[:text.index("inline void probe")].count("\n") + 2
+        said = set()
+        for found in re.finditer(r"^(\S+?):(\d+):\d+: warning: .*\[custom-rmp-total\]$", out, re.M):
+            self.assertIn(".tidy-probe-", found.group(1), "it warned of the containers themselves")
+            line = int(found.group(2))
+            said.add("generic(v);" if line < first else lines[line - first])
+        return said
+
+    def test_every_way_to_end_the_game_is_refused(self):
+        for where, suffix in (("src/rmp", ".cpp"), ("src/rmp/ui", ".cpp"), ("src/rmp", ".h"),
+                              ("include/rmp", ".h")):
+            with self.subTest(where=where, suffix=suffix):
+                self.assertEqual(self.tidy_lines(where, self.WRONG, suffix), set(self.WRONG))
+
+    def test_what_has_an_answer_is_not(self):
+        self.assertEqual(self.tidy_lines("src/rmp", self.RIGHT), set())
+
+    def test_a_game_may_choose(self):
+        """An example is a game's code, and a full one that ends it may be what it wants."""
+        self.assertEqual(self.tidy_lines("examples", self.WRONG), set())
+
+    @staticmethod
+    def methods_that_stop(header):
+        """The public methods of FixedVector that end the program, or call one that does."""
+        start = header.index("\npublic:", header.index("class FixedVector {"))
+        body = header[start:header.index("\nprivate:", start)]
+        body = re.sub(r"//[^\n]*", "", body)
+        found, bodies = set(), {}
+        for head in re.finditer(r"^    (?:template <[^\n]*> )?(?:\[\[nodiscard\]\] )?[^\n(]*?"
+                                r"(operator\[\]|\b\w+)\(", body, re.M):
+            end = body.find("\n    }\n", head.start())
+            line = body[head.start():body.index("\n", head.start())]
+            text = line if line.rstrip().endswith("}") or line.rstrip().endswith(";") else \
+                body[head.start():end]
+            bodies.setdefault(head.group(1), []).append(text)
+        for _ in range(4):
+            names = "|".join(re.escape(n) for n in found if n.isidentifier()) or "(?!)"
+            for name, texts in bodies.items():
+                for text in texts:
+                    inside = text[text.find("{"):] if "{" in text else ""
+                    if re.search(rf"detail::stop_|\(\*this\)\[|(?<![\w.])(?:{names})\(", inside):
+                        found.add(name)
+        return found
+
+    def test_the_check_names_every_method_that_stops(self):
+        header = (REPO / "include/rmp/container.h").read_text()
+        stops = self.methods_that_stop(header)
+        self.assertEqual(stops, {"push_back", "emplace_back", "operator[]", "front", "back",
+                                 "pop_back", "resize", "insert", "erase", "FixedVector"})
+        config = (REPO / ".clang-tidy").read_text()
+        query = config[config.index("  - Name: rmp-total"):]
+        query = query[:query.index("\nCheckOptions:")]
+        for name in stops - {"operator[]", "FixedVector"}:
+            self.assertIn(f'"{name}"', query, f"custom-rmp-total does not know {name}()")
+        self.assertIn('hasOverloadedOperatorName("[]")', query)
+        self.assertIn("cxxConstructorDecl", query)
+
+    def test_a_new_method_that_stops_would_be_seen(self):
+        header = (REPO / "include/rmp/container.h").read_text()
+        at = header.index("    void clear() { shrink(0); }")
+        more = ("    T take_first() {\n        T first = front();\n        erase(0);\n"
+                "        return first;\n    }\n    void twice() { pop_back(); }\n")
+        stops = self.methods_that_stop(header[:at] + more + header[at:])
+        self.assertLessEqual({"take_first", "twice"}, stops)
+        self.assertNotIn("clear", stops)
+        self.assertNotIn("try_push_back", stops)
+
+    def test_nobody_is_excused(self):
+        """A NOLINT of it, or a debt, would be the one place a game can end."""
+        listed = [line for line in (REPO / "tools/lint_debt.txt").read_text().splitlines()
+                  if "custom-rmp-total" in line]
+        self.assertEqual(listed, [])
+        for folder in ("src/rmp", "include/rmp"):
+            for path in sorted((REPO / folder).rglob("*")):
+                if path.suffix not in (".h", ".cpp", ".c") or "generated" in path.parts:
+                    continue
+                for number, line in enumerate(path.read_text().splitlines(), 1):
+                    said = re.search(r"//\s*NOLINT(?:NEXTLINE|BEGIN|END)?(\([^)]*\))?(?!\w)", line)
+                    if said is None:
+                        continue
+                    checks = said.group(1) or ""
+                    bare = checks in ("", "(*)", "(custom-*)")
+                    self.assertFalse(bare or "rmp-total" in checks, f"{path}:{number}: {line.strip()}")
+
+    @staticmethod
+    def vectors_in(text):
+        """`<what, how many>` of each FixedVector a source declares, in order."""
+        text = re.sub(r"//[^\n]*", "", text)
+        found = []
+        for at in re.finditer(r"\bFixedVector<", text):
+            depth, end = 0, at.end() - 1
+            while end < len(text):
+                depth += {"<": 1, ">": -1}.get(text[end], 0)
+                end += 1
+                if depth == 0:
+                    break
+            if re.match(r"\s*(?:const)?\s*&", text[end:]):
+                continue  # somebody else's
+            found.append(re.sub(r"\s+", " ", text[at.end() - 1:end]))
+        return found
+
+    def declared(self):
+        out = []
+        for folder in ("src/rmp", "include/rmp"):
+            for path in sorted((REPO / folder).rglob("*")):
+                name = path.relative_to(REPO).as_posix()
+                if path.suffix not in (".h", ".cpp") or "generated" in path.parts or \
+                        name in ("include/rmp/container.h", "src/rmp/container/total.h"):
+                    continue
+                out += [(name, what) for what in self.vectors_in(path.read_text())]
+        return out
+
+    @staticmethod
+    def problems(declared, filled, never):
+        from collections import Counter
+        have, held = Counter(declared), Counter(filled) + Counter(never)
+        out = []
+        for key, count in sorted(have.items()):
+            if held[key] < count:
+                out.append(f"{key[0]} has a FixedVector{key[1]} no test fills: write one that asks "
+                           f"it for one more, with `// fills: {key[0]} {key[1]}` over it "
+                           "(tests/limits_test.cpp)")
+        for key in sorted(held):
+            if key not in have:
+                out.append(f"a test says it fills {key[0]} {key[1]}, which is not there")
+        return out
+
+    def test_every_one_there_is_has_been_filled(self):
+        filled, never = [], []
+        for path in sorted((REPO / "tests").glob("*.cpp")):
+            text = path.read_text()
+            filled += self.FILLS.findall(text)
+            never += [(where, what) for where, what, _ in self.NEVER.findall(text)]
+        declared = self.declared()
+        self.assertGreater(len(declared), 15, "the sources read as almost nothing")
+        self.assertEqual(self.problems(declared, filled, never), [])
+
+    def test_the_list_sees_each_mistake(self):
+        one, two = ("a.cpp", "<int, 4>"), ("b.cpp", "<Ref<const T>, N + 1>")
+        self.assertEqual(self.problems([one, two], [one], [two]), [])
+        self.assertIn("no test fills", self.problems([one, two], [one], [])[0])
+        self.assertIn("no test fills", self.problems([one, one], [one], [])[0])
+        self.assertEqual(self.problems([one, one], [one], [one]), [])
+        self.assertIn("which is not there", self.problems([one], [one, two], [])[0])
+        self.assertEqual(self.vectors_in(
+            "FixedVector<Ref<const T>,\n    N + 1> all; // FixedVector<no, 1>\n"
+            "void f(const FixedVector<T, N> &all, FixedVector<T, N>& more);\n"
+            "std::array<rmp::container::FixedVector<Box, MAX>, 2> two;"),
+            ["<Ref<const T>, N + 1>", "<Box, MAX>"])
+
+
 class LifetimeWarningsTest(unittest.TestCase):
     """CMakeLists.txt's lifetime warnings: the
     compiler's version is read first and it is asked only about what that version

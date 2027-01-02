@@ -32,9 +32,11 @@
 // PROVED BY IKOS, in the framework's tests/prove/ikos.txt: checked_blur, checked_dim
 
 #include "internal.h"
+#include "../container/total.h"
 #include "../internal.h"
 
 #include <cmath>
+#include <optional>
 
 namespace rmp::ui::detail {
 
@@ -222,9 +224,9 @@ void close_overlay() {
     Opened opened = Opened::LAYER; // past the stack's depth: a layer
     if (overlays.overflow > 0) {
         --overlays.overflow;
-    } else if (!overlays.opened.empty()) {
-        opened = overlays.opened.back();
-        overlays.opened.pop_back();
+    } else if (const std::optional<Opened> last =
+                   rmp::detail::take_last(overlays.opened)) {
+        opened = *last;
     } else {
         return;
     }

@@ -42,10 +42,12 @@
 
 #include "floating.h"
 #include "internal.h"
+#include "../container/total.h"
 #include "../internal.h"
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace rmp::ui::detail {
 
@@ -113,15 +115,15 @@ int16_t box_z(int nth) {
 }
 
 void remember_layers(int16_t first, int16_t last) {
-    if (!given.layers.empty() && given.layers.back().last + 1 >= first) {
-        given.layers.back().last = last;
-        return;
-    }
-    if (given.layers.try_push_back(LayerRange{ first, last })) return;
-    // Out of room: the last range reaches over whatever was handed out in
-    // between. That costs a layer() described between two at()s its claim
-    // on the pointer -- never a health bar a claim of its own.
-    given.layers.back().last = last;
+    const std::optional<LayerRange> before = rmp::detail::last_of(given.layers);
+    const bool follows = before && before->last + 1 >= first;
+    if (!follows && given.layers.try_push_back(LayerRange{ first, last })) return;
+    // One more of the last range; or out of room, and the last range reaches
+    // over whatever was handed out in between. That costs a layer() described
+    // between two at()s its claim on the pointer -- never a health bar a claim
+    // of its own.
+    (void)rmp::detail::with_last(given.layers,
+                                 [last](LayerRange &range) { range.last = last; });
 }
 
 Clay_FloatingAttachPointType attach_point(Align a) {
@@ -272,13 +274,12 @@ void close_at() {
         --boxes.overflow;
         return;
     }
-    if (boxes.stack.empty()) return;
-    const Open o = boxes.stack.back();
-    boxes.stack.pop_back();
-    if (o.hidden) --boxes.hidden;
-    if (!o.opened) return;
+    const std::optional<Open> o = rmp::detail::take_last(boxes.stack);
+    if (!o) return;
+    if (o->hidden) --boxes.hidden;
+    if (!o->opened) return;
     // One more z marks where the inside ended; nobody else is handed it.
-    remember_layers(o.first_layer, next_layer_z());
+    remember_layers(o->first_layer, next_layer_z());
     pop_clip();
     close_element();
 }

@@ -32,6 +32,7 @@
 
 #include "../assets/animation_internal.h"
 #include "behavior_internal.h"
+#include "../container/total.h"
 #include "../internal.h"
 #include "../scene/object_internal.h"
 
@@ -41,6 +42,7 @@
 #include <initializer_list>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -906,11 +908,7 @@ void Spawner::_update(Object &self, float delta) {
     // Forget the dead first, because the cap is on what is ALIVE and a handle
     // whose object is gone is exactly what says so. A plain counter could only
     // ever go up: nothing tells a spawner that what it made has died.
-    std::size_t kept = 0;
-    for (const Handle<Object> &made : ours.made) {
-        if (made) ours.made[kept++] = made;
-    }
-    ours.made.resize(kept);
+    rmp::detail::drop_if(ours.made, [](const Handle<Object> &made) { return !made; });
 
     const int alive_now = static_cast<int>(ours.made.size());
     if (max_alive > 0 && alive_now >= spawner_cap(max_alive)) return;

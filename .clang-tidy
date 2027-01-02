@@ -137,6 +137,8 @@ Checks: >
 #   custom-rmp-raw-pointer       no raw pointer -- CustomChecks, below.
 #   custom-rmp-header-constant   a namespace-scope constant in a header is
 #                                `inline constexpr` -- CustomChecks, below.
+#   custom-rmp-total             nothing of a FixedVector that can end the game,
+#                                in src/rmp -- CustomChecks, below.
 #
 # Why each exclusion above:
 #
@@ -280,6 +282,44 @@ CustomChecks:
       - BindName: constant
         Level: Warning
         Message: "a constant in a header is `inline constexpr`: one object for the program, known when it compiles"
+
+  # No game ends because of the framework: what of an rmp::container::FixedVector ends
+  # the program -- one more in a full one, the last of an empty one, one by a number it has
+  # not -- is not called in src/rmp, nor inline in include/rmp. try_push_back() says no,
+  # and src/rmp/container/total.h has an answer for the rest: those two files are where
+  # the others may be, and they are proved. With no list of exceptions, and no NOLINT
+  # (FrameworkNeverStopsTest), for a guard is what the next edit takes away.
+  - Name: rmp-total
+    Query: |
+      match expr(
+          isExpansionInFileMatching("(src|include)/rmp/"),
+          unless(isExpansionInFileMatching("(container/total|include/rmp/container)[.]h$")),
+          anyOf(
+              cxxMemberCallExpr(callee(cxxMethodDecl(
+                  hasAnyName("push_back", "emplace_back", "insert", "resize", "erase",
+                             "pop_back", "front", "back"),
+                  ofClass(hasName("::rmp::container::FixedVector"))))),
+              cxxOperatorCallExpr(
+                  hasOverloadedOperatorName("[]"),
+                  callee(cxxMethodDecl(ofClass(hasName("::rmp::container::FixedVector"))))),
+              cxxConstructExpr(hasDeclaration(cxxConstructorDecl(
+                  ofClass(hasName("::rmp::container::FixedVector")),
+                  hasParameter(0, hasType(hasUnqualifiedDesugaredType(recordType(
+                      hasDeclaration(namedDecl(hasName("::std::initializer_list")))))))))),
+              cxxMemberCallExpr(
+                  callee(cxxMethodDecl(hasAnyName("front", "back"))),
+                  on(ignoringImplicit(cxxMemberCallExpr(callee(cxxMethodDecl(
+                      hasAnyName("items", "begin", "end"),
+                      ofClass(hasName("::rmp::container::FixedVector")))))))),
+              cxxOperatorCallExpr(
+                  hasAnyOverloadedOperatorName("[]", "*", "->"),
+                  hasArgument(0, ignoringImplicit(cxxMemberCallExpr(callee(cxxMethodDecl(
+                      hasAnyName("items", "begin", "end"),
+                      ofClass(hasName("::rmp::container::FixedVector")))))))))).bind("stops")
+    Diagnostic:
+      - BindName: stops
+        Level: Warning
+        Message: "this can end the player's game: try_push_back(), or at_of(), last_of(), take_last(), with_last() and drop_if() of src/rmp/container/total.h"
 
 CheckOptions:
   # Clay calls the function that measures a text with a pointer to one of these,

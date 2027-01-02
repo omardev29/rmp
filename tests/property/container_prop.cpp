@@ -8,6 +8,8 @@
 #include "check.h"
 #include "gen.h"
 
+#include "../../src/rmp/container/total.h"
+
 #include <rmp/container.h>
 
 #include <doctest.h>
@@ -15,6 +17,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -130,6 +133,60 @@ void same(const FixedVector<T, N> &ours, const std::vector<T> &theirs) {
     RC_ASSERT(ours.back() == theirs.back());
 }
 
+// What src/rmp asks of one (src/rmp/container/total.h), against a std::vector asked the same.
+template <class T, std::size_t N, class Make>
+void one_total_call(FixedVector<T, N> &ours, std::vector<T> &theirs, const Make &make) {
+    const auto at =
+        static_cast<std::size_t>(*rc::gen::inRange(0, 2 * static_cast<int>(N)));
+    switch (*rc::gen::inRange(0, 8)) {
+        case 0:
+        case 1:
+        case 2: {
+            const T value = make();
+            const bool fits = theirs.size() < N;
+            RC_ASSERT(ours.try_push_back(value) == fits);
+            if (fits) theirs.push_back(value);
+            break;
+        }
+        case 3: {
+            const std::optional<T> taken = rmp::detail::take_last(ours);
+            RC_ASSERT(taken.has_value() == !theirs.empty());
+            if (taken) {
+                RC_ASSERT(*taken == theirs.back());
+                theirs.pop_back();
+            }
+            break;
+        }
+        case 4: {
+            const T value = make();
+            const bool there = rmp::detail::with_last(ours, [&](T &one) { one = value; });
+            RC_ASSERT(there == !theirs.empty());
+            if (there) theirs.back() = value;
+            break;
+        }
+        case 5: {
+            const std::optional<T> one = rmp::detail::at_of(ours, at);
+            RC_ASSERT(one.has_value() == (at < theirs.size()));
+            if (one) RC_ASSERT(*one == theirs[at]);
+            break;
+        }
+        case 6: {
+            const std::optional<T> one = rmp::detail::last_of(ours);
+            RC_ASSERT(one.has_value() == !theirs.empty());
+            if (one) RC_ASSERT(*one == theirs.back());
+            break;
+        }
+        default: {
+            const T pivot = make();
+            const auto gone = [&pivot](const T &one) { return one < pivot; };
+            rmp::detail::drop_if(ours, gone);
+            std::erase_if(theirs, gone);
+            break;
+        }
+    }
+    RC_ASSERT(std::ranges::equal(ours, theirs));
+}
+
 } // namespace
 
 TEST_SUITE("container: properties") {
@@ -151,6 +208,33 @@ TEST_SUITE("container: properties") {
                     return std::string(*rc::gen::inRange<std::size_t>(0, 40), 'x');
                 });
             same(ours, theirs);
+        });
+    }
+
+    TEST_CASE(
+        "what src/rmp asks of a FixedVector always has an answer, and the right one") {
+        rmp::test::check("of numbers", [] {
+            FixedVector<int, 7> ours;
+            std::vector<int> theirs;
+            const int calls = *rc::gen::inRange(0, 90);
+            for (int i = 0; i < calls; ++i)
+                one_total_call(ours, theirs, [] { return *rc::gen::inRange(-5, 6); });
+        });
+        rmp::test::check("of texts, which have to be ended", [] {
+            FixedVector<std::string, 5> ours;
+            std::vector<std::string> theirs;
+            const int calls = *rc::gen::inRange(0, 60);
+            for (int i = 0; i < calls; ++i)
+                one_total_call(ours, theirs, [] {
+                    return std::string(*rc::gen::inRange<std::size_t>(0, 40), 'x');
+                });
+        });
+        rmp::test::check("with room for one", [] {
+            FixedVector<int, 1> ours;
+            std::vector<int> theirs;
+            const int calls = *rc::gen::inRange(0, 30);
+            for (int i = 0; i < calls; ++i)
+                one_total_call(ours, theirs, [] { return *rc::gen::inRange(0, 3); });
         });
     }
 

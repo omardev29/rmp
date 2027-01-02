@@ -558,13 +558,13 @@ void define(std::string_view name, std::initializer_list<Binding> bindings) {
     slot.bindings.clear();
     slot.ui_keys = false;
     for (const Binding &binding : bindings) {
-        if (slot.bindings.full()) break;
         // A Binding a game kept in a save, or wrote by hand, with the sign that
         // only a stick has.
-        Binding &kept = slot.bindings.emplace_back(binding);
+        Binding kept = binding;
         kept.sign = binding.device != Device::PAD_AXIS ? int8_t{ 0 }
             : binding.sign < 0                         ? int8_t{ -1 }
                                                        : int8_t{ 1 };
+        if (!slot.bindings.try_push_back(kept)) break;
         slot.ui_keys = slot.ui_keys || navigates_ui(binding);
     }
 }
