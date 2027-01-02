@@ -1,0 +1,36 @@
+name: iOS release, looked into
+on: push
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: trial
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: b78a3882abb84ca4a58e2900dda5d71822b3366d
+          path: rmp
+          submodules: recursive
+      - name: Build both for a device, unsigned
+        working-directory: rmp
+        run: |
+          set -eu
+          python3 tools/configure.py --require-notices
+          (cd thirdparty/raylib-ios/projects/scripts && chmod +x build-ios-xcframework.sh && ./build-ios-xcframework.sh) > /tmp/x.log 2>&1 || { tail -40 /tmp/x.log; exit 1; }
+          v=$(awk '$1=="xcodegen"{print $2}' thirdparty/FROZEN_VERSIONS.md); s=$(awk '$1=="xcodegen_sha256"{print $2}' thirdparty/FROZEN_VERSIONS.md)
+          curl -fsSL --proto '=https' --proto-redir '=https' -o /tmp/xg.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$v/xcodegen.zip"
+          echo "$s  /tmp/xg.zip" | shasum -a 256 -c -
+          unzip -oq /tmp/xg.zip -d /tmp/xg
+          cd ios && /tmp/xg/xcodegen/bin/xcodegen generate
+          p=$(ls -d *.xcodeproj); n=${p%.xcodeproj}
+          for c in Release Debug; do
+            xcodebuild -project "$p" -scheme "$n" -configuration $c -destination 'generic/platform=iOS' -derivedDataPath ./dd CODE_SIGNING_ALLOWED=NO build > /tmp/$c.log 2>&1 || { grep -E "error:|FAILED" /tmp/$c.log | head -30; tail -5 /tmp/$c.log; exit 1; }
+            echo "$c: RMP_PRODUCTION_BUILD as the compiler got it:"; grep -oE "RMP_PRODUCTION_BUILD=[01]" /tmp/$c.log | sort | uniq -c
+          done
+          cd ..
+          python3 ../trial/look.py ios/dd/Build/Products/*-iphoneos/*.app/"$n"
+          for c in Release Debug; do echo "$c calls:"; nm ios/dd/Build/Products/$c-iphoneos/*.app/"$n" 2>/dev/null | grep -c invariant_failed || true; done
