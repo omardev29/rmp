@@ -5,11 +5,13 @@
 # 2 points or more above it. `bash tools/coverage_check.sh --update` in the image
 # raises them to what it measured; lowering one is an edit somebody has to explain.
 src/rmp/ads/ads.cpp                  100
-src/rmp/app/app.cpp                  95 23
+src/rmp/app/app.cpp                  95 29
 src/rmp/app/clock.cpp                100 91
-src/rmp/app/console.cpp              94 47
+src/rmp/app/console.cpp              100 50
 src/rmp/app/global.cpp               100
 src/rmp/app/report.cpp               98 100
+src/rmp/app/stack.cpp                100 46
+src/rmp/app/stack.h                  100
 src/rmp/app/still.h                  100 100
 src/rmp/app/stretch.cpp              97 75
 src/rmp/app/watch.cpp                100 80

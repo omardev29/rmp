@@ -136,12 +136,6 @@ void on_sanitizer_death(void (*callback)()) {
 }
 #endif
 
-[[maybe_unused]] std::string from_environment(const std::string &name) {
-    // NOLINTNEXTLINE(custom-rmp-raw-pointer): getenv's own, copied at once
-    const char *value = std::getenv(name.c_str());
-    return value != nullptr ? std::string(value) : std::string();
-}
-
 } // namespace
 
 bool guard_terminal(int fd) {
@@ -225,8 +219,11 @@ void guard_console() {
 #endif
     // A plain log, not RMP_REPORT_ONCE: being root is the machine, not a
     // mistake in the game, and [dev] strict must not abort it.
+    // NOLINTNEXTLINE(custom-rmp-raw-pointer): getenv's own, read at once
+    const char *sudo = std::getenv("SUDO_USER");
     const std::string note =
-        sudo_note(geteuid() == 0, from_environment("SUDO_USER"), saves);
+        sudo_note(geteuid() == 0,
+                  sudo != nullptr ? std::string_view(sudo) : std::string_view(), saves);
     if (!note.empty()) TraceLog(LOG_WARNING, "%s", note.c_str());
 #endif
 }

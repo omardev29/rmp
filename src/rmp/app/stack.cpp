@@ -163,9 +163,15 @@ void say() {
 
 // A signal somebody sent, kill or raise, and not the fault of an instruction, which
 // happens again when the handler returns.
-bool was_sent(const int code) {
+bool was_sent(const siginfo_t &info) {
+    const int code = info.si_code;
 #if defined(SI_LWP)
     if (code == SI_LWP) return true;
+#endif
+#if defined(__APPLE__)
+    // Its code is a fault's here. The address is 0, and a fault at 0 that is raised again
+    // is the same crash, at the same place.
+    if (info.si_addr == nullptr) return true;
 #endif
     return code <= 0 || code == SI_USER || code == SI_QUEUE;
 }
@@ -175,7 +181,7 @@ bool was_sent(const int code) {
 // cppcheck-suppress constParameterCallback ; the signature sigaction() calls
 // NOLINTNEXTLINE(custom-rmp-raw-pointer,misc-const-correctness): the signature sigaction() calls
 void on_fault(int signal, siginfo_t *info, void *context) {
-    const bool sent = info == nullptr || was_sent(info->si_code);
+    const bool sent = info == nullptr || was_sent(*info);
     if (!sent && context != nullptr) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): an address, to compare
         const auto address = reinterpret_cast<std::uintptr_t>(info->si_addr);

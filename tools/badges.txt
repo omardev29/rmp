@@ -12,5 +12,5 @@
 lines            95
 mcdc             70
 functions        2205
-tests            2007
-code             32381
+tests            2015
+code             32390
