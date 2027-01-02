@@ -136,9 +136,8 @@ struct {
 // How much of the stack a run used: measured in a smoke run, and in an Android debug
 // build, whose run in Test Lab has no frame budget to ask for one with.
 #if defined(__ANDROID__) && !defined(NDEBUG)
+#define RMP_STACK_SAID_ANYWAY 1
 constexpr int STACK_REPORT_FRAME = 120;
-#else
-constexpr int STACK_REPORT_FRAME = 0;
 #endif
 
 struct {
@@ -147,7 +146,11 @@ struct {
 } stack_run;
 
 bool measures_stack() {
-    return STACK_REPORT_FRAME > 0 || rmp::smoke_test::run.max_frames > 0;
+#if defined(RMP_STACK_SAID_ANYWAY)
+    return true;
+#else
+    return rmp::smoke_test::run.max_frames > 0;
+#endif
 }
 
 void report_stack() {
@@ -480,9 +483,10 @@ void end_frame() {
     if (rmp::smoke_test::tick()) {
         report_stack(); // before the count, which is the last line a run is waited for
         TraceLog(LOG_INFO, "RAY_TEST_REPORTS=%d", rmp::detail::report_count());
-    } else if (STACK_REPORT_FRAME > 0 && ++stack_run.frames == STACK_REPORT_FRAME) {
-        report_stack();
     }
+#if defined(RMP_STACK_SAID_ANYWAY)
+    if (++stack_run.frames == STACK_REPORT_FRAME) report_stack();
+#endif
 
     // Last, so that whoever is watching sees the frame finished: drawn, its
     // scene changes applied. Nobody is, unless a test installed an observer

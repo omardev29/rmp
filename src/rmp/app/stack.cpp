@@ -164,21 +164,22 @@ void say() {
 // A signal somebody sent, kill or raise, and not the fault of an instruction, which
 // happens again when the handler returns.
 bool was_sent(const int code) {
-    if (code <= 0 || code == SI_USER || code == SI_QUEUE) return true;
 #if defined(SI_LWP)
     if (code == SI_LWP) return true;
 #endif
-    return false;
+    return code <= 0 || code == SI_USER || code == SI_QUEUE;
 }
 
 // Says it, and gives the signal back to whoever had it: the default, a core dump;
 // ASan's handler, its report; Android's, the tombstone.
+// cppcheck-suppress constParameterCallback ; the signature sigaction() calls
 // NOLINTNEXTLINE(custom-rmp-raw-pointer,misc-const-correctness): the signature sigaction() calls
 void on_fault(int signal, siginfo_t *info, void *context) {
     const bool sent = info == nullptr || was_sent(info->si_code);
     if (!sent && context != nullptr) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): an address, to compare
         const auto address = reinterpret_cast<std::uintptr_t>(info->si_addr);
+        // cppcheck-suppress knownConditionTrueFalse ; it reads for no processor, where the stack pointer is not known
         if (is_overflow(address, stack_pointer_of(context))) say();
     }
     for (std::size_t i = 0; i < FAULTS.size(); ++i) {
@@ -314,12 +315,15 @@ struct Painted {
 Painted painted;
 
 // The stack, grown a page at a time down to `left` pages under the caller: the system
-// gives it in order, and a page touched far past the last one is a crash.
-RMP_ON_THE_BARE_STACK int grow(const std::size_t left) {
+// gives it in order, and a page touched far past the last one is a crash. Each call is
+// handed the page above, whole: Clang kept two bytes of a page nobody else saw, the stack
+// hardly grew, and Windows ended the run at the painting.
+RMP_ON_THE_BARE_STACK int grow(const std::size_t left,
+                               const std::span<const volatile unsigned char> above) {
     std::array<volatile unsigned char, PAGE> page;
-    page.front() = 1;
+    page.front() = static_cast<unsigned char>(above.front() + 1);
     page.back() = 1;
-    return left == 0 ? page.front() : grow(left - 1) + page.back();
+    return left == 0 ? page.front() : grow(left - 1, page) + page.back();
 }
 
 // The words from `first` to `last`, both addresses of the stack.
@@ -351,7 +355,8 @@ bool under_valgrind() {
 RMP_ON_THE_BARE_STACK void paint_stack() {
     painted = {};
     if (under_valgrind()) return;
-    (void)grow(STACK_PAINTED / PAGE);
+    const std::array<const volatile unsigned char, 1> first{ 0 };
+    (void)grow(STACK_PAINTED / PAGE, first);
     painted.top = here();
     painted.lowest = painted.top - STACK_PAINTED;
     for (volatile std::uint64_t &word : words(painted.lowest, painted.top - OWN))
@@ -360,7 +365,7 @@ RMP_ON_THE_BARE_STACK void paint_stack() {
 
 RMP_ON_THE_BARE_STACK std::size_t stack_used() {
     if (painted.lowest == 0) return 0;
-    std::size_t untouched = 0;
+    std::size_t untouched = 0; // NOLINT(misc-const-correctness): the loop below counts in it
     for (const volatile std::uint64_t &word : words(painted.lowest, painted.top - OWN)) {
         if (word != PAINT) break;
         untouched += sizeof(word);
