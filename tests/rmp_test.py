@@ -6273,6 +6273,9 @@ class CiModeTest(unittest.TestCase):
         "tests/prove": (
             "compgen -G 'tests/prove/*.cpp'",
             "a game's own proofs: proved where its author wrote some"),
+        **dict.fromkeys(("tests/stack_canary.cpp", "tools/stack_check.sh"), (
+            ("-f tests/stack_canary.cpp", 'Test-Path "tests/stack_canary.cpp"'),
+            "the framework's canary of the stack running out, and what reads it")),
     }
 
     PATH_RE = re.compile(r"(?<![\w.$/-])((?:tools|tests|cmake|examples|\.github/scripts)"
@@ -6425,7 +6428,8 @@ class CiModeTest(unittest.TestCase):
                     for path in self.PATH_RE.findall(code):
                         path = path.replace("\\", "/").rstrip("/")
                         if path in self.OPTIONAL:
-                            if self.OPTIONAL[path][0] not in code:
+                            asks = self.OPTIONAL[path][0]
+                            if not any(a in code for a in ([asks] if isinstance(asks, str) else asks)):
                                 found.append(f"{where} reads {path} without asking if it is there")
                             continue
                         under = [t for t in tracked if t == path or t.startswith(path + "/")]
@@ -11427,7 +11431,7 @@ class ConsoleInCiTest(unittest.TestCase):
         (artifact / "linux-x64-glibc-drm-build.zip").write_text("zip")
         out = tmp / "out.txt"
         boot = ("RAY_TEST_BOOT_OK assets_failed=0 frames=10\nRAY_TEST_RENDER_OK pixels=1\n"
-                "RAY_TEST_DONE_FRAMES 10\n"
+                "RAY_TEST_DONE_FRAMES 10\nINFO: RAY_TEST_STACK_OK used=9000 limit=262144\n"
                 + ("" if reports is None else f"INFO: RAY_TEST_REPORTS={reports}\n"))
         out.write_text("\n".join([
             f"  console  {decision}",

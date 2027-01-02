@@ -111,6 +111,7 @@ jobs:
     if: contains(fromJSON(needs.config.outputs.families), 'web')
     uses: ./.github/workflows/_web.yml
     with:
+      framework: true
       project_name: ${{ needs.config.outputs.project_name }}
       build_image: ${{ needs.config.outputs.build_image }}
     permissions:

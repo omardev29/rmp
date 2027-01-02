@@ -362,11 +362,12 @@ def web_findings(cfg: dict, wasm: bytes, js: bytes) -> list[Finding]:
     out.append((initial == pages, f"starts with {web['memory']} MB ({initial} pages), as [web] "
                 "memory says" if initial == pages else f"[web] memory is {web['memory']} MB, "
                 f"{pages} pages, and the module starts with {initial} ({initial * WASM_PAGE // 2**20} MB)"))
+    stack_kb = web.get("stack", 1024)  # its default, for a .toml written before the key
     stack = wasm_stack(wasm)
-    out.append((stack == web["stack"] * 1024,
-                f"has {web['stack']} KB of stack, as [web] stack says"
-                if stack == web["stack"] * 1024 else
-                f"[web] stack is {web['stack']} KB, and the module's stack is {stack} bytes, or is "
+    out.append((stack == stack_kb * 1024,
+                f"has {stack_kb} KB of stack, as [web] stack says"
+                if stack == stack_kb * 1024 else
+                f"[web] stack is {stack_kb} KB, and the module's stack is {stack} bytes, or is "
                 "not the first thing in its memory"))
     if web["grow"]:
         grows = maximum is None or maximum > initial

@@ -36,7 +36,7 @@ bad() {
 
 RUNNER="$*"
 
-for how in deep array thread; do
+for how in deep array twice; do
     run "$how"
     if [ "$status" -eq 0 ]; then bad "$how: it ran out of stack and ended with status 0"
     elif ! printf '%s\n' "$out" | grep -q "$NOTICE"; then bad "$how: nothing said that the stack ran out (status $status)"

@@ -157,7 +157,7 @@ TEST_SUITE("stack") {
 
 #if defined(RMP_STACK_CANARY) && !defined(_WIN32)
     TEST_CASE("a game that runs out of stack says so, once, and still crashes") {
-        for (const char *how : { "deep", "array", "thread" }) {
+        for (const char *how : { "deep", "array", "twice" }) {
             CAPTURE(how);
             const Run run = canary(how);
             CAPTURE(run.out);

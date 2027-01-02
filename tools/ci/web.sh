@@ -398,7 +398,7 @@ stack_build() {
 }
 
 stack() {
-  local dir=${1:-build/web} limit server status=0 page
+  local dir=${1:-build/web} limit server status=0 page examples
   local -a pages=()
   is_framework || return 0
   limit=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import configure; print(configure.WEB_STACK_USED_KB * 1024)')
@@ -406,7 +406,9 @@ stack() {
     [ -f "$page" ] && pages+=("$(basename "$page")")
   done
   # The demo game and each example: one that was not built would pass unmeasured.
-  [ "${#pages[@]}" -gt 1 ] || ci_fail "no pages in $dir: \`rmp ci web stack-build\` makes them"
+  examples=$(find examples -path '*/src/main.cpp' | wc -l)
+  [ "${#pages[@]}" -eq $((examples + 1)) ] \
+    || ci_fail "${#pages[@]} pages in $dir, for the demo game and $((examples)) examples: \`rmp ci web stack-build\` makes them"
 
   browser
   ci_stage "The stack each page uses"

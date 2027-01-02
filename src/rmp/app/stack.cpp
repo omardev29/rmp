@@ -84,21 +84,9 @@ constexpr std::string_view NOTICE =
     "FATAL: APP: the stack ran out. A function calls itself without end, or a big "
     "array is a local of one: a std::vector keeps its own on the heap.\n";
 
-// A frame touches the page past the end a little under the stack pointer -- a call, a
-// push, the red zone, a probe -- or, when it took room for its locals in one step,
-// anywhere up to that room above it.
-[[maybe_unused]] constexpr std::uintptr_t BELOW = std::uintptr_t{ 64 } * 1024;
-[[maybe_unused]] constexpr std::uintptr_t ABOVE = std::uintptr_t{ 1024 } * 1024;
-
 } // namespace
 
 std::string_view overflow_notice() { return NOTICE; }
-
-bool is_overflow(const std::uintptr_t address, const std::uintptr_t stack_pointer) {
-    if (stack_pointer == 0) return false;
-    return address < stack_pointer ? stack_pointer - address <= BELOW
-                                   : address - stack_pointer <= ABOVE;
-}
 
 #if defined(RMP_STACK_WATCH_SIGNALS)
 

@@ -7,7 +7,7 @@
 //
 //     deep       a recursion with no end
 //     array      a recursion whose frames are 32 KB each
-//     thread     the same, in the second of two calls to watch_stack()
+//     twice      the same, after watch_stack() was called twice
 //     wild       a write to address 16: a crash, and not this one
 //     sent       raise(SIGSEGV), or on Windows a write to address 16
 //     used N     uses about N bytes of stack, and prints what stack_used() says
@@ -26,9 +26,9 @@
 #include <string_view>
 
 #if defined(_MSC_VER) && !defined(__clang__)
-#define NOT_INLINED __declspec(noinline)
+#define RMP_NOT_INLINED __declspec(noinline)
 #else
-#define NOT_INLINED [[gnu::noinline]]
+#define RMP_NOT_INLINED [[gnu::noinline]]
 #endif
 
 #if defined(__ANDROID__)
@@ -45,14 +45,14 @@ extern "C" int __android_log_write(int /*priority*/, const char * /*tag*/, const
 namespace {
 
 // `limit` is never reached, and the compiler cannot know: the call stays a call.
-template <std::size_t BYTES> NOT_INLINED int recurse(const int depth, const int limit) {
+template <std::size_t BYTES> RMP_NOT_INLINED int recurse(const int depth, const int limit) {
     std::array<volatile char, BYTES> frame{};
     frame[static_cast<std::size_t>(depth) % BYTES] = static_cast<char>(depth);
     if (depth == limit) return frame[0];
     return recurse<BYTES>(depth + 1, limit) + frame[BYTES - 1];
 }
 
-NOT_INLINED void write_to(const std::uintptr_t address) {
+RMP_NOT_INLINED void write_to(const std::uintptr_t address) {
     // NOLINTNEXTLINE(performance-no-int-to-ptr,cppcoreguidelines-pro-type-reinterpret-cast,custom-rmp-raw-pointer): the crash
     int *volatile target = reinterpret_cast<int *>(address);
     *target = 1;
@@ -63,7 +63,7 @@ NOT_INLINED void write_to(const std::uintptr_t address) {
 // NOLINTNEXTLINE(custom-rmp-raw-pointer,misc-const-correctness): main's own signature
 int main(int argc, char **argv) {
     if (argc < 2) {
-        std::fputs("usage: stack_canary deep|array|thread|wild|sent|used N|unwatched\n",
+        std::fputs("usage: stack_canary deep|array|twice|wild|sent|used N|unwatched\n",
                    stderr);
         return 2;
     }
@@ -71,9 +71,9 @@ int main(int argc, char **argv) {
     // No core file of a crash made on purpose, and no way for the compiler to know.
     const int never = argc > 2 && how != "used" ? std::atoi(argv[2]) : -1;
     if (how != "unwatched") rmp::app::detail::watch_stack();
-    if (how == "thread") rmp::app::detail::watch_stack();
+    if (how == "twice") rmp::app::detail::watch_stack();
 
-    if (how == "deep" || how == "thread" || how == "unwatched") return recurse<256>(0, never);
+    if (how == "deep" || how == "twice" || how == "unwatched") return recurse<256>(0, never);
     if (how == "array") return recurse<32768>(0, never);
     if (how == "wild") {
         write_to(static_cast<std::uintptr_t>(argc) * 8);

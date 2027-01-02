@@ -1219,7 +1219,14 @@ one back.
   fonts, shaders, sounds, music and images the resource table held at most and
   what they weigh (`resource_census()`), the objects and scenes, and the
   process's most memory and processor time (`os.wait4`: not on Windows, not
-  under sudo). And `[raylib.batch]` sizes raylib's default
+  under sudo), and the stack and the heap the game used. The stack is the game's own
+  measure, taken when `RMP_PERF_FRAMES` asks. The heap is counted by
+  `tools/heap_count.c`, which rmp compiles on the spot with the machine's C compiler and
+  puts in front of `malloc()` for that run (`LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`): so
+  neither a release nor a debug build counts anything or weighs more, and there is
+  nothing to install. It counts what the program and the C++ library ask for, and not
+  the graphics driver; where it cannot (Windows, sudo, no C compiler) the report says
+  why (`HeapCounterTest`). And `[raylib.batch]` sizes raylib's default
   batch -- `quads` (0 is raylib's own: 8192 under desktop OpenGL, 2048 under
   ES), `buffers` and `draw_calls` -- through its `RL_DEFAULT_BATCH_*` defines,
   only those that differ; `configure.py` refuses, at the line, more than 16384
@@ -1684,6 +1691,24 @@ one back.
   whoever does: `operator new`, and the C libraries' `malloc()` by the linker's
   `--wrap`. One more fails, and one less fails until its line says so, so it only goes
   down. What stands still (a menu, a map) is 0 and its line cannot say another thing.
+- **A game that runs out of stack says so, on every platform, in Debug and in a
+  release.** `src/rmp/app/stack.cpp`: a handler on a stack of its own writes one line and
+  hands the crash to whoever had it -- the system, ASan, Android's tombstone -- and it
+  never calls a stack overflow what is another crash. `tools/stack_check.sh` sees it
+  work on each system CI has, with `tests/stack_canary.cpp`.
+  - **On the web the stack is 1 MB**, `[web] stack` in kilobytes, and it is the one
+    platform with a key for it: everywhere else the size is the system's. Emscripten's
+    64 KB with no check in a release wrote over the game's own memory and went on. The
+    stack is the first thing in the memory now (`--stack-first`), so past its end there
+    is nothing and the browser stops the game at once; `cmake/web/rmp_web.js` says why.
+  - The key is refused under `WEB_STACK_MIN_KB` -- what the framework and its examples
+    were measured to use (`WEB_STACK_USED_KB`) and some room -- and over a quarter of
+    `[web] memory` or 8 MB.
+  - **How much is used is held by CI.** Every smoke run, on every platform, measures its
+    own stack and ends with 1 over `STACK_LIMIT` (256 KB: the game's own code has to fit
+    beside it in the 1 MB of Windows, iOS and Android), and every boot requires its
+    `RAY_TEST_STACK_OK`. On the web, the `stack` job plays the demo game and every
+    example in Chromium and holds each to `WEB_STACK_USED_KB`.
 - **The framework is proved where it can be.** `rmp test prove`
   (`tools/prove.py`, a CI job in four parts) hands ESBMC the framework's own functions, on 64
   and on 32 bits: the claims of `tests/prove/*.cpp`, for every input there is, and

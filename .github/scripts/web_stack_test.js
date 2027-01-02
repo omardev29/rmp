@@ -44,7 +44,7 @@ async function start(name, errors, logs) {
   page.on('console', (msg) => logs.push(msg.text()));
   await page.goto(`${base}/${name}?ray_test_stack=1`, { timeout: BOOT_TIMEOUT_MS });
   await page.waitForFunction(() => globalThis.rmpStack, null, { timeout: BOOT_TIMEOUT_MS });
-  for (let waited = 0; !logs.some((l) => l.includes('RAY_TEST_BOOT_OK')); waited += 250) {
+  for (let waited = 0; !logs.some((l) => l.includes('RAY_TEST_BOOT_OK assets_failed=0 ')); waited += 250) {
     if (waited > BOOT_TIMEOUT_MS || errors.length > 0) throw new Error('it did not boot');
     await page.waitForTimeout(250);
   }

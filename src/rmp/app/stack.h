@@ -25,8 +25,18 @@ std::string_view overflow_notice();
 
 // Whether a fault at `address` is the stack having run out, with the stack pointer at
 // `stack_pointer`. Near a stack pointer there is always stack, mapped and writable:
-// what faults there is past its end.
-[[nodiscard]] bool is_overflow(std::uintptr_t address, std::uintptr_t stack_pointer);
+// what faults there is past its end. A frame touches the page past the end a little under
+// the stack pointer -- a call, a push, the red zone, a probe -- or, when it took room for
+// its locals in one step, anywhere up to that room above it.
+inline constexpr std::uintptr_t FAULT_BELOW = std::uintptr_t{ 64 } * 1024;
+inline constexpr std::uintptr_t FAULT_ABOVE = std::uintptr_t{ 1024 } * 1024;
+
+[[nodiscard]] constexpr bool is_overflow(const std::uintptr_t address,
+                                         const std::uintptr_t stack_pointer) {
+    if (stack_pointer == 0) return false; // not known here
+    return address < stack_pointer ? stack_pointer - address <= FAULT_BELOW
+                                   : address - stack_pointer <= FAULT_ABOVE;
+}
 
 // An alternate stack for the calling thread's signal handlers: a handler with no stack
 // left cannot run. True when this gave it one, and false when the thread had one

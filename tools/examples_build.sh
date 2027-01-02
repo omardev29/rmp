@@ -21,8 +21,9 @@
 #      matching looks exactly like a folder where everything passes.
 #   3. Every example that has an entry point boots, draws pixels and exits
 #      within its frame budget (RAY_TEST_BOOT_OK with assets_failed=0,
-#      RAY_TEST_RENDER_OK, RAY_TEST_DONE_FRAMES), wrote its screenshot, and
-#      made no mistake the framework reports (RAY_TEST_REPORTS=0).
+#      RAY_TEST_RENDER_OK, RAY_TEST_DONE_FRAMES), within the stack a game may
+#      use (RAY_TEST_STACK_OK), wrote its screenshot, and made no mistake
+#      the framework reports (RAY_TEST_REPORTS=0).
 #   4. scenes/02_stretch, booted again in a window of another shape than the
 #      design's -- a phone held upright and a strip wider than 16:9 -- is
 #      letterboxed: bars of its clear colour, the court centred between them.
@@ -356,6 +357,9 @@ for t in $targets; do
   grep -q "RAY_TEST_RENDER_OK" <<< "$out" || ok=0
   grep -q "RAY_TEST_DONE_FRAMES" <<< "$out" || ok=0
   [ -s "$shot" ] || ok=0
+  # How much stack it used, measured by itself (src/rmp/app/stack.cpp): over the limit it
+  # says RAY_TEST_STACK_FAIL, and ends with 1.
+  grep -q "RAY_TEST_STACK_OK" <<< "$out" || ok=0
   # Every mistake of the example's that the framework said once
   # (RMP_REPORT_ONCE: a widget outside begin()/end(), an action nobody
   # defined...) is counted, and the count printed after the last frame. An
@@ -364,7 +368,7 @@ for t in $targets; do
   reported=0
   grep -q 'RAY_TEST_REPORTS=0$' <<< "$out" || reported=1
   if [ "$ok" -eq 1 ] && [ "$reported" -eq 0 ] && [ "$status" -eq 0 ]; then
-    echo "  ok    $t  $(grep -o 'pixels=[0-9]* ratio=[0-9.]*' <<< "$out" | sed -n 1p)"
+    echo "  ok    $t  $(grep -o 'pixels=[0-9]* ratio=[0-9.]*' <<< "$out" | sed -n 1p)  $(sed -n 's/.*STACK_OK used=\([0-9]*\).*/stack=\1/p' <<< "$out")"
   else
     failed=$((failed + 1))
     echo "  FAIL  $t  (exit $status)"
@@ -372,6 +376,7 @@ for t in $targets; do
       echo "        the framework reported a mistake in it, and an example makes none:"
       grep -E 'WARNING|RAY_TEST_REPORTS' <<< "$out" | sed 's/^/          /'
     fi
+    grep -E 'RAY_TEST_STACK_FAIL' <<< "$out" | sed 's/^/        /' || true
     echo "$out" | tail -25 | sed 's/^/          /'
   fi
 done

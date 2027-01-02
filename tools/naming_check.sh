@@ -188,7 +188,9 @@ def check(path, rules, forbidden_macros):
             continue
         hit("R3", m.start(), m.group(0).strip())
     for m in re.finditer(r"(?:\.|->)\s*(_\w+)", code):
-        if m.group(1) not in HOOKS:
+        # `__x` is the implementation's, and no member of anybody's here: a signal
+        # context's registers, in Apple's headers and glibc's.
+        if m.group(1) not in HOOKS and not m.group(1).startswith("__"):
             hit("R4", m.start(), m.group(0))
     for m in re.finditer(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)", code, re.M):
         name = m.group(1)

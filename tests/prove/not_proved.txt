@@ -8,6 +8,7 @@
 
 src/rmp/ads/ads.cpp -- calls into the ads SDK of Android, a line each
 src/rmp/app/app.cpp -- the loop: raylib's window, the clock and the scenes, played by the e2e scripts
+src/rmp/app/stack.cpp -- signals, registers and the stack itself: tests/stack_test.cpp and tests/stack_canary.cpp
 src/rmp/app/console.cpp -- a terminal's modes and signals: tests/console_test.cpp
 src/rmp/app/global.cpp -- fetches a program's callbacks and calls them
 src/rmp/app/report.cpp -- writes to the log, and keeps the texts it has said
